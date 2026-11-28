@@ -1,0 +1,1360 @@
+{
+ "id": "GEO-004",
+ "description": "Schnitt Route–Luftraum: erwartete Ein- und Austrittspunkte",
+ "source": "Erfundene Geometrien; erwartete Punkte unabhängig vom Rust-Kern gerechnet mit GeographicLib (Python-Paket geographiclib 2.1)",
+ "generated_by": "tools/geo-fixtures/route_airspace_reference.py",
+ "generated_on": "2026-11-28",
+ "human_verified": false,
+ "cases": [
+  {
+   "name": "01 Rechteck, gerade durch",
+   "note": "Kontrollzonen-Form, Route in Längsrichtung mitten hindurch",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       52.458139,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.336743
+      ]
+     },
+     {
+      "point": [
+       52.458139,
+       13.336743
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     52.399296,
+     13.09186
+    ],
+    [
+     52.399296,
+     13.90814
+    ]
+   ],
+   "route_length_m": 55560.04242072493,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       52.3998877732087,
+       13.336743000028202
+      ],
+      "distance_m": 16668.043767656585,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       52.3998877732087,
+       13.663256999971798
+      ],
+      "distance_m": 38891.998653068345,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "02 Rechteck, Ecke angeschnitten",
+   "note": "Route schneidet schräg eine Ecke ab",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       52.458139,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.336743
+      ]
+     },
+     {
+      "point": [
+       52.458139,
+       13.336743
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     52.507984,
+     13.521525
+    ],
+    [
+     52.386051,
+     13.73126
+    ]
+   ],
+   "route_length_m": 19683.764562532313,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       52.458202928730046,
+       13.6073704421728
+      ],
+      "distance_m": 8043.513043558118,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       52.42570054576514,
+       13.663256999951495
+      ],
+      "distance_m": 13289.723845946399,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "03 Rechteck, Start innen",
+   "note": "Route beginnt im Luftraum und verlässt ihn nach Norden",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       52.458139,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.336743
+      ]
+     },
+     {
+      "point": [
+       52.458139,
+       13.336743
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     52.38436,
+     13.490697
+    ],
+    [
+     52.59667,
+     13.556952
+    ]
+   ],
+   "route_length_m": 24049.9613055959,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       52.38436,
+       13.490697
+      ],
+      "distance_m": 0.0,
+      "leg": 0,
+      "crosses_boundary": false
+     },
+     "exit": {
+      "position": [
+       52.45825086628106,
+       13.51368200806559
+      ],
+      "distance_m": 8369.603086450563,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "04 Rechteck, Ziel innen",
+   "note": "Route kommt von Süden und endet im Luftraum",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       52.458139,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.336743
+      ]
+     },
+     {
+      "point": [
+       52.458139,
+       13.336743
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     52.170509,
+     13.565808
+    ],
+    [
+     52.416634,
+     13.547146
+    ]
+   ],
+   "route_length_m": 27416.63027500189,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       52.34173596249268,
+       13.552847047055216
+      ],
+      "distance_m": 19073.34816121154,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       52.416634,
+       13.547146
+      ],
+      "distance_m": 27416.63027500189,
+      "leg": 0,
+      "crosses_boundary": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "05 Rechteck, ganz innen",
+   "note": "Route beginnt und endet im Luftraum",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       52.458139,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.336743
+      ]
+     },
+     {
+      "point": [
+       52.458139,
+       13.336743
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     52.377186,
+     13.397778
+    ],
+    [
+     52.414375,
+     13.634025
+    ]
+   ],
+   "route_length_m": 16605.39178959072,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       52.377186,
+       13.397778
+      ],
+      "distance_m": 0.0,
+      "leg": 0,
+      "crosses_boundary": false
+     },
+     "exit": {
+      "position": [
+       52.414375,
+       13.634025
+      ],
+      "distance_m": 16605.39178959072,
+      "leg": 0,
+      "crosses_boundary": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "06 Rechteck, knapp vorbei",
+   "note": "Route läuft 0,3 NM nördlich parallel zur Grenze vorbei",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       52.458139,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.663257
+      ]
+     },
+     {
+      "point": [
+       52.341635,
+       13.336743
+      ]
+     },
+     {
+      "point": [
+       52.458139,
+       13.336743
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     52.462793,
+     13.173019
+    ],
+    [
+     52.462793,
+     13.826981
+    ]
+   ],
+   "route_length_m": 44448.041807790774,
+   "traversals": []
+  },
+  {
+   "name": "07 Kreis, durch die Mitte",
+   "note": "Kreis mit 5 NM Radius, Route durch den Mittelpunkt",
+   "boundary": {
+    "circle": {
+     "center": [
+      50.0,
+      8.6
+     ],
+     "radius_m": 9260.0
+    }
+   },
+   "route": [
+    [
+     49.858509,
+     8.381454
+    ],
+    [
+     50.141073,
+     8.819831
+    ]
+   ],
+   "route_length_m": 44448.039862604724,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       49.94109587647591,
+       8.50878391907764
+      ],
+      "distance_m": 12964.031300368717,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       50.05883128298047,
+       8.691439669876885
+      ],
+      "distance_m": 31484.031301249808,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "08 Kreis, kurze Sehne",
+   "note": "Route 4,5 NM vom Mittelpunkt entfernt, flacher Schnitt",
+   "boundary": {
+    "circle": {
+     "center": [
+      50.0,
+      8.6
+     ],
+     "radius_m": 9260.0
+    }
+   },
+   "route": [
+    [
+     50.074638,
+     8.341285
+    ],
+    [
+     50.074638,
+     8.858715
+    ]
+   ],
+   "route_length_m": 37039.99506221847,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       50.07491258806674,
+       8.543615121117773
+      ],
+      "distance_m": 14483.726568594851,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       50.07491258806674,
+       8.656384878882227
+      ],
+      "distance_m": 22556.26849362361,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "09 Kreis, knapp vorbei",
+   "note": "Kreis mit 2 km Radius, Route 200 m am Rand vorbei",
+   "boundary": {
+    "circle": {
+     "center": [
+      50.0,
+      8.6
+     ],
+     "radius_m": 2000.0
+    }
+   },
+   "route": [
+    [
+     49.916744,
+     8.630685
+    ],
+    [
+     50.083247,
+     8.630685
+    ]
+   ],
+   "route_length_m": 18519.9728051007,
+   "traversals": []
+  },
+  {
+   "name": "10 Kreis, Kurve innen",
+   "note": "Zwei Legs, der Wegpunkt liegt im Kreis",
+   "boundary": {
+    "circle": {
+     "center": [
+      48.35,
+      11.8
+     ],
+     "radius_m": 18520.0
+    }
+   },
+   "route": [
+    [
+     48.068179,
+     11.647015
+    ],
+    [
+     48.388265,
+     11.75178
+    ],
+    [
+     48.406788,
+     12.292694
+    ]
+   ],
+   "route_length_m": 76540.68388248784,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       48.20045872533428,
+       11.690147714284198
+      ],
+      "distance_m": 15054.86282905885,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       48.39842520746151,
+       12.039186430624932
+      ],
+      "distance_m": 57747.24282964913,
+      "leg": 1,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "11 Runde Enden, längs",
+   "note": "Rechteck mit Halbkreisen an beiden Enden, Route entlang der Längsachse",
+   "boundary": {
+    "elements": [
+     {
+      "arc": {
+       "center": [
+        53.628384,
+        10.131526
+       ],
+       "start": [
+        53.67529,
+        10.102771
+       ],
+       "end": [
+        53.581471,
+        10.160217
+       ],
+       "direction": "cw"
+      }
+     },
+     {
+      "arc": {
+       "center": [
+        53.571472,
+        9.868651
+       ],
+       "start": [
+        53.524558,
+        9.897304
+       ],
+       "end": [
+        53.618378,
+        9.839935
+       ],
+       "direction": "cw"
+      }
+     }
+    ]
+   },
+   "route": [
+    [
+     53.519757,
+     9.632668
+    ],
+    [
+     53.67911,
+     10.368717
+    ]
+   ],
+   "route_length_m": 51856.06208334826,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       53.55428521906866,
+       9.789926460975641
+      ],
+      "distance_m": 11112.064725194823,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       53.645344844967866,
+       10.210526339224865
+      ],
+      "distance_m": 40744.037485721405,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "12 Runde Enden, quer",
+   "note": "dieselbe Form, Route quer durch ein rundes Ende",
+   "boundary": {
+    "elements": [
+     {
+      "arc": {
+       "center": [
+        53.628384,
+        10.131526
+       ],
+       "start": [
+        53.67529,
+        10.102771
+       ],
+       "end": [
+        53.581471,
+        10.160217
+       ],
+       "direction": "cw"
+      }
+     },
+     {
+      "arc": {
+       "center": [
+        53.571472,
+        9.868651
+       ],
+       "start": [
+        53.524558,
+        9.897304
+       ],
+       "end": [
+        53.618378,
+        9.839935
+       ],
+       "direction": "cw"
+      }
+     }
+    ]
+   },
+   "route": [
+    [
+     53.75345,
+     10.054704
+    ],
+    [
+     53.511797,
+     10.247376
+    ]
+   ],
+   "route_length_m": 29762.696629782982,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       53.67739974171494,
+       10.115604833337374
+      ],
+      "distance_m": 9370.829068794985,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       53.59003464014236,
+       10.185265055497497
+      ],
+      "distance_m": 20131.02520373292,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "13 Sektor, Bogen und Kante",
+   "note": "Tortenstück, Route kreuzt den Bogen und eine gerade Kante",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       51.1,
+       13.8
+      ]
+     },
+     {
+      "arc": {
+       "center": [
+        51.1,
+        13.8
+       ],
+       "start": [
+        51.215286,
+        13.906022
+       ],
+       "end": [
+        51.033268,
+        13.982915
+       ],
+       "direction": "cw"
+      }
+     }
+    ]
+   },
+   "route": [
+    [
+     51.216088,
+     14.121368
+    ],
+    [
+     51.00163,
+     13.827489
+    ]
+   ],
+   "route_length_m": 31508.99121595532,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       51.13182824766047,
+       14.005457228944593
+      ],
+      "distance_m": 12392.858525924734,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       51.06065611957027,
+       13.908001837146353
+      ],
+      "distance_m": 22847.564282073916,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "14 Sektor, über die Spitze",
+   "note": "Route läuft 0,2 NM an der Spitze vorbei durch den Sektor",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       51.1,
+       13.8
+      ]
+     },
+     {
+      "arc": {
+       "center": [
+        51.1,
+        13.8
+       ],
+       "start": [
+        51.215286,
+        13.906022
+       ],
+       "end": [
+        51.033268,
+        13.982915
+       ],
+       "direction": "cw"
+      }
+     }
+    ]
+   },
+   "route": [
+    [
+     51.229487,
+     13.75021
+    ],
+    [
+     50.972208,
+     13.859702
+    ]
+   ],
+   "route_length_m": 29632.03924936644,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       51.1040774898973,
+       13.80373929609148
+      ],
+      "distance_m": 14445.645479870633,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       51.09764532631362,
+       13.806476650254337
+      ],
+      "distance_m": 15186.46793589582,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "15 Ausschnitt, zwei Abschnitte",
+   "note": "Rechteck mit halbrundem Ausschnitt, Route durchquert den Ausschnitt",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       49.33315,
+       6.972597
+      ]
+     },
+     {
+      "point": [
+       49.33315,
+       7.227403
+      ]
+     },
+     {
+      "arc": {
+       "center": [
+        49.19993,
+        7.227061
+       ],
+       "start": [
+        49.249888,
+        7.227061
+       ],
+       "end": [
+        49.149972,
+        7.227061
+       ],
+       "direction": "ccw"
+      }
+     },
+     {
+      "point": [
+       49.066707,
+       7.226721
+      ]
+     },
+     {
+      "point": [
+       49.066707,
+       6.973279
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     49.433087,
+     7.201649
+    ],
+    [
+     48.966813,
+     7.201649
+    ]
+   ],
+   "route_length_m": 51856.014457229736,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       49.333175518231194,
+       7.201649
+      ],
+      "distance_m": 11111.870674809219,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       49.24703368689443,
+       7.201649
+      ],
+      "distance_m": 20692.16500870877,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    },
+    {
+     "entry": {
+      "position": [
+       49.15283187905262,
+       7.201649
+      ],
+      "distance_m": 31168.688105944206,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       49.066731803297415,
+       7.201649
+      ],
+      "distance_m": 40744.03805667491,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "16 Ausschnitt, am Bogen entlang",
+   "note": "Route quer durch das Rechteck, berührt den Ausschnitt nicht",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       49.33315,
+       6.972597
+      ]
+     },
+     {
+      "point": [
+       49.33315,
+       7.227403
+      ]
+     },
+     {
+      "arc": {
+       "center": [
+        49.19993,
+        7.227061
+       ],
+       "start": [
+        49.249888,
+        7.227061
+       ],
+       "end": [
+        49.149972,
+        7.227061
+       ],
+       "direction": "ccw"
+      }
+     },
+     {
+      "point": [
+       49.066707,
+       7.226721
+      ]
+     },
+     {
+      "point": [
+       49.066707,
+       6.973279
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     49.282859,
+     6.794542
+    ],
+    [
+     49.282859,
+     7.405458
+    ]
+   ],
+   "route_length_m": 44448.01534030573,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       49.28319264032536,
+       6.972725434975649
+      ],
+      "distance_m": 12964.017140403917,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       49.283192725005186,
+       7.227197660836415
+      ],
+      "distance_m": 31478.402946864186,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "17 L-Form, beide Schenkel",
+   "note": "Route kreuzt beide Schenkel und dazwischen freien Raum",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       51.205736,
+       9.350093
+      ]
+     },
+     {
+      "point": [
+       51.405495,
+       9.350093
+      ]
+     },
+     {
+      "point": [
+       51.405447,
+       9.456554
+      ]
+     },
+     {
+      "point": [
+       51.272275,
+       9.456246
+      ]
+     },
+     {
+      "point": [
+       51.27189,
+       9.66855
+      ]
+     },
+     {
+      "point": [
+       51.205304,
+       9.668091
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     51.438784,
+     9.376728
+    ],
+    [
+     51.221795,
+     9.72109
+    ]
+   ],
+   "route_length_m": 34041.89120812996,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       51.40546807956425,
+       9.429917934463488
+      ],
+      "distance_m": 5237.142615962046,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       51.38878126867691,
+       9.456515357278874
+      ],
+      "distance_m": 7858.814207730649,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    },
+    {
+     "entry": {
+      "position": [
+       51.27195943060952,
+       9.64191065737319
+      ],
+      "distance_m": 26186.13077677271,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       51.25517320891111,
+       9.66843464031661
+      ],
+      "distance_m": 28815.798221909823,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "18 L-Form, drei Legs",
+   "note": "Route startet innen, fliegt hinaus, wieder hinein und endet innen",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       51.205736,
+       9.350093
+      ]
+     },
+     {
+      "point": [
+       51.405495,
+       9.350093
+      ]
+     },
+     {
+      "point": [
+       51.405447,
+       9.456554
+      ]
+     },
+     {
+      "point": [
+       51.272275,
+       9.456246
+      ]
+     },
+     {
+      "point": [
+       51.27189,
+       9.66855
+      ]
+     },
+     {
+      "point": [
+       51.205304,
+       9.668091
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     51.239018,
+     9.403131
+    ],
+    [
+     51.355312,
+     9.589369
+    ],
+    [
+     51.355544,
+     9.403266
+    ],
+    [
+     51.238787,
+     9.588764
+    ]
+   ],
+   "route_length_m": 49631.60010736305,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       51.239018,
+       9.403131
+      ],
+      "distance_m": 0.0,
+      "leg": 0,
+      "crosses_boundary": false
+     },
+     "exit": {
+      "position": [
+       51.27227537634738,
+       9.456246000833058
+      ],
+      "distance_m": 5238.257847192539,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    },
+    {
+     "entry": {
+      "position": [
+       51.35550787870579,
+       9.45643829082263
+      ],
+      "distance_m": 27593.839120525106,
+      "leg": 1,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       51.32221523118888,
+       9.456361291769193
+      ],
+      "distance_m": 36536.01832341141,
+      "leg": 2,
+      "crosses_boundary": true
+     }
+    },
+    {
+     "entry": {
+      "position": [
+       51.272175735733526,
+       9.535861519772507
+      ],
+      "distance_m": 44393.471287130495,
+      "leg": 2,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       51.238787,
+       9.588764
+      ],
+      "distance_m": 49631.60010736305,
+      "leg": 2,
+      "crosses_boundary": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "19 Großes Vieleck, langes Leg",
+   "note": "Kanten bis 190 km, Route 560 km von Nord nach Süd",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       51.9,
+       8.2
+      ]
+     },
+     {
+      "point": [
+       52.1,
+       10.9
+      ]
+     },
+     {
+      "point": [
+       50.6,
+       11.3
+      ]
+     },
+     {
+      "point": [
+       50.4,
+       8.6
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     53.9,
+     9.9
+    ],
+    [
+     48.9,
+     9.6
+    ]
+   ],
+   "route_length_m": 556669.0872366049,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       52.024736123019636,
+       9.77964730372503
+      ],
+      "distance_m": 208846.29344089943,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       50.488360370758215,
+       9.688342724023743
+      ],
+      "distance_m": 379891.73027961585,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "20 Großes Vieleck, schräg",
+   "note": "Route 470 km von Südwest nach Nordost, flacher Schnitt mit der Nordkante",
+   "boundary": {
+    "elements": [
+     {
+      "point": [
+       51.9,
+       8.2
+      ]
+     },
+     {
+      "point": [
+       52.1,
+       10.9
+      ]
+     },
+     {
+      "point": [
+       50.6,
+       11.3
+      ]
+     },
+     {
+      "point": [
+       50.4,
+       8.6
+      ]
+     }
+    ]
+   },
+   "route": [
+    [
+     49.5,
+     7.0
+    ],
+    [
+     52.6,
+     11.6
+    ]
+   ],
+   "route_length_m": 472024.7553921979,
+   "traversals": [
+    {
+     "entry": {
+      "position": [
+       50.60904516735201,
+       8.545815423610252
+      ],
+      "distance_m": 165741.34415658176,
+      "leg": 0,
+      "crosses_boundary": true
+     },
+     "exit": {
+      "position": [
+       52.09271300451001,
+       10.784003070211703
+      ],
+      "distance_m": 392788.4218935954,
+      "leg": 0,
+      "crosses_boundary": true
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,3342 @@
+{
+ "id": "GEO-001",
+ "description": "Distanz und Kurse zwischen zwei Punkten auf WGS84",
+ "source": "GeographicLib (Python-Paket geographiclib 2.1), Geodesic.WGS84.Inverse",
+ "generated_by": "tools/geo-fixtures/geodesic_reference.py",
+ "generated_on": "2026-11-28",
+ "human_verified": false,
+ "cases": [
+  {
+   "name": "Berlin – Dresden",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 138491.0444966608,
+   "initial_course_deg": 172.33434385791696,
+   "final_course_deg": 172.5416004596358
+  },
+  {
+   "name": "Dresden – Berlin",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 138491.0444966608,
+   "initial_course_deg": 352.5416004596358,
+   "final_course_deg": 352.33434385791696
+  },
+  {
+   "name": "Berlin – Frankfurt",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 431417.5332687004,
+   "initial_course_deg": 234.96408196115615,
+   "final_course_deg": 231.1181086678442
+  },
+  {
+   "name": "Frankfurt – Berlin",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 431417.5332687004,
+   "initial_course_deg": 51.11810866784421,
+   "final_course_deg": 54.964081961156154
+  },
+  {
+   "name": "Berlin – Friedrichshafen",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 595267.9002183031,
+   "initial_course_deg": 210.25984890354445,
+   "final_course_deg": 207.19801625223238
+  },
+  {
+   "name": "Friedrichshafen – Berlin",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 595267.9002183031,
+   "initial_course_deg": 27.19801625223237,
+   "final_course_deg": 30.25984890354446
+  },
+  {
+   "name": "Berlin – Hamburg",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 274668.6887143823,
+   "initial_course_deg": 302.18461868886925,
+   "final_course_deg": 299.3769796723268
+  },
+  {
+   "name": "Hamburg – Berlin",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 274668.6887143823,
+   "initial_course_deg": 119.37697967232677,
+   "final_course_deg": 122.18461868886925
+  },
+  {
+   "name": "Berlin – Köln",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 470942.49992400815,
+   "initial_course_deg": 251.7566350130273,
+   "final_course_deg": 246.76834311286086
+  },
+  {
+   "name": "Köln – Berlin",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 470942.49992400815,
+   "initial_course_deg": 66.76834311286088,
+   "final_course_deg": 71.7566350130273
+  },
+  {
+   "name": "Berlin – München",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 462765.18228556047,
+   "initial_course_deg": 195.97490376903377,
+   "final_course_deg": 194.65168505981126
+  },
+  {
+   "name": "München – Berlin",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 462765.18228556047,
+   "initial_course_deg": 14.651685059811252,
+   "final_course_deg": 15.974903769033768
+  },
+  {
+   "name": "Berlin – Rügen",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 224745.22104059873,
+   "initial_course_deg": 357.05472816520694,
+   "final_course_deg": 356.9120915801708
+  },
+  {
+   "name": "Rügen – Berlin",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 224745.22104059873,
+   "initial_course_deg": 176.9120915801708,
+   "final_course_deg": 177.05472816520697
+  },
+  {
+   "name": "Berlin – Saarbrücken",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 570798.294107898,
+   "initial_course_deg": 234.6367490460712,
+   "final_course_deg": 229.67863153167303
+  },
+  {
+   "name": "Saarbrücken – Berlin",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 570798.294107898,
+   "initial_course_deg": 49.67863153167305,
+   "final_course_deg": 54.636749046071216
+  },
+  {
+   "name": "Berlin – Schönhagen",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 29828.947177495094,
+   "initial_course_deg": 232.6618958353894,
+   "final_course_deg": 232.38747479050707
+  },
+  {
+   "name": "Schönhagen – Berlin",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 29828.947177495094,
+   "initial_course_deg": 52.38747479050708,
+   "final_course_deg": 52.661895835389394
+  },
+  {
+   "name": "Berlin – Stuttgart",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 509160.4221441346,
+   "initial_course_deg": 218.25475251746775,
+   "final_course_deg": 214.94752395401062
+  },
+  {
+   "name": "Stuttgart – Berlin",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 509160.4221441346,
+   "initial_course_deg": 34.94752395401062,
+   "final_course_deg": 38.254752517467765
+  },
+  {
+   "name": "Berlin – Sylt",
+   "from": [
+    52.3667,
+    13.5033
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 443567.2318364625,
+   "initial_course_deg": 311.7513491114863,
+   "final_course_deg": 307.59168934696277
+  },
+  {
+   "name": "Sylt – Berlin",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    52.3667,
+    13.5033
+   ],
+   "distance_m": 443567.2318364625,
+   "initial_course_deg": 127.59168934696277,
+   "final_course_deg": 131.7513491114863
+  },
+  {
+   "name": "Dresden – Frankfurt",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 387738.7655360911,
+   "initial_course_deg": 253.6374854662581,
+   "final_course_deg": 249.62157644512686
+  },
+  {
+   "name": "Frankfurt – Dresden",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 387738.7655360911,
+   "initial_course_deg": 69.62157644512686,
+   "final_course_deg": 73.63748546625811
+  },
+  {
+   "name": "Dresden – Friedrichshafen",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 493401.146176204,
+   "initial_course_deg": 220.37504961371238,
+   "final_course_deg": 217.1416115629247
+  },
+  {
+   "name": "Friedrichshafen – Dresden",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 493401.146176204,
+   "initial_course_deg": 37.141611562924695,
+   "final_course_deg": 40.37504961371238
+  },
+  {
+   "name": "Dresden – Hamburg",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 378636.25088640203,
+   "initial_course_deg": 318.68804875120867,
+   "final_course_deg": 315.693690721315
+  },
+  {
+   "name": "Hamburg – Dresden",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 378636.25088640203,
+   "initial_course_deg": 135.69369072131502,
+   "final_course_deg": 138.68804875120867
+  },
+  {
+   "name": "Dresden – Köln",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 465819.44350349077,
+   "initial_course_deg": 268.92592327424865,
+   "final_course_deg": 263.775475463556
+  },
+  {
+   "name": "Köln – Dresden",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 465819.44350349077,
+   "initial_course_deg": 83.77547546355599,
+   "final_course_deg": 88.92592327424865
+  },
+  {
+   "name": "Dresden – München",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 340448.37864963163,
+   "initial_course_deg": 205.55598325416156,
+   "final_course_deg": 204.04358452415977
+  },
+  {
+   "name": "München – Dresden",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 340448.37864963163,
+   "initial_course_deg": 24.043584524159765,
+   "final_course_deg": 25.555983254161575
+  },
+  {
+   "name": "Dresden – Rügen",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 362945.4343022517,
+   "initial_course_deg": 355.46351580151406,
+   "final_course_deg": 355.1118214137238
+  },
+  {
+   "name": "Rügen – Dresden",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 362945.4343022517,
+   "initial_course_deg": 175.11182141372382,
+   "final_course_deg": 175.46351580151406
+  },
+  {
+   "name": "Dresden – Saarbrücken",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 521022.35520816664,
+   "initial_course_deg": 248.42125565612463,
+   "final_course_deg": 243.30512728199884
+  },
+  {
+   "name": "Saarbrücken – Dresden",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 521022.35520816664,
+   "initial_course_deg": 63.30512728199884,
+   "final_course_deg": 68.42125565612463
+  },
+  {
+   "name": "Dresden – Schönhagen",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 126409.49516291686,
+   "initial_course_deg": 340.7097300342187,
+   "final_course_deg": 340.23057610245934
+  },
+  {
+   "name": "Schönhagen – Dresden",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 126409.49516291686,
+   "initial_course_deg": 160.2305761024593,
+   "final_course_deg": 160.70973003421867
+  },
+  {
+   "name": "Dresden – Stuttgart",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 424612.5013934294,
+   "initial_course_deg": 231.98608011533258,
+   "final_course_deg": 228.50722960540782
+  },
+  {
+   "name": "Stuttgart – Dresden",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 424612.5013934294,
+   "initial_course_deg": 48.507229605407815,
+   "final_course_deg": 51.98608011533257
+  },
+  {
+   "name": "Dresden – Sylt",
+   "from": [
+    51.1328,
+    13.7672
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 556081.3982153987,
+   "initial_course_deg": 321.2657072680542,
+   "final_course_deg": 316.926903448408
+  },
+  {
+   "name": "Sylt – Dresden",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    51.1328,
+    13.7672
+   ],
+   "distance_m": 556081.3982153987,
+   "initial_course_deg": 136.926903448408,
+   "final_course_deg": 141.2657072680542
+  },
+  {
+   "name": "Frankfurt – Friedrichshafen",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 271588.7369332823,
+   "initial_course_deg": 164.91574917075837,
+   "final_course_deg": 165.62441952812847
+  },
+  {
+   "name": "Friedrichshafen – Frankfurt",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 271588.7369332823,
+   "initial_course_deg": 345.6244195281285,
+   "final_course_deg": 344.9157491707584
+  },
+  {
+   "name": "Frankfurt – Hamburg",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 411953.6993953015,
+   "initial_course_deg": 13.167731499751898,
+   "final_course_deg": 14.282899263788744
+  },
+  {
+   "name": "Hamburg – Frankfurt",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 411953.6993953015,
+   "initial_course_deg": 194.28289926378875,
+   "final_course_deg": 193.1677314997519
+  },
+  {
+   "name": "Frankfurt – Köln",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 137338.3674211399,
+   "initial_course_deg": 312.9520575134867,
+   "final_course_deg": 311.8510018583061
+  },
+  {
+   "name": "Köln – Frankfurt",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 137338.3674211399,
+   "initial_course_deg": 131.85100185830615,
+   "final_course_deg": 132.9520575134867
+  },
+  {
+   "name": "Frankfurt – München",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 299649.04275459953,
+   "initial_course_deg": 127.3277575834691,
+   "final_course_deg": 129.76217414093315
+  },
+  {
+   "name": "München – Frankfurt",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 299649.04275459953,
+   "initial_course_deg": 309.76217414093315,
+   "final_course_deg": 307.32775758346907
+  },
+  {
+   "name": "Frankfurt – Rügen",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 582749.7112795466,
+   "initial_course_deg": 32.023797392830865,
+   "final_course_deg": 35.78493078397952
+  },
+  {
+   "name": "Rügen – Frankfurt",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 582749.7112795466,
+   "initial_course_deg": 215.78493078397952,
+   "final_course_deg": 212.02379739283086
+  },
+  {
+   "name": "Frankfurt – Saarbrücken",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 139409.5322020667,
+   "initial_course_deg": 229.77944189104025,
+   "final_course_deg": 228.6663086828466
+  },
+  {
+   "name": "Saarbrücken – Frankfurt",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 139409.5322020667,
+   "initial_course_deg": 48.66630868284659,
+   "final_course_deg": 49.77944189104024
+  },
+  {
+   "name": "Frankfurt – Schönhagen",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 401614.446883622,
+   "initial_course_deg": 51.2891644848796,
+   "final_course_deg": 54.86035313905682
+  },
+  {
+   "name": "Schönhagen – Frankfurt",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 401614.446883622,
+   "initial_course_deg": 234.86035313905683,
+   "final_course_deg": 231.2891644848796
+  },
+  {
+   "name": "Frankfurt – Stuttgart",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 156720.72143593588,
+   "initial_course_deg": 162.1791482831219,
+   "final_course_deg": 162.67348969068726
+  },
+  {
+   "name": "Stuttgart – Frankfurt",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 156720.72143593588,
+   "initial_course_deg": 342.67348969068723,
+   "final_course_deg": 342.1791482831219
+  },
+  {
+   "name": "Frankfurt – Sylt",
+   "from": [
+    50.0333,
+    8.5706
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 543240.7497940349,
+   "initial_course_deg": 358.4415252375614,
+   "final_course_deg": 358.25887409339396
+  },
+  {
+   "name": "Sylt – Frankfurt",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    50.0333,
+    8.5706
+   ],
+   "distance_m": 543240.7497940349,
+   "initial_course_deg": 178.25887409339396,
+   "final_course_deg": 178.4415252375614
+  },
+  {
+   "name": "Friedrichshafen – Hamburg",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 663740.3554812915,
+   "initial_course_deg": 2.728779184104708,
+   "final_course_deg": 3.0979875802019756
+  },
+  {
+   "name": "Hamburg – Friedrichshafen",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 663740.3554812915,
+   "initial_course_deg": 183.097987580202,
+   "final_course_deg": 182.7287791841047
+  },
+  {
+   "name": "Friedrichshafen – Köln",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 394851.54960527096,
+   "initial_course_deg": 335.00792205938785,
+   "final_course_deg": 333.2120920580707
+  },
+  {
+   "name": "Köln – Friedrichshafen",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 394851.54960527096,
+   "initial_course_deg": 153.21209205807074,
+   "final_course_deg": 155.00792205938782
+  },
+  {
+   "name": "Friedrichshafen – München",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 185886.73952242016,
+   "initial_course_deg": 65.06417594830157,
+   "final_course_deg": 66.75499622387593
+  },
+  {
+   "name": "München – Friedrichshafen",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 185886.73952242016,
+   "initial_course_deg": 246.75499622387593,
+   "final_course_deg": 245.06417594830157
+  },
+  {
+   "name": "Friedrichshafen – Rügen",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 792898.4341844687,
+   "initial_course_deg": 18.24673535665922,
+   "final_course_deg": 21.21752678272477
+  },
+  {
+   "name": "Rügen – Friedrichshafen",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 792898.4341844687,
+   "initial_course_deg": 201.21752678272478,
+   "final_course_deg": 198.24673535665923
+  },
+  {
+   "name": "Friedrichshafen – Saarbrücken",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 247022.80789892774,
+   "initial_course_deg": 314.8938880265089,
+   "final_course_deg": 313.0962025461834
+  },
+  {
+   "name": "Saarbrücken – Friedrichshafen",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 247022.80789892774,
+   "initial_course_deg": 133.0962025461834,
+   "final_course_deg": 134.89388802650888
+  },
+  {
+   "name": "Friedrichshafen – Schönhagen",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 567803.5504541016,
+   "initial_course_deg": 26.049318058970982,
+   "final_course_deg": 28.8414917043702
+  },
+  {
+   "name": "Schönhagen – Friedrichshafen",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 567803.5504541016,
+   "initial_course_deg": 208.84149170437018,
+   "final_course_deg": 206.04931805897098
+  },
+  {
+   "name": "Friedrichshafen – Stuttgart",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 115289.66981395448,
+   "initial_course_deg": 349.3454880543974,
+   "final_course_deg": 349.1297293547972
+  },
+  {
+   "name": "Stuttgart – Friedrichshafen",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 115289.66981395448,
+   "initial_course_deg": 169.12972935479718,
+   "final_course_deg": 169.34548805439738
+  },
+  {
+   "name": "Friedrichshafen – Sylt",
+   "from": [
+    47.6713,
+    9.5115
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 809785.9828120129,
+   "initial_course_deg": 354.66482505936733,
+   "final_course_deg": 353.7491966637016
+  },
+  {
+   "name": "Sylt – Friedrichshafen",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    47.6713,
+    9.5115
+   ],
+   "distance_m": 809785.9828120129,
+   "initial_course_deg": 173.74919666370155,
+   "final_course_deg": 174.66482505936733
+  },
+  {
+   "name": "Hamburg – Köln",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 363785.8852169461,
+   "initial_course_deg": 213.418612723826,
+   "final_course_deg": 211.1678546209764
+  },
+  {
+   "name": "Köln – Hamburg",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 363785.8852169461,
+   "initial_course_deg": 31.167854620976428,
+   "final_course_deg": 33.41861272382599
+  },
+  {
+   "name": "Hamburg – München",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 600364.417285103,
+   "initial_course_deg": 167.16021276701235,
+   "final_course_deg": 168.55873912810114
+  },
+  {
+   "name": "München – Hamburg",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 600364.417285103,
+   "initial_course_deg": 348.55873912810114,
+   "final_course_deg": 347.16021276701235
+  },
+  {
+   "name": "Hamburg – Rügen",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 234284.18004760315,
+   "initial_course_deg": 67.69654801701554,
+   "final_course_deg": 70.39703587319406
+  },
+  {
+   "name": "Rügen – Hamburg",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 234284.18004760315,
+   "initial_course_deg": 250.39703587319406,
+   "final_course_deg": 247.69654801701554
+  },
+  {
+   "name": "Hamburg – Saarbrücken",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 530404.8609944615,
+   "initial_course_deg": 203.31110111291437,
+   "final_course_deg": 201.0586972845704
+  },
+  {
+   "name": "Saarbrücken – Hamburg",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 530404.8609944615,
+   "initial_course_deg": 21.058697284570396,
+   "final_course_deg": 23.31110111291438
+  },
+  {
+   "name": "Hamburg – Schönhagen",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 265706.0548098881,
+   "initial_course_deg": 125.41562079243957,
+   "final_course_deg": 127.94344253913788
+  },
+  {
+   "name": "Schönhagen – Hamburg",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 265706.0548098881,
+   "initial_course_deg": 307.9434425391379,
+   "final_course_deg": 305.4156207924396
+  },
+  {
+   "name": "Hamburg – Stuttgart",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 552224.3743484262,
+   "initial_course_deg": 185.8711110324608,
+   "final_course_deg": 185.27367925409618
+  },
+  {
+   "name": "Stuttgart – Hamburg",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 552224.3743484262,
+   "initial_course_deg": 5.273679254096167,
+   "final_course_deg": 5.871111032460781
+  },
+  {
+   "name": "Hamburg – Sylt",
+   "from": [
+    53.6303,
+    9.9883
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 178639.66240380827,
+   "initial_course_deg": 323.732141378307,
+   "final_course_deg": 322.3943489386441
+  },
+  {
+   "name": "Sylt – Hamburg",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    53.6303,
+    9.9883
+   ],
+   "distance_m": 178639.66240380827,
+   "initial_course_deg": 142.3943489386441,
+   "final_course_deg": 143.732141378307
+  },
+  {
+   "name": "Köln – München",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 436533.65636888525,
+   "initial_course_deg": 127.99201342177938,
+   "final_course_deg": 131.53032411361227
+  },
+  {
+   "name": "München – Köln",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 436533.65636888525,
+   "initial_course_deg": 311.53032411361227,
+   "final_course_deg": 307.9920134217794
+  },
+  {
+   "name": "Köln – Rügen",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 572767.7467378391,
+   "initial_course_deg": 44.50210378779071,
+   "final_course_deg": 49.419580670496735
+  },
+  {
+   "name": "Rügen – Köln",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 572767.7467378391,
+   "initial_course_deg": 229.41958067049674,
+   "final_course_deg": 224.5021037877907
+  },
+  {
+   "name": "Köln – Saarbrücken",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 183689.20440202195,
+   "initial_course_deg": 180.75460618003416,
+   "final_course_deg": 180.72915587157206
+  },
+  {
+   "name": "Saarbrücken – Köln",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 183689.20440202195,
+   "initial_course_deg": 0.7291558715720734,
+   "final_course_deg": 0.754606180034153
+  },
+  {
+   "name": "Köln – Schönhagen",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 442862.0936811586,
+   "initial_course_deg": 68.03190361480671,
+   "final_course_deg": 72.74254218283444
+  },
+  {
+   "name": "Schönhagen – Köln",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 442862.0936811586,
+   "initial_course_deg": 252.74254218283443,
+   "final_course_deg": 248.0319036148067
+  },
+  {
+   "name": "Köln – Stuttgart",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 284586.57398219296,
+   "initial_course_deg": 147.45290340958212,
+   "final_course_deg": 149.04090636395352
+  },
+  {
+   "name": "Stuttgart – Köln",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 284586.57398219296,
+   "initial_course_deg": 329.0409063639535,
+   "final_course_deg": 327.4529034095821
+  },
+  {
+   "name": "Köln – Sylt",
+   "from": [
+    50.8659,
+    7.1427
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 457540.18409902544,
+   "initial_course_deg": 9.672952766331278,
+   "final_course_deg": 10.628776751442565
+  },
+  {
+   "name": "Sylt – Köln",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    50.8659,
+    7.1427
+   ],
+   "distance_m": 457540.18409902544,
+   "initial_course_deg": 190.62877675144256,
+   "final_course_deg": 189.67295276633126
+  },
+  {
+   "name": "München – Rügen",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 679281.0888957897,
+   "initial_course_deg": 8.482694257580839,
+   "final_course_deg": 9.687015428546959
+  },
+  {
+   "name": "Rügen – München",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 679281.0888957897,
+   "initial_course_deg": 189.68701542854697,
+   "final_course_deg": 188.48269425758085
+  },
+  {
+   "name": "München – Saarbrücken",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 356686.4466562495,
+   "initial_course_deg": 287.3156364758996,
+   "final_course_deg": 283.7967926211101
+  },
+  {
+   "name": "Saarbrücken – München",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 356686.4466562495,
+   "initial_course_deg": 103.79679262111013,
+   "final_course_deg": 107.31563647589961
+  },
+  {
+   "name": "München – Schönhagen",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 439206.07898937026,
+   "initial_course_deg": 12.32440054524155,
+   "final_course_deg": 13.379000006836478
+  },
+  {
+   "name": "Schönhagen – München",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 439206.07898937026,
+   "initial_course_deg": 193.37900000683646,
+   "final_course_deg": 192.32440054524156
+  },
+  {
+   "name": "München – Stuttgart",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 193051.3408027986,
+   "initial_course_deg": 282.12104956187954,
+   "final_course_deg": 280.19985506025273
+  },
+  {
+   "name": "Stuttgart – München",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 193051.3408027986,
+   "initial_course_deg": 100.1998550602527,
+   "final_course_deg": 102.12104956187952
+  },
+  {
+   "name": "München – Sylt",
+   "from": [
+    48.3538,
+    11.7861
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 767560.5855329764,
+   "initial_course_deg": 343.23708577298163,
+   "final_course_deg": 340.53078776692905
+  },
+  {
+   "name": "Sylt – München",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    48.3538,
+    11.7861
+   ],
+   "distance_m": 767560.5855329764,
+   "initial_course_deg": 160.53078776692905,
+   "final_course_deg": 163.23708577298163
+  },
+  {
+   "name": "Rügen – Saarbrücken",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 716776.9886106909,
+   "initial_course_deg": 219.19219502333064,
+   "final_course_deg": 214.30048544572765
+  },
+  {
+   "name": "Saarbrücken – Rügen",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 716776.9886106909,
+   "initial_course_deg": 34.30048544572766,
+   "final_course_deg": 39.19219502333064
+  },
+  {
+   "name": "Rügen – Schönhagen",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 242844.653543777,
+   "initial_course_deg": 182.73088382687615,
+   "final_course_deg": 182.5952103302423
+  },
+  {
+   "name": "Schönhagen – Rügen",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 242844.653543777,
+   "initial_course_deg": 2.5952103302423177,
+   "final_course_deg": 2.730883826876158
+  },
+  {
+   "name": "Rügen – Stuttgart",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 694195.8644668636,
+   "initial_course_deg": 205.8301841794382,
+   "final_course_deg": 202.6125340001681
+  },
+  {
+   "name": "Stuttgart – Rügen",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 694195.8644668636,
+   "initial_course_deg": 22.612534000168097,
+   "final_course_deg": 25.830184179438202
+  },
+  {
+   "name": "Rügen – Sylt",
+   "from": [
+    54.3833,
+    13.3256
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 327089.13566051703,
+   "initial_course_deg": 282.4140788982824,
+   "final_course_deg": 278.3472507851178
+  },
+  {
+   "name": "Sylt – Rügen",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    54.3833,
+    13.3256
+   ],
+   "distance_m": 327089.13566051703,
+   "initial_course_deg": 98.34725078511781,
+   "final_course_deg": 102.41407889828241
+  },
+  {
+   "name": "Saarbrücken – Schönhagen",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 540988.03787741,
+   "initial_course_deg": 49.78762938469797,
+   "final_course_deg": 54.47091302891824
+  },
+  {
+   "name": "Schönhagen – Saarbrücken",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 540988.03787741,
+   "initial_course_deg": 234.47091302891823,
+   "final_course_deg": 229.78762938469796
+  },
+  {
+   "name": "Saarbrücken – Stuttgart",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 165353.3846820665,
+   "initial_course_deg": 109.86429557789621,
+   "final_course_deg": 111.45755878019028
+  },
+  {
+   "name": "Stuttgart – Saarbrücken",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 165353.3846820665,
+   "initial_course_deg": 291.4575587801903,
+   "final_course_deg": 289.8642955778962
+  },
+  {
+   "name": "Saarbrücken – Sylt",
+   "from": [
+    49.2146,
+    7.1095
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 639641.7528592212,
+   "initial_course_deg": 7.101106817375216,
+   "final_course_deg": 8.073210582266144
+  },
+  {
+   "name": "Sylt – Saarbrücken",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    49.2146,
+    7.1095
+   ],
+   "distance_m": 639641.7528592212,
+   "initial_course_deg": 188.07321058226614,
+   "final_course_deg": 187.1011068173752
+  },
+  {
+   "name": "Schönhagen – Stuttgart",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 480326.75160816626,
+   "initial_course_deg": 217.09681698944388,
+   "final_course_deg": 214.06135090736404
+  },
+  {
+   "name": "Stuttgart – Schönhagen",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 480326.75160816626,
+   "initial_course_deg": 34.06135090736404,
+   "final_course_deg": 37.096816989443866
+  },
+  {
+   "name": "Schönhagen – Sylt",
+   "from": [
+    52.2036,
+    13.1564
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 438898.1582606577,
+   "initial_course_deg": 315.297261573016,
+   "final_course_deg": 311.4211583508234
+  },
+  {
+   "name": "Sylt – Schönhagen",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    52.2036,
+    13.1564
+   ],
+   "distance_m": 438898.1582606577,
+   "initial_course_deg": 131.42115835082342,
+   "final_course_deg": 135.29726157301602
+  },
+  {
+   "name": "Stuttgart – Sylt",
+   "from": [
+    48.6899,
+    9.222
+   ],
+   "to": [
+    54.9132,
+    8.3405
+   ],
+   "distance_m": 695074.5505555253,
+   "initial_course_deg": 355.3257380904335,
+   "final_course_deg": 354.6319606708133
+  },
+  {
+   "name": "Sylt – Stuttgart",
+   "from": [
+    54.9132,
+    8.3405
+   ],
+   "to": [
+    48.6899,
+    9.222
+   ],
+   "distance_m": 695074.5505555253,
+   "initial_course_deg": 174.63196067081333,
+   "final_course_deg": 175.32573809043353
+  },
+  {
+   "name": "kurz 1",
+   "from": [
+    50.849192,
+    12.606323
+   ],
+   "to": [
+    51.017314,
+    13.094433
+   ],
+   "distance_m": 39079.4077468502,
+   "initial_course_deg": 61.21731457940087,
+   "final_course_deg": 61.596290510689926
+  },
+  {
+   "name": "kurz 2",
+   "from": [
+    52.226174,
+    9.512523
+   ],
+   "to": [
+    52.48607,
+    9.876467
+   ],
+   "distance_m": 38094.47418111678,
+   "initial_course_deg": 40.46624722161938,
+   "final_course_deg": 40.75442724782454
+  },
+  {
+   "name": "kurz 3",
+   "from": [
+    47.737794,
+    12.697878
+   ],
+   "to": [
+    47.495297,
+    13.084245999999998
+   ],
+   "distance_m": 39630.51206346761,
+   "initial_course_deg": 132.7258586102984,
+   "final_course_deg": 133.01125047851454
+  },
+  {
+   "name": "kurz 4",
+   "from": [
+    48.762358,
+    8.414129
+   ],
+   "to": [
+    48.892559999999996,
+    8.748742
+   ],
+   "distance_m": 28517.86272612198,
+   "initial_course_deg": 59.361627771161245,
+   "final_course_deg": 59.61350165581645
+  },
+  {
+   "name": "kurz 5",
+   "from": [
+    51.362814,
+    8.040229
+   ],
+   "to": [
+    51.456153,
+    7.959583
+   ],
+   "distance_m": 11803.554871280247,
+   "initial_course_deg": 331.6473532476361,
+   "final_course_deg": 331.5843183956865
+  },
+  {
+   "name": "kurz 6",
+   "from": [
+    52.02595,
+    7.487836
+   ],
+   "to": [
+    51.777764000000005,
+    7.320243
+   ],
+   "distance_m": 29926.911797982793,
+   "initial_course_deg": 202.73718025360446,
+   "final_course_deg": 202.60529175516047
+  },
+  {
+   "name": "kurz 7",
+   "from": [
+    52.092707,
+    7.740696
+   ],
+   "to": [
+    51.810474,
+    7.4228559999999995
+   ],
+   "distance_m": 38257.84232799405,
+   "initial_course_deg": 214.95778814980284,
+   "final_course_deg": 214.70749122895776
+  },
+  {
+   "name": "kurz 8",
+   "from": [
+    50.197448,
+    13.907417
+   ],
+   "to": [
+    50.438030000000005,
+    13.717935
+   ],
+   "distance_m": 29971.3656376325,
+   "initial_course_deg": 333.3116699289597,
+   "final_course_deg": 333.1658447202351
+  },
+  {
+   "name": "kurz 9",
+   "from": [
+    53.866928,
+    8.000451
+   ],
+   "to": [
+    53.702309,
+    8.006408
+   ],
+   "distance_m": 18326.46354035062,
+   "initial_course_deg": 178.76992785899174,
+   "final_course_deg": 178.77473398186805
+  },
+  {
+   "name": "kurz 10",
+   "from": [
+    53.85133,
+    14.427504
+   ],
+   "to": [
+    54.025763999999995,
+    14.300874
+   ],
+   "distance_m": 21121.2216133383,
+   "initial_course_deg": 336.8643069121706,
+   "final_course_deg": 336.7619408475958
+  },
+  {
+   "name": "kurz 11",
+   "from": [
+    53.525,
+    7.884894
+   ],
+   "to": [
+    53.729414,
+    7.614312
+   ],
+   "distance_m": 28949.49717665272,
+   "initial_course_deg": 321.9110455708883,
+   "final_course_deg": 321.693179085828
+  },
+  {
+   "name": "kurz 12",
+   "from": [
+    54.079442,
+    6.773605
+   ],
+   "to": [
+    53.836566,
+    6.636766
+   ],
+   "distance_m": 28486.340606117923,
+   "initial_course_deg": 198.43555080048458,
+   "final_course_deg": 198.32490444064388
+  },
+  {
+   "name": "kurz 13",
+   "from": [
+    53.053015,
+    6.064896
+   ],
+   "to": [
+    53.274190000000004,
+    5.572078
+   ],
+   "distance_m": 41137.56884489051,
+   "initial_course_deg": 306.948259900557,
+   "final_course_deg": 306.5538310690984
+  },
+  {
+   "name": "kurz 14",
+   "from": [
+    49.576367,
+    9.630692
+   ],
+   "to": [
+    49.610451999999995,
+    9.500494
+   ],
+   "distance_m": 10147.831602042314,
+   "initial_course_deg": 291.9858183820606,
+   "final_course_deg": 291.88667730211967
+  },
+  {
+   "name": "kurz 15",
+   "from": [
+    49.789876,
+    14.590394
+   ],
+   "to": [
+    49.516576,
+    14.97737
+   ],
+   "distance_m": 41289.426291248536,
+   "initial_course_deg": 137.26052835427407,
+   "final_course_deg": 137.55545957858018
+  },
+  {
+   "name": "kurz 16",
+   "from": [
+    48.995023,
+    13.123316
+   ],
+   "to": [
+    48.756945,
+    12.83196
+   ],
+   "distance_m": 34025.50225854873,
+   "initial_course_deg": 219.02091195047382,
+   "final_course_deg": 218.80143635573666
+  },
+  {
+   "name": "kurz 17",
+   "from": [
+    51.965915,
+    9.401571
+   ],
+   "to": [
+    52.013625000000005,
+    9.863909000000001
+   ],
+   "distance_m": 32200.235831894006,
+   "initial_course_deg": 80.32878223603024,
+   "final_course_deg": 80.69305950679664
+  },
+  {
+   "name": "kurz 18",
+   "from": [
+    51.981252,
+    10.344269
+   ],
+   "to": [
+    51.903211999999996,
+    10.580933
+   ],
+   "distance_m": 18446.084942627618,
+   "initial_course_deg": 117.98878984195511,
+   "final_course_deg": 118.17513676263269
+  },
+  {
+   "name": "kurz 19",
+   "from": [
+    53.489715,
+    11.059096
+   ],
+   "to": [
+    53.654495999999995,
+    11.459025
+   ],
+   "distance_m": 32222.06965389184,
+   "initial_course_deg": 55.147391154771846,
+   "final_course_deg": 55.46917674101732
+  },
+  {
+   "name": "kurz 20",
+   "from": [
+    50.829547,
+    14.212168
+   ],
+   "to": [
+    50.5509,
+    14.401262000000001
+   ],
+   "distance_m": 33754.709616540255,
+   "initial_course_deg": 156.60718359223435,
+   "final_course_deg": 156.753492181142
+  },
+  {
+   "name": "kurz 21",
+   "from": [
+    50.615632,
+    7.66867
+   ],
+   "to": [
+    50.556805,
+    7.7913429999999995
+   ],
+   "distance_m": 10876.56309907286,
+   "initial_course_deg": 126.94109208870492,
+   "final_course_deg": 127.03586692987227
+  },
+  {
+   "name": "kurz 22",
+   "from": [
+    53.28563,
+    6.521473
+   ],
+   "to": [
+    53.448631999999996,
+    6.621052000000001
+   ],
+   "distance_m": 19314.10077394126,
+   "initial_course_deg": 20.032039511772947,
+   "final_course_deg": 20.11194928836423
+  },
+  {
+   "name": "kurz 23",
+   "from": [
+    49.325858,
+    12.919512
+   ],
+   "to": [
+    49.220766999999995,
+    13.289002
+   ],
+   "distance_m": 29318.33227915248,
+   "initial_course_deg": 113.35357763424642,
+   "final_course_deg": 113.63358896403797
+  },
+  {
+   "name": "kurz 24",
+   "from": [
+    52.56976,
+    11.555996
+   ],
+   "to": [
+    52.29207,
+    11.144315
+   ],
+   "distance_m": 41699.75312875271,
+   "initial_course_deg": 222.34564753334445,
+   "final_course_deg": 222.01933997365876
+  },
+  {
+   "name": "kurz 25",
+   "from": [
+    54.211239,
+    14.521048
+   ],
+   "to": [
+    53.998776,
+    14.456264000000001
+   ],
+   "distance_m": 24025.269217962486,
+   "initial_course_deg": 190.1851857184964,
+   "final_course_deg": 190.13270456877953
+  },
+  {
+   "name": "kurz 26",
+   "from": [
+    47.532493,
+    13.644821
+   ],
+   "to": [
+    47.357523,
+    13.493301
+   ],
+   "distance_m": 22561.480127806688,
+   "initial_course_deg": 210.48850838610537,
+   "final_course_deg": 210.37689426471584
+  },
+  {
+   "name": "kurz 27",
+   "from": [
+    49.97108,
+    7.389573
+   ],
+   "to": [
+    50.224386,
+    7.657449000000001
+   ],
+   "distance_m": 34076.56477315067,
+   "initial_course_deg": 34.12316198184301,
+   "final_course_deg": 34.328660972656174
+  },
+  {
+   "name": "kurz 28",
+   "from": [
+    53.497426,
+    11.923037
+   ],
+   "to": [
+    53.768781,
+    11.661317
+   ],
+   "distance_m": 34811.73350172115,
+   "initial_course_deg": 330.28160597244903,
+   "final_course_deg": 330.0708587495549
+  },
+  {
+   "name": "kurz 29",
+   "from": [
+    52.538226,
+    12.126422
+   ],
+   "to": [
+    52.481592,
+    12.613758
+   ],
+   "distance_m": 33682.4073957522,
+   "initial_course_deg": 100.59031023322999,
+   "final_course_deg": 100.97699209162172
+  },
+  {
+   "name": "kurz 30",
+   "from": [
+    47.38347,
+    10.733822
+   ],
+   "to": [
+    47.17884,
+    10.731835
+   ],
+   "distance_m": 22750.507824010736,
+   "initial_course_deg": 180.37932657162443,
+   "final_course_deg": 180.37786673727405
+  },
+  {
+   "name": "kurz 31",
+   "from": [
+    52.57201,
+    10.765332
+   ],
+   "to": [
+    52.693436999999996,
+    10.330962000000001
+   ],
+   "distance_m": 32364.835872186984,
+   "initial_course_deg": 294.84929250050607,
+   "final_course_deg": 294.5040711937726
+  },
+  {
+   "name": "kurz 32",
+   "from": [
+    47.839551,
+    10.72332
+   ],
+   "to": [
+    48.129204,
+    10.754232
+   ],
+   "distance_m": 32289.07957498687,
+   "initial_course_deg": 4.086614944261399,
+   "final_course_deg": 4.109581470191272
+  },
+  {
+   "name": "kurz 33",
+   "from": [
+    50.868361,
+    10.648596
+   ],
+   "to": [
+    50.930303,
+    10.728494
+   ],
+   "distance_m": 8892.501823798886,
+   "initial_course_deg": 39.17282493226166,
+   "final_course_deg": 39.234828913687345
+  },
+  {
+   "name": "kurz 34",
+   "from": [
+    53.512928,
+    10.440631
+   ],
+   "to": [
+    53.270706000000004,
+    10.095825
+   ],
+   "distance_m": 35396.641163180684,
+   "initial_course_deg": 220.53399718923114,
+   "final_course_deg": 220.25720935385317
+  },
+  {
+   "name": "kurz 35",
+   "from": [
+    48.353466,
+    8.175911
+   ],
+   "to": [
+    48.312995,
+    8.118986
+   ],
+   "distance_m": 6169.751478678365,
+   "initial_course_deg": 223.1847574355198,
+   "final_course_deg": 223.14223309705235
+  },
+  {
+   "name": "kurz 36",
+   "from": [
+    53.613938,
+    12.899862
+   ],
+   "to": [
+    53.734674,
+    12.527326
+   ],
+   "distance_m": 28048.123976184892,
+   "initial_course_deg": 298.7763999579975,
+   "final_course_deg": 298.4762610536793
+  },
+  {
+   "name": "kurz 37",
+   "from": [
+    49.582931,
+    11.359657
+   ],
+   "to": [
+    49.702287000000005,
+    11.064287
+   ],
+   "distance_m": 25126.41277269911,
+   "initial_course_deg": 302.0051140206036,
+   "final_course_deg": 301.7800358168984
+  },
+  {
+   "name": "kurz 38",
+   "from": [
+    48.874727,
+    8.45128
+   ],
+   "to": [
+    48.617764,
+    7.975954000000001
+   ],
+   "distance_m": 45150.020067205696,
+   "initial_course_deg": 230.91449046210826,
+   "final_course_deg": 230.5571401974715
+  },
+  {
+   "name": "kurz 39",
+   "from": [
+    51.674939,
+    9.950989
+   ],
+   "to": [
+    51.938195,
+    9.720125
+   ],
+   "distance_m": 33339.29587968485,
+   "initial_course_deg": 331.56060551791734,
+   "final_course_deg": 331.379162516109
+  },
+  {
+   "name": "kurz 40",
+   "from": [
+    51.85686,
+    9.686237
+   ],
+   "to": [
+    51.744943,
+    9.800905
+   ],
+   "distance_m": 14752.230668349088,
+   "initial_course_deg": 147.5300091502675,
+   "final_course_deg": 147.6201229588008
+  },
+  {
+   "name": "weltweit 1",
+   "from": [
+    16.751125,
+    90.398813
+   ],
+   "to": [
+    33.2416,
+    -111.889295
+   ],
+   "distance_m": 13990114.089166353,
+   "initial_course_deg": 22.899943801671363,
+   "final_course_deg": 153.5646997155704
+  },
+  {
+   "name": "weltweit 2",
+   "from": [
+    -48.119609,
+    12.740665
+   ],
+   "to": [
+    -34.173117,
+    110.261014
+   ],
+   "distance_m": 7775612.47641867,
+   "initial_course_deg": 119.09903885562258,
+   "final_course_deg": 44.87903125213582
+  },
+  {
+   "name": "weltweit 3",
+   "from": [
+    3.886523,
+    -70.037459
+   ],
+   "to": [
+    -71.615487,
+    126.403486
+   ],
+   "distance_m": 12395930.701195886,
+   "initial_course_deg": 185.51127931445913,
+   "final_course_deg": 342.36801108781447
+  },
+  {
+   "name": "weltweit 4",
+   "from": [
+    -52.774483,
+    -20.279582
+   ],
+   "to": [
+    51.324767,
+    -123.319389
+   ],
+   "distance_m": 14991769.304786758,
+   "initial_course_deg": 300.45229284975585,
+   "final_course_deg": 303.42605625772535
+  },
+  {
+   "name": "weltweit 5",
+   "from": [
+    -88.274798,
+    93.527411
+   ],
+   "to": [
+    -40.968498,
+    -79.823436
+   ],
+   "distance_m": 5656321.493781964,
+   "initial_course_deg": 186.48240542111296,
+   "final_course_deg": 359.7415916449249
+  },
+  {
+   "name": "weltweit 6",
+   "from": [
+    -56.541132,
+    -133.147921
+   ],
+   "to": [
+    14.13496,
+    129.325143
+   ],
+   "distance_m": 11767087.378570464,
+   "initial_course_deg": 271.54351405697037,
+   "final_course_deg": 325.2803906223519
+  },
+  {
+   "name": "weltweit 7",
+   "from": [
+    -32.435184,
+    54.084563
+   ],
+   "to": [
+    71.153514,
+    171.915097
+   ],
+   "distance_m": 14373213.569528997,
+   "initial_course_deg": 21.732196100880657,
+   "final_course_deg": 105.10787936745605
+  },
+  {
+   "name": "weltweit 8",
+   "from": [
+    -52.86641,
+    12.189724
+   ],
+   "to": [
+    8.356388,
+    -8.340843
+   ],
+   "distance_m": 7058278.835523611,
+   "initial_course_deg": 337.14490591722927,
+   "final_course_deg": 346.26251836940577
+  },
+  {
+   "name": "weltweit 9",
+   "from": [
+    13.360988,
+    -82.134425
+   ],
+   "to": [
+    -63.60627,
+    -3.844561
+   ],
+   "distance_m": 10756112.687663244,
+   "initial_course_deg": 153.90808326788797,
+   "final_course_deg": 106.22421727901879
+  },
+  {
+   "name": "weltweit 10",
+   "from": [
+    -60.955851,
+    89.387679
+   ],
+   "to": [
+    -46.046657,
+    -159.42497
+   ],
+   "distance_m": 6636142.256221031,
+   "initial_course_deg": 131.340836532801,
+   "final_course_deg": 31.708155852917017
+  },
+  {
+   "name": "weltweit 11",
+   "from": [
+    -8.663742,
+    -10.285013
+   ],
+   "to": [
+    -42.086914,
+    -176.564451
+   ],
+   "distance_m": 14214593.330575526,
+   "initial_course_deg": 192.81355429344484,
+   "final_course_deg": 342.8418804356586
+  },
+  {
+   "name": "weltweit 12",
+   "from": [
+    87.491635,
+    -79.539853
+   ],
+   "to": [
+    29.935408,
+    96.224708
+   ],
+   "distance_m": 6968433.235641487,
+   "initial_course_deg": 4.134637960069731,
+   "final_course_deg": 179.79084351598058
+  },
+  {
+   "name": "weltweit 13",
+   "from": [
+    19.014731,
+    -141.032354
+   ],
+   "to": [
+    -29.807567,
+    91.877407
+   ],
+   "distance_m": 14578270.573820794,
+   "initial_course_deg": 246.66488159389246,
+   "final_course_deg": 270.2446481213053
+  },
+  {
+   "name": "weltweit 14",
+   "from": [
+    -3.577643,
+    -136.017677
+   ],
+   "to": [
+    -60.4604,
+    -106.488789
+   ],
+   "distance_m": 6787759.831309793,
+   "initial_course_deg": 163.8164412366087,
+   "final_course_deg": 145.75092536916537
+  },
+  {
+   "name": "weltweit 15",
+   "from": [
+    76.948802,
+    -123.771764
+   ],
+   "to": [
+    -54.880153,
+    -1.88998
+   ],
+   "distance_m": 16651443.12338691,
+   "initial_course_deg": 77.05047752262273,
+   "final_course_deg": 157.48571144678385
+  },
+  {
+   "name": "weltweit 16",
+   "from": [
+    -27.105276,
+    26.966587
+   ],
+   "to": [
+    58.390751,
+    -179.663264
+   ],
+   "distance_m": 15962893.398720622,
+   "initial_course_deg": 23.27694939285669,
+   "final_course_deg": 137.93285943661752
+  },
+  {
+   "name": "weltweit 17",
+   "from": [
+    -14.988586,
+    -126.294247
+   ],
+   "to": [
+    63.393541,
+    9.252187
+   ],
+   "distance_m": 13637798.994099595,
+   "initial_course_deg": 21.895406385405654,
+   "final_course_deg": 126.64473037572526
+  },
+  {
+   "name": "weltweit 18",
+   "from": [
+    -25.497801,
+    2.531947
+   ],
+   "to": [
+    -47.515581,
+    67.401793
+   ],
+   "distance_m": 6103852.150120785,
+   "initial_course_deg": 131.48565959280614,
+   "final_course_deg": 89.34462843055489
+  },
+  {
+   "name": "weltweit 19",
+   "from": [
+    11.26764,
+    -177.572002
+   ],
+   "to": [
+    22.237267,
+    77.085943
+   ],
+   "distance_m": 11085835.824594783,
+   "initial_course_deg": 295.15313865152564,
+   "final_course_deg": 253.48006546535686
+  },
+  {
+   "name": "weltweit 20",
+   "from": [
+    -74.252641,
+    -113.364153
+   ],
+   "to": [
+    -63.767837,
+    -136.011621
+   ],
+   "distance_m": 1459532.4403484329,
+   "initial_course_deg": 311.21018834235446,
+   "final_course_deg": 332.4770397027629
+  },
+  {
+   "name": "weltweit 21",
+   "from": [
+    88.08399,
+    -141.428009
+   ],
+   "to": [
+    87.573772,
+    52.086832
+   ],
+   "distance_m": 481675.3415484303,
+   "initial_course_deg": 352.4400006041914,
+   "final_course_deg": 185.9643275900119
+  },
+  {
+   "name": "weltweit 22",
+   "from": [
+    4.49282,
+    -177.449324
+   ],
+   "to": [
+    53.165323,
+    -2.739209
+   ],
+   "distance_m": 13594946.424290178,
+   "initial_course_deg": 3.7375243455712934,
+   "final_course_deg": 173.79030017166622
+  },
+  {
+   "name": "weltweit 23",
+   "from": [
+    -21.049654,
+    -113.978132
+   ],
+   "to": [
+    -72.230198,
+    -89.550552
+   ],
+   "distance_m": 5896218.806804254,
+   "initial_course_deg": 170.87609009828446,
+   "final_course_deg": 151.07686081580886
+  },
+  {
+   "name": "weltweit 24",
+   "from": [
+    58.088526,
+    119.88014
+   ],
+   "to": [
+    -18.058533,
+    -27.770422
+   ],
+   "distance_m": 14835595.372149153,
+   "initial_course_deg": 315.68697628291824,
+   "final_course_deg": 202.9060908865957
+  },
+  {
+   "name": "weltweit 25",
+   "from": [
+    -25.789069,
+    -9.794991
+   ],
+   "to": [
+    -52.932676,
+    52.288531
+   ],
+   "distance_m": 5906138.146607306,
+   "initial_course_deg": 138.11446059680773,
+   "final_course_deg": 95.22714706472536
+  },
+  {
+   "name": "weltweit 26",
+   "from": [
+    79.701229,
+    -88.655646
+   ],
+   "to": [
+    47.527499,
+    -67.101269
+   ],
+   "distance_m": 3686141.678596921,
+   "initial_course_deg": 152.94645471614436,
+   "final_course_deg": 173.07358221226357
+  },
+  {
+   "name": "weltweit 27",
+   "from": [
+    77.056594,
+    -131.675174
+   ],
+   "to": [
+    -3.634168,
+    119.931822
+   ],
+   "distance_m": 10847845.470709188,
+   "initial_course_deg": 287.2415724740361,
+   "final_course_deg": 192.41764920876238
+  },
+  {
+   "name": "weltweit 28",
+   "from": [
+    11.031606,
+    19.306727
+   ],
+   "to": [
+    10.266726,
+    -98.768962
+   ],
+   "distance_m": 12787315.251226388,
+   "initial_course_deg": 286.9523658619239,
+   "final_course_deg": 252.5855443016565
+  },
+  {
+   "name": "weltweit 29",
+   "from": [
+    27.019624,
+    143.589497
+   ],
+   "to": [
+    -87.165399,
+    101.134441
+   ],
+   "distance_m": 12756456.104395118,
+   "initial_course_deg": 182.11545529186375,
+   "final_course_deg": 221.54393854975496
+  },
+  {
+   "name": "weltweit 30",
+   "from": [
+    4.686807,
+    52.975166
+   ],
+   "to": [
+    70.395618,
+    -98.544688
+   ],
+   "distance_m": 11406480.66568159,
+   "initial_course_deg": 350.5526523667279,
+   "final_course_deg": 209.08677296526002
+  },
+  {
+   "name": "weltweit 31",
+   "from": [
+    37.040615,
+    77.582859
+   ],
+   "to": [
+    -86.211961,
+    65.029502
+   ],
+   "distance_m": 13689545.64415375,
+   "initial_course_deg": 180.98739000190474,
+   "final_course_deg": 191.99110627380895
+  },
+  {
+   "name": "weltweit 32",
+   "from": [
+    -70.60168,
+    -138.02063
+   ],
+   "to": [
+    -67.081288,
+    -167.070002
+   ],
+   "distance_m": 1220753.953868788,
+   "initial_course_deg": 274.57968034221824,
+   "final_course_deg": 301.7581310200292
+  },
+  {
+   "name": "weltweit 33",
+   "from": [
+    17.181384,
+    -14.096571
+   ],
+   "to": [
+    2.770672,
+    -94.555275
+   ],
+   "distance_m": 8912413.572260682,
+   "initial_course_deg": 269.91778916771153,
+   "final_course_deg": 253.0901396831251
+  },
+  {
+   "name": "weltweit 34",
+   "from": [
+    -68.165507,
+    38.707107
+   ],
+   "to": [
+    86.556951,
+    -165.274177
+   ],
+   "distance_m": 17912139.374989394,
+   "initial_course_deg": 4.357166235373681,
+   "final_course_deg": 151.94700079532268
+  },
+  {
+   "name": "weltweit 35",
+   "from": [
+    81.035255,
+    -155.005468
+   ],
+   "to": [
+    -1.835551,
+    98.251722
+   ],
+   "distance_m": 10490363.35466422,
+   "initial_course_deg": 286.3203612461564,
+   "final_course_deg": 188.63359467128575
+  },
+  {
+   "name": "weltweit 36",
+   "from": [
+    -11.133936,
+    169.00095
+   ],
+   "to": [
+    58.085165,
+    -120.81701
+   ],
+   "distance_m": 9919088.314864518,
+   "initial_course_deg": 29.93682929611307,
+   "final_course_deg": 67.53239272340049
+  },
+  {
+   "name": "weltweit 37",
+   "from": [
+    8.413527,
+    -173.816587
+   ],
+   "to": [
+    -28.730185,
+    -64.201473
+   ],
+   "distance_m": 12371647.134205224,
+   "initial_course_deg": 117.56697132654169,
+   "final_course_deg": 87.9185276356166
+  },
+  {
+   "name": "weltweit 38",
+   "from": [
+    -36.429089,
+    150.365205
+   ],
+   "to": [
+    25.807305,
+    11.719753
+   ],
+   "distance_m": 15943109.818357076,
+   "initial_course_deg": 264.8429896097534,
+   "final_course_deg": 297.051337239036
+  },
+  {
+   "name": "weltweit 39",
+   "from": [
+    -40.385884,
+    -73.051237
+   ],
+   "to": [
+    30.456242,
+    140.090808
+   ],
+   "distance_m": 16840220.511013936,
+   "initial_course_deg": 259.85855375782586,
+   "final_course_deg": 299.50727538887577
+  },
+  {
+   "name": "weltweit 40",
+   "from": [
+    66.035213,
+    -72.236456
+   ],
+   "to": [
+    -38.196231,
+    143.871616
+   ],
+   "distance_m": 16152344.542147852,
+   "initial_course_deg": 305.57953624394366,
+   "final_course_deg": 204.89659591850057
+  },
+  {
+   "name": "weltweit 41",
+   "from": [
+    -37.218551,
+    113.257432
+   ],
+   "to": [
+    58.710524,
+    -36.134638
+   ],
+   "distance_m": 16758037.90345354,
+   "initial_course_deg": 327.2621919357931,
+   "final_course_deg": 235.91255629092646
+  },
+  {
+   "name": "weltweit 42",
+   "from": [
+    54.481907,
+    102.339406
+   ],
+   "to": [
+    -29.091987,
+    -122.585072
+   ],
+   "distance_m": 15454444.387791766,
+   "initial_course_deg": 70.04093491571393,
+   "final_course_deg": 141.25922717710756
+  },
+  {
+   "name": "weltweit 43",
+   "from": [
+    0.074762,
+    -109.832205
+   ],
+   "to": [
+    11.990446,
+    2.757028
+   ],
+   "distance_m": 12473248.048490744,
+   "initial_course_deg": 77.02401466038617,
+   "final_course_deg": 95.0914537281876
+  },
+  {
+   "name": "weltweit 44",
+   "from": [
+    -70.985636,
+    158.015531
+   ],
+   "to": [
+    -44.617346,
+    7.629088
+   ],
+   "distance_m": 6965999.1916495245,
+   "initial_course_deg": 203.3583112397219,
+   "final_course_deg": 349.53015261447393
+  },
+  {
+   "name": "weltweit 45",
+   "from": [
+    -78.797887,
+    -49.11166
+   ],
+   "to": [
+    77.537912,
+    -43.691828
+   ],
+   "distance_m": 17364155.0676779,
+   "initial_course_deg": 2.917071785461371,
+   "final_course_deg": 2.6259888854870628
+  },
+  {
+   "name": "weltweit 46",
+   "from": [
+    -56.956101,
+    36.968058
+   ],
+   "to": [
+    -71.23358,
+    29.274774
+   ],
+   "distance_m": 1632079.9262947757,
+   "initial_course_deg": 189.8263503928207,
+   "final_course_deg": 196.80257639751332
+  },
+  {
+   "name": "weltweit 47",
+   "from": [
+    -60.22502,
+    -147.477898
+   ],
+   "to": [
+    -68.434055,
+    44.924653
+   ],
+   "distance_m": 5695528.38662886,
+   "initial_course_deg": 185.82893033757583,
+   "final_course_deg": 352.1167064631023
+  },
+  {
+   "name": "weltweit 48",
+   "from": [
+    -68.518285,
+    -179.884479
+   ],
+   "to": [
+    -72.99786,
+    10.808986
+   ],
+   "distance_m": 4277604.996053344,
+   "initial_course_deg": 185.02123979623485,
+   "final_course_deg": 353.7079507028308
+  },
+  {
+   "name": "weltweit 49",
+   "from": [
+    -33.105274,
+    -23.036677
+   ],
+   "to": [
+    -59.361158,
+    81.970043
+   ],
+   "distance_m": 7683167.720844524,
+   "initial_course_deg": 148.13146487077543,
+   "final_course_deg": 60.05883104694105
+  },
+  {
+   "name": "weltweit 50",
+   "from": [
+    -31.300341,
+    -152.898145
+   ],
+   "to": [
+    55.24389,
+    -114.823113
+   ],
+   "distance_m": 10253742.367793102,
+   "initial_course_deg": 20.695244589364904,
+   "final_course_deg": 31.935209721005958
+  },
+  {
+   "name": "weltweit 51",
+   "from": [
+    -21.712527,
+    -9.593878
+   ],
+   "to": [
+    -78.02072,
+    59.967991
+   ],
+   "distance_m": 7186610.03119485,
+   "initial_course_deg": 167.52700114943565,
+   "final_course_deg": 105.40164322391243
+  },
+  {
+   "name": "weltweit 52",
+   "from": [
+    28.577968,
+    133.951812
+   ],
+   "to": [
+    83.326267,
+    70.567447
+   ],
+   "distance_m": 6525725.311496517,
+   "initial_course_deg": 352.98999590203863,
+   "final_course_deg": 293.0951936654724
+  },
+  {
+   "name": "weltweit 53",
+   "from": [
+    75.240326,
+    -68.895771
+   ],
+   "to": [
+    -22.679942,
+    125.656411
+   ],
+   "distance_m": 14098830.533057047,
+   "initial_course_deg": 343.18101932278444,
+   "final_course_deg": 184.59462094726436
+  },
+  {
+   "name": "weltweit 54",
+   "from": [
+    -42.642138,
+    47.873759
+   ],
+   "to": [
+    -56.421002,
+    -68.029604
+   ],
+   "distance_m": 7499932.4026140915,
+   "initial_course_deg": 212.65760205966032,
+   "final_course_deg": 314.1828849395283
+  },
+  {
+   "name": "weltweit 55",
+   "from": [
+    -29.029716,
+    57.447141
+   ],
+   "to": [
+    55.632028,
+    165.209086
+   ],
+   "distance_m": 13714705.72788405,
+   "initial_course_deg": 40.19377941225267,
+   "final_course_deg": 86.49713775452452
+  },
+  {
+   "name": "weltweit 56",
+   "from": [
+    -16.767941,
+    14.327055
+   ],
+   "to": [
+    21.659056,
+    -40.095861
+   ],
+   "distance_m": 7300385.616753117,
+   "initial_course_deg": 303.8004384848478,
+   "final_course_deg": 301.13639181154747
+  },
+  {
+   "name": "weltweit 57",
+   "from": [
+    -3.150272,
+    -115.119075
+   ],
+   "to": [
+    63.662773,
+    13.93582
+   ],
+   "distance_m": 12140660.80937655,
+   "initial_course_deg": 21.420835577327278,
+   "final_course_deg": 124.94012835114623
+  },
+  {
+   "name": "weltweit 58",
+   "from": [
+    74.432891,
+    9.527635
+   ],
+   "to": [
+    -63.635075,
+    67.983543
+   ],
+   "distance_m": 15897148.251170557,
+   "initial_course_deg": 140.7498467372008,
+   "final_course_deg": 157.51052393905815
+  },
+  {
+   "name": "weltweit 59",
+   "from": [
+    -78.640287,
+    132.372519
+   ],
+   "to": [
+    -6.779839,
+    -2.300213
+   ],
+   "distance_m": 10149032.26352254,
+   "initial_course_deg": 224.89877796406935,
+   "final_course_deg": 351.9257476143614
+  },
+  {
+   "name": "weltweit 60",
+   "from": [
+    7.073685,
+    9.12577
+   ],
+   "to": [
+    -17.921955,
+    -19.628286
+   ],
+   "distance_m": 4198786.419433984,
+   "initial_course_deg": 228.4649212044053,
+   "final_course_deg": 231.30899233002972
+  },
+  {
+   "name": "Äquator, 90 Grad Länge",
+   "from": [
+    0.0,
+    0.0
+   ],
+   "to": [
+    0.0,
+    90.0
+   ],
+   "distance_m": 10018754.171394622,
+   "initial_course_deg": 90.0,
+   "final_course_deg": 90.0
+  },
+  {
+   "name": "Meridian, Äquator bis 60 Nord",
+   "from": [
+    0.0,
+    10.0
+   ],
+   "to": [
+    60.0,
+    10.0
+   ],
+   "distance_m": 6654072.819490514,
+   "initial_course_deg": 0.0,
+   "final_course_deg": 0.0
+  },
+  {
+   "name": "über die Datumsgrenze",
+   "from": [
+    52.0,
+    179.5
+   ],
+   "to": [
+    52.0,
+    -179.5
+   ],
+   "distance_m": 68677.47478989759,
+   "initial_course_deg": 89.60599082245388,
+   "final_course_deg": 90.39400917754612
+  },
+  {
+   "name": "fast gegenüber",
+   "from": [
+    30.0,
+    0.0
+   ],
+   "to": [
+    -29.9,
+    179.8
+   ],
+   "distance_m": 19989832.82760953,
+   "initial_course_deg": 18.109475263672984,
+   "final_course_deg": 161.90926275426054
+  },
+  {
+   "name": "in Polnähe",
+   "from": [
+    89.0,
+    10.0
+   ],
+   "to": [
+    89.0,
+    -170.0
+   ],
+   "distance_m": 223387.72982839972,
+   "initial_course_deg": 0.0,
+   "final_course_deg": 180.0
+  },
+  {
+   "name": "Nord nach Süd über den Äquator",
+   "from": [
+    50.0,
+    8.0
+   ],
+   "to": [
+    -34.0,
+    18.5
+   ],
+   "distance_m": 9362052.499319892,
+   "initial_course_deg": 171.2352438570428,
+   "final_course_deg": 173.20866595243749
+  }
+ ]
+}

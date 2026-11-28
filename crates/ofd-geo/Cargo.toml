@@ -15,3 +15,9 @@ workspace = true
 
 [dependencies]
 ofd-units.workspace = true
+# Geodäten auf dem WGS84-Ellipsoid (Portierung von Karneys GeographicLib, MIT).
+# Ohne Standard-Features: Das Feature „accurate“ wird nur für Flächen gebraucht.
+geographiclib-rs = { version = "0.2.7", default-features = false }
+
+[dev-dependencies]
+serde_json = "1"

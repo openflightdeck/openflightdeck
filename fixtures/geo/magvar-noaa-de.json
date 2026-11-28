@@ -1,0 +1,730 @@
+{
+ "id": "GEO-002",
+ "description": "Missweisung für Orte in Deutschland",
+ "source": "NOAA/NCEI Magnetic Field Calculator, https://www.ngdc.noaa.gov/geomag-web/calculators/calculateDeclination, Modell WMM-2025",
+ "generated_by": "tools/geo-fixtures/magvar_noaa.py",
+ "generated_on": "2026-11-28",
+ "human_verified": false,
+ "cases": [
+  {
+   "name": "Berlin",
+   "position": [
+    52.3667,
+    13.5033
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 4.95251
+  },
+  {
+   "name": "Berlin",
+   "position": [
+    52.3667,
+    13.5033
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 5.20849
+  },
+  {
+   "name": "Berlin",
+   "position": [
+    52.3667,
+    13.5033
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 5.41606
+  },
+  {
+   "name": "Berlin",
+   "position": [
+    52.3667,
+    13.5033
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 5.62318
+  },
+  {
+   "name": "Hamburg",
+   "position": [
+    53.6303,
+    9.9883
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 4.04302
+  },
+  {
+   "name": "Hamburg",
+   "position": [
+    53.6303,
+    9.9883
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 4.33141
+  },
+  {
+   "name": "Hamburg",
+   "position": [
+    53.6303,
+    9.9883
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 4.56526
+  },
+  {
+   "name": "Hamburg",
+   "position": [
+    53.6303,
+    9.9883
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 4.79859
+  },
+  {
+   "name": "München",
+   "position": [
+    48.3538,
+    11.7861
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 4.21149
+  },
+  {
+   "name": "München",
+   "position": [
+    48.3538,
+    11.7861
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 4.43859
+  },
+  {
+   "name": "München",
+   "position": [
+    48.3538,
+    11.7861
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 4.62265
+  },
+  {
+   "name": "München",
+   "position": [
+    48.3538,
+    11.7861
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 4.80622
+  },
+  {
+   "name": "Frankfurt",
+   "position": [
+    50.0333,
+    8.5706
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 3.50903
+  },
+  {
+   "name": "Frankfurt",
+   "position": [
+    50.0333,
+    8.5706
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 3.7695
+  },
+  {
+   "name": "Frankfurt",
+   "position": [
+    50.0333,
+    8.5706
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 3.98062
+  },
+  {
+   "name": "Frankfurt",
+   "position": [
+    50.0333,
+    8.5706
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 4.19118
+  },
+  {
+   "name": "Köln",
+   "position": [
+    50.8659,
+    7.1427
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 3.13969
+  },
+  {
+   "name": "Köln",
+   "position": [
+    50.8659,
+    7.1427
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 3.41624
+  },
+  {
+   "name": "Köln",
+   "position": [
+    50.8659,
+    7.1427
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 3.6404
+  },
+  {
+   "name": "Köln",
+   "position": [
+    50.8659,
+    7.1427
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 3.86396
+  },
+  {
+   "name": "Stuttgart",
+   "position": [
+    48.6899,
+    9.222
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 3.62857
+  },
+  {
+   "name": "Stuttgart",
+   "position": [
+    48.6899,
+    9.222
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 3.87321
+  },
+  {
+   "name": "Stuttgart",
+   "position": [
+    48.6899,
+    9.222
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 4.07148
+  },
+  {
+   "name": "Stuttgart",
+   "position": [
+    48.6899,
+    9.222
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 4.26921
+  },
+  {
+   "name": "Dresden",
+   "position": [
+    51.1328,
+    13.7672
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 4.90301
+  },
+  {
+   "name": "Dresden",
+   "position": [
+    51.1328,
+    13.7672
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 5.14501
+  },
+  {
+   "name": "Dresden",
+   "position": [
+    51.1328,
+    13.7672
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 5.34122
+  },
+  {
+   "name": "Dresden",
+   "position": [
+    51.1328,
+    13.7672
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 5.53697
+  },
+  {
+   "name": "Sylt",
+   "position": [
+    54.9132,
+    8.3405
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 3.57322
+  },
+  {
+   "name": "Sylt",
+   "position": [
+    54.9132,
+    8.3405
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 3.88468
+  },
+  {
+   "name": "Sylt",
+   "position": [
+    54.9132,
+    8.3405
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 4.13726
+  },
+  {
+   "name": "Sylt",
+   "position": [
+    54.9132,
+    8.3405
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 4.38928
+  },
+  {
+   "name": "Friedrichshafen",
+   "position": [
+    47.6713,
+    9.5115
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 3.65671
+  },
+  {
+   "name": "Friedrichshafen",
+   "position": [
+    47.6713,
+    9.5115
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 3.89097
+  },
+  {
+   "name": "Friedrichshafen",
+   "position": [
+    47.6713,
+    9.5115
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 4.08082
+  },
+  {
+   "name": "Friedrichshafen",
+   "position": [
+    47.6713,
+    9.5115
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 4.27013
+  },
+  {
+   "name": "Saarbrücken",
+   "position": [
+    49.2146,
+    7.1095
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 3.11125
+  },
+  {
+   "name": "Saarbrücken",
+   "position": [
+    49.2146,
+    7.1095
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 3.37295
+  },
+  {
+   "name": "Saarbrücken",
+   "position": [
+    49.2146,
+    7.1095
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 3.58503
+  },
+  {
+   "name": "Saarbrücken",
+   "position": [
+    49.2146,
+    7.1095
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 3.79653
+  },
+  {
+   "name": "Rügen",
+   "position": [
+    54.3833,
+    13.3256
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 5.10169
+  },
+  {
+   "name": "Rügen",
+   "position": [
+    54.3833,
+    13.3256
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 5.38069
+  },
+  {
+   "name": "Rügen",
+   "position": [
+    54.3833,
+    13.3256
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 5.60699
+  },
+  {
+   "name": "Rügen",
+   "position": [
+    54.3833,
+    13.3256
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 5.83282
+  },
+  {
+   "name": "Görlitz",
+   "position": [
+    51.1589,
+    14.9503
+   ],
+   "date": [
+    2025,
+    1,
+    1
+   ],
+   "decimal_year": 2025,
+   "elevation_km": 0,
+   "declination_deg_east": 5.19967
+  },
+  {
+   "name": "Görlitz",
+   "position": [
+    51.1589,
+    14.9503
+   ],
+   "date": [
+    2026,
+    11,
+    28
+   ],
+   "decimal_year": 2026.9069,
+   "elevation_km": 0,
+   "declination_deg_east": 5.43566
+  },
+  {
+   "name": "Görlitz",
+   "position": [
+    51.1589,
+    14.9503
+   ],
+   "date": [
+    2028,
+    6,
+    15
+   ],
+   "decimal_year": 2028.4535,
+   "elevation_km": 0,
+   "declination_deg_east": 5.627
+  },
+  {
+   "name": "Görlitz",
+   "position": [
+    51.1589,
+    14.9503
+   ],
+   "date": [
+    2029,
+    12,
+    31
+   ],
+   "decimal_year": 2029.9973,
+   "elevation_km": 0,
+   "declination_deg_east": 5.81791
+  }
+ ]
+}
