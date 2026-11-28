@@ -16,6 +16,8 @@
 //! - **Quellen werden verglichen, nicht gemischt.** [`find_conflicts`]
 //!   schreibt Widersprüche ins Protokoll; welche Quelle gilt, entscheidet ein
 //!   Mensch.
+//! - **Die App nimmt nur signierte Pakete.** [`open_package`] prüft Signatur
+//!   und Prüfsummen, bevor eine Datei benutzt wird.
 //!
 //! Dieses Modell ist Geometrie und Beschriftung. Ob ein Luftraum stimmt,
 //! entscheidet die Quelle und die Prüfung gegen die ICAO-Karte.
@@ -26,6 +28,7 @@ mod error;
 mod issue;
 mod model;
 pub mod openaip;
+mod package;
 mod store;
 
 pub use checks::{CheckLimits, check};
@@ -36,5 +39,9 @@ pub use model::{
     Activation, Airport, AirportKind, Airspace, AirspaceClass, AirspaceKind, AirspaceShape,
     CalendarDate, Frequency, FrequencyKind, NavData, Navaid, NavaidKind, Obstacle, ObstacleKind,
     Origin, RadioFrequency, ReportingPoint, Runway, RunwayStatus, Source, Surface,
+};
+pub use package::{
+    MANIFEST_FILE, Manifest, PACKAGE_FORMAT, PackageError, PackageFile, PackageSource,
+    SIGNATURE_FILE, open_package, public_key, sign_package,
 };
 pub use store::{NavStore, SCHEMA_VERSION};

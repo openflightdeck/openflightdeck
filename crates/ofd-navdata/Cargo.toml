@@ -22,3 +22,6 @@ serde_json = "1"
 # damit auf jedem Gerät dieselbe Version mit R*Tree läuft. Mindestens 0.41:
 # Ältere Fassungen bringen ein SQLite mit der Lücke RUSTSEC-2026-0459 mit.
 rusqlite = { version = "0.43", features = ["bundled"] }
+# Signatur (Ed25519) und Prüfsummen (SHA-256) für Datenpakete.
+ed25519-dalek = "3"
+sha2 = "0.11"
