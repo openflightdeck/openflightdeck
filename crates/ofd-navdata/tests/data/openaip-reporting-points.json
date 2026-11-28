@@ -1,0 +1,74 @@
+{
+ "items": [
+  {
+   "_id": "test-rep-01",
+   "name": "NOVEMBER 1",
+   "compulsory": true,
+   "country": "DE",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.45,
+     52.55
+    ]
+   },
+   "airports": [
+    "test-apt-01"
+   ]
+  },
+  {
+   "_id": "test-rep-02",
+   "name": "WHISKEY",
+   "country": "DE",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.38,
+     52.48
+    ]
+   }
+  },
+  {
+   "_id": "test-rep-03",
+   "name": "",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.39,
+     52.48
+    ]
+   }
+  },
+  {
+   "_id": "test-rep-04",
+   "name": "TEST POLYGON",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       52.0
+      ],
+      [
+       10.2,
+       52.0
+      ],
+      [
+       10.2,
+       52.1
+      ],
+      [
+       10.0,
+       52.1
+      ],
+      [
+       10.0,
+       52.0
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

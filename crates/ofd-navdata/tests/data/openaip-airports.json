@@ -1,0 +1,239 @@
+[
+ {
+  "_id": "test-apt-01",
+  "name": "TESTFELD NORD",
+  "icaoCode": "XXAA",
+  "type": 2,
+  "country": "DE",
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    10.5,
+    52.5
+   ]
+  },
+  "elevation": {
+   "value": 45,
+   "unit": 0,
+   "referenceDatum": 1
+  },
+  "ppr": true,
+  "private": false,
+  "runways": [
+   {
+    "designator": "07",
+    "trueHeading": 68,
+    "operations": 0,
+    "surface": {
+     "composition": [
+      0
+     ],
+     "mainComposite": 0,
+     "condition": 0
+    },
+    "dimension": {
+     "length": {
+      "value": 1200,
+      "unit": 0
+     },
+     "width": {
+      "value": 30,
+      "unit": 0
+     }
+    }
+   },
+   {
+    "designator": "25",
+    "trueHeading": 248,
+    "operations": 0,
+    "surface": {
+     "composition": [
+      0
+     ],
+     "mainComposite": 0,
+     "condition": 0
+    },
+    "dimension": {
+     "length": {
+      "value": 1200,
+      "unit": 0
+     },
+     "width": {
+      "value": 30,
+      "unit": 0
+     }
+    }
+   }
+  ],
+  "frequencies": [
+   {
+    "_id": "f1",
+    "value": "122.505",
+    "unit": 2,
+    "type": 10,
+    "name": "TESTFELD INFO",
+    "primary": true,
+    "publicUse": true
+   },
+   {
+    "_id": "f2",
+    "value": "118.300",
+    "unit": 2,
+    "type": 14,
+    "name": "TESTFELD TURM",
+    "primary": false,
+    "publicUse": true
+   }
+  ]
+ },
+ {
+  "_id": "test-apt-02",
+  "name": "TESTWIESE SEGELFLUG",
+  "type": 1,
+  "country": "DE",
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    10.9,
+    52.7
+   ]
+  },
+  "private": true,
+  "runways": [
+   {
+    "designator": "09",
+    "trueHeading": 400,
+    "operations": 0,
+    "surface": {
+     "composition": [
+      2
+     ],
+     "mainComposite": 2,
+     "condition": 0
+    },
+    "dimension": {
+     "length": {
+      "value": 800,
+      "unit": 0
+     },
+     "width": {
+      "value": 40,
+      "unit": 0
+     }
+    }
+   },
+   {
+    "designator": "27",
+    "trueHeading": 272,
+    "operations": 1,
+    "surface": {
+     "composition": [
+      2
+     ],
+     "mainComposite": 2,
+     "condition": 0
+    },
+    "dimension": {
+     "length": {
+      "value": 800,
+      "unit": 0
+     },
+     "width": {
+      "value": 40,
+      "unit": 0
+     }
+    }
+   },
+   {
+    "trueHeading": 90
+   }
+  ],
+  "frequencies": [
+   {
+    "_id": "f3",
+    "value": "abc",
+    "unit": 2,
+    "type": 8,
+    "name": "TESTWIESE SEGELFLUG",
+    "primary": true
+   }
+  ]
+ },
+ {
+  "_id": "test-apt-03",
+  "name": "TESTPLATZ UNBEKANNT",
+  "icaoCode": " ",
+  "type": 77,
+  "country": "DE",
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    11.3,
+    52.9
+   ]
+  },
+  "elevation": {
+   "value": -3.5,
+   "unit": 0,
+   "referenceDatum": 1
+  },
+  "runways": [],
+  "frequencies": []
+ },
+ {
+  "_id": "test-apt-04",
+  "name": "TEST LINIE",
+  "type": 2,
+  "geometry": {
+   "type": "LineString",
+   "coordinates": [
+    [
+     10,
+     52
+    ],
+    [
+     11,
+     52
+    ]
+   ]
+  },
+  "elevation": {
+   "value": 10,
+   "unit": 0,
+   "referenceDatum": 1
+  }
+ },
+ {
+  "_id": "test-apt-05",
+  "name": "TEST FUSS",
+  "type": 2,
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    10.1,
+    52.1
+   ]
+  },
+  "elevation": {
+   "value": 150,
+   "unit": 1,
+   "referenceDatum": 1
+  }
+ },
+ {
+  "_id": "test-apt-06",
+  "name": "TEST OHNE ART",
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    10.2,
+    52.1
+   ]
+  },
+  "elevation": {
+   "value": 10,
+   "unit": 0,
+   "referenceDatum": 1
+  }
+ }
+]

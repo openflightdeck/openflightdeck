@@ -1,0 +1,610 @@
+//! Das gemeinsame Datenmodell, in das alle Quellen überführt werden.
+
+use std::fmt;
+
+use ofd_geo::{AirspaceVolume, GeoError, LatLon, Ring, VerticalBounds, VerticalLimit};
+use ofd_units::{AltitudeAmsl, Distance, HeightAgl, TrueCourse};
+
+use crate::NavdataError;
+
+/// Woher ein Datensatz stammt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Source {
+    /// openAIP (<https://www.openaip.net>).
+    OpenAip,
+    /// open flightmaps (<https://www.openflightmaps.org>).
+    OpenFlightmaps,
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OpenAip => write!(f, "openAIP"),
+            Self::OpenFlightmaps => write!(f, "open flightmaps"),
+        }
+    }
+}
+
+/// Ein Kalendertag, z.B. der Datenstand einer Quelle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CalendarDate {
+    year: u16,
+    month: u8,
+    day: u8,
+}
+
+impl CalendarDate {
+    /// Datum aus Jahr, Monat und Tag (gregorianisch).
+    pub fn new(year: u16, month: u8, day: u8) -> Result<Self, NavdataError> {
+        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        let days = match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => 0,
+        };
+        if day >= 1 && day <= days {
+            Ok(Self { year, month, day })
+        } else {
+            Err(NavdataError::InvalidDate {
+                input: format!("{year}-{month}-{day}"),
+            })
+        }
+    }
+
+    /// Datum aus der Schreibweise `JJJJ-MM-TT`.
+    pub fn parse(text: &str) -> Result<Self, NavdataError> {
+        let invalid = || NavdataError::InvalidDate {
+            input: text.to_owned(),
+        };
+        let mut parts = text.split('-');
+        let (Some(year), Some(month), Some(day), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(invalid());
+        };
+        if year.len() != 4 || month.len() != 2 || day.len() != 2 {
+            return Err(invalid());
+        }
+        Self::new(
+            year.parse().map_err(|_| invalid())?,
+            month.parse().map_err(|_| invalid())?,
+            day.parse().map_err(|_| invalid())?,
+        )
+    }
+
+    /// Jahr.
+    #[must_use]
+    pub fn year(self) -> u16 {
+        self.year
+    }
+
+    /// Monat, 1 bis 12.
+    #[must_use]
+    pub fn month(self) -> u8 {
+        self.month
+    }
+
+    /// Tag im Monat, ab 1.
+    #[must_use]
+    pub fn day(self) -> u8 {
+        self.day
+    }
+}
+
+impl fmt::Display for CalendarDate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:04}-{:02}-{:02}", self.year, self.month, self.day)
+    }
+}
+
+/// Herkunft eines Datensatzes. Gehört in jede Anzeige der Daten.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Origin {
+    /// Die Quelle.
+    pub source: Source,
+    /// Kennung des Datensatzes in der Quelle.
+    pub record_id: String,
+    /// Datenstand: der Tag, an dem die Daten von der Quelle geholt wurden.
+    pub as_of: CalendarDate,
+}
+
+/// Luftraumklasse nach ICAO.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AirspaceClass {
+    /// Klasse A.
+    A,
+    /// Klasse B.
+    B,
+    /// Klasse C.
+    C,
+    /// Klasse D.
+    D,
+    /// Klasse E.
+    E,
+    /// Klasse F.
+    F,
+    /// Klasse G.
+    G,
+    /// Ohne Klasse, z.B. Beschränkungsgebiete.
+    Unclassified,
+    /// Die Quelle nennt eine Klasse, die das Modell nicht kennt.
+    Unknown,
+}
+
+/// Art eines Luftraums.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AirspaceKind {
+    /// Sonstiger Luftraum.
+    Other,
+    /// Flugbeschränkungsgebiet (ED-R).
+    Restricted,
+    /// Gefahrengebiet (ED-D).
+    Danger,
+    /// Sperrgebiet (ED-P).
+    Prohibited,
+    /// Kontrollzone (CTR).
+    Ctr,
+    /// Zone mit Transponderpflicht (TMZ).
+    Tmz,
+    /// Zone mit Funkpflicht (RMZ).
+    Rmz,
+    /// Nahverkehrsbereich (TMA).
+    Tma,
+    /// Zeitweise reservierter Luftraum (TRA).
+    Tra,
+    /// Zeitweise abgetrennter Luftraum (TSA).
+    Tsa,
+    /// Fluginformationsgebiet (FIR).
+    Fir,
+    /// Oberes Fluginformationsgebiet (UIR).
+    Uir,
+    /// Luftverteidigungs-Identifizierungszone (ADIZ).
+    Adiz,
+    /// Flugplatzverkehrszone (ATZ).
+    Atz,
+    /// Militärische Flugplatzverkehrszone (MATZ).
+    Matz,
+    /// Luftstraße.
+    Airway,
+    /// Militärische Übungsstrecke (MTR).
+    MilitaryTrainingRoute,
+    /// Alert Area.
+    AlertArea,
+    /// Warning Area.
+    WarningArea,
+    /// Schutzgebiet, z.B. Naturschutz.
+    ProtectedArea,
+    /// Hubschrauberverkehrszone (HTZ).
+    HelicopterTrafficZone,
+    /// Segelflugsektor.
+    GlidingSector,
+    /// Gebiet mit vorgegebenem Transpondercode (TRP).
+    TransponderSetting,
+    /// Verkehrsinformationszone (TIZ).
+    TrafficInformationZone,
+    /// Verkehrsinformationsgebiet (TIA).
+    TrafficInformationArea,
+    /// Militärisches Übungsgebiet (MTA).
+    MilitaryTrainingArea,
+    /// Kontrollbezirk (CTA).
+    ControlArea,
+    /// Sektor einer Bezirkskontrolle (ACC).
+    AccSector,
+    /// Gebiet für Luftsport nach AIP ENR 5.5.
+    SportingActivity,
+    /// Überflugbeschränkung in niedriger Höhe.
+    LowOverflightRestriction,
+    /// Militärische Strecke (MRT).
+    MilitaryRoute,
+    /// Zubringerstrecke zu TSA oder TRA (TFR).
+    FeedingRoute,
+    /// VFR-Sektor.
+    VfrSector,
+    /// FIS-Sektor.
+    FisSector,
+    /// Unterer Verkehrsbereich (LTA).
+    LowerTrafficArea,
+    /// Oberer Verkehrsbereich (UTA).
+    UpperTrafficArea,
+    /// Militärische Kontrollzone (MCTR).
+    MilitaryCtr,
+    /// Die Quelle nennt eine Art, die das Modell nicht kennt.
+    Unknown,
+}
+
+/// Wann ein Luftraum aktiv ist, soweit die Quelle es als Merkmal liefert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Activation {
+    /// Aktivierung per NOTAM.
+    pub by_notam: bool,
+    /// Aktivierung auf Anfrage.
+    pub on_request: bool,
+    /// Aktivierung bei Bedarf.
+    pub on_demand: bool,
+}
+
+/// Geometrie eines Luftraums: die Ecken, wie die Quelle sie liefert, und der
+/// daraus gebaute Körper für die Rechnung.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AirspaceShape {
+    corners: Vec<LatLon>,
+    volume: AirspaceVolume,
+}
+
+impl AirspaceShape {
+    /// Baut die Geometrie aus den Ecken eines Vielecks und den Höhengrenzen.
+    /// Die Ecken werden durch Geodäten verbunden (siehe `ofd-geo`).
+    pub fn new(corners: Vec<LatLon>, vertical: VerticalBounds) -> Result<Self, GeoError> {
+        let ring = Ring::polygon(&corners)?;
+        Ok(Self {
+            corners,
+            volume: AirspaceVolume::new(ring, vertical),
+        })
+    }
+
+    /// Ecken, wie von der Quelle geliefert.
+    #[must_use]
+    pub fn corners(&self) -> &[LatLon] {
+        &self.corners
+    }
+
+    /// Körper für Lage- und Schnittrechnungen.
+    #[must_use]
+    pub fn volume(&self) -> &AirspaceVolume {
+        &self.volume
+    }
+
+    /// Unter- und Obergrenze wie veröffentlicht.
+    #[must_use]
+    pub fn vertical(&self) -> VerticalBounds {
+        self.volume.vertical()
+    }
+}
+
+/// Ein Luftraum.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Airspace {
+    /// Name wie in der Quelle.
+    pub name: String,
+    /// Luftraumklasse.
+    pub class: AirspaceClass,
+    /// Art des Luftraums.
+    pub kind: AirspaceKind,
+    /// Seitliche Grenze und Höhengrenzen.
+    pub shape: AirspaceShape,
+    /// Zusätzliche Mindest-Untergrenze der Quelle („aber mindestens …“). Die
+    /// Geometrie in `shape` berücksichtigt sie nicht und ist dadurch eher zu
+    /// groß als zu klein.
+    pub lower_minimum: Option<VerticalLimit>,
+    /// Zusätzliche Höchst-Obergrenze der Quelle („aber höchstens …“). Ist sie
+    /// gesetzt, ist sie bereits die Obergrenze in `shape`.
+    pub upper_maximum: Option<VerticalLimit>,
+    /// Aktivierung, soweit bekannt.
+    pub activation: Activation,
+    /// Herkunft.
+    pub origin: Origin,
+}
+
+/// Funkfrequenz, intern in Kilohertz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RadioFrequency {
+    kilohertz: u32,
+}
+
+impl RadioFrequency {
+    /// Größte darstellbare Frequenz in kHz (1 GHz deckt alle Funk- und
+    /// Navigationsfrequenzen der Luftfahrt bis zum DME ab).
+    const MAX_KHZ: f64 = 1_300_000.0;
+
+    /// Frequenz aus Kilohertz.
+    pub fn from_khz(kilohertz: f64) -> Result<Self, NavdataError> {
+        if kilohertz.is_finite() && kilohertz > 0.0 && kilohertz <= Self::MAX_KHZ {
+            // Der Bereich ist geprüft, die Umwandlung kann nicht überlaufen.
+            Ok(Self {
+                kilohertz: kilohertz.round() as u32,
+            })
+        } else {
+            Err(NavdataError::InvalidFrequency {
+                input: format!("{kilohertz} kHz"),
+            })
+        }
+    }
+
+    /// Frequenz aus Megahertz, z.B. `118.505`.
+    pub fn from_mhz(megahertz: f64) -> Result<Self, NavdataError> {
+        Self::from_khz(megahertz * 1000.0)
+    }
+
+    /// Wert in Kilohertz.
+    #[must_use]
+    pub fn as_khz(self) -> u32 {
+        self.kilohertz
+    }
+
+    /// Wert in Megahertz.
+    #[must_use]
+    pub fn as_mhz(self) -> f64 {
+        f64::from(self.kilohertz) / 1000.0
+    }
+}
+
+impl fmt::Display for RadioFrequency {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.kilohertz < 2000 {
+            write!(f, "{} kHz", self.kilohertz)
+        } else {
+            write!(f, "{:.3} MHz", self.as_mhz())
+        }
+    }
+}
+
+/// Wofür eine Frequenz an einem Flugplatz dient.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FrequencyKind {
+    /// Turm.
+    Tower,
+    /// Rollkontrolle.
+    Ground,
+    /// Vorfeld.
+    Apron,
+    /// Freigabe.
+    Delivery,
+    /// Anflugkontrolle.
+    Approach,
+    /// Abflugkontrolle.
+    Departure,
+    /// Flugplatzinformation: „Info“, „Radio“, AFIS.
+    Information,
+    /// ATIS.
+    Atis,
+    /// Fluginformationsdienst (FIS).
+    Fis,
+    /// Segelflug.
+    Gliding,
+    /// Alles Übrige.
+    Other,
+}
+
+/// Eine Sprechfunkfrequenz an einem Flugplatz.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Frequency {
+    /// Die Frequenz.
+    pub frequency: RadioFrequency,
+    /// Verwendung.
+    pub kind: FrequencyKind,
+    /// Rufname oder Bezeichnung wie in der Quelle.
+    pub name: String,
+    /// Ob die Quelle sie als Hauptfrequenz kennzeichnet.
+    pub primary: bool,
+}
+
+/// Art eines Flugplatzes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AirportKind {
+    /// Flughafen, zivil oder militärisch.
+    Airport,
+    /// Segelfluggelände.
+    GliderSite,
+    /// Ziviler Flugplatz.
+    AirfieldCivil,
+    /// Internationaler Flughafen.
+    InternationalAirport,
+    /// Militärischer Hubschrauberlandeplatz.
+    HeliportMilitary,
+    /// Militärflugplatz.
+    MilitaryAerodrome,
+    /// UL-Gelände.
+    UltralightSite,
+    /// Ziviler Hubschrauberlandeplatz.
+    HeliportCivil,
+    /// Geschlossener Flugplatz.
+    Closed,
+    /// Flugplatz mit IFR-Verfahren.
+    AirfieldIfr,
+    /// Wasserflugplatz.
+    AirfieldWater,
+    /// Landestreifen.
+    LandingStrip,
+    /// Landwirtschaftlicher Landestreifen.
+    AgriculturalStrip,
+    /// Gebirgsflugplatz.
+    Altiport,
+    /// Die Quelle nennt eine Art, die das Modell nicht kennt.
+    Unknown,
+}
+
+/// Belag einer Piste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Surface {
+    /// Asphalt.
+    Asphalt,
+    /// Beton.
+    Concrete,
+    /// Gras.
+    Grass,
+    /// Sand.
+    Sand,
+    /// Wasser.
+    Water,
+    /// Schotter.
+    Gravel,
+    /// Erde.
+    Earth,
+    /// Ein anderer Belag.
+    Other,
+    /// Unbekannt.
+    Unknown,
+}
+
+/// Betriebszustand einer Piste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RunwayStatus {
+    /// In Betrieb.
+    Active,
+    /// Vorübergehend geschlossen.
+    TemporarilyClosed,
+    /// Geschlossen.
+    Closed,
+    /// Unbekannt.
+    Unknown,
+}
+
+/// Eine Pistenrichtung.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Runway {
+    /// Bezeichnung, z.B. „07“ oder „25L“.
+    pub designator: String,
+    /// Rechtweisende Richtung, wenn bekannt.
+    pub true_heading: Option<TrueCourse>,
+    /// Länge, wenn bekannt.
+    pub length: Option<Distance>,
+    /// Breite, wenn bekannt.
+    pub width: Option<Distance>,
+    /// Belag.
+    pub surface: Surface,
+    /// Betriebszustand.
+    pub status: RunwayStatus,
+}
+
+/// Ein Flugplatz.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Airport {
+    /// Name wie in der Quelle.
+    pub name: String,
+    /// ICAO-Ortskennung, wenn vorhanden.
+    pub icao: Option<String>,
+    /// Art des Platzes.
+    pub kind: AirportKind,
+    /// Flugplatzbezugspunkt.
+    pub position: LatLon,
+    /// Platzhöhe, wenn die Quelle sie nennt.
+    pub elevation: Option<AltitudeAmsl>,
+    /// Pistenrichtungen.
+    pub runways: Vec<Runway>,
+    /// Sprechfunkfrequenzen.
+    pub frequencies: Vec<Frequency>,
+    /// Vorherige Genehmigung nötig (PPR).
+    pub ppr: bool,
+    /// Privatplatz.
+    pub private_use: bool,
+    /// Herkunft.
+    pub origin: Origin,
+}
+
+/// Art einer Funknavigationsanlage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NavaidKind {
+    /// DME.
+    Dme,
+    /// TACAN.
+    Tacan,
+    /// NDB.
+    Ndb,
+    /// VOR.
+    Vor,
+    /// VOR mit DME.
+    VorDme,
+    /// VORTAC.
+    Vortac,
+    /// Doppler-VOR.
+    Dvor,
+    /// Doppler-VOR mit DME.
+    DvorDme,
+    /// Doppler-VORTAC.
+    Dvortac,
+    /// Die Quelle nennt eine Art, die das Modell nicht kennt.
+    Unknown,
+}
+
+/// Eine Funknavigationsanlage.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Navaid {
+    /// Kennung, z.B. „FWE“.
+    pub identifier: String,
+    /// Name wie in der Quelle.
+    pub name: String,
+    /// Art der Anlage.
+    pub kind: NavaidKind,
+    /// Standort.
+    pub position: LatLon,
+    /// Höhe des Standorts, wenn bekannt.
+    pub elevation: Option<AltitudeAmsl>,
+    /// Frequenz, wenn vorhanden.
+    pub frequency: Option<RadioFrequency>,
+    /// DME- oder TACAN-Kanal, wenn vorhanden.
+    pub channel: Option<String>,
+    /// Herkunft.
+    pub origin: Origin,
+}
+
+/// Art eines Hindernisses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ObstacleKind {
+    /// Hindernis ohne nähere Angabe.
+    Generic,
+    /// Schornstein.
+    Chimney,
+    /// Gebäude.
+    Building,
+    /// Windkraftanlage.
+    WindTurbine,
+    /// Turm oder Mast.
+    Tower,
+    /// Die Quelle nennt eine Art, die das Modell nicht kennt.
+    Unknown,
+}
+
+/// Ein Luftfahrthindernis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Obstacle {
+    /// Name, wenn vorhanden.
+    pub name: Option<String>,
+    /// Art des Hindernisses.
+    pub kind: ObstacleKind,
+    /// Standort.
+    pub position: LatLon,
+    /// Geländehöhe am Fuß des Hindernisses.
+    pub base_elevation: AltitudeAmsl,
+    /// Höhe des Hindernisses über Grund.
+    pub height: HeightAgl,
+    /// Herkunft.
+    pub origin: Origin,
+}
+
+impl Obstacle {
+    /// Höhe der Spitze über dem Meer.
+    #[must_use]
+    pub fn top(&self) -> AltitudeAmsl {
+        self.height.to_amsl(self.base_elevation)
+    }
+}
+
+/// Ein Meldepunkt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReportingPoint {
+    /// Name, z.B. „NOVEMBER 1“.
+    pub name: String,
+    /// Pflichtmeldepunkt.
+    pub compulsory: bool,
+    /// Lage.
+    pub position: LatLon,
+    /// Herkunft.
+    pub origin: Origin,
+}
+
+/// Alle Navigationsdaten einer Quelle oder eines Pakets.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NavData {
+    /// Lufträume.
+    pub airspaces: Vec<Airspace>,
+    /// Flugplätze.
+    pub airports: Vec<Airport>,
+    /// Funknavigationsanlagen.
+    pub navaids: Vec<Navaid>,
+    /// Hindernisse.
+    pub obstacles: Vec<Obstacle>,
+    /// Meldepunkte.
+    pub reporting_points: Vec<ReportingPoint>,
+}

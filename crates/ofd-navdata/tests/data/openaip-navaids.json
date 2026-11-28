@@ -1,0 +1,97 @@
+{
+ "items": [
+  {
+   "_id": "test-nav-01",
+   "name": "TESTBURG",
+   "type": 4,
+   "identifier": "TST",
+   "country": "DE",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.7,
+     52.3
+    ]
+   },
+   "elevation": {
+    "value": 88,
+    "unit": 0,
+    "referenceDatum": 1
+   },
+   "channel": "98X",
+   "frequency": {
+    "value": "115.150",
+    "unit": 2
+   },
+   "range": {
+    "value": 60,
+    "unit": 2
+   }
+  },
+  {
+   "_id": "test-nav-02",
+   "name": "TESTDORF",
+   "type": 2,
+   "identifier": "TN",
+   "country": "DE",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.2,
+     52.4
+    ]
+   },
+   "frequency": {
+    "value": "372",
+    "unit": 1
+   }
+  },
+  {
+   "_id": "test-nav-03",
+   "name": "TEST NEUE ART",
+   "type": 42,
+   "identifier": "TNA",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.3,
+     52.6
+    ]
+   },
+   "elevation": {
+    "value": 12,
+    "unit": 0,
+    "referenceDatum": 1
+   }
+  },
+  {
+   "_id": "test-nav-04",
+   "name": "TEST OHNE KENNUNG",
+   "type": 3,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.4,
+     52.6
+    ]
+   }
+  },
+  {
+   "_id": "test-nav-05",
+   "name": "TEST FREQUENZ",
+   "type": 3,
+   "identifier": "TFQ",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.5,
+     52.6
+    ]
+   },
+   "frequency": {
+    "value": "x",
+    "unit": 2
+   }
+  }
+ ]
+}
