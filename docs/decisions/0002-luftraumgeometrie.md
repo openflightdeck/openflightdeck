@@ -1,6 +1,6 @@
 # 0002 Luftraumgeometrie: Festlegungen in ofd-units und ofd-geo
 
-Stand: 28.11.2026 · Status: vorgeschlagen, wartet auf Durchsicht durch Rene
+Stand: 28.11.2026 · Status: übernommen mit Pull Request 1, Merge von Rene am 28.11.2026 freigegeben
 
 ## Kontext
 
