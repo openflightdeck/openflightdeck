@@ -9,6 +9,7 @@ apps/ios/**/xcuserdata/
 apps/ios/**/DerivedData/
 *.xcframework
 # lokale Datenpakete und Geheimnisse
+*.key
 *.pmtiles
 *.mbtiles
 .env

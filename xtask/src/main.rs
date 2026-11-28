@@ -99,6 +99,11 @@ const LAYERS: &[Layer] = &[
         ],
     },
     Layer {
+        name: "ofd-pipeline",
+        license: MPL,
+        allowed: &["ofd-units", "ofd-geo", "ofd-navdata"],
+    },
+    Layer {
         name: "xtask",
         license: MIT_APACHE,
         allowed: &[],

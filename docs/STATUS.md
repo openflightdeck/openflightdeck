@@ -1,6 +1,6 @@
 # Status
 
-Stand: 28.11.2026
+Stand: 29.11.2026
 
 Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisieren: erledigt, in Arbeit, nächster Schritt.
 
@@ -19,7 +19,8 @@ Abnahmekriterium: Paket mit Navdaten und Karte für DE, Prüfungen grün, signie
 | Datenprüfungen, die die Veröffentlichung stoppen | erledigt (NAV-004) |
 | SQLite mit R*Tree, „Was ist hier“ und Flugplätze im Umkreis | erledigt (NAV-005) |
 | Signiertes Paket: Manifest, Ed25519-Signatur, SHA-256 je Datei | erledigt (NAV-006) |
-| Pipeline-Lauf: Daten abholen, Paket bauen, signieren, ausliefern | offen, braucht Datenfreigabe, Signaturschlüssel und Hosting |
+| Paketbau als Programm `ofd-pipeline build`: einlesen, prüfen, Bericht, SQLite, Manifest, Signatur, Gegenprüfung | erledigt (NAV-007), Anleitung in `pipeline/README.md` |
+| Pipeline-Lauf auf dem Server: Daten regelmäßig abholen, Paket ausliefern | offen, braucht Datenfreigabe, Signaturschlüssel und Hosting |
 | Karte: Basiskarte aus OSM, Geländeschummerung, Luftfahrtlayer als PMTiles, Style-JSON | offen |
 | Höhenmodell (Copernicus DEM) als Quelle für `ofd_geo::TerrainModel` | offen |
 | 20 echte Fälle für GEO-004, gegen die ICAO-Karte geprüft | offen, braucht echte Luftraumdaten |
@@ -73,7 +74,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 ## Nächste Schritte
 
 1. Antworten von openAIP und open flightmaps abwarten (Anfragen sind laut Rene verschickt). Erst danach kommen echte Daten ins Repository oder in ein Paket. Lokal prüfen geht schon: Export von <https://www.openaip.net/data/exports?country=DE> laden und `openaip_check` laufen lassen (siehe Kopf von `crates/ofd-navdata/examples/openaip_check.rs`).
-2. Bis dahin ohne echte Daten möglich: Paketbau als Command in `ofd-cli` (Dateien einlesen, prüfen, SQLite schreiben, signieren), Basiskarte aus OSM, Höhenmodell.
+2. Bis dahin ohne echte Daten möglich: Basiskarte aus OSM als PMTiles, Höhenmodell, Luftfahrtlayer und Style-JSON aus dem Paket erzeugen.
 3. Entscheiden, wo der Signaturschlüssel der Pipeline liegt und wie er abgelöst wird; Hosting für die Pakete auswählen.
 4. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
 5. Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).

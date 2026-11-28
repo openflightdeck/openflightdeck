@@ -1,0 +1,21 @@
+[package]
+name = "ofd-pipeline"
+description = "Server-Jobs von OpenFlightDeck: Datenpakete bauen, prüfen und signieren"
+license = "MPL-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ofd-navdata.workspace = true
+
+[dev-dependencies]
+ofd-geo.workspace = true
+ofd-units.workspace = true

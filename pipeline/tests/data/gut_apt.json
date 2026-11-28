@@ -1,0 +1,49 @@
+[
+ {
+  "_id": "bau-apt-1",
+  "name": "BAUFELD",
+  "icaoCode": "XXBA",
+  "type": 2,
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    9.1,
+    51.05
+   ]
+  },
+  "elevation": {
+   "value": 210,
+   "unit": 0,
+   "referenceDatum": 1
+  },
+  "runways": [
+   {
+    "designator": "09",
+    "trueHeading": 92,
+    "operations": 0,
+    "surface": {
+     "mainComposite": 2
+    },
+    "dimension": {
+     "length": {
+      "value": 700,
+      "unit": 0
+     },
+     "width": {
+      "value": 30,
+      "unit": 0
+     }
+    }
+   }
+  ],
+  "frequencies": [
+   {
+    "value": "122.505",
+    "unit": 2,
+    "type": 16,
+    "name": "BAUFELD RADIO",
+    "primary": true
+   }
+  ]
+ }
+]
