@@ -224,27 +224,27 @@ fn altitudes(data: &NavData, limits: &CheckLimits, issues: &mut Vec<Issue>) {
     }
 
     for airport in &data.airports {
-        if let Some(elevation) = airport.elevation {
-            if !ground_ok(elevation) {
-                issues.push(blocking(
-                    IssueKind::ImplausibleAltitude,
-                    &airport.origin,
-                    &airport.name,
-                    format!("Platzhöhe {elevation} ist nicht plausibel"),
-                ));
-            }
+        if let Some(elevation) = airport.elevation
+            && !ground_ok(elevation)
+        {
+            issues.push(blocking(
+                IssueKind::ImplausibleAltitude,
+                &airport.origin,
+                &airport.name,
+                format!("Platzhöhe {elevation} ist nicht plausibel"),
+            ));
         }
     }
     for navaid in &data.navaids {
-        if let Some(elevation) = navaid.elevation {
-            if !ground_ok(elevation) {
-                issues.push(blocking(
-                    IssueKind::ImplausibleAltitude,
-                    &navaid.origin,
-                    &navaid.name,
-                    format!("Höhe {elevation} ist nicht plausibel"),
-                ));
-            }
+        if let Some(elevation) = navaid.elevation
+            && !ground_ok(elevation)
+        {
+            issues.push(blocking(
+                IssueKind::ImplausibleAltitude,
+                &navaid.origin,
+                &navaid.name,
+                format!("Höhe {elevation} ist nicht plausibel"),
+            ));
         }
     }
     for obstacle in &data.obstacles {

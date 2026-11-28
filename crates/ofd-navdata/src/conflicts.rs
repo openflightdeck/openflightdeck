@@ -259,15 +259,15 @@ fn airports(
                 (&b.origin, format!("{} ({apart:.0} m entfernt)", b.position)),
             ));
         }
-        if let (Some(ea), Some(eb)) = (a.elevation, b.elevation) {
-            if (ea - eb).as_ft().abs() > tolerances.airport_elevation_ft {
-                log.push(differing(
-                    &subject,
-                    ConflictField::Elevation,
-                    (&a.origin, ea.to_string()),
-                    (&b.origin, eb.to_string()),
-                ));
-            }
+        if let (Some(ea), Some(eb)) = (a.elevation, b.elevation)
+            && (ea - eb).as_ft().abs() > tolerances.airport_elevation_ft
+        {
+            log.push(differing(
+                &subject,
+                ConflictField::Elevation,
+                (&a.origin, ea.to_string()),
+                (&b.origin, eb.to_string()),
+            ));
         }
         // Frequenzen: Jede Hauptfrequenz der einen Quelle muss die andere kennen.
         let all = |x: &Airport| -> Vec<u32> {
@@ -336,15 +336,15 @@ fn navaids(
                 (&b.origin, format!("{} ({apart:.0} m entfernt)", b.position)),
             ));
         }
-        if let (Some(fa), Some(fb)) = (a.frequency, b.frequency) {
-            if fa != fb {
-                log.push(differing(
-                    &subject,
-                    ConflictField::Frequency,
-                    (&a.origin, fa.to_string()),
-                    (&b.origin, fb.to_string()),
-                ));
-            }
+        if let (Some(fa), Some(fb)) = (a.frequency, b.frequency)
+            && fa != fb
+        {
+            log.push(differing(
+                &subject,
+                ConflictField::Frequency,
+                (&a.origin, fa.to_string()),
+                (&b.origin, fb.to_string()),
+            ));
         }
     }
     for a in only_left {

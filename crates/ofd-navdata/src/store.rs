@@ -638,7 +638,7 @@ fn corners_blob(corners: &[LatLon]) -> Vec<u8> {
 
 fn corners_from_blob(blob: &[u8]) -> Result<Vec<LatLon>, NavdataError> {
     let bad = |detail: &str| corrupt("airspace", detail.to_owned());
-    if blob.len() % 16 != 0 {
+    if !blob.len().is_multiple_of(16) {
         return Err(bad("Länge der Ecken ist kein Vielfaches von 16 Byte"));
     }
     let number = |bytes: &[u8]| {

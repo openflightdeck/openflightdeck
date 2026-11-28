@@ -100,16 +100,17 @@ fn star(
         class: AirspaceClass::ALL[id % AirspaceClass::ALL.len()],
         kind: AirspaceKind::ALL[id % AirspaceKind::ALL.len()],
         shape: AirspaceShape::new(outline, VerticalBounds::new(lower, upper).unwrap()).unwrap(),
-        lower_minimum: (id % 7 == 0)
+        lower_minimum: id
+            .is_multiple_of(7)
             .then_some(VerticalLimit::Agl(HeightAgl::from_ft(500.0).unwrap())),
-        upper_maximum: (id % 11 == 0).then_some(VerticalLimit::Unlimited),
+        upper_maximum: id.is_multiple_of(11).then_some(VerticalLimit::Unlimited),
         activation: Activation {
-            by_notam: id % 2 == 0,
-            on_request: id % 3 == 0,
-            on_demand: id % 5 == 0,
+            by_notam: id.is_multiple_of(2),
+            on_request: id.is_multiple_of(3),
+            on_demand: id.is_multiple_of(5),
         },
         origin: Origin {
-            source: if id % 4 == 0 {
+            source: if id.is_multiple_of(4) {
                 Source::OpenFlightmaps
             } else {
                 Source::OpenAip

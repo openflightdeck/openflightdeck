@@ -185,10 +185,8 @@ impl Ring {
         // Liegt das ganze Stück weiter vom Schwerpunkt weg als jede Ecke, gibt
         // es keine Schnittpunkte.
         let near = a.angle_to(self.center()) <= self.extent() + theta + COINCIDENT_RAD;
-        if near {
-            if let Some(normal) = a.cross(b).normalized() {
-                self.crossings(a, normal, theta, &mut parameters);
-            }
+        if near && let Some(normal) = a.cross(b).normalized() {
+            self.crossings(a, normal, theta, &mut parameters);
         }
         parameters.sort_by(f64::total_cmp);
         parameters.dedup_by(|later, earlier| (*later - *earlier).abs() < SAME_PARAMETER_RAD);

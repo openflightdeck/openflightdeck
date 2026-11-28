@@ -36,7 +36,8 @@ pub struct CalendarDate {
 impl CalendarDate {
     /// Datum aus Jahr, Monat und Tag (gregorianisch).
     pub fn new(year: u16, month: u8, day: u8) -> Result<Self, NavdataError> {
-        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+        let leap =
+            (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
         let days = match month {
             1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
             4 | 6 | 9 | 11 => 30,
