@@ -4,6 +4,21 @@ Stand: 28.11.2026
 
 Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisieren: erledigt, in Arbeit, nächster Schritt.
 
+## M2 Einheiten und Geometrie (in Durchsicht)
+
+Abnahmekriterium: `ofd-units` und `ofd-geo` mit Tests; Schnitt Route–Luftraum stimmt für 20 geprüfte Fixture-Fälle. Arbeit liegt auf dem Branch `claude/project-thread-usnfge` und wartet auf Renes Durchsicht (Review-Pflicht für beide Crates).
+
+| Punkt | Stand |
+| --- | --- |
+| `ofd-units`: Höhe AMSL/AGL/FL, QNH, Kurs rechtweisend/missweisend, Missweisung, Distanz, Geschwindigkeit | erledigt, UNITS-001 bis 004 grün |
+| `ofd-geo`: Distanz, Peilung, Zielpunkt auf WGS84 | erledigt, GEO-001 grün gegen GeographicLib |
+| `ofd-geo`: Missweisung aus WMM2025 | erledigt, GEO-002 grün gegen die 100 amtlichen Prüfwerte und den NOAA-Rechner |
+| `ofd-geo`: seitliche Grenze mit Kreisbögen, Höhengrenzen GND/AGL/AMSL/FL/UNL, Punkt in Luftraum | erledigt, GEO-003 grün |
+| `ofd-geo`: Schnitt Route–Luftraum | Rechnung erledigt, 20 erfundene Fälle grün; **20 gegen die ICAO-Karte geprüfte Fälle offen** (GEO-004) |
+| `ofd-geo`: Vertikalprofil mit Gelände-Schnittstelle | erledigt, GEO-005 grün mit erfundenen Daten |
+| `cargo xtask ci` führt jetzt auch die Beispiele in Doku-Kommentaren aus | erledigt |
+| Durchsicht der Festlegungen in `docs/decisions/0002-luftraumgeometrie.md` | offen (Rene) |
+
 ## M1 Spike (abgenommen am 28.11.2026)
 
 Abnahmekriterium: iPad zeigt eine lokale PMTiles-Karte mit Overlay aus Rust bei 10 Hz flüssig. Details und Messwerte in [spike-m1.md](spike-m1.md).
@@ -37,12 +52,17 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 ## Nächste Schritte
 
-1. M2 beginnen: `ofd-units` (Höhen, Kurse, Distanzen, Geschwindigkeiten als Typen), danach `ofd-geo`.
-2. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
-3. Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
+1. M2 durchsehen und nach `main` nehmen: Pull Request vom Branch `claude/project-thread-usnfge`, dabei die Festlegungen in `docs/decisions/0002-luftraumgeometrie.md` bestätigen oder ändern.
+2. M3 beginnen (`ofd-navdata`, Datenpipeline). Sobald Luftraumdaten mit geklärter Lizenz da sind: 20 echte Fälle für GEO-004 anlegen und gegen die ICAO-Karte prüfen (Format in `fixtures/README.md`).
+3. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
+4. Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
 
 ## Offene Punkte
 
+- GEO-004 ist erst abgeschlossen, wenn 20 Fälle mit echten Lufträumen von einem Menschen gegen die ICAO-Karte geprüft sind. Die jetzigen 20 Fälle sind erfunden und belegen nur die Rechnung.
+- `ofd-core::spike` rechnet noch mit nackten `f64`; das Modul wird ersetzt, sobald `ofd-flight` und `ofd-alerts` existieren.
+- Höhen aus dem GNSS sind keine barometrischen Höhen. `ofd-geo` vergleicht, was es bekommt; die Korrektur gehört in `ofd-flight` oder `ofd-alerts` (M7).
+- WMM2025 gilt bis Ende 2029. Danach liefert `ofd-geo` einen Fehler statt einer veralteten Missweisung, bis WMM2030 eingebettet ist.
 - `ofd-ffi` hat eigene Lints mit `unsafe_code = "deny"` und erlaubt unsafe nur für den von UniFFI erzeugten Code (begründet in `lib.rs`).
 - Labels auf der Karte brauchen lokale Glyphen (Font-PBFs); der Spike zeichnet deshalb noch keine Texte.
 - Testpiloten, Enroute-Team, NOTAM-Quelle, UL-Regeln und Hosting: siehe Implementierungsplan, „Offene Punkte“.
