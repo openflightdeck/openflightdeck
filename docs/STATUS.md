@@ -4,6 +4,8 @@ Stand: 28.11.2026
 
 Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisieren: erledigt, in Arbeit, nächster Schritt.
 
+**Umfang Phase 1 erweitert (28.11.2026):** Die Planungsfunktionen aus Phase 2 gehören jetzt zum MVP: NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Leistungsprofile, Höhenwind, VFR-Flugplan, eigene Checklisten, mehrere Etappen und Logbuch. Neue Meilensteine M9 bis M11, die Beta ist jetzt M12. Der Web-Planer wandert nach Phase 4, Phase 2 sind nur noch weitere Länder und Android. Die Grafik `OpenFlightDeck - Roadmap.png` zeigt noch den alten Stand.
+
 ## M2 Einheiten und Geometrie (in `main` seit 28.11.2026, GEO-004 noch offen)
 
 Abnahmekriterium: `ofd-units` und `ofd-geo` mit Tests; Schnitt Route–Luftraum stimmt für 20 geprüfte Fixture-Fälle. Rene hat den Merge von Pull Request 1 am 28.11.2026 freigegeben. Abgenommen ist M2 erst, wenn auch GEO-004 mit geprüften Fällen belegt ist.
