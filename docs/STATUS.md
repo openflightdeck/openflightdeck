@@ -13,7 +13,7 @@ Abnahmekriterium: Paket mit Navdaten und Karte für DE, Prüfungen grün, signie
 | Punkt | Stand |
 | --- | --- |
 | Gemeinsames Datenmodell mit Quelle, Kennung und Datenstand je Datensatz | erledigt |
-| openAIP-Import (Lufträume, Flugplätze, Navaids, Hindernisse, Meldepunkte) | gebaut nach Schnittstellenbeschreibung, grün mit erfundenen Beispieldaten; **Lauf mit echten Daten offen** (NAV-001) |
+| openAIP-Import (Lufträume, Flugplätze, Navaids, Hindernisse, Meldepunkte) | grün mit erfundenen Beispieldaten; der öffentliche Export für DE vom 28.11.2026 geht lokal ohne Mangel durch. **Freigabe der Nutzung offen** (NAV-001) |
 | open-flightmaps-Import (Meldepunkte, Platzrunden) | offen (NAV-002), Lizenztext steht aus |
 | Konfliktprotokoll zwischen zwei Quellen | erledigt (NAV-003) |
 | Datenprüfungen, die die Veröffentlichung stoppen | erledigt (NAV-004) |
@@ -72,7 +72,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 ## Nächste Schritte
 
-1. Antworten von openAIP und open flightmaps abwarten (Anfragen sind laut Rene verschickt). Danach: Import mit echten Daten für Deutschland laufen lassen, Mängelbericht durchsehen, NAV-005 nachmessen.
+1. Antworten von openAIP und open flightmaps abwarten (Anfragen sind laut Rene verschickt). Erst danach kommen echte Daten ins Repository oder in ein Paket. Lokal prüfen geht schon: Export von <https://www.openaip.net/data/exports?country=DE> laden und `openaip_check` laufen lassen (siehe Kopf von `crates/ofd-navdata/examples/openaip_check.rs`).
 2. Bis dahin ohne echte Daten möglich: Paketbau als Command in `ofd-cli` (Dateien einlesen, prüfen, SQLite schreiben, signieren), Basiskarte aus OSM, Höhenmodell.
 3. Entscheiden, wo der Signaturschlüssel der Pipeline liegt und wie er abgelöst wird; Hosting für die Pakete auswählen.
 4. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
@@ -81,8 +81,8 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 ## Offene Punkte
 
 - `rust-version` im Workspace ist von 1.85 auf 1.89 gestiegen: Erst `rusqlite` ab 0.41 bringt ein SQLite ohne die Lücke RUSTSEC-2026-0459 mit, und das verlangt Rust 1.89.
-- openAIP kennt „unbegrenzt“ nicht als eigenen Wert. Wie die echten Daten UNL schreiben, zeigt erst der Lauf mit echten Daten; bis dahin fällt eine sehr hohe Obergrenze in der Plausibilitätsprüfung auf und stoppt das Paket.
-- Lufträume mit Löchern oder mehreren Teilflächen bildet das Modell nicht ab. Der Import lehnt sie ab und stoppt das Paket; ob das in Deutschland vorkommt, zeigt der Lauf mit echten Daten.
+- Was der Lauf mit dem echten Export für DE vom 28.11.2026 gezeigt hat: Kein Luftraum hat Löcher oder mehrere Teilflächen, die höchste Obergrenze ist FL660, „unbegrenzt“ kommt nicht vor. Rund vier von fünf Hindernissen haben keine Höhenangabe (meist Windkraftanlagen aus OpenStreetMap); sie bleiben mit unbekannter Höhe im Bestand. Acht Lufträume sind befristet.
+- Betriebszeiten von Lufträumen je Wochentag (`hoursOfOperation`) sind noch nicht im Modell. Ein Luftraum gilt innerhalb seiner Befristung als durchgehend aktiv; das ist die vorsichtige Seite, zeigt aber mehr an als nötig.
 - Das Konfliktprotokoll vergleicht nur. Welche Quelle für welche Objektart gilt, muss für die Pipeline noch ausdrücklich festgelegt werden.
 - GEO-004 ist erst abgeschlossen, wenn 20 Fälle mit echten Lufträumen von einem Menschen gegen die ICAO-Karte geprüft sind. Die jetzigen 20 Fälle sind erfunden und belegen nur die Rechnung.
 - `ofd-core::spike` rechnet noch mit nackten `f64`; das Modul wird ersetzt, sobald `ofd-flight` und `ofd-alerts` existieren.

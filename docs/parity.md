@@ -45,14 +45,14 @@ Wo die Nachweise stehen: `crates/ofd-units/tests/units.rs`, `crates/ofd-geo/test
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
-| NAV-001 | openAIP-Import | Lufträume, Flugplätze, Navaids und Hindernisse für DE ins gemeinsame Modell, mit Quelle und Gültigkeit | in Arbeit: Import nach der Schnittstellenbeschreibung fertig, Test grün mit erfundenen Beispieldaten; der Lauf mit echten Daten für DE fehlt, bis die Nutzung mit openAIP geklärt ist | – |
+| NAV-001 | openAIP-Import | Lufträume, Flugplätze, Navaids und Hindernisse für DE ins gemeinsame Modell, mit Quelle und Gültigkeit | in Arbeit: Import fertig, Test grün mit erfundenen Beispieldaten. Der öffentliche Export für DE vom 28.11.2026 geht lokal ohne Mangel durch (764 Lufträume, 1369 Flugplätze, 86 Navaids, 29 834 Hindernisse, 336 Meldepunkte). Offen: Nachweis mit echten Daten in CI und die Freigabe der Nutzung durch openAIP | – |
 | NAV-002 | open-flightmaps-Import | Meldepunkte und Platzrunden ins gemeinsame Modell | offen | – |
 | NAV-003 | Quellenkonflikte | Widersprüche zwischen Quellen landen im Protokoll und werden nicht stillschweigend aufgelöst | erledigt (mit erfundenen Beständen; die zweite echte Quelle kommt mit NAV-002) | – |
 | NAV-004 | Datenprüfungen | Offene Polygone, unplausible Höhen und Duplikate stoppen die Veröffentlichung | erledigt | – |
-| NAV-005 | Räumliche Abfrage | „Was ist hier“ über R*Tree liefert alle Lufträume an einem Punkt in unter 5 ms | erledigt (1000 erfundene Lufträume: 0,07 ms im Release-Build; mit echten Daten nachmessen) | – |
+| NAV-005 | Räumliche Abfrage | „Was ist hier“ über R*Tree liefert alle Lufträume an einem Punkt in unter 5 ms | erledigt (Test mit 1000 erfundenen Lufträumen; mit den 764 echten für DE lokal nachgemessen: im Mittel 0,07 ms, langsamste Abfrage 0,16 ms) | – |
 | NAV-006 | Signiertes Paket | Manifest mit Version, Quellen, Datenstand und Prüfsummen; ungültige Signatur wird abgelehnt | erledigt | – |
 
-Wo die Nachweise stehen: `crates/ofd-navdata/tests/`. Die Beispieldaten in `crates/ofd-navdata/tests/data/` sind erfunden und haben nur die Form der openAIP-Schnittstelle.
+Wo die Nachweise stehen: `crates/ofd-navdata/tests/`. Die Beispieldaten in `crates/ofd-navdata/tests/data/` sind erfunden und haben nur die Form der openAIP-Schnittstelle. Den Lauf mit einem echten Export macht `cargo run --release -p ofd-navdata --example openaip_check`; die Exportdateien liegen nicht im Repository.
 
 ## M4 Headless-Planer
 

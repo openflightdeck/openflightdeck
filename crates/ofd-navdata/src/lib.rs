@@ -38,7 +38,7 @@ pub use issue::{Import, Issue, IssueKind, Severity, is_publishable};
 pub use model::{
     Activation, Airport, AirportKind, Airspace, AirspaceClass, AirspaceKind, AirspaceShape,
     CalendarDate, Frequency, FrequencyKind, NavData, Navaid, NavaidKind, Obstacle, ObstacleKind,
-    Origin, RadioFrequency, ReportingPoint, Runway, RunwayStatus, Source, Surface,
+    Origin, RadioFrequency, ReportingPoint, Runway, RunwayStatus, Source, Surface, UtcTime,
 };
 pub use package::{
     MANIFEST_FILE, Manifest, PACKAGE_FORMAT, PackageError, PackageFile, PackageSource,

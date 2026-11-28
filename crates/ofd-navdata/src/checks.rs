@@ -167,7 +167,8 @@ fn duplicates(data: &NavData, issues: &mut Vec<Issue>) {
     report_repeats(
         data.obstacles.iter().map(|o| {
             // Höhe auf ganze Fuß; der Bereich ist durch die Typen endlich.
-            let key = (rounded(o.position), o.height.as_ft().round() as i64);
+            let height = o.height.map(|height| height.as_ft().round() as i64);
+            let key = (rounded(o.position), height);
             (key, &o.origin, o.name.as_deref().unwrap_or(""))
         }),
         "Hindernis",
@@ -260,14 +261,16 @@ fn altitudes(data: &NavData, limits: &CheckLimits, issues: &mut Vec<Issue>) {
                 ),
             ));
         }
-        let height = obstacle.height.as_ft();
-        if height <= 0.0 || height > limits.max_obstacle_height_ft {
-            issues.push(blocking(
-                IssueKind::ImplausibleAltitude,
-                &obstacle.origin,
-                name,
-                format!("Hindernishöhe {} ist nicht plausibel", obstacle.height),
-            ));
+        if let Some(height) = obstacle.height {
+            let feet = height.as_ft();
+            if feet <= 0.0 || feet > limits.max_obstacle_height_ft {
+                issues.push(blocking(
+                    IssueKind::ImplausibleAltitude,
+                    &obstacle.origin,
+                    name,
+                    format!("Hindernishöhe {height} ist nicht plausibel"),
+                ));
+            }
         }
     }
 }

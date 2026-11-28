@@ -17,8 +17,8 @@ use ofd_navdata::{
     Activation, Airport, AirportKind, Airspace, AirspaceClass, AirspaceKind, AirspaceShape,
     CalendarDate, CheckLimits, ConflictField, ConflictTolerances, Frequency, FrequencyKind, Import,
     Issue, IssueKind, NavData, Navaid, NavaidKind, NavdataError, Obstacle, ObstacleKind, Origin,
-    RadioFrequency, ReportingPoint, RunwayStatus, Severity, Source, Surface, check, find_conflicts,
-    is_publishable, openaip,
+    RadioFrequency, ReportingPoint, RunwayStatus, Severity, Source, Surface, UtcTime, check,
+    find_conflicts, is_publishable, openaip,
 };
 use ofd_units::{AltitudeAmsl, FlightLevel, HeightAgl, Qnh};
 
@@ -139,7 +139,7 @@ fn nav_001_airspaces_into_common_model() {
         VerticalLimit::FlightLevel(FlightLevel::new(95))
     );
 
-    assert_eq!(count(&issues, Severity::Blocking), 12);
+    assert_eq!(count(&issues, Severity::Blocking), 13);
     assert_eq!(count(&issues, Severity::Warning), 4);
 }
 
@@ -224,6 +224,41 @@ fn nav_001_additional_limits_are_mapped_conservatively() {
             .all(|h| h.kind == IssueKind::AdditionalLimit && h.severity == Severity::Warning)
     );
     assert!(hints.iter().any(|h| h.detail.contains("FL115")));
+}
+
+/// NAV-001: Befristete Lufträume behalten Anfang und Ende ihrer Gültigkeit.
+/// Eine Befristung, die sich nicht lesen lässt, wird nicht stillschweigend
+/// zu „unbefristet“.
+#[test]
+fn nav_001_validity_period() {
+    let Import { records, issues } = openaip::airspaces(AIRSPACES, as_of()).unwrap();
+    let time = |text: &str| UtcTime::parse(text).unwrap();
+
+    let restricted = by_name(&records, "TEST ED-R CHARLIE");
+    assert_eq!(restricted.active_from, Some(time("2026-06-15T02:00:00Z")));
+    assert_eq!(restricted.active_until, Some(time("2026-12-31T17:00:00Z")));
+    assert!(!restricted.is_valid_at(time("2026-06-15T01:59:59Z")));
+    assert!(restricted.is_valid_at(time("2026-06-15T02:00:00Z")));
+    assert!(restricted.is_valid_at(time("2026-11-28T12:00:00Z")));
+    assert!(restricted.is_valid_at(time("2026-12-31T17:00:00Z")));
+    assert!(!restricted.is_valid_at(time("2026-12-31T17:00:01Z")));
+
+    let open_start = by_name(&records, "TEST TMZ BRAVO");
+    assert_eq!(open_start.active_from, None);
+    assert!(open_start.is_valid_at(time("2020-01-01T00:00:00Z")));
+    assert!(!open_start.is_valid_at(time("2028-01-01T00:00:00Z")));
+
+    let unlimited = by_name(&records, "TEST CTR ALPHA");
+    assert_eq!(
+        (unlimited.active_from, unlimited.active_until),
+        (None, None)
+    );
+    assert!(unlimited.is_valid_at(time("2099-01-01T00:00:00Z")));
+
+    let unreadable = issue_for(&issues, "test-asp-32");
+    assert_eq!(unreadable.severity, Severity::Blocking);
+    assert!(unreadable.detail.contains("Gültigkeit"), "{unreadable}");
+    assert!(records.iter().all(|a| a.name != "TEST GUELTIGKEIT"));
 }
 
 /// NAV-001: Flugplätze mit Pisten und Frequenzen.
@@ -335,25 +370,26 @@ fn nav_001_navaids() {
     assert_eq!(issues.len(), 3);
 }
 
-/// NAV-001: Hindernisse mit Fußhöhe, Höhe über Grund und Höhe der Spitze.
+/// NAV-001: Hindernisse mit Fußhöhe, Höhe über Grund und Höhe der Spitze;
+/// die Höhe über Grund darf fehlen.
 #[test]
 fn nav_001_obstacles() {
     let Import { records, issues } = openaip::obstacles(OBSTACLES, as_of()).unwrap();
-    assert_eq!(records.len(), 3);
+    assert_eq!(records.len(), 4);
 
     let turbine = &records[0];
     assert_eq!(turbine.kind, ObstacleKind::WindTurbine);
     assert_eq!(turbine.name, None);
     assert_eq!(turbine.position, ll(52.31, 10.71));
     assert!((turbine.base_elevation.as_m() - 80.0).abs() < 1e-9);
-    assert!((turbine.height.as_m() - 150.0).abs() < 1e-9);
-    assert!((turbine.top().as_m() - 230.0).abs() < 1e-9);
+    assert!((turbine.height.unwrap().as_m() - 150.0).abs() < 1e-9);
+    assert!((turbine.top().unwrap().as_m() - 230.0).abs() < 1e-9);
     assert_eq!(turbine.origin.record_id, "test-obs-01");
 
     let chimney = &records[1];
     assert_eq!(chimney.kind, ObstacleKind::Chimney);
     assert_eq!(chimney.name.as_deref(), Some("TESTWERK SCHORNSTEIN"));
-    assert!((chimney.top().as_m() - 183.0).abs() < 1e-9);
+    assert!((chimney.top().unwrap().as_m() - 183.0).abs() < 1e-9);
 
     assert_eq!(records[2].kind, ObstacleKind::Unknown);
     assert_eq!(
@@ -365,8 +401,14 @@ fn nav_001_obstacles() {
         issue_for(&issues, "test-obs-04").severity,
         Severity::Blocking
     );
-    assert_eq!(issue_for(&issues, "test-obs-05").kind, IssueKind::Malformed);
-    assert_eq!(issues.len(), 3);
+    // Ein Hindernis ohne Höhenangabe bleibt im Bestand; seine Höhe ist
+    // unbekannt und wird nicht geraten. In echten Daten ist das die Mehrheit.
+    let unknown_height = &records[3];
+    assert_eq!(unknown_height.origin.record_id, "test-obs-05");
+    assert_eq!(unknown_height.height, None);
+    assert_eq!(unknown_height.top(), None);
+    assert!((unknown_height.base_elevation.as_m() - 50.0).abs() < 1e-9);
+    assert_eq!(issues.len(), 2);
 }
 
 /// NAV-001: Meldepunkte.
@@ -445,6 +487,7 @@ fn nav_004_import_rejects_broken_airspaces() {
         ("test-asp-28", IssueKind::InvalidVerticalLimits),
         ("test-asp-29", IssueKind::InvalidVerticalLimits),
         ("test-asp-31", IssueKind::Malformed),
+        ("test-asp-32", IssueKind::Malformed),
     ];
     for (record_id, kind) in expected {
         let issue = issue_for(&issues, record_id);
@@ -669,12 +712,23 @@ fn nav_004_implausible_altitudes_block_publication() {
     // Hindernisse: Höhe null, negativ oder höher als jedes Bauwerk; Fuß im Nirgendwo.
     for meters in [0.0, -5.0, 1500.0] {
         let mut data = clean.clone();
-        data.obstacles[0].height = HeightAgl::from_m(meters).unwrap();
+        data.obstacles[0].height = Some(HeightAgl::from_m(meters).unwrap());
         assert_eq!(implausible(&data).len(), 1, "{meters} m");
     }
     let mut data = clean.clone();
     data.obstacles[0].base_elevation = AltitudeAmsl::from_m(-1000.0).unwrap();
     assert_eq!(implausible(&data).len(), 1);
+    // Eine unbekannte Höhe ist kein Mangel; zwei Hindernisse ohne Höhe an
+    // derselben Stelle sind trotzdem ein Duplikat.
+    let mut data = clean.clone();
+    data.obstacles[0].height = None;
+    assert!(check(&data, &limits).is_empty());
+    let mut twin = data.obstacles[0].clone();
+    twin.origin.record_id = "zwilling".to_owned();
+    data.obstacles.push(twin);
+    let issues = check(&data, &limits);
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].kind, IssueKind::Duplicate);
 
     // Engere Grenzen lassen sich vorgeben, z.B. für ein Paket nur für Deutschland.
     let germany = CheckLimits {
@@ -769,6 +823,8 @@ fn airspace(
         lower_minimum: None,
         upper_maximum: None,
         activation: Activation::default(),
+        active_from: None,
+        active_until: None,
         origin: origin(source, id),
     }
 }
@@ -781,7 +837,7 @@ fn obstacle(source: Source, id: &str) -> Obstacle {
         kind: ObstacleKind::Tower,
         position: ll(52.0, 10.0),
         base_elevation: amsl(100.0),
-        height: agl(300.0),
+        height: Some(agl(300.0)),
         origin: origin(source, id),
     }
 }
@@ -1133,6 +1189,41 @@ fn model_calendar_date() {
     }
     assert!(CalendarDate::new(2026, 11, 28).unwrap() > CalendarDate::new(2026, 10, 30).unwrap());
     assert!(CalendarDate::new(2027, 1, 1).unwrap() > CalendarDate::new(2026, 12, 31).unwrap());
+}
+
+/// Zeitpunkte in UTC: Schreibweise, Reihenfolge und ungültige Eingaben.
+#[test]
+fn model_utc_time() {
+    let time = UtcTime::parse("2026-06-15T02:00:00.000Z").unwrap();
+    assert_eq!(time, UtcTime::parse("2026-06-15T02:00:00Z").unwrap());
+    assert_eq!(time.to_string(), "2026-06-15T02:00:00Z");
+    assert_eq!(time.date(), CalendarDate::new(2026, 6, 15).unwrap());
+    assert_eq!(UtcTime::new(time.date(), 2, 0, 0).unwrap(), time);
+    assert!(UtcTime::parse("2026-06-15T02:00:01Z").unwrap() > time);
+    assert!(UtcTime::parse("2026-06-14T23:59:59Z").unwrap() < time);
+    assert!(UtcTime::parse("2027-01-01T00:00:00Z").unwrap() > time);
+    for text in [
+        "",
+        "bald",
+        "2026-06-15",
+        "2026-06-15T02:00:00",
+        "2026-06-15T02:00:00+02:00",
+        "2026-06-15T24:00:00Z",
+        "2026-06-15T02:60:00Z",
+        "2026-06-15T02:00:60Z",
+        "2026-06-15T2:00:00Z",
+        "2026-06-15T02:00Z",
+        "2026-06-15T02:00:00.Z",
+        "2026-06-15T02:00:00.1x3Z",
+        "2026-02-30T02:00:00Z",
+        "2026-06-15 02:00:00Z",
+    ] {
+        assert!(
+            matches!(UtcTime::parse(text), Err(NavdataError::InvalidDate { .. })),
+            "{text}"
+        );
+    }
+    assert!(UtcTime::new(time.date(), 24, 0, 0).is_err());
 }
 
 /// Funkfrequenzen: exakt in Kilohertz, auch im 8,33-kHz-Raster.

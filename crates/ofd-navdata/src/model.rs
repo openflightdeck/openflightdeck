@@ -100,6 +100,83 @@ impl fmt::Display for CalendarDate {
     }
 }
 
+/// Ein Zeitpunkt in koordinierter Weltzeit (UTC), auf die Sekunde genau.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct UtcTime {
+    date: CalendarDate,
+    hour: u8,
+    minute: u8,
+    second: u8,
+}
+
+impl UtcTime {
+    /// Zeitpunkt aus Datum und Uhrzeit in UTC.
+    pub fn new(date: CalendarDate, hour: u8, minute: u8, second: u8) -> Result<Self, NavdataError> {
+        if hour < 24 && minute < 60 && second < 60 {
+            Ok(Self {
+                date,
+                hour,
+                minute,
+                second,
+            })
+        } else {
+            Err(NavdataError::InvalidDate {
+                input: format!("{date}T{hour}:{minute}:{second}Z"),
+            })
+        }
+    }
+
+    /// Zeitpunkt aus der Schreibweise `JJJJ-MM-TTThh:mm:ssZ`, wahlweise mit
+    /// Sekundenbruchteilen (`…ss.sssZ`). Andere Zeitzonen als UTC werden
+    /// abgelehnt und nicht umgerechnet.
+    pub fn parse(text: &str) -> Result<Self, NavdataError> {
+        let invalid = || NavdataError::InvalidDate {
+            input: text.to_owned(),
+        };
+        let (date, time) = text.split_once('T').ok_or_else(invalid)?;
+        let time = time.strip_suffix('Z').ok_or_else(invalid)?;
+        let (clock, fraction) = match time.split_once('.') {
+            Some((clock, fraction)) => (clock, Some(fraction)),
+            None => (time, None),
+        };
+        if fraction.is_some_and(|f| f.is_empty() || !f.bytes().all(|b| b.is_ascii_digit())) {
+            return Err(invalid());
+        }
+        let mut parts = clock.split(':');
+        let (Some(hour), Some(minute), Some(second), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(invalid());
+        };
+        if hour.len() != 2 || minute.len() != 2 || second.len() != 2 {
+            return Err(invalid());
+        }
+        Self::new(
+            CalendarDate::parse(date).map_err(|_| invalid())?,
+            hour.parse().map_err(|_| invalid())?,
+            minute.parse().map_err(|_| invalid())?,
+            second.parse().map_err(|_| invalid())?,
+        )
+        .map_err(|_| invalid())
+    }
+
+    /// Kalendertag in UTC.
+    #[must_use]
+    pub fn date(self) -> CalendarDate {
+        self.date
+    }
+}
+
+impl fmt::Display for UtcTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}T{:02}:{:02}:{:02}Z",
+            self.date, self.hour, self.minute, self.second
+        )
+    }
+}
+
 /// Herkunft eines Datensatzes. Gehört in jede Anzeige der Daten.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Origin {
@@ -284,8 +361,23 @@ pub struct Airspace {
     pub upper_maximum: Option<VerticalLimit>,
     /// Aktivierung, soweit bekannt.
     pub activation: Activation,
+    /// Beginn der Gültigkeit, wenn der Luftraum erst ab einem Zeitpunkt
+    /// besteht. Die Betriebszeiten je Wochentag sind noch nicht im Modell.
+    pub active_from: Option<UtcTime>,
+    /// Ende der Gültigkeit, wenn der Luftraum befristet ist.
+    pub active_until: Option<UtcTime>,
     /// Herkunft.
     pub origin: Origin,
+}
+
+impl Airspace {
+    /// Ob der Luftraum zum Zeitpunkt `now` gültig ist. Ohne Befristung gilt
+    /// er immer; Anfang und Ende zählen dazu.
+    #[must_use]
+    pub fn is_valid_at(&self, now: UtcTime) -> bool {
+        self.active_from.is_none_or(|from| now >= from)
+            && self.active_until.is_none_or(|until| now <= until)
+    }
 }
 
 /// Funkfrequenz, intern in Kilohertz.
@@ -568,17 +660,21 @@ pub struct Obstacle {
     pub position: LatLon,
     /// Geländehöhe am Fuß des Hindernisses.
     pub base_elevation: AltitudeAmsl,
-    /// Höhe des Hindernisses über Grund.
-    pub height: HeightAgl,
+    /// Höhe des Hindernisses über Grund, wenn die Quelle sie nennt. Viele
+    /// Hindernisse, vor allem Windkraftanlagen aus OpenStreetMap, haben keine
+    /// Höhenangabe; sie bleiben trotzdem im Bestand.
+    pub height: Option<HeightAgl>,
     /// Herkunft.
     pub origin: Origin,
 }
 
 impl Obstacle {
-    /// Höhe der Spitze über dem Meer.
+    /// Höhe der Spitze über dem Meer; `None`, wenn die Höhe des Hindernisses
+    /// unbekannt ist.
     #[must_use]
-    pub fn top(&self) -> AltitudeAmsl {
-        self.height.to_amsl(self.base_elevation)
+    pub fn top(&self) -> Option<AltitudeAmsl> {
+        self.height
+            .map(|height| height.to_amsl(self.base_elevation))
     }
 }
 

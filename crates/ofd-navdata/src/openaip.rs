@@ -18,6 +18,12 @@
 //!   Plausibilitätsprüfung auf, statt geraten zu werden.
 //! - **Löcher und mehrteilige Flächen** bildet das Modell nicht ab. Solche
 //!   Lufträume werden nicht übernommen und stoppen die Veröffentlichung.
+//! - **Befristungen** (`activeFrom`, `activeUntil`) werden übernommen. Die
+//!   Betriebszeiten je Wochentag (`hoursOfOperation`) noch nicht; ein
+//!   Luftraum gilt innerhalb seiner Befristung als durchgehend aktiv.
+//! - **Hindernisse ohne Höhenangabe** bleiben im Bestand, ihre Höhe ist dann
+//!   unbekannt. Im Export für Deutschland vom 28.11.2026 betrifft das rund
+//!   vier von fünf Hindernissen.
 
 use ofd_geo::{LatLon, VerticalBounds, VerticalLimit};
 use ofd_units::{AltitudeAmsl, Distance, FlightLevel, HeightAgl, TrueCourse};
@@ -29,7 +35,7 @@ use crate::{
     Activation, Airport, AirportKind, Airspace, AirspaceClass, AirspaceKind, AirspaceShape,
     CalendarDate, Frequency, FrequencyKind, Import, Issue, IssueKind, Navaid, NavaidKind,
     NavdataError, Obstacle, ObstacleKind, Origin, RadioFrequency, ReportingPoint, Runway,
-    RunwayStatus, Severity, Source, Surface,
+    RunwayStatus, Severity, Source, Surface, UtcTime,
 };
 
 // Schlüsselzahlen der Schnittstelle.
@@ -251,6 +257,10 @@ struct RawAirspace {
     on_request: bool,
     #[serde(rename = "byNotam", default)]
     by_notam: bool,
+    #[serde(rename = "activeFrom")]
+    active_from: Option<String>,
+    #[serde(rename = "activeUntil")]
+    active_until: Option<String>,
 }
 
 fn convert_airspace(raw: RawAirspace, context: &mut Context<'_>) -> Option<Airspace> {
@@ -316,6 +326,19 @@ fn convert_airspace(raw: RawAirspace, context: &mut Context<'_>) -> Option<Airsp
         Err(err) => return context.reject(IssueKind::InvalidGeometry, err.to_string()),
     };
 
+    // Eine Befristung, die sich nicht lesen lässt, wird nicht verworfen: Der
+    // Luftraum würde sonst unbefristet erscheinen.
+    let time = |text: Option<&str>| text.map(UtcTime::parse).transpose();
+    let (active_from, active_until) = match (
+        time(raw.active_from.as_deref()),
+        time(raw.active_until.as_deref()),
+    ) {
+        (Ok(from), Ok(until)) => (from, until),
+        (Err(err), _) | (_, Err(err)) => {
+            return context.reject(IssueKind::Malformed, format!("Gültigkeit: {err}"));
+        }
+    };
+
     let kind = airspace_kind(raw.kind);
     if kind == AirspaceKind::Unknown {
         context.warn(
@@ -343,6 +366,8 @@ fn convert_airspace(raw: RawAirspace, context: &mut Context<'_>) -> Option<Airsp
             on_request: raw.on_request,
             on_demand: raw.on_demand,
         },
+        active_from,
+        active_until,
         origin: context.origin(),
     })
 }
@@ -786,7 +811,7 @@ struct RawObstacle {
     kind: i64,
     geometry: RawGeometry,
     elevation: RawMeasure,
-    height: RawMeasure,
+    height: Option<RawMeasure>,
 }
 
 fn convert_obstacle(raw: RawObstacle, context: &mut Context<'_>) -> Option<Obstacle> {
@@ -798,11 +823,20 @@ fn convert_obstacle(raw: RawObstacle, context: &mut Context<'_>) -> Option<Obsta
         Ok(elevation) => elevation,
         Err(detail) => return context.reject(IssueKind::Malformed, detail),
     };
-    let height_ok = raw.height.unit.unwrap_or(UNIT_METER) == UNIT_METER
-        && raw.height.reference_datum.unwrap_or(DATUM_GND) == DATUM_GND;
-    let height = match HeightAgl::from_m(raw.height.value) {
-        Ok(height) if height_ok => height,
-        _ => return context.reject(IssueKind::Malformed, "Höhe nicht in Metern über Grund"),
+    // Fehlt die Höhe, bleibt sie unbekannt. Ist sie da, muss sie in Metern
+    // über Grund stehen; eine Höhe „über dem Meer“ wird nicht umgedeutet.
+    let height = match raw.height {
+        None => None,
+        Some(raw) => {
+            let height_ok = raw.unit.unwrap_or(UNIT_METER) == UNIT_METER
+                && raw.reference_datum.unwrap_or(DATUM_GND) == DATUM_GND;
+            match HeightAgl::from_m(raw.value) {
+                Ok(height) if height_ok => Some(height),
+                _ => {
+                    return context.reject(IssueKind::Malformed, "Höhe nicht in Metern über Grund");
+                }
+            }
+        }
     };
     let kind = match raw.kind {
         0 => ObstacleKind::Generic,

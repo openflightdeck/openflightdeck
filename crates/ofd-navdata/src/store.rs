@@ -20,6 +20,7 @@ use crate::{
     Activation, Airport, AirportKind, Airspace, AirspaceClass, AirspaceKind, AirspaceShape,
     CalendarDate, Frequency, FrequencyKind, NavData, Navaid, NavaidKind, NavdataError, Obstacle,
     ObstacleKind, Origin, RadioFrequency, ReportingPoint, Runway, RunwayStatus, Source, Surface,
+    UtcTime,
 };
 
 /// Version des Datenbankschemas. Ändert sich das Schema, steigt die Zahl, und
@@ -42,6 +43,7 @@ CREATE TABLE airspace (
     lower TEXT NOT NULL, upper TEXT NOT NULL,
     lower_minimum TEXT, upper_maximum TEXT,
     by_notam INTEGER NOT NULL, on_request INTEGER NOT NULL, on_demand INTEGER NOT NULL,
+    active_from TEXT, active_until TEXT,
     corners BLOB NOT NULL,
     source TEXT NOT NULL, record_id TEXT NOT NULL, as_of TEXT NOT NULL
 );
@@ -74,7 +76,7 @@ CREATE TABLE navaid (
 CREATE TABLE obstacle (
     id INTEGER PRIMARY KEY,
     name TEXT, kind TEXT NOT NULL,
-    lat REAL NOT NULL, lon REAL NOT NULL, base_ft REAL NOT NULL, height_ft REAL NOT NULL,
+    lat REAL NOT NULL, lon REAL NOT NULL, base_ft REAL NOT NULL, height_ft REAL,
     source TEXT NOT NULL, record_id TEXT NOT NULL, as_of TEXT NOT NULL
 );
 CREATE TABLE reporting_point (
@@ -86,7 +88,7 @@ CREATE TABLE reporting_point (
 ";
 
 const AIRSPACE_COLUMNS: &str = "id, name, class, kind, lower, upper, lower_minimum, upper_maximum, \
-     by_notam, on_request, on_demand, corners, source, record_id, as_of";
+     by_notam, on_request, on_demand, corners, source, record_id, as_of, active_from, active_until";
 const AIRPORT_COLUMNS: &str =
     "id, name, icao, kind, lat, lon, elevation_ft, ppr, private_use, source, record_id, as_of";
 
@@ -428,8 +430,9 @@ fn write(connection: &mut Connection, data: &NavData) -> Result<(), NavdataError
         let vertical = airspace.shape.vertical();
         transaction.execute(
             "INSERT INTO airspace (name, class, kind, lower, upper, lower_minimum, upper_maximum, \
-             by_notam, on_request, on_demand, corners, source, record_id, as_of) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+             by_notam, on_request, on_demand, corners, source, record_id, as_of, \
+             active_from, active_until) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             params![
                 airspace.name,
                 airspace.class.code(),
@@ -445,6 +448,8 @@ fn write(connection: &mut Connection, data: &NavData) -> Result<(), NavdataError
                 airspace.origin.source.code(),
                 airspace.origin.record_id,
                 airspace.origin.as_of.to_string(),
+                airspace.active_from.map(|time| time.to_string()),
+                airspace.active_until.map(|time| time.to_string()),
             ],
         )?;
         let id = transaction.last_insert_rowid();
@@ -543,7 +548,7 @@ fn write(connection: &mut Connection, data: &NavData) -> Result<(), NavdataError
                 obstacle.position.lat(),
                 obstacle.position.lon(),
                 obstacle.base_elevation.as_ft(),
-                obstacle.height.as_ft(),
+                obstacle.height.map(HeightAgl::as_ft),
                 obstacle.origin.source.code(),
                 obstacle.origin.record_id,
                 obstacle.origin.as_of.to_string(),
@@ -701,6 +706,8 @@ struct AirspaceRow {
     source: String,
     record_id: String,
     as_of: String,
+    active_from: Option<String>,
+    active_until: Option<String>,
 }
 
 fn airspace_row(row: &Row<'_>) -> rusqlite::Result<AirspaceRow> {
@@ -719,11 +726,18 @@ fn airspace_row(row: &Row<'_>) -> rusqlite::Result<AirspaceRow> {
         source: row.get(12)?,
         record_id: row.get(13)?,
         as_of: row.get(14)?,
+        active_from: row.get(15)?,
+        active_until: row.get(16)?,
     })
 }
 
 impl AirspaceRow {
     fn into_model(self) -> Result<Airspace, NavdataError> {
+        let time = |text: Option<&str>| {
+            text.map(UtcTime::parse)
+                .transpose()
+                .map_err(|err| corrupt("airspace", err))
+        };
         let vertical =
             VerticalBounds::new(limit_from_text(&self.lower)?, limit_from_text(&self.upper)?)
                 .map_err(|err| corrupt("airspace", err))?;
@@ -749,6 +763,8 @@ impl AirspaceRow {
                 on_request: self.on_request,
                 on_demand: self.on_demand,
             },
+            active_from: time(self.active_from.as_deref())?,
+            active_until: time(self.active_until.as_deref())?,
             origin: origin("airspace", &self.source, self.record_id, &self.as_of)?,
         })
     }
@@ -845,7 +861,7 @@ struct ObstacleRow {
     lat: f64,
     lon: f64,
     base_ft: f64,
-    height_ft: f64,
+    height_ft: Option<f64>,
     source: String,
     record_id: String,
     as_of: String,
@@ -873,7 +889,11 @@ impl ObstacleRow {
             position: LatLon::new(self.lat, self.lon).map_err(|err| corrupt("obstacle", err))?,
             base_elevation: AltitudeAmsl::from_ft(self.base_ft)
                 .map_err(|err| corrupt("obstacle", err))?,
-            height: HeightAgl::from_ft(self.height_ft).map_err(|err| corrupt("obstacle", err))?,
+            height: self
+                .height_ft
+                .map(HeightAgl::from_ft)
+                .transpose()
+                .map_err(|err| corrupt("obstacle", err))?,
             origin: origin("obstacle", &self.source, self.record_id, &self.as_of)?,
         })
     }

@@ -17,7 +17,7 @@ use ofd_geo::{LatLon, VerticalBounds, VerticalLimit, direct, distance};
 use ofd_navdata::{
     Activation, Airport, AirportKind, Airspace, AirspaceClass, AirspaceKind, AirspaceShape,
     CalendarDate, FrequencyKind, NavData, NavStore, NavaidKind, NavdataError, ObstacleKind, Origin,
-    RunwayStatus, SCHEMA_VERSION, Source, Surface, openaip,
+    RunwayStatus, SCHEMA_VERSION, Source, Surface, UtcTime, openaip,
 };
 use ofd_units::{AltitudeAmsl, Distance, FlightLevel, HeightAgl, TrueCourse};
 
@@ -109,6 +109,12 @@ fn star(
             on_request: id.is_multiple_of(3),
             on_demand: id.is_multiple_of(5),
         },
+        active_from: id
+            .is_multiple_of(13)
+            .then(|| UtcTime::parse("2026-01-08T07:00:00Z").unwrap()),
+        active_until: id
+            .is_multiple_of(17)
+            .then(|| UtcTime::parse("2028-12-31T17:00:00Z").unwrap()),
         origin: Origin {
             source: if id.is_multiple_of(4) {
                 Source::OpenFlightmaps
@@ -318,6 +324,8 @@ fn nav_005_index_covers_boundary_and_geodesic_bulge() {
         lower_minimum: None,
         upper_maximum: None,
         activation: Activation::default(),
+        active_from: None,
+        active_until: None,
         origin: Origin {
             source: Source::OpenAip,
             record_id: "breit".to_owned(),
@@ -514,6 +522,7 @@ fn nav_005_rejects_foreign_and_damaged_files() {
         ),
         ("quelle", "UPDATE airspace SET source = 'irgendwer'"),
         ("stand", "UPDATE airspace SET as_of = 'gestern'"),
+        ("befristung", "UPDATE airspace SET active_until = 'bald'"),
     ] {
         let path = temp_file(&format!("nav-005-kaputt-{name}.sqlite"));
         NavStore::create(&path, &sample_data()).unwrap();

@@ -1,6 +1,6 @@
 {
  "limit": 1000,
- "totalCount": 18,
+ "totalCount": 19,
  "totalPages": 1,
  "page": 1,
  "items": [
@@ -96,7 +96,8 @@
    },
    "onDemand": false,
    "onRequest": false,
-   "byNotam": false
+   "byNotam": false,
+   "activeUntil": "2027-12-31T23:59:00.000Z"
   },
   {
    "_id": "test-asp-03",
@@ -143,7 +144,9 @@
    },
    "onDemand": false,
    "onRequest": false,
-   "byNotam": true
+   "byNotam": true,
+   "activeFrom": "2026-06-15T02:00:00.000Z",
+   "activeUntil": "2026-12-31T17:00:00.000Z"
   },
   {
    "_id": "test-asp-04",
@@ -865,6 +868,54 @@
    "onDemand": false,
    "onRequest": false,
    "byNotam": false
+  },
+  {
+   "_id": "test-asp-32",
+   "name": "TEST GUELTIGKEIT",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       56.2
+      ],
+      [
+       10.2,
+       56.2
+      ],
+      [
+       10.2,
+       56.3
+      ],
+      [
+       10.0,
+       56.3
+      ],
+      [
+       10.0,
+       56.2
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false,
+   "activeUntil": "bald"
   }
  ]
 }
