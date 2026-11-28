@@ -29,15 +29,17 @@ Jede Funktion des MVP steht hier mit einem prüfbaren Akzeptanzkriterium und ein
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
-| UNITS-001 | Höhe mit Bezug | AMSL, AGL und FL sind getrennte Typen; Addition verschiedener Bezüge kompiliert nicht | offen | – |
-| UNITS-002 | Flugfläche umrechnen | FL ↔ AMSL nur mit explizitem QNH; FL065 bei QNH 1013,25 hPa ergibt 6500 ft AMSL | offen | – |
-| UNITS-003 | Kurs mit Bezug | Rechtweisend und missweisend sind getrennte Typen; Umrechnung nur mit Missweisung | offen | – |
-| UNITS-004 | Distanz und Geschwindigkeit | NM, km, kt, km/h mit verlustfreier Umrechnung innerhalb 1e-9 relativ | offen | – |
-| GEO-001 | Großkreisdistanz und Peilung | Ergebnis stimmt mit GeographicLib auf 1 m bzw. 0,01° überein | offen | – |
-| GEO-002 | Missweisung | WMM-Wert für Deutschland weicht höchstens 0,1° vom NOAA-Rechner ab | offen | – |
-| GEO-003 | Punkt in Luftraum | Lateral und vertikal korrekt, inklusive Kreisbögen und Grenzen „GND“ und „FL“ | offen | – |
-| GEO-004 | Schnitt Route–Luftraum | 20 geprüfte Fixture-Fälle liefern Eintritts- und Austrittspunkte auf 50 m genau | offen | nein |
-| GEO-005 | Vertikalprofil entlang Track | Lufträume und Gelände entlang einer Route mit korrekten Unter- und Obergrenzen | offen | nein |
+| UNITS-001 | Höhe mit Bezug | AMSL, AGL und FL sind getrennte Typen; Addition verschiedener Bezüge kompiliert nicht | erledigt | – |
+| UNITS-002 | Flugfläche umrechnen | FL ↔ AMSL nur mit explizitem QNH; FL065 bei QNH 1013,25 hPa ergibt 6500 ft AMSL | erledigt | – |
+| UNITS-003 | Kurs mit Bezug | Rechtweisend und missweisend sind getrennte Typen; Umrechnung nur mit Missweisung | erledigt | – |
+| UNITS-004 | Distanz und Geschwindigkeit | NM, km, kt, km/h mit verlustfreier Umrechnung innerhalb 1e-9 relativ | erledigt | – |
+| GEO-001 | Großkreisdistanz und Peilung | Ergebnis stimmt mit GeographicLib auf 1 m bzw. 0,01° überein | erledigt | – |
+| GEO-002 | Missweisung | WMM-Wert für Deutschland weicht höchstens 0,1° vom NOAA-Rechner ab | erledigt | – |
+| GEO-003 | Punkt in Luftraum | Lateral und vertikal korrekt, inklusive Kreisbögen und Grenzen „GND“ und „FL“ | erledigt | – |
+| GEO-004 | Schnitt Route–Luftraum | 20 geprüfte Fixture-Fälle liefern Eintritts- und Austrittspunkte auf 50 m genau | in Arbeit: Test grün mit 20 erfundenen, unabhängig nachgerechneten Fällen (größte Abweichung 2,1 m); 20 gegen die ICAO-Karte geprüfte Fälle fehlen noch | nein |
+| GEO-005 | Vertikalprofil entlang Track | Lufträume und Gelände entlang einer Route mit korrekten Unter- und Obergrenzen | erledigt (erfundene Lufträume und erfundenes Gelände) | nein |
+
+Wo die Nachweise stehen: `crates/ofd-units/tests/units.rs`, `crates/ofd-geo/tests/` und `fixtures/geo/` (Herkunft jeder Datei in `fixtures/README.md`). Die Festlegungen hinter GEO-003 bis GEO-005 stehen in [decisions/0002-luftraumgeometrie.md](decisions/0002-luftraumgeometrie.md).
 
 ## M3 Datenpipeline Deutschland
 
