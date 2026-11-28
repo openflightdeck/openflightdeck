@@ -1,0 +1,921 @@
+{
+ "limit": 1000,
+ "totalCount": 19,
+ "totalPages": 1,
+ "page": 1,
+ "items": [
+  {
+   "_id": "test-asp-01",
+   "name": "TEST CTR ALPHA",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       52.2
+      ],
+      [
+       10.2,
+       52.2
+      ],
+      [
+       10.2,
+       52.300000000000004
+      ],
+      [
+       10.0,
+       52.300000000000004
+      ],
+      [
+       10.0,
+       52.2
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-02",
+   "name": "TEST TMZ BRAVO",
+   "type": 5,
+   "icaoClass": 4,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       52.4
+      ],
+      [
+       10.2,
+       52.4
+      ],
+      [
+       10.2,
+       52.5
+      ],
+      [
+       10.0,
+       52.5
+      ],
+      [
+       10.0,
+       52.4
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 1000,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 100,
+    "unit": 6,
+    "referenceDatum": 2
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false,
+   "activeUntil": "2027-12-31T23:59:00.000Z"
+  },
+  {
+   "_id": "test-asp-03",
+   "name": "TEST ED-R CHARLIE",
+   "type": 1,
+   "icaoClass": 8,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       52.6
+      ],
+      [
+       10.2,
+       52.6
+      ],
+      [
+       10.2,
+       52.7
+      ],
+      [
+       10.0,
+       52.7
+      ],
+      [
+       10.0,
+       52.6
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 4500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": true,
+   "activeFrom": "2026-06-15T02:00:00.000Z",
+   "activeUntil": "2026-12-31T17:00:00.000Z"
+  },
+  {
+   "_id": "test-asp-04",
+   "name": "TEST SEKTOR DELTA",
+   "type": 21,
+   "icaoClass": 4,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       52.8
+      ],
+      [
+       10.2,
+       52.8
+      ],
+      [
+       10.2,
+       52.9
+      ],
+      [
+       10.0,
+       52.9
+      ],
+      [
+       10.0,
+       52.8
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 65,
+    "unit": 6,
+    "referenceDatum": 2
+   },
+   "upperLimit": {
+    "value": 95,
+    "unit": 6,
+    "referenceDatum": 2
+   },
+   "onDemand": false,
+   "onRequest": true,
+   "byNotam": false,
+   "lowerLimitMin": {
+    "value": 1000,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimitMax": {
+    "value": 115,
+    "unit": 6,
+    "referenceDatum": 2
+   }
+  },
+  {
+   "_id": "test-asp-05",
+   "name": "TEST METER ECHO",
+   "type": 99,
+   "icaoClass": 7,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       53.0
+      ],
+      [
+       10.2,
+       53.0
+      ],
+      [
+       10.2,
+       53.1
+      ],
+      [
+       10.0,
+       53.1
+      ],
+      [
+       10.0,
+       53.0
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 300,
+    "unit": 0,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 1500,
+    "unit": 0,
+    "referenceDatum": 1
+   },
+   "onDemand": true,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-06",
+   "name": "TEST DRUCKHOEHE FOXTROT",
+   "type": 7,
+   "icaoClass": 2,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       53.2
+      ],
+      [
+       10.2,
+       53.2
+      ],
+      [
+       10.2,
+       53.300000000000004
+      ],
+      [
+       10.0,
+       53.300000000000004
+      ],
+      [
+       10.0,
+       53.2
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 4500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "upperLimit": {
+    "value": 9500,
+    "unit": 1,
+    "referenceDatum": 2
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-20",
+   "name": "TEST OFFEN",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       55.0
+      ],
+      [
+       10.2,
+       55.0
+      ],
+      [
+       10.2,
+       55.1
+      ],
+      [
+       10.0,
+       55.1
+      ],
+      [
+       10.01,
+       55.0
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-21",
+   "name": "TEST LOCH",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       55.2
+      ],
+      [
+       10.2,
+       55.2
+      ],
+      [
+       10.2,
+       55.300000000000004
+      ],
+      [
+       10.0,
+       55.300000000000004
+      ],
+      [
+       10.0,
+       55.2
+      ]
+     ],
+     [
+      [
+       10.05,
+       55.22
+      ],
+      [
+       10.1,
+       55.22
+      ],
+      [
+       10.1,
+       55.26
+      ],
+      [
+       10.05,
+       55.22
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-22",
+   "name": "TEST MEHRTEILIG",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "MultiPolygon",
+    "coordinates": [
+     [
+      [
+       [
+        10.0,
+        55.4
+       ],
+       [
+        10.2,
+        55.4
+       ],
+       [
+        10.2,
+        55.5
+       ],
+       [
+        10.0,
+        55.5
+       ],
+       [
+        10.0,
+        55.4
+       ]
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-23",
+   "name": "TEST FL MIT MSL",
+   "type": 7,
+   "icaoClass": 2,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       56.6
+      ],
+      [
+       10.2,
+       56.6
+      ],
+      [
+       10.2,
+       56.7
+      ],
+      [
+       10.0,
+       56.7
+      ],
+      [
+       10.0,
+       56.6
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "upperLimit": {
+    "value": 100,
+    "unit": 6,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-24",
+   "name": "TEST VERKEHRT",
+   "type": 7,
+   "icaoClass": 2,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       56.8
+      ],
+      [
+       10.2,
+       56.8
+      ],
+      [
+       10.2,
+       56.9
+      ],
+      [
+       10.0,
+       56.9
+      ],
+      [
+       10.0,
+       56.8
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 3500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-25",
+   "name": "TEST ZWEI ECKEN",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       55.6
+      ],
+      [
+       10.2,
+       55.6
+      ],
+      [
+       10.0,
+       55.6
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-27",
+   "name": "TEST BREITE 95",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       55.8
+      ],
+      [
+       10.2,
+       95.0
+      ],
+      [
+       10.2,
+       55.9
+      ],
+      [
+       10.0,
+       55.9
+      ],
+      [
+       10.0,
+       55.8
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-28",
+   "name": "TEST OBEN GND",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       57.6
+      ],
+      [
+       10.2,
+       57.6
+      ],
+      [
+       10.2,
+       57.7
+      ],
+      [
+       10.0,
+       57.7
+      ],
+      [
+       10.0,
+       57.6
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-29",
+   "name": "TEST EINHEIT",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       57.8
+      ],
+      [
+       10.2,
+       57.8
+      ],
+      [
+       10.2,
+       57.9
+      ],
+      [
+       10.0,
+       57.9
+      ],
+      [
+       10.0,
+       57.8
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 3,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-26",
+   "name": "TEST OHNE OBERGRENZE",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       57.2
+      ],
+      [
+       10.2,
+       57.2
+      ],
+      [
+       10.2,
+       57.300000000000004
+      ],
+      [
+       10.0,
+       57.300000000000004
+      ],
+      [
+       10.0,
+       57.2
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "name": "TEST OHNE KENNUNG",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       58.0
+      ],
+      [
+       10.2,
+       58.0
+      ],
+      [
+       10.2,
+       58.1
+      ],
+      [
+       10.0,
+       58.1
+      ],
+      [
+       10.0,
+       58.0
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-31",
+   "name": "",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       58.2
+      ],
+      [
+       10.2,
+       58.2
+      ],
+      [
+       10.2,
+       58.300000000000004
+      ],
+      [
+       10.0,
+       58.300000000000004
+      ],
+      [
+       10.0,
+       58.2
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false
+  },
+  {
+   "_id": "test-asp-32",
+   "name": "TEST GUELTIGKEIT",
+   "type": 4,
+   "icaoClass": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10.0,
+       56.2
+      ],
+      [
+       10.2,
+       56.2
+      ],
+      [
+       10.2,
+       56.3
+      ],
+      [
+       10.0,
+       56.3
+      ],
+      [
+       10.0,
+       56.2
+      ]
+     ]
+    ]
+   },
+   "lowerLimit": {
+    "value": 0,
+    "unit": 1,
+    "referenceDatum": 0
+   },
+   "upperLimit": {
+    "value": 2500,
+    "unit": 1,
+    "referenceDatum": 1
+   },
+   "onDemand": false,
+   "onRequest": false,
+   "byNotam": false,
+   "activeUntil": "bald"
+  }
+ ]
+}

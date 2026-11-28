@@ -6,6 +6,24 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Umfang Phase 1 erweitert (28.11.2026):** Die Planungsfunktionen aus Phase 2 gehören jetzt zum MVP: NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Leistungsprofile, Höhenwind, VFR-Flugplan, eigene Checklisten, mehrere Etappen und Logbuch. Neue Meilensteine M9 bis M11, die Beta ist jetzt M12. Der Web-Planer wandert nach Phase 4, Phase 2 sind nur noch weitere Länder und Android. Die Grafik `OpenFlightDeck - Roadmap.png` zeigt noch den alten Stand.
 
+## M3 Datenpipeline Deutschland (in Arbeit)
+
+Abnahmekriterium: Paket mit Navdaten und Karte für DE, Prüfungen grün, signiert ausgeliefert. Der Rust-Teil in `ofd-navdata` steht; ein echtes Paket gibt es erst, wenn die Nutzung der Daten geklärt ist.
+
+| Punkt | Stand |
+| --- | --- |
+| Gemeinsames Datenmodell mit Quelle, Kennung und Datenstand je Datensatz | erledigt |
+| openAIP-Import (Lufträume, Flugplätze, Navaids, Hindernisse, Meldepunkte) | grün mit erfundenen Beispieldaten; der öffentliche Export für DE vom 28.11.2026 geht lokal ohne Mangel durch. **Freigabe der Nutzung offen** (NAV-001) |
+| open-flightmaps-Import (Meldepunkte, Platzrunden) | offen (NAV-002), Lizenztext steht aus |
+| Konfliktprotokoll zwischen zwei Quellen | erledigt (NAV-003) |
+| Datenprüfungen, die die Veröffentlichung stoppen | erledigt (NAV-004) |
+| SQLite mit R*Tree, „Was ist hier“ und Flugplätze im Umkreis | erledigt (NAV-005) |
+| Signiertes Paket: Manifest, Ed25519-Signatur, SHA-256 je Datei | erledigt (NAV-006) |
+| Pipeline-Lauf: Daten abholen, Paket bauen, signieren, ausliefern | offen, braucht Datenfreigabe, Signaturschlüssel und Hosting |
+| Karte: Basiskarte aus OSM, Geländeschummerung, Luftfahrtlayer als PMTiles, Style-JSON | offen |
+| Höhenmodell (Copernicus DEM) als Quelle für `ofd_geo::TerrainModel` | offen |
+| 20 echte Fälle für GEO-004, gegen die ICAO-Karte geprüft | offen, braucht echte Luftraumdaten |
+
 ## M2 Einheiten und Geometrie (in `main` seit 28.11.2026, GEO-004 noch offen)
 
 Abnahmekriterium: `ofd-units` und `ofd-geo` mit Tests; Schnitt Route–Luftraum stimmt für 20 geprüfte Fixture-Fälle. Rene hat den Merge von Pull Request 1 am 28.11.2026 freigegeben. Abgenommen ist M2 erst, wenn auch GEO-004 mit geprüften Fällen belegt ist.
@@ -54,12 +72,18 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 ## Nächste Schritte
 
-1. M3 beginnen (`ofd-navdata`, Datenpipeline). Sobald Luftraumdaten mit geklärter Lizenz da sind: 20 echte Fälle für GEO-004 anlegen und gegen die ICAO-Karte prüfen (Format in `fixtures/README.md`).
-2. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
-3. Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
+1. Antworten von openAIP und open flightmaps abwarten (Anfragen sind laut Rene verschickt). Erst danach kommen echte Daten ins Repository oder in ein Paket. Lokal prüfen geht schon: Export von <https://www.openaip.net/data/exports?country=DE> laden und `openaip_check` laufen lassen (siehe Kopf von `crates/ofd-navdata/examples/openaip_check.rs`).
+2. Bis dahin ohne echte Daten möglich: Paketbau als Command in `ofd-cli` (Dateien einlesen, prüfen, SQLite schreiben, signieren), Basiskarte aus OSM, Höhenmodell.
+3. Entscheiden, wo der Signaturschlüssel der Pipeline liegt und wie er abgelöst wird; Hosting für die Pakete auswählen.
+4. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
+5. Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
 
 ## Offene Punkte
 
+- `rust-version` im Workspace ist von 1.85 auf 1.89 gestiegen: Erst `rusqlite` ab 0.41 bringt ein SQLite ohne die Lücke RUSTSEC-2026-0459 mit, und das verlangt Rust 1.89.
+- Was der Lauf mit dem echten Export für DE vom 28.11.2026 gezeigt hat: Kein Luftraum hat Löcher oder mehrere Teilflächen, die höchste Obergrenze ist FL660, „unbegrenzt“ kommt nicht vor. Rund vier von fünf Hindernissen haben keine Höhenangabe (meist Windkraftanlagen aus OpenStreetMap); sie bleiben mit unbekannter Höhe im Bestand. Acht Lufträume sind befristet.
+- Betriebszeiten von Lufträumen je Wochentag (`hoursOfOperation`) sind noch nicht im Modell. Ein Luftraum gilt innerhalb seiner Befristung als durchgehend aktiv; das ist die vorsichtige Seite, zeigt aber mehr an als nötig.
+- Das Konfliktprotokoll vergleicht nur. Welche Quelle für welche Objektart gilt, muss für die Pipeline noch ausdrücklich festgelegt werden.
 - GEO-004 ist erst abgeschlossen, wenn 20 Fälle mit echten Lufträumen von einem Menschen gegen die ICAO-Karte geprüft sind. Die jetzigen 20 Fälle sind erfunden und belegen nur die Rechnung.
 - `ofd-core::spike` rechnet noch mit nackten `f64`; das Modul wird ersetzt, sobald `ofd-flight` und `ofd-alerts` existieren.
 - Höhen aus dem GNSS sind keine barometrischen Höhen. `ofd-geo` vergleicht, was es bekommt; die Korrektur gehört in `ofd-flight` oder `ofd-alerts` (M7).

@@ -1,0 +1,111 @@
+{
+ "items": [
+  {
+   "_id": "test-obs-01",
+   "name": "",
+   "type": 3,
+   "country": "DE",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.71,
+     52.31
+    ]
+   },
+   "elevation": {
+    "value": 80,
+    "unit": 0,
+    "referenceDatum": 1
+   },
+   "height": {
+    "value": 150,
+    "unit": 0,
+    "referenceDatum": 0
+   }
+  },
+  {
+   "_id": "test-obs-02",
+   "name": "TESTWERK SCHORNSTEIN",
+   "type": 1,
+   "country": "DE",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.72,
+     52.32
+    ]
+   },
+   "elevation": {
+    "value": 62.5,
+    "unit": 0,
+    "referenceDatum": 1
+   },
+   "height": {
+    "value": 120.5,
+    "unit": 0,
+    "referenceDatum": 0
+   }
+  },
+  {
+   "_id": "test-obs-03",
+   "name": "TEST NEUE ART",
+   "type": 9,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.73,
+     52.33
+    ]
+   },
+   "elevation": {
+    "value": 50,
+    "unit": 0,
+    "referenceDatum": 1
+   },
+   "height": {
+    "value": 40,
+    "unit": 0,
+    "referenceDatum": 0
+   }
+  },
+  {
+   "_id": "test-obs-04",
+   "name": "TEST HOEHE MSL",
+   "type": 4,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.74,
+     52.34
+    ]
+   },
+   "elevation": {
+    "value": 50,
+    "unit": 0,
+    "referenceDatum": 1
+   },
+   "height": {
+    "value": 40,
+    "unit": 0,
+    "referenceDatum": 1
+   }
+  },
+  {
+   "_id": "test-obs-05",
+   "name": "TEST OHNE HOEHE",
+   "type": 4,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     10.75,
+     52.35
+    ]
+   },
+   "elevation": {
+    "value": 50,
+    "unit": 0,
+    "referenceDatum": 1
+   }
+  }
+ ]
+}
