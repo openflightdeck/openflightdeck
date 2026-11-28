@@ -22,8 +22,8 @@ Jede Funktion des MVP steht hier mit einem prüfbaren Akzeptanzkriterium und ein
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
-| SPIKE-001 | Overlay aus Rust | `frameAt` plus Overlay-Update p95 unter 8 ms bei 20 Hz auf dem iPad, Tick-Rate innerhalb 5 % | in Arbeit (Simulator erfüllt, iPad offen) | – |
-| SPIKE-002 | Lokale PMTiles | MapLibre Native zeigt `spike.pmtiles` aus dem App-Bundle ohne Netz | in Arbeit (Simulator erfüllt, iPad offen) | – |
+| SPIKE-001 | Overlay aus Rust | `frameAt` plus Overlay-Update p95 unter 8 ms bei 20 Hz auf dem iPad, Tick-Rate innerhalb 5 % | erledigt (Nachweis: Messprotokoll iPad Air 4 in spike-m1.md) | – |
+| SPIKE-002 | Lokale PMTiles | MapLibre Native zeigt `spike.pmtiles` aus dem App-Bundle ohne Netz | erledigt (Nachweis: Messprotokoll iPad Air 4 in spike-m1.md) | – |
 
 ## M2 Einheiten und Geometrie
 

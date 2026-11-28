@@ -1,6 +1,6 @@
 # Spike M1: UniFFI bei 10 bis 20 Hz und lokale PMTiles
 
-Stand: 22.11.2026
+Stand: 28.11.2026
 
 Abnahmekriterium laut Implementierungsplan: Das iPad zeigt eine lokale PMTiles-Karte mit Overlay aus Rust bei 10 Hz flüssig.
 
@@ -32,9 +32,23 @@ Messung am 23.11.2026 im iOS-27.0-Simulator (iPad Pro 11 Zoll, M5) auf einem Mac
 | App baut für Simulator und Gerät (arm64) | Xcode 27.0, iOS SDK 27.0 | ja |
 | PMTiles lädt aus dem App-Bundle über `pmtiles://file:///…` | Simulator | ja, ohne Netz |
 | Tick-Rate, Jitter, FFI- und Update-Dauer | Simulator | siehe Tabelle oben |
-| Dieselbe Messung auf einem echten iPad | iPad | offen |
+| Dieselbe Messung auf einem echten iPad | iPad Air (4. Generation, A14) | erfüllt, siehe unten |
 
 ![Spike im Simulator bei 20 Hz](img/spike-m1-simulator.png)
+
+### iPad Air (4. Generation)
+
+Messung am 28.11.2026 auf einem iPad Air 4 (A14, iPadOS mit Entwicklermodus), Release-Build, persönliches Signier-Team, Track-up an, Querformat. Werte aus der eingeblendeten Messanzeige, je Rate zwei Bildschirmfotos im Abstand von etwa 10 s (2-s-Fenster).
+
+| Rate | Tick-Rate | Jitter p95 | `frameAt` inkl. FFI Ø / p95 | Overlay-Update Ø / p95 | Karte |
+| --- | --- | --- | --- | --- | --- |
+| 10 Hz | 10,0/s | 0,1 ms | 0,32–0,39 / 0,50–0,54 ms | 0,78–0,88 / 1,06–1,22 ms | 55,7 fps |
+| 20 Hz | 20,0/s | 0,0–0,1 ms | 0,29–0,57 / 0,60–0,67 ms | 0,72–0,99 / 1,13–1,14 ms | 57,6–58,5 fps |
+| 60 Hz | 60,0/s | 0,0–0,1 ms | 0,28–0,31 / 0,32–0,33 ms | 0,67–0,69 / 0,76–0,88 ms | 60,0 fps |
+
+Das iPad ist etwa drei- bis viermal langsamer als der Simulator, bleibt aber mit höchstens 1,8 ms p95 für Rust-Aufruf plus Overlay-Update weit unter dem Ziel von 8 ms. Die Karte läuft auch bei 60 Hz mit vollen 60 fps.
+
+![Spike auf dem iPad Air 4 bei 20 Hz](img/spike-m1-ipad-air4.png)
 
 ## Bewertung
 
@@ -44,4 +58,4 @@ Als flüssig gilt: Tick-Rate innerhalb 5 % des Sollwerts, Jitter p95 unter 10 ms
 - **Frage 2 (lokale PMTiles):** Erfüllt. MapLibre Native 6.31.0 lädt die gebündelte Datei über die vollständige `pmtiles://file:///…`-URL. Eine Falle beim Bündeln: Ein Ordner namens `Resources` in der Wurzel des App-Bundles macht das Bundle ungültig („Missing bundle ID“), die Datei muss flach ins Bundle.
 - **Einschränkungen:** Der Simulator nutzt die GPU und CPU des Macs; ein echtes iPad kann langsamer sein. Das Overlay-Update misst nur den Main-Thread-Anteil, das Parsen des GeoJSON in MapLibre läuft danach im Hintergrund und steckt indirekt in den fps. Die Testkarte ist synthetisch und hat keine Beschriftungen.
 
-**Ergebnis:** Die Architektur (Kern liefert pro Tick einen kompakten Zustand plus wenige KB GeoJSON, MapLibre liest die Karte direkt aus PMTiles) trägt. Für die formale Abnahme von M1 fehlt nur noch die Wiederholung auf einem echten iPad.
+**Ergebnis:** Die Architektur (Kern liefert pro Tick einen kompakten Zustand plus wenige KB GeoJSON, MapLibre liest die Karte direkt aus PMTiles) trägt. Auf dem iPad Air 4 sind alle Kriterien erfüllt: Tick-Rate exakt, Jitter p95 bei 0,1 ms, Rust-Aufruf plus Overlay-Update p95 unter 1,8 ms, Karte mit 56 bis 60 fps bei Track-up. **M1 ist damit abgenommen (28.11.2026).**

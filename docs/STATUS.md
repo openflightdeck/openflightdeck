@@ -1,10 +1,10 @@
 # Status
 
-Stand: 22.11.2026
+Stand: 28.11.2026
 
 Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisieren: erledigt, in Arbeit, nächster Schritt.
 
-## M1 Spike (in Arbeit)
+## M1 Spike (abgenommen am 28.11.2026)
 
 Abnahmekriterium: iPad zeigt eine lokale PMTiles-Karte mit Overlay aus Rust bei 10 Hz flüssig. Details und Messwerte in [spike-m1.md](spike-m1.md).
 
@@ -15,7 +15,7 @@ Abnahmekriterium: iPad zeigt eine lokale PMTiles-Karte mit Overlay aus Rust bei 
 | `cargo xtask spike-tiles` (synthetische PMTiles-Testkarte) | erledigt |
 | Spike-App `apps/ios` baut für Simulator und Gerät | erledigt |
 | Messung im Simulator (10, 20, 60 Hz) | erledigt, flüssig, siehe spike-m1.md |
-| Messung auf einem echten iPad | offen (Rene, braucht Apple-Developer-Konto) |
+| Messung auf einem echten iPad (iPad Air 4) | erledigt, flüssig: p95 unter 1,8 ms, 56 bis 60 fps |
 | macOS-Job in CI für den iOS-Build | offen |
 
 ## M0 Fundament (abgeschlossen bis auf Organisatorisches)
@@ -37,9 +37,9 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 ## Nächste Schritte
 
-1. Spike auf einem echten iPad wiederholen, Ergebnis in spike-m1.md eintragen; danach M1 abnehmen.
+1. M2 beginnen: `ofd-units` (Höhen, Kurse, Distanzen, Geschwindigkeiten als Typen), danach `ofd-geo`.
 2. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
-3. Parallel möglich: M2 beginnen mit `ofd-units` (Höhen, Kurse, Distanzen, Geschwindigkeiten als Typen).
+3. Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
 
 ## Offene Punkte
 
