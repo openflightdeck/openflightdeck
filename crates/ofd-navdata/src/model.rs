@@ -608,3 +608,163 @@ pub struct NavData {
     /// Meldepunkte.
     pub reporting_points: Vec<ReportingPoint>,
 }
+
+/// Gibt einer Aufzählung feste Kurzzeichen, mit denen ihre Werte in Dateien
+/// und in der Datenbank stehen. Die Zeichen ändern sich nie; ein neuer Wert
+/// bekommt ein neues Zeichen.
+macro_rules! codes {
+    ($ty:ty { $($variant:ident => $code:literal),+ $(,)? }) => {
+        impl $ty {
+            /// Alle Werte in fester Reihenfolge.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            /// Festes Kurzzeichen dieses Werts für Dateien und Datenbank.
+            #[must_use]
+            pub fn code(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $code),+
+                }
+            }
+
+            /// Wert zu einem Kurzzeichen; `None`, wenn es das Zeichen nicht gibt.
+            #[must_use]
+            pub fn from_code(code: &str) -> Option<Self> {
+                match code {
+                    $($code => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+codes!(Source {
+    OpenAip => "openaip",
+    OpenFlightmaps => "openflightmaps",
+});
+
+codes!(AirspaceClass {
+    A => "A",
+    B => "B",
+    C => "C",
+    D => "D",
+    E => "E",
+    F => "F",
+    G => "G",
+    Unclassified => "unclassified",
+    Unknown => "unknown",
+});
+
+codes!(AirspaceKind {
+    Other => "other",
+    Restricted => "restricted",
+    Danger => "danger",
+    Prohibited => "prohibited",
+    Ctr => "ctr",
+    Tmz => "tmz",
+    Rmz => "rmz",
+    Tma => "tma",
+    Tra => "tra",
+    Tsa => "tsa",
+    Fir => "fir",
+    Uir => "uir",
+    Adiz => "adiz",
+    Atz => "atz",
+    Matz => "matz",
+    Airway => "airway",
+    MilitaryTrainingRoute => "mtr",
+    AlertArea => "alert",
+    WarningArea => "warning",
+    ProtectedArea => "protected",
+    HelicopterTrafficZone => "htz",
+    GlidingSector => "gliding",
+    TransponderSetting => "trp",
+    TrafficInformationZone => "tiz",
+    TrafficInformationArea => "tia",
+    MilitaryTrainingArea => "mta",
+    ControlArea => "cta",
+    AccSector => "acc",
+    SportingActivity => "sport",
+    LowOverflightRestriction => "overflight",
+    MilitaryRoute => "mrt",
+    FeedingRoute => "tfr",
+    VfrSector => "vfr-sector",
+    FisSector => "fis-sector",
+    LowerTrafficArea => "lta",
+    UpperTrafficArea => "uta",
+    MilitaryCtr => "mctr",
+    Unknown => "unknown",
+});
+
+codes!(FrequencyKind {
+    Tower => "tower",
+    Ground => "ground",
+    Apron => "apron",
+    Delivery => "delivery",
+    Approach => "approach",
+    Departure => "departure",
+    Information => "information",
+    Atis => "atis",
+    Fis => "fis",
+    Gliding => "gliding",
+    Other => "other",
+});
+
+codes!(AirportKind {
+    Airport => "airport",
+    GliderSite => "glider",
+    AirfieldCivil => "airfield",
+    InternationalAirport => "international",
+    HeliportMilitary => "heliport-mil",
+    MilitaryAerodrome => "military",
+    UltralightSite => "ultralight",
+    HeliportCivil => "heliport",
+    Closed => "closed",
+    AirfieldIfr => "airfield-ifr",
+    AirfieldWater => "water",
+    LandingStrip => "strip",
+    AgriculturalStrip => "strip-agri",
+    Altiport => "altiport",
+    Unknown => "unknown",
+});
+
+codes!(Surface {
+    Asphalt => "asphalt",
+    Concrete => "concrete",
+    Grass => "grass",
+    Sand => "sand",
+    Water => "water",
+    Gravel => "gravel",
+    Earth => "earth",
+    Other => "other",
+    Unknown => "unknown",
+});
+
+codes!(RunwayStatus {
+    Active => "active",
+    TemporarilyClosed => "temporarily-closed",
+    Closed => "closed",
+    Unknown => "unknown",
+});
+
+codes!(NavaidKind {
+    Dme => "dme",
+    Tacan => "tacan",
+    Ndb => "ndb",
+    Vor => "vor",
+    VorDme => "vor-dme",
+    Vortac => "vortac",
+    Dvor => "dvor",
+    DvorDme => "dvor-dme",
+    Dvortac => "dvortac",
+    Unknown => "unknown",
+});
+
+codes!(ObstacleKind {
+    Generic => "obstacle",
+    Chimney => "chimney",
+    Building => "building",
+    WindTurbine => "wind-turbine",
+    Tower => "tower",
+    Unknown => "unknown",
+});

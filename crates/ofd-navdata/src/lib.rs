@@ -26,6 +26,7 @@ mod error;
 mod issue;
 mod model;
 pub mod openaip;
+mod store;
 
 pub use checks::{CheckLimits, check};
 pub use conflicts::{Conflict, ConflictField, ConflictTolerances, find_conflicts};
@@ -36,3 +37,4 @@ pub use model::{
     CalendarDate, Frequency, FrequencyKind, NavData, Navaid, NavaidKind, Obstacle, ObstacleKind,
     Origin, RadioFrequency, ReportingPoint, Runway, RunwayStatus, Source, Surface,
 };
+pub use store::{NavStore, SCHEMA_VERSION};
