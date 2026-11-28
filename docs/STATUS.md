@@ -4,9 +4,9 @@ Stand: 28.11.2026
 
 Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisieren: erledigt, in Arbeit, nächster Schritt.
 
-## M2 Einheiten und Geometrie (in Durchsicht)
+## M2 Einheiten und Geometrie (in `main` seit 28.11.2026, GEO-004 noch offen)
 
-Abnahmekriterium: `ofd-units` und `ofd-geo` mit Tests; Schnitt Route–Luftraum stimmt für 20 geprüfte Fixture-Fälle. Arbeit liegt auf dem Branch `claude/project-thread-usnfge` und wartet auf Renes Durchsicht (Review-Pflicht für beide Crates).
+Abnahmekriterium: `ofd-units` und `ofd-geo` mit Tests; Schnitt Route–Luftraum stimmt für 20 geprüfte Fixture-Fälle. Rene hat den Merge von Pull Request 1 am 28.11.2026 freigegeben. Abgenommen ist M2 erst, wenn auch GEO-004 mit geprüften Fällen belegt ist.
 
 | Punkt | Stand |
 | --- | --- |
@@ -17,7 +17,7 @@ Abnahmekriterium: `ofd-units` und `ofd-geo` mit Tests; Schnitt Route–Luftraum 
 | `ofd-geo`: Schnitt Route–Luftraum | Rechnung erledigt, 20 erfundene Fälle grün; **20 gegen die ICAO-Karte geprüfte Fälle offen** (GEO-004) |
 | `ofd-geo`: Vertikalprofil mit Gelände-Schnittstelle | erledigt, GEO-005 grün mit erfundenen Daten |
 | `cargo xtask ci` führt jetzt auch die Beispiele in Doku-Kommentaren aus | erledigt |
-| Durchsicht der Festlegungen in `docs/decisions/0002-luftraumgeometrie.md` | offen (Rene) |
+| Festlegungen in `docs/decisions/0002-luftraumgeometrie.md` | mit Pull Request 1 übernommen |
 
 ## M1 Spike (abgenommen am 28.11.2026)
 
@@ -52,10 +52,9 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 ## Nächste Schritte
 
-1. M2 durchsehen und nach `main` nehmen: Pull Request vom Branch `claude/project-thread-usnfge`, dabei die Festlegungen in `docs/decisions/0002-luftraumgeometrie.md` bestätigen oder ändern.
-2. M3 beginnen (`ofd-navdata`, Datenpipeline). Sobald Luftraumdaten mit geklärter Lizenz da sind: 20 echte Fälle für GEO-004 anlegen und gegen die ICAO-Karte prüfen (Format in `fixtures/README.md`).
-3. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
-4. Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
+1. M3 beginnen (`ofd-navdata`, Datenpipeline). Sobald Luftraumdaten mit geklärter Lizenz da sind: 20 echte Fälle für GEO-004 anlegen und gegen die ICAO-Karte prüfen (Format in `fixtures/README.md`).
+2. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
+3. Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
 
 ## Offene Punkte
 
