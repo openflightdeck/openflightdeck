@@ -642,18 +642,22 @@ fn corners_blob(corners: &[LatLon]) -> Vec<u8> {
 }
 
 fn corners_from_blob(blob: &[u8]) -> Result<Vec<LatLon>, NavdataError> {
-    let bad = |detail: &str| corrupt("airspace", detail.to_owned());
-    if !blob.len().is_multiple_of(16) {
-        return Err(bad("Länge der Ecken ist kein Vielfaches von 16 Byte"));
+    let (pairs, rest) = blob.as_chunks::<16>();
+    if !rest.is_empty() {
+        return Err(corrupt(
+            "airspace",
+            "Länge der Ecken ist kein Vielfaches von 16 Byte",
+        ));
     }
-    let number = |bytes: &[u8]| {
-        <[u8; 8]>::try_from(bytes)
-            .map(f64::from_le_bytes)
-            .map_err(|_| bad("Ecke unvollständig"))
-    };
-    blob.chunks_exact(16)
+    pairs
+        .iter()
         .map(|pair| {
             let (lat, lon) = pair.split_at(8);
+            let number = |bytes: &[u8]| {
+                <[u8; 8]>::try_from(bytes)
+                    .map(f64::from_le_bytes)
+                    .map_err(|_| corrupt("airspace", "Ecke unvollständig"))
+            };
             LatLon::new(number(lat)?, number(lon)?).map_err(|err| corrupt("airspace", err))
         })
         .collect()

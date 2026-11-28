@@ -514,7 +514,8 @@ fn parse_signature(text: &[u8]) -> Result<Signature, PackageError> {
         return Err(PackageError::SignatureMalformed);
     }
     let mut bytes = [0_u8; 64];
-    for (slot, pair) in bytes.iter_mut().zip(text.as_bytes().chunks_exact(2)) {
+    let (pairs, _) = text.as_bytes().as_chunks::<2>();
+    for (slot, pair) in bytes.iter_mut().zip(pairs) {
         let digits = std::str::from_utf8(pair).map_err(|_| PackageError::SignatureMalformed)?;
         *slot = u8::from_str_radix(digits, 16).map_err(|_| PackageError::SignatureMalformed)?;
     }
