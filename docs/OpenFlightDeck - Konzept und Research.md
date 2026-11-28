@@ -109,7 +109,7 @@ Die adressierbare Gruppe liegt damit im Bereich zehntausender aktiver Piloten (I
 
 ## Funktionsumfang
 
-Das MVP muss die SkyDemon-Kernfunktionen für VFR abdecken und sonst nichts. IFR-Funktionen sind eine Datenfrage und kommen erst, wenn Lizenzen gesichert sind.
+Das MVP muss die SkyDemon-Kernfunktionen für VFR abdecken, inklusive der kompletten Flugplanung. Seit 28.11.2026 gehören dazu auch NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Performance, Höhenwind, VFR-Flugplan, Checklisten und Logbuch; sie standen vorher in Phase 2. IFR-Funktionen sind eine Datenfrage und kommen erst, wenn Lizenzen gesichert sind.
 
 ### Funktionen nach Phase
 
@@ -125,18 +125,18 @@ Das MVP muss die SkyDemon-Kernfunktionen für VFR abdecken und sonst nichts. IFR
 | Direct-To / Nearest mit großem Button, Gleitring | 1 | SkyDemon |
 | Track-Aufzeichnung, GPX-Export | 1 | ForeFlight Debrief |
 | Datenaktualität und Quelle sichtbar (AIRAC, Datum) | 1 | PIC-Pflichten, Haftung |
+| Grafische NOTAMs, Aktivierung von ED-R/TRA (AUP/UUP) | 1 | [EasyVFR Live](https://apps.apple.com/de/app/easyvfr-4/id1286986764?l=en) |
+| Mass & Balance, Performance-Profile (inkl. UL 600 kg) | 1 | ForeFlight, UL-Bedarf |
+| Winde/Temperaturen in der Höhe, Wolkenprognose | 1 | ECMWF, ICON |
+| Checklisten, Mehrstreckenplanung, Logbuch | 1 | SkyDemon 4.2 |
+| VFR-Flugplanaufgabe | 1 | SkyDemon, EasyVFR |
 | Android, VFR Europa, Länderdaten | 2 | Plattformlücke von ForeFlight |
-| Grafische NOTAMs, Aktivierung von ED-R/TRA (AUP/UUP) | 2 | [EasyVFR Live](https://apps.apple.com/de/app/easyvfr-4/id1286986764?l=en) |
-| Mass & Balance, Performance-Profile (inkl. UL 600 kg) | 2 | ForeFlight, UL-Bedarf |
-| Winde/Temperaturen in der Höhe, Wolkenprognose | 2 | ECMWF, ICON |
-| Checklisten, Mehrstreckenplanung, Logbuch | 2 | SkyDemon 4.2 |
-| VFR-Flugplanaufgabe | 2 | SkyDemon, EasyVFR |
-| Web-Planer | 2 | ForeFlight Web |
 | IFR-Enroute-Karte, Airways | 3 | Lizenzierte Daten nötig |
 | SID/STAR/Anflugverfahren, Plates | 3 | Lizenzierte Daten nötig |
 | IFR-Routing und Filing über autorouter | 3 | [autorouter API](https://www.autorouter.aero/wiki/api/) |
 | USA-Datenregion (FAA, gemeinfrei) | 4 | [FAA AeroNav FAQ](https://www.faa.gov/air_traffic/flight_info/aeronav/faq) |
 | Synthetic Vision (benötigt AHRS) | 4 | ForeFlight Essential |
+| Web-Planer | 4 | ForeFlight Web |
 
 ### Was das MVP bewusst nicht verspricht
 
@@ -186,7 +186,7 @@ Daraus folgt: Rendere eine eigene ICAO-artige Vektorkarte aus openAIP und open f
 
 Für Deutschland und Europa wurde keine freie, weiterverteilbare NOTAM-Schnittstelle gefunden. EAD Basic ist ausdrücklich ein nicht-operationelles Demo-Werkzeug, EAD Pro und SWIM sind vertraglich ([EAD Basic](https://www.ead.eurocontrol.int/cms-eadbasic/opencms/en/ead-solutions/ead-basic)). Enroute bezog NOTAMs bisher von der FAA ([Enroute Datenquellen](https://akaflieg-freiburg.github.io/enrouteManual/08-appendix/01-dataSources.html)).
 
-Die FAA hat am 18.04.2026 auf das NOTAM Management Service (NMS) umgestellt ([EAA](https://www.eaa.org/eaa/news-and-publications/eaa-news-and-aviation-news/2026-04-16-faas-new-notam-system-online-april-18)). Der Zugang ist kostenlos, aber nur per E-Mail-Antrag ([FAA NMS FAQ](https://www.faa.gov/about/initiatives/notam/faqs)). Ob NMS europäische NOTAMs liefert, ist offen und der erste Klärungspunkt für Phase 2.
+Die FAA hat am 18.04.2026 auf das NOTAM Management Service (NMS) umgestellt ([EAA](https://www.eaa.org/eaa/news-and-publications/eaa-news-and-aviation-news/2026-04-16-faas-new-notam-system-online-april-18)). Der Zugang ist kostenlos, aber nur per E-Mail-Antrag ([FAA NMS FAQ](https://www.faa.gov/about/initiatives/notam/faqs)). Ein Staging-Test am 23.11.2026 zeigte, dass NMS deutsche NOTAMs direkt vom DFS-NOF liefert; die Vollständigkeit gegen das DFS-Briefing ist vor M10 (Phase 1) zu prüfen.
 
 ### Härteste Lücke 2: IFR-Verfahren und Plates
 
@@ -458,16 +458,16 @@ Die Roadmap hat fünf Phasen mit harten Gates; jede Phase beginnt erst, wenn das
 
 1. **Phase 0 · Fundament · ca. 2 bis 3 Monate:** Workspace, xtask-Gates, AGENTS.md, Paritätskatalog; Träger oder Fiscal Host. Datenpipeline aus openAIP, open flightmaps, OSM und Copernicus DEM; Navdaten in SQLite mit R*Tree. GDL90- und NMEA-Parser mit Fuzzing; Spike zu UniFFI-Durchsatz und PMTiles in MapLibre.
    - *Gate:* Headless-CLI plant eine Route durch Deutschland mit korrekten Luftraumschnitten · Golden-Image-Tests grün · schriftliche Datenfreigaben von openAIP und open flightmaps liegen vor
-2. **Phase 1 · MVP VFR Deutschland auf dem iPad · ca. 4 bis 6 Monate:** Moving Map offline, Luftraumwarnung mit Vertikalprofil, Routenplanung und Navlog. METAR/TAF, DWD-Radar, Verkehr über GDL90 und FLARM-NMEA, Track-Aufzeichnung. Direct-To und Nearest, Designsystem mit Tag-, Nacht- und CVD-Theme, Datenalter immer sichtbar.
-   - *Gate:* 20 Testflüge mit gültigem PIC ohne falsche Luftraumwarnung · TestFlight-Beta mit 50 Piloten · über 99,5 % absturzfreie Sessions (Zielwerte als Vorschlag)
-3. **Phase 2 · VFR Europa, Android, NOTAM · ca. 6 bis 9 Monate:** Compose-App für Android; Länderdaten zuerst Frankreich (Licence Ouverte), Österreich, Schweiz. Grafische NOTAMs, ED-R-Aktivierung, Masse und Schwerpunkt, Performance inkl. UL, Höhenwind. VFR-Flugplan, Web-Planer mit WASM-Kern.
-   - *Gate:* rechtssichere NOTAM-Quelle mindestens für Deutschland gesichert · beide Stores live · SkyDemon-Kernfunktionen laut Paritätskatalog erreicht
+2. **Phase 1 · MVP VFR Deutschland auf dem iPad · ca. 4 bis 6 Monate:** Moving Map offline, Luftraumwarnung mit Vertikalprofil, Routenplanung und Navlog. METAR/TAF, DWD-Radar, Verkehr über GDL90 und FLARM-NMEA, Track-Aufzeichnung. Direct-To und Nearest, Designsystem mit Tag-, Nacht- und CVD-Theme, Datenalter immer sichtbar. Seit 28.11.2026 außerdem: grafische NOTAMs, ED-R-Aktivierung, Masse und Schwerpunkt, Performance inkl. UL, Höhenwind, VFR-Flugplan, Checklisten, Mehrstreckenplanung und Logbuch.
+   - *Gate:* rechtssichere NOTAM-Quelle mindestens für Deutschland gesichert · 20 Testflüge mit gültigem PIC ohne falsche Luftraumwarnung · TestFlight-Beta mit 50 Piloten · über 99,5 % absturzfreie Sessions (Zielwerte als Vorschlag)
+3. **Phase 2 · VFR Europa und Android:** Compose-App für Android; Länderdaten zuerst Frankreich (Licence Ouverte), Österreich, Schweiz.
+   - *Gate:* beide Stores live · SkyDemon-Kernfunktionen laut Paritätskatalog erreicht
 4. **Phase 3 · IFR · ab ca. Monat 9 bis 12, abhängig von Lizenzen:** IFR-Enroute-Karte und Airways; SID/STAR und Anflüge aus lizenzierten Daten (DFS-AIXM oder Anbieter). Plates per Nutzer-Download oder Lizenz; IFR-Routing und Filing über autorouter.
    - *Gate:* unterschriebene Datenlizenz für mindestens ein europäisches Land · Verfahren von Menschen gegen die AIP geprüft · klar als Referenz, nicht als Navigation gekennzeichnet
-5. **Phase 4 · Weltweit und Synthetic Vision · offen:** USA mit gemeinfreien FAA-Daten (NASR, CIFP, d-TPP) als erste Region außerhalb Europas. Synthetic Vision als wgpu-View mit externem AHRS; Desktop über Web-Planer oder Mac-App.
+5. **Phase 4 · Weltweit und Synthetic Vision · offen:** USA mit gemeinfreien FAA-Daten (NASR, CIFP, d-TPP) als erste Region außerhalb Europas. Synthetic Vision als wgpu-View mit externem AHRS; Web-Planer mit WASM-Kern, Desktop über Web-Planer oder Mac-App.
    - *Ziel:* FAA-Pipeline folgt automatisch dem 28/56-Tage-Zyklus · SVS hält das Framebudget auf älteren iPads
 
-Drei Abhängigkeiten können den Plan kippen. Ohne NOTAM-Quelle bleibt das Produkt nach Phase 2 ein reines Kartenwerkzeug. Ohne Datenlizenz beschränkt sich IFR auf die USA, und ohne fliegenden Tester erreicht Phase 1 ihr Gate nicht.
+Drei Abhängigkeiten können den Plan kippen. Ohne NOTAM-Quelle fehlt Phase 1 ein Kernbaustein der Planung. Ohne Datenlizenz beschränkt sich IFR auf die USA, und ohne fliegenden Tester erreicht Phase 1 ihr Gate nicht.
 
 ## Quellen
 

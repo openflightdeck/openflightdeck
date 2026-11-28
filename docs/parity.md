@@ -94,7 +94,33 @@ Wo die Nachweise stehen: `crates/ofd-units/tests/units.rs`, `crates/ofd-geo/test
 | TRF-002 | FLARM-NMEA | PFLAA/PFLAU aus Mitschnitten korrekt, relative Höhe mit Vorzeichen | offen | – |
 | TRF-003 | NoTrack | Ziele mit NoTrack-Kennung werden nicht angezeigt | offen | – |
 
-## M9 Beta
+## M9 Flugzeug und Checklisten
+
+| ID | Funktion | Akzeptanzkriterium | Status | Mensch |
+| --- | --- | --- | --- | --- |
+| ACFT-001 | Flugzeugprofil | Reisegeschwindigkeit, Verbrauch und Steigleistung je Flugzeug fließen ins Navlog ein | offen | – |
+| WB-001 | Masse und Schwerpunkt | Ergebnis stimmt mit der Handrechnung aus dem Flughandbuch auf 0,1 kg bzw. 1 mm überein, Hüllkurve inkl. UL 600 kg | offen | nein |
+| CHK-001 | Eigene Checklisten | Checklisten pro Flugzeug anlegen und im Flugmodus mit großen Tipps abhaken | offen | – |
+
+## M10 NOTAMs und Sperrgebiete
+
+| ID | Funktion | Akzeptanzkriterium | Status | Mensch |
+| --- | --- | --- | --- | --- |
+| NTM-001 | NOTAM-Import | NOTAMs aus FAA NMS mit Herkunft, Gültigkeit und Geometrie ins gemeinsame Modell | offen | – |
+| NTM-002 | Vollständigkeit | Für 10 Routen durch DE fehlt gegenüber dem DFS-Briefing kein NOTAM | offen | nein |
+| NTM-003 | Grafisch und Klartext | NOTAMs als Fläche auf der Karte und im Klartext, gefiltert entlang der Route | offen | – |
+| ARS-001 | Aktive Sperrgebiete | Aktivierung von ED-R und TRA stimmt mit der Quelle überein, Datenstand sichtbar | offen | – |
+
+## M11 Höhenwind, Etappen, Flugplan, Logbuch
+
+| ID | Funktion | Akzeptanzkriterium | Status | Mensch |
+| --- | --- | --- | --- | --- |
+| WX-004 | Höhenwind | Navlog rechnet mit Prognosewind aus ECMWF/ICON in der gewählten Höhe | offen | – |
+| FLT-004 | Mehrere Etappen | Strecke mit Zwischenlandungen, Navlog und Kraftstoff je Etappe | offen | – |
+| FPL-001 | VFR-Flugplan | Flugplan aus der App aufgegeben und Bestätigung empfangen | offen | nein |
+| LOG-001 | Logbuch | Flug mit Block- und Flugzeiten sowie Strecke automatisch eingetragen | offen | – |
+
+## M12 Beta
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |

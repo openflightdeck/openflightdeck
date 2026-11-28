@@ -1,6 +1,6 @@
 # OpenFlightDeck – Implementierungsplan Phase 0 und 1
 
-Stand: 22.11.2026
+Stand: 22.11.2026, Umfang von Phase 1 erweitert am 28.11.2026
 
 ## Ziel und Scope
 
@@ -17,13 +17,18 @@ Ziel von Phase 0 und 1 ist eine iPad-App für VFR in Deutschland, die beim Flieg
 - Verkehr über GDL90 und FLARM-NMEA (Stratux, SkyEcho, FLARM-Geräte)
 - Direct-To und Nearest mit großem Button, Track-Aufzeichnung mit GPX-Export
 - Tag-, Nacht- und Farbsehschwäche-Theme, Datenalter und Quelle immer sichtbar
+- Flugzeugprofile mit Leistungsdaten, Masse und Schwerpunkt (inklusive UL 600 kg)
+- Eigene Checklisten pro Flugzeug, im Flug abhakbar
+- Grafische NOTAMs mit Klartext, aktive Sperrgebiete (ED-R, TRA)
+- Höhenwind und Wolkenprognose, Strecken mit mehreren Etappen, VFR-Flugplanaufgabe, automatisches Logbuch
+
+Die Planungsfunktionen ab Flugzeugprofilen standen ursprünglich in Phase 2. Am 28.11.2026 wurde entschieden, dass sie zum MVP gehören: Die ersten Testflüge finden erst statt, wenn sie eingebaut sind.
 
 ### Bewusst nicht im MVP
 
-- IFR, Plates, Airways, Flugplanaufgabe
-- NOTAMs (keine freie Quelle für Deutschland geklärt)
-- Android, Web-Planer, Accounts, Cloud-Sync
-- Masse und Schwerpunkt, Performance, Logbuch
+- IFR, Plates, Airways, IFR-Flugplanaufgabe
+- Weitere Länder, Android (Phase 2)
+- Web-Planer (Phase 4), Accounts, Cloud-Sync
 - Synthetic Vision
 
 ### Definition of Done für Phase 1
@@ -176,7 +181,7 @@ Tokens in physischen Millimetern statt Punkten: mindestens 15 mm Touch-Fläche, 
 
 ## Meilensteine
 
-Zehn Meilensteine führen vom leeren Repository zur TestFlight-Beta; jeder endet mit einem prüfbaren Kriterium, nicht mit einem Datum. M0 bis M4 bilden Phase 0, M5 bis M9 Phase 1.
+Dreizehn Meilensteine führen vom leeren Repository zur TestFlight-Beta; jeder endet mit einem prüfbaren Kriterium, nicht mit einem Datum. M0 bis M4 bilden Phase 0, M5 bis M12 Phase 1.
 
 | # | Meilenstein | Abnahmekriterium |
 | --- | --- | --- |
@@ -189,7 +194,10 @@ Zehn Meilensteine führen vom leeren Repository zur TestFlight-Beta; jeder endet
 | M6 | Planen und Navlog | Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-To, Nearest |
 | M7 | Warnungen und Profil | Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; Simulatorflüge ohne Fehlalarm |
 | M8 | Wetter und Verkehr | METAR/TAF auf der Karte, DWD-Radar, Verkehr von Stratux und FLARM mit relativer Höhe |
-| M9 | Beta | Track-Aufzeichnung, Credits, Disclaimer; 20 Testflüge, TestFlight mit 50 Piloten |
+| M9 | Flugzeug und Checklisten | Flugzeugprofile mit Leistungsdaten im Navlog, Masse und Schwerpunkt stimmt mit der Handrechnung aus dem Flughandbuch, eigene Checklisten im Flugmodus bedienbar |
+| M10 | NOTAMs und Sperrgebiete | NOTAMs grafisch und im Klartext, für 10 Routen vollständig gegenüber dem DFS-Briefing; aktive ED-R und TRA stimmen |
+| M11 | Höhenwind, Etappen, Flugplan, Logbuch | Navlog rechnet mit Prognosewind, Strecken mit mehreren Etappen, VFR-Flugplan aufgegeben und bestätigt, Logbuch füllt sich automatisch |
+| M12 | Beta | Track-Aufzeichnung, Credits, Disclaimer; 20 Testflüge, TestFlight mit 50 Piloten |
 
 Die Reihenfolge ist bewusst so gewählt, dass die fliegerisch heikelsten Teile (Geometrie, Daten, Warnungen) früh und ohne Oberfläche getestet werden. Die App kommt erst dazu, wenn der Kern nachweislich richtig rechnet.
 
@@ -222,6 +230,8 @@ Die ersten Schritte sind organisatorisch und in wenigen Abenden erledigt; danach
 
 - **Testpiloten:** Wer fliegt die 20 Testflüge, solange deine eigene Lizenz noch im Aufbau ist? Verein oder Bekannte früh ansprechen.
 - **Enroute-Team:** Kontakt aufnehmen, Abgrenzung und mögliche Zusammenarbeit bei Datenaufbereitung klären.
-- **NOTAMs:** Quelle für Phase 2 klären (FAA NMS-Zugang anfragen, DFS ansprechen).
+- **NOTAMs:** FAA NMS liefert deutsche NOTAMs (Staging-Test 23.11.2026); vor M10 Vollständigkeit gegen das DFS-Briefing prüfen und Produktivzugang beantragen.
+- **Aktive Sperrgebiete:** Freie Quelle für die Aktivierung von ED-R und TRA finden und Nutzung klären (vor M10).
+- **VFR-Flugplan:** Weg für die Aufgabe aus der App klären, Schnittstelle und Bedingungen (vor M11).
 - **UL-Regeln:** Kartenmitführungspflicht und Besonderheiten für UL mit DULV oder DAeC klären.
 - **Hosting:** Server und Bucket auswählen, sobald M3 ansteht.
