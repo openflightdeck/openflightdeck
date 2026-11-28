@@ -175,7 +175,10 @@ fn lint() -> Result<()> {
 }
 
 fn test() -> Result<()> {
-    cargo(&["test", "--workspace", "--all-targets", "--locked"])
+    cargo(&["test", "--workspace", "--all-targets", "--locked"])?;
+    // `--all-targets` lässt die Beispiele in den Doku-Kommentaren aus. Dort
+    // stehen unter anderem die Fälle, die nicht kompilieren dürfen (UNITS-001).
+    cargo(&["test", "--workspace", "--doc", "--locked"])
 }
 
 pub(crate) fn cargo(args: &[&str]) -> Result<()> {
