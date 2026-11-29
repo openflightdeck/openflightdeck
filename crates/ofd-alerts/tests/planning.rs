@@ -2,7 +2,12 @@
 //! Lufträume (PLN-005) und gegen das Gelände (PRF-003), mit erfundenen
 //! Lufträumen und erfundenem Gelände.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 
 mod common;
 

@@ -432,8 +432,9 @@ fn replay(args: &[String]) -> Result<(), Failure> {
     let text = std::fs::read_to_string(file).map_err(|err| unreadable(err.to_string()))?;
     let json: serde_json::Value =
         serde_json::from_str(&text).map_err(|err| unreadable(err.to_string()))?;
-    let flights = json["flights"]
-        .as_array()
+    let flights = json
+        .get("flights")
+        .and_then(serde_json::Value::as_array)
         .ok_or_else(|| unreadable("keine Liste „flights“".to_owned()))?;
     let chosen: Vec<&serde_json::Value> = match flight_number {
         // Der Wert ist eine kleine positive Zahl.
@@ -449,12 +450,14 @@ fn replay(args: &[String]) -> Result<(), Failure> {
     let mut started = Duration::ZERO;
     for flight in chosen {
         let field = |value: &serde_json::Value, name: &str| {
-            value[name]
-                .as_f64()
+            value
+                .get(name)
+                .and_then(serde_json::Value::as_f64)
                 .ok_or_else(|| unreadable(format!("„{name}“ fehlt oder ist keine Zahl")))
         };
         let mut points = Vec::new();
-        for point in flight["points"].as_array().map_or(&[][..], Vec::as_slice) {
+        let listed = flight.get("points").and_then(serde_json::Value::as_array);
+        for point in listed.map_or(&[][..], Vec::as_slice) {
             points.push(PathPoint {
                 position: LatLon::new(field(point, "lat")?, field(point, "lon")?)
                     .map_err(|err| unreadable(err.to_string()))?,
@@ -464,7 +467,7 @@ fn replay(args: &[String]) -> Result<(), Failure> {
         }
         let speed = Speed::from_kt(field(flight, "ground_speed_kt")?)
             .map_err(|err| unreadable(err.to_string()))?;
-        let qnh = match flight["qnh_hpa"].as_f64() {
+        let qnh = match flight.get("qnh_hpa").and_then(serde_json::Value::as_f64) {
             Some(hpa) => Some(Qnh::from_hpa(hpa).map_err(|err| unreadable(err.to_string()))?),
             None => None,
         };
@@ -474,7 +477,10 @@ fn replay(args: &[String]) -> Result<(), Failure> {
 
         core.execute(Command::SetQnh(qnh))
             .map_err(|err| failed(&err))?;
-        let name = flight["name"].as_str().unwrap_or("Flug ohne Namen");
+        let name = flight
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("Flug ohne Namen");
         print!("{}", render::replay_header(name, speed, qnh, duration));
         let sounds_before = core.display(clock_at(started)?).alert_sounds;
         let mut shown = Vec::new();

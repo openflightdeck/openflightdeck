@@ -235,6 +235,9 @@ fn terrain_lines(text: &mut String, plan: &RoutePlan) {
     let _ = writeln!(text, "    Hindernisse sind nicht berücksichtigt.");
 }
 
+/// Eine Gruppe der Liste nach Flughöhe: Überschrift und wer dazugehört.
+type Group = (&'static str, fn(&PlannedFit) -> bool);
+
 /// Die Lufträume mit geplanter Flughöhe (PLN-005): zuerst, was der Flug
 /// berührt oder berühren kann, dann, was darüber und darunter bleibt.
 fn by_altitude(
@@ -279,7 +282,7 @@ fn by_altitude(
         .zip(fits)
         .filter(|(crossing, _)| !is_wide_area(crossing.airspace.kind))
         .collect();
-    let groups: [(&str, fn(&PlannedFit) -> bool); 4] = [
+    let groups: [Group; 4] = [
         ("In Reiseflughöhe durchflogen", |fit| {
             matches!(fit, PlannedFit::Cruise)
         }),

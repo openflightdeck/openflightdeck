@@ -7,7 +7,9 @@
 use std::fmt;
 use std::time::Duration;
 
-use ofd_alerts::{Alert, AlertLevel, Monitoring, Standby, VerticalRelation};
+use ofd_alerts::{
+    Alert, AlertLevel, Monitoring, PlannedCrossing, PlannedFit, Standby, VerticalRelation,
+};
 use ofd_geo::VerticalLimit;
 use ofd_navdata::{
     Airport, AirportKind, Airspace, AirspaceClass, AirspaceKind, FrequencyKind, Origin,
@@ -243,6 +245,25 @@ pub fn describe(alert: Alert, contact: Option<Contact>) -> AlertDisplay {
         contact,
         alert,
     }
+}
+
+/// Wie die geplante Flughöhe zu einem Luftraum liegt, in Worten.
+#[must_use]
+pub fn planned_text(planned: &PlannedCrossing) -> String {
+    let mut text = match planned.fit {
+        PlannedFit::Cruise => "in Reiseflughöhe durchflogen".to_owned(),
+        PlannedFit::ClimbOrDescent => "im Steig- oder Sinkflug möglich".to_owned(),
+        PlannedFit::Uncertain => "nicht sicher zu sagen".to_owned(),
+        PlannedFit::Below { by } => format!("Untergrenze {} über der Flughöhe", feet(by)),
+        PlannedFit::Above { by } => format!("Obergrenze {} unter der Flughöhe", feet(by)),
+    };
+    if planned.uncertain.qnh {
+        text.push_str(": hängt vom QNH ab");
+    }
+    if planned.uncertain.terrain {
+        text.push_str(": Geländehöhe für die Grenze über Grund fehlt");
+    }
+    text
 }
 
 /// Die Bezeichnung einer Stufe.

@@ -550,11 +550,13 @@ name = "ofd-cli"
 version = "0.0.0"
 dependencies = [
  "flate2",
+ "ofd-alerts",
  "ofd-core",
  "ofd-flight",
  "ofd-geo",
  "ofd-navdata",
  "ofd-units",
+ "serde_json",
 ]
 
 [[package]]
@@ -578,6 +580,7 @@ name = "ofd-ffi"
 version = "0.0.0"
 dependencies = [
  "flate2",
+ "ofd-alerts",
  "ofd-core",
  "ofd-flight",
  "ofd-geo",
