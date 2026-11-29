@@ -6,9 +6,9 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Umfang Phase 1 erweitert (28.11.2026):** Die Planungsfunktionen aus Phase 2 gehören jetzt zum MVP: NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Leistungsprofile, Höhenwind, VFR-Flugplan, eigene Checklisten, mehrere Etappen und Logbuch. Neue Meilensteine M9 bis M11, die Beta ist jetzt M12. Der Web-Planer wandert nach Phase 4, Phase 2 sind nur noch weitere Länder und Android. Die Grafik `OpenFlightDeck - Roadmap.png` zeigt noch den alten Stand.
 
-## M6 Planen und Navlog (gebaut am 29.11.2026, auf dem iPad geprüft, Pull Request offen)
+## M6 Planen und Navlog (in `main` seit dem 29.11.2026, neues Datenpaket offen)
 
-Abnahmekriterium: Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-To, Nearest. Gebaut, im Simulator und von Rene auf dem iPad Air 4 geprüft; Bilder und Ergebnisse stehen in [planen-m6.md](planen-m6.md).
+Abnahmekriterium: Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-To, Nearest. Gebaut, im Simulator und von Rene auf dem iPad Air 4 geprüft; Bilder und Ergebnisse stehen in [planen-m6.md](planen-m6.md). Rene hat den Merge von Pull Request 13 am 29.11.2026 freigegeben.
 
 | Punkt | Stand |
 | --- | --- |
@@ -141,7 +141,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 1. M5 abnehmen: Es fehlt nur noch Renes Blick auf die Lufträume gegen die ICAO-Karte (zusammen mit GEO-004, sobald die Papierkarten da sind).
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-3. M6 abschließen: Pull Request durchsehen und mergen, neues Navigationsdatenpaket (Schema 2) bauen und veröffentlichen, Probe auf dem iPad.
+3. M6 abschließen: neues Navigationsdatenpaket (Schema 2) mit dem Luftfahrtlayer in derselben Version bauen und veröffentlichen; dafür fehlt Renes Freigabe.
 4. M7, Warnungen und Profil.
 
 Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).
@@ -162,6 +162,7 @@ Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App e
 - Die Meldepunkte von openAIP und open flightmaps widersprechen sich häufig: Von 238 gemeinsamen Punkten liegen 142 mehr als 100 m auseinander, 6 mehr als 1 km, einer 7,4 km; bei 6 ist strittig, ob sie Pflicht sind. In die Pakete geht openAIP ([decisions/0005](decisions/0005-open-flightmaps.md)). Welche Angabe stimmt, klärt nur ein Abgleich mit dem Luftfahrthandbuch (AIP VFR); bis dahin sind Meldepunkte in der App mit Vorsicht zu lesen. Das Protokoll des Vergleichs liegt auf Renes Mac in `~/Code/openflightdeck-daten/ofm/2612/meldepunkte-vergleich.txt`.
 - Vorgemerkt für später, erst nach einer Antwort von open flightmaps (Rene, 29.11.2026): deren 249 Naturschutzgebiete als Lufträume, Rollwege und Vorfelder je Flugplatz und die fertige VFR-Karte 1:500 000. Im MVP bleibt openAIP die einzige Quelle der Pakete.
 - Ideen von Rene für die Bedienung beim Planen (29.11.2026), bewusst für später: Ein Tipp auf einen Luftraum in der Liste lässt ihn auf der Karte aufleuchten, ein Tipp auf einen Wegpunkt springt auf der Karte dorthin. In der ersten Phase gehen Funktionen vor; die Bedienung wird danach verfeinert.
+- Anflug- und Platzrundenkarten (Wunsch von Rene, 29.11.2026: Die Karte des Platzes öffnet sich, wenn man ihn antippt oder sich dem Ziel nähert). Stand der Quelle, nachgelesen am 29.11.2026: Die DFS stellt die AIP VFR ohne Zugangsbeschränkung online (<https://aip.dfs.de/basicVFR/>, zum Ansehen im Browser). Die Nutzungsbedingungen des AIS-Portals (<https://ais.dfs.de/pilotservice/service/information/disclaimer/disclaimer.jsp>, Stand 1.8.2023) schützen das Kartenmaterial urheberrechtlich und erlauben ohne schriftliche Zustimmung der DFS weder gewerbliche Nutzung noch automatisierten Abruf, Vervielfältigung oder die Verwendung auf fremden Seiten. Einbauen dürfen wir die Karten also nur mit einer schriftlichen Erlaubnis der DFS. Ohne Erlaubnis bliebe höchstens ein Verweis, der die Seite der DFS im Browser öffnet; ob es dafür feste Adressen je Flugplatz gibt, ist nicht geprüft. Woher SkyDemon seine Karten für Deutschland hat, steht auf deren Seiten nicht; genannt sind nur „Luftfahrthandbücher und andere amtliche Quellen“.
 - Für Platzrunden gibt es noch keine Quelle (APT-001): Weder openAIP noch der Export von open flightmaps für DE enthält sie. openAIP nennt je Piste, auf welcher Seite die Platzrunde liegt (`turnDirection`), dazu verfügbare Start- und Landestrecken; beides ist noch nicht im Modell.
 - Meldepunkte tragen seit M6 ihren Flugplatz (NAV-015). Das Kürzel, das open flightmaps zusätzlich kennt (etwa „N2“), ist nicht im Modell; openAIP hat es nicht.
 - Die Datenbank der Navigationsdaten hat seit M6 Schema 2. Die App liest weiter Schema 1; eine ältere Fassung der App lehnt ein Paket in Schema 2 ab. Wer ein neues Paket veröffentlicht, muss deshalb zuerst die neue App verteilt haben.
