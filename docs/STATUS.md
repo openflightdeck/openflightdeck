@@ -8,7 +8,7 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Bereiche nach Flugphase (29.11.2026):** Rene hat entschieden, die App in drei Bereiche zu gliedern: Planen, Fliegen, Nach dem Flug. Jeder zeigt nur, was in dieser Phase gebraucht wird; nach Fliegen wechselt die App beim Losrollen von selbst, heraus nur per Tipp. Gebaut wird das als neuer Meilenstein M7b direkt nach M7 und vor M8. Die Regeln stehen im Implementierungsplan unter „iPad-App“, die Zeilen PHASE-001 bis PHASE-009 in `parity.md`. Der Vorschlag mit Skizzen: <https://claude.ai/artifact/1pVei4y6XVEHLYPnPhc7ni>. Gebaut ist davon noch nichts.
 
-## M7 Warnungen und Profil (gebaut am 29.11.2026, Pull Request offen, Probe auf dem iPad offen)
+## M7 Warnungen und Profil (in `main` seit dem 29.11.2026, Pakete in Schema 3 veröffentlicht, Probe auf dem iPad offen)
 
 Abnahmekriterium: Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; Simulatorflüge ohne Fehlalarm. Gebaut und im Simulator geprüft; Bilder und Ergebnisse stehen in [warnungen-m7.md](warnungen-m7.md), die Festlegungen in [decisions/0006](decisions/0006-luftraumwarnungen.md). `ofd-alerts` ist neu und gehört zu den Crates mit Review-Pflicht: Der Pull Request wartet auf Renes Durchsicht.
 
@@ -21,7 +21,7 @@ Abnahmekriterium: Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; 
 | Warnungen laufen mit jedem Fix, auch ohne Anzeige; Hintergrundortung und Ton in der App | im Kern erledigt, im Simulator mit App im Hintergrund geprüft; **Probe auf dem iPad mit gesperrtem Bildschirm offen** (ALR-009) |
 | Frequenzen der Lufträume aus openAIP im Datenmodell, Datenbank in Schema 3 | erledigt (PHASE-007, aus M7b vorgezogen): 361 Frequenzen an 349 Lufträumen; Schema 1 und 2 bleiben lesbar |
 | Frequenz zur Warnung, in „Was ist hier“ und in der Liste der Route | erledigt (ALR-010): die Frequenz am Luftraum, sonst vor Kontrollzonen der Turm des Flugplatzes darin; 403 Lufträume mit Angabe |
-| Neues Navigationsdatenpaket in Schema 3 (und Luftfahrtlayer mit derselben Version) | lokal gebaut, signiert und im Simulator geprüft: `navdata-de-2026-11-28.3`, `luftfahrtlayer-de-2026-11-28.3`; **Veröffentlichung wartet auf Renes Freigabe** |
+| Neues Navigationsdatenpaket in Schema 3 (und Luftfahrtlayer mit derselben Version) | erledigt am 29.11.2026 (von Rene freigegeben): `navdata-de-2026-11-28.3` und `luftfahrtlayer-de-2026-11-28.3` gebaut, signiert, veröffentlicht, wieder geladen und geprüft; im Simulator nennt der Hinweis vor dem Luftraum D Dresden die Frequenz aus den Daten |
 | Geplante Flughöhe und QNH: Der Planer ordnet die Lufträume danach | erledigt (PLN-005), im Programm `ofd` und in der Spalte „Planen“ |
 | Vertikalprofil mit echtem Gelände, am Boden die Route, im Flug voraus | erledigt (PRF-001, PRF-002), im Simulator mit dem veröffentlichten Geländepaket gezeichnet |
 | Abstand zum Gelände mit Zuschlag für zu niedrige Gipfel im Höhenmodell | erledigt (PRF-003), gegen Großglockner, Watzmann und Zugspitze nachgerechnet |
@@ -166,8 +166,8 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 1. M5 abnehmen: Es fehlt nur noch Renes Blick auf die Lufträume gegen die ICAO-Karte (zusammen mit GEO-004, sobald die Papierkarten da sind).
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-3. M7 abschließen: Rene sieht den Pull Request durch (neue Crate `ofd-alerts`, Festlegungen in decisions/0006) und gibt den Merge frei; Probe auf dem iPad (Ton, gesperrter Bildschirm).
-4. M7b, Bereiche nach Flugphase: erst beginnen, wenn M7 in `main` ist, weil M7 denselben Bildschirm umbaut und die Zeile „Nächste Zone“ die Vorausschau aus M7 braucht.
+3. M7 abnehmen: Pull Request 17 ist seit dem 29.11.2026 in `main` (von Rene freigegeben), die App mit M7 ist auf dem iPad installiert. Es fehlt die Probe auf dem iPad: Ton, Warnung bei gesperrtem Bildschirm, Höhe des echten Empfängers (ALR-009); vorher dort über „Daten“ die Pakete 2026-11-28.3 laden.
+4. M7b, Bereiche nach Flugphase: M7 ist in `main`, der Start wartet auf Renes Wort. PHASE-007 (Frequenz am Luftraum) ist schon mit M7 erledigt.
 
 Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).
 
@@ -197,7 +197,7 @@ Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App e
 - Anflug- und Platzrundenkarten (Wunsch von Rene, 29.11.2026: Die Karte des Platzes öffnet sich, wenn man ihn antippt oder sich dem Ziel nähert). Stand der Quelle, nachgelesen am 29.11.2026: Die DFS stellt die AIP VFR ohne Zugangsbeschränkung online (<https://aip.dfs.de/basicVFR/>, zum Ansehen im Browser). Die Nutzungsbedingungen des AIS-Portals (<https://ais.dfs.de/pilotservice/service/information/disclaimer/disclaimer.jsp>, Stand 1.8.2023) schützen das Kartenmaterial urheberrechtlich und erlauben ohne schriftliche Zustimmung der DFS weder gewerbliche Nutzung noch automatisierten Abruf, Vervielfältigung oder die Verwendung auf fremden Seiten. Einbauen dürfen wir die Karten also nur mit einer schriftlichen Erlaubnis der DFS. Ohne Erlaubnis bliebe höchstens ein Verweis, der die Seite der DFS im Browser öffnet; ob es dafür feste Adressen je Flugplatz gibt, ist nicht geprüft. Woher SkyDemon seine Karten für Deutschland hat, steht auf deren Seiten nicht; genannt sind nur „Luftfahrthandbücher und andere amtliche Quellen“.
 - Für Platzrunden gibt es noch keine Quelle (APT-001): Weder openAIP noch der Export von open flightmaps für DE enthält sie. openAIP nennt je Piste, auf welcher Seite die Platzrunde liegt (`turnDirection`), dazu verfügbare Start- und Landestrecken; beides ist noch nicht im Modell.
 - Meldepunkte tragen seit M6 ihren Flugplatz (NAV-015). Das Kürzel, das open flightmaps zusätzlich kennt (etwa „N2“), ist nicht im Modell; openAIP hat es nicht.
-- Die Datenbank der Navigationsdaten hat seit M7 Schema 3 (Frequenzen am Luftraum), seit M6 Schema 2. Die App liest weiter Schema 1 und 2; eine ältere Fassung der App lehnt ein Paket in Schema 3 ab. Wer ein neues Paket veröffentlicht, muss deshalb zuerst die neue App verteilt haben. Die veröffentlichten Pakete `…-2026-11-28.2` sind Schema 2: Mit ihnen läuft M7, aber ohne die Frequenzen am Luftraum.
+- Die Datenbank der Navigationsdaten hat seit M7 Schema 3 (Frequenzen am Luftraum), seit M6 Schema 2. Die App liest weiter Schema 1 und 2; eine ältere Fassung der App lehnt ein Paket in Schema 3 ab. Wer ein neues Paket veröffentlicht, muss deshalb zuerst die neue App verteilt haben. Die Pakete `…-2026-11-28.3` (Schema 3) sind seit dem 29.11.2026 veröffentlicht. Mit den älteren Paketen `…-2026-11-28.2` (Schema 2) läuft M7 auch, aber ohne die Frequenzen am Luftraum.
 - Die Liste der nächsten Flugplätze lässt geschlossene Plätze, Hubschrauberlandeplätze und Wasserflugplätze weg. Ob UL-Gelände und Segelfluggelände für jedes Flugzeug dazugehören sollen, hängt vom Flugzeugprofil ab (M9).
 - Das Navlog rechnet mit einem Wind und einer Geschwindigkeit für die ganze Route und ohne Steig- und Sinkflug. Die Deviation des Kompasses ist nicht eingerechnet.
 - Beim Direct-To zu einem Wegpunkt der Route geht es dahinter auf der Route weiter; die ursprüngliche Route wartet dahinter und kommt mit „Zur Route“ zurück. Gesichert wird über einen Neustart nur die geplante Route, nicht das Direct-To.

@@ -57,7 +57,7 @@ Auf Renes Wunsch sind die Frequenzen der Lufträume aus M7b vorgezogen (PHASE-00
 
 ![Hinweis vor dem Luftraum D Dresden mit der Frequenz aus den Daten](img/m7-frequenz.jpg)
 
-- Im Simulator mit dem lokal gebauten Paket `navdata-de-2026-11-28.3`: Der Hinweis vor dem Luftraum D Dresden nennt „MUENCHEN RADAR 125,875“, wie openAIP es am Luftraum führt.
+- Im Simulator mit dem Paket `navdata-de-2026-11-28.3`: Der Hinweis vor dem Luftraum D Dresden nennt „MUENCHEN RADAR 125,875“, wie openAIP es am Luftraum führt.
 
 ## Simulierte Flüge ohne Fehlalarm
 
@@ -138,7 +138,7 @@ Am Großglockner ist die Reserve klein. Drei gemessene Alpengipfel sind wenig; i
 - **Eine Geländewarnung im Flug** gibt es nicht; sie steht nicht im Umfang des MVP. Das Profil zeigt das Gelände voraus mit der eigenen Höhe.
 - **Steig- und Sinkflug** sind nicht geplant. Der Planer hält um Start und Ziel jeden Luftraum für möglich, den ein flacher Verlauf treffen kann (M9 bringt Flugzeugprofile).
 - **Die Frequenzen** hat noch kein Mensch gegen das Luftfahrthandbuch gehalten, weder die am Luftraum noch die Zuordnung des Turms zur Kontrollzone. Fünf der 97 Kontrollzonen, RMZ und ATZ bleiben ohne Angabe. Die Zeile „Nächste Zone“ mit der FIS-Frequenz des Sektors kommt mit M7b.
-- **Das Paket mit den Frequenzen** (`navdata-de-2026-11-28.3`, Schema 3) ist lokal gebaut und wartet auf die Freigabe zur Veröffentlichung. Mit den veröffentlichten Paketen (Schema 2) nennt die Warnung nur den Turm vor Kontrollzonen.
+- **Das Paket mit den Frequenzen** (`navdata-de-2026-11-28.3`, Schema 3, samt Luftfahrtlayer mit derselben Version) ist seit dem 29.11.2026 veröffentlicht, wieder geladen und geprüft. Auf dem iPad muss es noch über „Daten“ geladen werden; mit den älteren Paketen (Schema 2) nennt die Warnung nur den Turm vor Kontrollzonen.
 - **Kurven** sieht die Vorausschau nicht voraus: Ein Luftraum neben dem Kurs warnt erst, wenn der Kurs hineinführt.
 - **Sprachausgabe** statt Ton ist nicht gebaut.
 - **Die Bedienung** ist auf das Nötige beschränkt: Die Schwellen stehen vorläufig im Bildschirm „Daten“, das QNH in der Spalte „Planen“. Die Gliederung in Bereiche kommt mit M7b.
