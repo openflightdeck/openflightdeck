@@ -111,6 +111,24 @@ Wo die Nachweise für M5 stehen: `crates/ofd-flight/src/position.rs`, `crates/of
 | ALR-004 | Kein Fehlalarm | Simulierte Flüge aus `fixtures/` lösen keine falsche Warnung aus | offen | nein |
 | ALR-005 | Quittieren | Eine Warnung wird mit einem Tipp quittiert und kommt erst bei neuem Luftraum wieder | offen | – |
 
+## M7b Bereiche nach Flugphase
+
+Entschieden am 29.11.2026: Die App bekommt drei Bereiche (Planen, Fliegen, Nach dem Flug), gebaut direkt nach M7. Die Regeln stehen im Implementierungsplan unter „iPad-App“. Die Schwellen (10 kt für 5 Sekunden, 2 Minuten Stillstand) sind Startwerte und werden im Simulator und in den ersten Flügen eingestellt.
+
+| ID | Funktion | Akzeptanzkriterium | Status | Mensch |
+| --- | --- | --- | --- | --- |
+| PHASE-001 | Bereich als Zustand | Der Bereich (Planen, Fliegen, Nach dem Flug) ist Zustand im Kern und wird nur über Commands gewechselt; er übersteht einen Neustart der App | offen | – |
+| PHASE-002 | Rollen erkennen | Aus der Folge der Positionen erkennt der Kern das Losrollen (Startwert: über 10 kt für 5 s) und wechselt nach Fliegen; Gehen mit dem Gerät und Sprünge der Ortung im Stand lösen keinen Wechsel aus | offen | – |
+| PHASE-003 | Nie von selbst aus Fliegen | In simulierten Flügen mit Platzrunde, Touch-and-go, Zwischenstopp und Positionsverlust verlässt die App den Bereich Fliegen nie ohne Command des Piloten; nach 2 min Stillstand nach einem Flug bietet sie „Flug beenden“ an | offen | – |
+| PHASE-004 | Abheben und Aufsetzen | Der Kern erkennt Abheben und Aufsetzen getrennt vom Bereich und liefert Block- und Flugzeit; in simulierten Flügen auf 10 s genau, ein Touch-and-go zählt als Landung, beendet den Flug aber nicht | offen | nein |
+| PHASE-005 | Bereich ändert keine Warnung | Dieselbe Folge von Positionen löst in jedem Bereich dieselben Warnungen zur selben Zeit aus; Position und Aufzeichnung laufen in jedem Bereich | offen | – |
+| PHASE-006 | Anzeige je Bereich | Planen zeigt weder Datenleiste noch Direct-To, Nearest oder die rote Meldung zur fehlenden Position; Fliegen zeigt weder Routeneingabe noch Eingaben fürs Navlog, Daten oder Einstellungen; der Wechsel zurück nach Planen verlangt in Bewegung eine Bestätigung. Nachweis im Simulator und auf dem iPad | offen | – |
+| PHASE-007 | Frequenz am Luftraum | Der Import übernimmt Frequenzen und Rufnamen eines Luftraums aus openAIP durch Datenbank und Paket, mit Herkunft; im Export für DE vom 28.11.2026 tragen 349 von 764 Lufträumen eine Frequenz. Eine Datenbank im alten Schema bleibt lesbar | offen | nein |
+| PHASE-008 | Nächste Zone | Im Flug nennt die Anzeige den nächsten Luftraum auf Kurs und Flughöhe, der ein Handeln verlangt, mit Zeit bis zum Eintritt, Rufname und Frequenz; ohne Zone die FIS-Frequenz des aktuellen Sektors; fehlt die Frequenz in den Daten, steht das da und es wird keine geraten | offen | nein |
+| PHASE-009 | Nach dem Flug | Nach „Flug beenden“ zeigt die App Flugzeit und Strecke des Flugs; Logbuch (LOG-001) und Track (FLT-003) füllen den Bereich später | offen | – |
+
+Offen für PHASE-008: Bei Kontrollzonen steht die Frequenz des Turms meist am Flugplatz und nicht am Luftraum (im Export für DE nur bei 4 von 63 CTR). Die Zuordnung von CTR zu Flugplatz braucht eine nachvollziehbare Regel und eine Prüfung durch einen Menschen.
+
 ## M8 Wetter und Verkehr
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
