@@ -330,6 +330,28 @@ fn map_006_fonts_and_icons_are_the_ones_the_app_ships() {
     assert!(ids(&style).contains(&"luftraum-ctr-grenze".to_owned()));
 }
 
+/// MAP-006: Jede Schrift und jeder Zeichenbereich, den der Stil verlangt,
+/// liegt im Ordner der App, zusammen mit dem Wortlaut der Lizenz.
+#[test]
+fn map_006_the_app_ships_every_font_the_style_asks_for() {
+    let fonts =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../apps/ios/App/Resources/Schriften");
+    for font in FONTS {
+        for range in GLYPH_RANGES {
+            let file = fonts.join(font).join(format!("{range}.pbf"));
+            let bytes =
+                std::fs::read(&file).unwrap_or_else(|err| panic!("{}: {err}", file.display()));
+            // Eine Glyphendatei beginnt mit dem Feld 1 (der Schrift) als
+            // eingebettete Nachricht und ist nie nur ein paar Byte groß.
+            assert!(bytes.len() > 10_000, "{}", file.display());
+            assert_eq!(bytes[0], 0x0a, "{}", file.display());
+        }
+    }
+    let licence = std::fs::read_to_string(fonts.join("OFL.txt")).unwrap();
+    assert!(licence.contains("SIL Open Font License, Version 1.1"));
+    assert!(licence.contains("Noto Project Authors"));
+}
+
 /// MAP-002: Beschriftungen bleiben lesbar, wenn sich die Karte dreht. Texte
 /// an Punkten stehen immer waagerecht zum Bildschirm; Texte entlang einer
 /// Linie stellt MapLibre selbst aufrecht.

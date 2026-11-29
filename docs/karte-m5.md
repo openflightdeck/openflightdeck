@@ -6,7 +6,7 @@ Nachweis für das, was sich bei M5 nur am Bildschirm zeigt: MAP-001 bis MAP-007 
 
 ## Pakete laden (MAP-007)
 
-Die App wurde frisch installiert, ohne Daten. Sie hat die Liste der Releases von GitHub geholt und alle vier veröffentlichten Pakete geladen, geprüft und eingerichtet. Geprüft wird mit dem echten Schlüssel der Pipeline, dessen öffentlicher Teil in der App steht.
+Die App wurde frisch installiert, ohne Daten. Sie hat die Liste der Releases von GitHub geholt und alle fünf veröffentlichten Pakete geladen, geprüft und eingerichtet. Geprüft wird mit dem echten Schlüssel der Pipeline, dessen öffentlicher Teil in der App steht.
 
 | Paket | Größe | Ergebnis |
 | --- | --- | --- |
@@ -14,8 +14,11 @@ Die App wurde frisch installiert, ohne Daten. Sie hat die Liste der Releases von
 | `luftfahrtlayer-de-2026-11-28.1` | 12,5 MB | geladen, geprüft, eingerichtet; die Karte zeigt sofort Lufträume und Flugplätze |
 | `gelaende-de-2026-11-29.1` | 95 MB | geladen, geprüft, eingerichtet |
 | `karte-de-2026-11-28.1` | 3,14 GB in drei Teilen | Teile geladen, zusammengesetzt, geprüft, eingerichtet; rund zweieinhalb Minuten |
+| `schummerung-de-2026-11-29.1` | 107 MB | am 29.11.2026 veröffentlicht, wieder geladen und mit `verify_package` geprüft; danach von der App geladen und eingerichtet |
 
 Nach dem Einrichten lag im Arbeitsordner nichts mehr, und in der Ablage der App lagen je Paket nur Manifest, Signatur und die Datendatei. Die Fälle, die sich im Simulator nicht ohne Weiteres herbeiführen lassen (abgebrochener Download, beschädigtes Teil, fremde Signatur, falsches Paket), decken die Tests in `crates/ofd-core/tests/install.rs` ab.
+
+![Bildschirm „Daten“ mit den Paketen auf der Ablage](img/m5-daten.jpg)
 
 ## Karte (MAP-001, MAP-006)
 
@@ -29,16 +32,16 @@ Die Karte entsteht aus drei PMTiles-Dateien aus den Paketen und dem Stil aus `of
 
 Zu sehen ist:
 
-- Basiskarte: Wald, bebaute Flächen, Gewässer, Autobahnen, Straßen, Bahn, Grenzen, aus der Nähe Pisten und Rollwege.
-- Luftfahrtlayer: Kontrollzonen rot gestrichelt mit Fläche, Klasse C grün, Klasse D blau, RMZ blau gestrichelt, TMZ dunkel gestrichelt-gepunktet, Beschränkungsgebiete gedämpft rot, FIR-Grenzen lang gestrichelt; Flugplätze mit der Richtung der längsten Piste, Hubschrauberlandeplätze, Funkfeuer, Meldepunkte, Hindernisse.
+- Basiskarte: Wald, bebaute Flächen, Gewässer, Autobahnen, Straßen, Bahn, Grenzen, aus der Nähe Pisten und Rollwege; Ortsnamen, Gewässernamen und je Kachel der markanteste Gipfel mit Höhe in Fuß.
+- Luftfahrtlayer: Kontrollzonen rot gestrichelt mit Fläche, Klasse C grün, Klasse D blau, RMZ blau gestrichelt, TMZ dunkel gestrichelt-gepunktet, Beschränkungsgebiete gedämpft rot, FIR-Grenzen lang gestrichelt, jeweils mit Name, Ober- und Untergrenze entlang der Grenze; Flugplätze mit der Richtung der längsten Piste, Name, Kennung und Platzhöhe; Hubschrauberlandeplätze, Funkfeuer mit Kennung und Frequenz, Meldepunkte, Hindernisse.
 - Geländeschummerung aus Copernicus DEM, im Flachland kaum sichtbar, im Gebirge deutlich.
+- Beschriftung in Noto Sans aus dem Bündel der App. Bei gedrehter Karte stehen die Namen an Punkten waagerecht.
 
-Was fehlt oder auffällt:
+Was auffällt:
 
-- **Beschriftung:** Die Karte hat noch keine Namen, Kennungen und Höhen. Dafür fehlen die Schriften in der App.
 - An den Rändern mancher Höhenkacheln zeigt die Schummerung im Gebirge eine feine Linie. Das ist ein Schönheitsfehler, kein falsches Gelände.
-- Das Paket mit den Höhenkacheln (`schummerung-de-2026-11-29.1`, 107 MB) ist gebaut und signiert, aber noch nicht veröffentlicht. Für die Bilder lag es von Hand im Simulator.
-- Farben, Strichstärken und Zoomstufen sind eine erste Setzung. Kein Mensch hat die Darstellung gegen die ICAO-Karte gehalten.
+- Namen und Höhen von Hubschrauberlandeplätzen an Krankenhäusern nehmen in Städten viel Platz ein.
+- Farben, Strichstärken, Schriftgrößen und Zoomstufen sind eine erste Setzung. Kein Mensch hat die Darstellung gegen die ICAO-Karte gehalten.
 
 ## Eigene Position (MAP-002, MAP-004)
 
@@ -59,7 +62,5 @@ Unten links steht dauerhaft: „Luftfahrtdaten: openAIP, Stand 28.11.2026 (1 Tag
 
 ## Offen für die Abnahme von M5
 
-1. Schriften in die App legen; danach Bilder und MAP-002 und MAP-006 neu ansehen.
-2. Paket der Geländeschummerung veröffentlichen.
-3. App aufs iPad bringen: Probe im Flugmodus (MAP-001), Empfänger im Stand und in Bewegung (MAP-004), Bedienung mit dem Daumen.
-4. Blick eines Menschen auf die Darstellung der Lufträume gegen die ICAO-Karte.
+1. App aufs iPad bringen: Probe im Flugmodus (MAP-001), Empfänger im Stand und in Bewegung (MAP-004), Bedienung mit dem Daumen.
+2. Blick eines Menschen auf die Darstellung der Lufträume gegen die ICAO-Karte.

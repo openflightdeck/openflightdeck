@@ -1092,7 +1092,9 @@ fn base_label_layers(l: &mut Layers) {
     l.text(json!({
         "id": "gipfel", "type": "symbol", "source": SOURCE_BASE,
         "source-layer": "mountain_peak", "minzoom": 9,
-        "filter": ["all", ["has", "name"], ["has", "ele_ft"]],
+        // Nur der markanteste Gipfel je Kachel; im Flachland stünde sonst
+        // jeder Hügel auf der Karte.
+        "filter": ["all", ["has", "name"], ["has", "ele_ft"], ["<=", ["coalesce", ["get", "rank"], 9], 1]],
         "layout": {
             "text-field": ["concat", local_name(), "\n", ["to-string", ["get", "ele_ft"]], " ft"],
             "text-font": [FONT_REGULAR],

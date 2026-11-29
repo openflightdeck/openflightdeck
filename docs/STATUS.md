@@ -17,9 +17,9 @@ Abnahmekriterium: iPad-App mit Karte, eigener Position, Track-up, „Was ist hie
 | „Was ist hier“: Lufträume mit Grenzen, Flugplatz, Weg von der eigenen Position, Geländehöhe | erledigt (MAP-003) |
 | Datenstand, Quellen und Hinweise zu fehlenden, veralteten oder abgelehnten Paketen in jeder Anzeige | erledigt (MAP-005) |
 | Pakete laden: Liste der Releases lesen, Schritte für den Download, Teile zusammensetzen, prüfen, in einem Schritt einrichten | erledigt (MAP-007); im Simulator alle vier Pakete von GitHub geladen |
-| Kartenstil für Tag und Nacht aus dem Kern (`ofd_core::mapstyle`) | gebaut und im Simulator zu sehen (MAP-006) |
-| Geländeschummerung: `ofd-pipeline relief` rechnet Höhenkacheln (Terrarium, PMTiles) aus Copernicus DEM | gebaut: 107 MB für DE, lokal signiert als `schummerung-de-2026-11-29.1`; **noch nicht veröffentlicht** |
-| Schriften für die Beschriftung | **offen:** Die Dateien müssen geladen werden (Noto Sans, SIL Open Font License); das wartet auf Renes Freigabe |
+| Kartenstil für Tag und Nacht aus dem Kern (`ofd_core::mapstyle`) | erledigt im Simulator (MAP-006) |
+| Geländeschummerung: `ofd-pipeline relief` rechnet Höhenkacheln (Terrarium, PMTiles) aus Copernicus DEM | erledigt: 107 MB für DE, als fünftes Paket `schummerung-de-2026-11-29.1` am 29.11.2026 veröffentlicht (von Rene freigegeben), wieder geladen und geprüft |
+| Schriften für die Beschriftung | erledigt: Noto Sans (SIL Open Font License) liegt in `apps/ios/App/Resources/Schriften`, von Rene am 29.11.2026 freigegeben; Herkunft und Lizenz stehen dort |
 | iPad-App `apps/ios`: Karte, Datenleiste, Hinweise, „Was ist hier“, Bildschirm „Daten“ mit Quellen | gebaut, läuft im Simulator; die Spike-App aus M1 ist ersetzt |
 | iOS-Build in der CI, nur bei Änderungen an App, `ofd-ffi` oder `ofd-core` | Job steht in `.github/workflows/ios.yml` (MAP-008), erster Lauf mit dem Pull Request |
 | Probe auf dem iPad: Flugmodus, Empfänger im Stand und in Bewegung, Bedienung | offen, braucht das iPad am Mac |
@@ -119,7 +119,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 ## Nächste Schritte
 
-1. M5 abschließen: Schriften laden und in die App legen, Paket der Geländeschummerung veröffentlichen, App aufs iPad bringen und dort prüfen (Liste am Ende von [karte-m5.md](karte-m5.md)).
+1. M5 abschließen: App aufs iPad bringen und dort prüfen (Liste am Ende von [karte-m5.md](karte-m5.md)). Dafür muss das iPad am Mac hängen.
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
 3. M6, Planen und Navlog.
 
@@ -153,5 +153,6 @@ Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App e
 - Höhen aus dem GNSS sind keine barometrischen Höhen. `ofd-geo` vergleicht, was es bekommt; die Korrektur gehört in `ofd-flight` oder `ofd-alerts` (M7).
 - WMM2025 gilt bis Ende 2029. Danach liefert `ofd-geo` einen Fehler statt einer veralteten Missweisung, bis WMM2030 eingebettet ist.
 - `ofd-ffi` hat eigene Lints mit `unsafe_code = "deny"` und erlaubt unsafe nur für den von UniFFI erzeugten Code (begründet in `lib.rs`).
-- Labels auf der Karte brauchen lokale Glyphen (Font-PBFs). Der Kartenstil und der Ordner in der App sind dafür vorbereitet (`apps/ios/App/Resources/Schriften`); solange die Dateien fehlen, zeichnet die Karte ohne Beschriftung.
+- Die Schriften der Karte decken Latein mit Umlauten, erweitertes Latein und Satzzeichen ab. Namen in anderen Schriften (etwa Kyrillisch) blieben leer; für Deutschland und die Nachbarländer mit lateinischer Schrift reicht das.
+- Fünf Pakete für DE liegen jetzt auf GitHub: Navigationsdaten, Luftfahrtlayer, Basiskarte, Gelände und Geländeschummerung, zusammen 3,36 GB.
 - Testpiloten, Enroute-Team, NOTAM-Quelle, UL-Regeln und Hosting: siehe Implementierungsplan, „Offene Punkte“.
