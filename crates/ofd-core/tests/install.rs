@@ -274,10 +274,7 @@ fn map_007_progress_counts_what_is_staged_and_never_exceeds_the_total() {
     assert_eq!(staged_bytes(&test.release, &test.staging), 0);
 
     let mut seen = vec![0];
-    loop {
-        let InstallStep::Download(downloads) = test.step().unwrap() else {
-            break;
-        };
+    while let InstallStep::Download(downloads) = test.step().unwrap() {
         for download in &downloads {
             let before = staged_bytes(&test.release, &test.staging);
             test.fetch(download);
