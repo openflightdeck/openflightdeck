@@ -10,27 +10,48 @@ struct ContentView: View {
             MapView(model: model, styleVersion: model.styleVersion)
                 .ignoresSafeArea()
 
-            VStack(spacing: Design.gap) {
-                HStack(alignment: .top, spacing: Design.gap) {
-                    DataBar(hud: model.hud)
-                    Spacer(minLength: 0)
+            HStack(alignment: .top, spacing: Design.gap) {
+                if model.showsPlan {
+                    PlanPanel(model: model)
+                        .frame(width: Design.planWidth)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
                 }
-                Notices(hud: model.hud)
-                Spacer(minLength: 0)
-                HStack(alignment: .bottom, spacing: Design.gap) {
-                    DataFooter(hud: model.hud)
+                VStack(spacing: Design.gap) {
+                    HStack(alignment: .top, spacing: Design.gap) {
+                        VStack(alignment: .leading, spacing: Design.gap) {
+                            DataBar(hud: model.hud)
+                            if let guidance = model.hud.guidance {
+                                GuidanceBar(guidance: guidance) { model.endDirectTo() }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    Notices(hud: model.hud)
                     Spacer(minLength: 0)
-                    Controls(model: model)
+                    HStack(alignment: .bottom, spacing: Design.gap) {
+                        DataFooter(hud: model.hud)
+                        Spacer(minLength: 0)
+                        Controls(model: model)
+                    }
                 }
             }
             .padding(Design.gap)
+            .animation(.easeOut(duration: 0.2), value: model.showsPlan)
         }
         .sheet(isPresented: $model.showsData) {
             DataScreen(model: model)
                 .presentationBackground(Color(uiColor: .systemGroupedBackground))
         }
+        .sheet(item: $model.nearest) { list in
+            NearestSheet(model: model, list: list)
+                .presentationBackground(Color(uiColor: .systemBackground))
+        }
+        .sheet(item: $model.airport) { airport in
+            AirportSheet(model: model, airport: airport)
+                .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        }
         .sheet(item: inspectionBinding) { inspection in
-            InspectionSheet(inspection: inspection.view)
+            InspectionSheet(model: model, inspection: inspection.view)
                 .presentationDetents([.fraction(0.4), .large])
                 .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.4)))
                 // Deckend, damit die Karte nicht durch den Text scheint.
@@ -68,7 +89,12 @@ private struct DataBar: View {
             // Höhe aus dem Satellitenempfänger, nicht vom Höhenmesser.
             value("ALT GPS", hud.altitude)
             if hud.simulating {
-                Text("SIMULATION")
+                // Wo der Platz nicht reicht, die Kurzform statt eines
+                // abgeschnittenen Wortes.
+                ViewThatFits(in: .horizontal) {
+                    Text("SIMULATION").fixedSize()
+                    Text("SIM").fixedSize()
+                }
                     .font(.system(size: 17, weight: .heavy))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -86,9 +112,76 @@ private struct DataBar: View {
             Text(label)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.secondary)
+            // Neben der Spalte „Planen“ ist im Hochformat wenig Platz: Dann
+            // wird die Schrift kleiner, statt umzubrechen.
             Text(text)
                 .font(.system(size: 28, weight: .semibold, design: .rounded))
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+    }
+}
+
+/// Der nächste Wegpunkt mit Entfernung, Peilung und Flugzeit (FLT-005).
+/// Bei einem Direct-To lässt es sich hier beenden.
+private struct GuidanceBar: View {
+    let guidance: GuidanceHud
+    let end: () -> Void
+
+    var body: some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(guidance.directTo ? "DIRECT-TO" : guidance.targetIsLast ? "ZIEL" : "NÄCHSTER")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(guidance.target)
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .foregroundStyle(Design.route)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            value("DIST", guidance.distance)
+            value("PEILUNG", guidance.bearing)
+            value("ZEIT", guidance.time)
+            if guidance.directTo {
+                Button(action: end) {
+                    Label(guidance.canResume ? "Zur Route" : "Beenden", systemImage: guidance.canResume ? "arrow.uturn.backward" : "xmark")
+                        .font(.system(size: 16, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 48)
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(alignment: .bottomLeading) {
+            if let remaining = guidance.remaining {
+                Text(remaining)
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    .offset(y: 30)
+            }
+        }
+    }
+
+    private func value(_ label: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(text)
+                .font(.system(size: 24, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
         }
     }
 }
@@ -148,9 +241,12 @@ private struct Controls: View {
     let model: AppModel
 
     var body: some View {
-        VStack(spacing: Design.gap) {
+        VStack(alignment: .trailing, spacing: Design.gap) {
             MapButton(symbol: "square.stack.3d.up", label: "Daten") {
                 model.showsData = true
+            }
+            MapButton(symbol: "point.topleft.down.to.point.bottomright.curvepath", label: "Planen", highlighted: model.showsPlan) {
+                model.showsPlan.toggle()
             }
             MapButton(
                 symbol: model.hud.night ? "sun.max" : "moon",
@@ -167,6 +263,29 @@ private struct Controls: View {
             MapButton(symbol: "scope", label: "Zentrieren", highlighted: !model.hud.follow) {
                 model.setFollow(true)
             }
+            NearestButton { model.openNearest() }
         }
+    }
+}
+
+/// Die wichtigste Schaltfläche im Flug: die nächsten Flugplätze, von dort
+/// mit einem Tipp Direct-To (FLT-002). Mit 22 mm die größte auf der Karte.
+private struct NearestButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Text("D→")
+                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                Text("Nearest")
+                    .font(.system(size: 16, weight: .bold))
+            }
+            .frame(width: Design.primaryTouch, height: Design.primaryTouch)
+            .foregroundStyle(.white)
+            .background(Design.route, in: RoundedRectangle(cornerRadius: 20))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Nächste Flugplätze und Direct-To")
     }
 }

@@ -389,7 +389,8 @@ impl Core {
                 Ok(Outcome::Done)
             }
             Command::InspectMap(parameters) => {
-                let inspection = self.inspect(&parameters)?;
+                let points = self.points()?;
+                let inspection = self.inspect(&parameters, &points)?;
                 self.inspected = Some(parameters.position);
                 Ok(Outcome::Inspected(Box::new(inspection)))
             }
@@ -428,13 +429,27 @@ impl Core {
                 })
             }
             Command::NearestAirports { from, clock } => {
+                let ownship = self.ownship(&clock);
+                // Flugzeiten gibt es nur von der eigenen Position aus.
+                let speed = ownship
+                    .filter(|_| from.is_none())
+                    .and_then(|ownship| ownship.ground_speed)
+                    .filter(|speed| speed.as_kt() >= MIN_TRACK_SPEED_KT);
+                let altitude = ownship.and_then(|ownship| ownship.gnss_altitude);
                 let from = from
-                    .or_else(|| self.ownship(&clock).map(|ownship| ownship.position))
+                    .or(ownship.map(|ownship| ownship.position))
                     .ok_or(CoreError::NoPosition)?;
                 let points = self.points()?;
                 let nav = self.nav.as_ref().ok_or(CoreError::NoNavdata)?;
+                let variation = magnetic_variation(from, altitude, &clock);
+                let mut airports = points.nearest_airports(from, NEAREST_AIRPORTS, &landable);
+                for entry in &mut airports {
+                    entry.magnetic_bearing =
+                        variation.map(|variation| entry.bearing.to_magnetic(variation));
+                    entry.time = speed.and_then(|speed| speed.time_for(entry.distance).ok());
+                }
                 Ok(Outcome::Nearest {
-                    airports: points.nearest_airports(from, NEAREST_AIRPORTS, &landable),
+                    airports,
                     from,
                     data: nav.data.clone(),
                 })
@@ -572,24 +587,32 @@ impl Core {
         })?;
 
         // Der nächste Wegpunkt bleibt der nächste, wenn es ihn nach dem
-        // Schritt noch gibt; sonst beginnt die Führung von vorn.
+        // Schritt noch gibt; sonst beginnt die Führung von vorn. Ein
+        // Wegpunkt, der in das Leg zum nächsten Wegpunkt eingefügt wird,
+        // ist selbst der nächste: Dorthin soll es jetzt zuerst gehen.
         let mut tracker = RouteTracker::new();
         if !direct_to && !restore && !matches!(edit, RouteEdit::Reverse) {
+            let old_index = self.route.tracker.target();
             let old_target = self
                 .route
                 .state
                 .plan
                 .as_ref()
-                .and_then(|_| self.route.state.waypoints.get(self.route.tracker.target()));
-            let kept = old_target.and_then(|target| {
-                state
+                .and_then(|_| self.route.state.waypoints.get(old_index));
+            let kept = match (&edit, old_target) {
+                (RouteEdit::Insert { index, .. }, Some(_)) if *index == old_index => {
+                    Some(old_index)
+                }
+                (_, Some(target)) => state
                     .waypoints
                     .iter()
                     .enumerate()
                     .skip(1)
                     .find(|(_, waypoint)| waypoint.same_place(target))
-            });
-            if let (Some((index, _)), Some(plan)) = (kept, state.plan.as_ref()) {
+                    .map(|(index, _)| index),
+                (_, None) => None,
+            };
+            if let (Some(index), Some(plan)) = (kept, state.plan.as_ref()) {
                 tracker.set_target(&plan.route, index);
             }
         }
@@ -675,7 +698,11 @@ impl Core {
         Ok(())
     }
 
-    fn inspect(&self, parameters: &InspectMap) -> Result<Inspection, CoreError> {
+    fn inspect(
+        &self,
+        parameters: &InspectMap,
+        points: &PointIndex,
+    ) -> Result<Inspection, CoreError> {
         let nav = self.nav.as_ref().ok_or(CoreError::NoNavdata)?;
         let position = parameters.position;
         let airspaces = inspected_airspaces(nav.store.airspaces_at(position)?, &parameters.clock);
@@ -688,6 +715,9 @@ impl Core {
         let radius = Distance::from_m(radius).unwrap_or(Distance::ZERO);
         let mut airports = nav.store.airports_near(position, radius)?;
         airports.truncate(MAX_INSPECT_AIRPORTS);
+        let point = points
+            .nearest_within(position, radius)
+            .map(|(point, apart)| (point.clone(), apart));
 
         let display = position_display(
             &self.position.state(parameters.clock.monotonic),
@@ -712,6 +742,7 @@ impl Core {
             position,
             airspaces,
             airports,
+            point,
             from_ownship,
             terrain,
             data: nav.data.clone(),

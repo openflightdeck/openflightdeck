@@ -7,12 +7,13 @@
 //! aus der Datenbank gelesen. Jeder Punkt behält seine Herkunft.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use ofd_geo::{LatLon, inverse};
 use ofd_navdata::{
     Airport, AirportKind, NavStore, Navaid, NavdataError, Origin, ReportingPoint, Source,
 };
-use ofd_units::{Distance, TrueCourse};
+use ofd_units::{Distance, MagneticCourse, TrueCourse};
 
 /// Art eines benannten Punktes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -220,6 +221,12 @@ pub struct NearbyAirport {
     pub distance: Distance,
     /// Rechtweisende Peilung vom Bezugsort zum Platz.
     pub bearing: TrueCourse,
+    /// Missweisende Peilung, wenn sich die Missweisung am Bezugsort
+    /// bestimmen lässt.
+    pub magnetic_bearing: Option<MagneticCourse>,
+    /// Flugzeit dorthin bei der aktuellen Geschwindigkeit über Grund, wenn
+    /// der Bezugsort die eigene Position in Bewegung ist.
+    pub time: Option<Duration>,
 }
 
 /// Wie gut ein Suchwort auf einen Punkt passt; kleiner ist besser.
@@ -513,8 +520,9 @@ impl PointIndex {
     }
 
     /// Die `count` nächsten Flugplätze zu `position`, der nächste zuerst,
-    /// mit Entfernung und Peilung. `usable` entscheidet, welche Plätze
-    /// überhaupt in Frage kommen.
+    /// mit Entfernung und rechtweisender Peilung. `usable` entscheidet,
+    /// welche Plätze überhaupt in Frage kommen. Missweisende Peilung und
+    /// Flugzeit ergänzt der Aufrufer, der Datum und Geschwindigkeit kennt.
     #[must_use]
     pub fn nearest_airports(
         &self,
@@ -532,6 +540,8 @@ impl PointIndex {
                         airport: Arc::clone(airport),
                         distance: line.distance,
                         bearing: line.initial_course,
+                        magnetic_bearing: None,
+                        time: None,
                     })
                 }
                 _ => None,

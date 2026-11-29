@@ -1,6 +1,6 @@
 # iOS
 
-Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5). Die App zeichnet und liest Sensoren. Was fliegerisch stimmen muss, rechnet der Rust-Kern; er kommt als Swift Package `OFDCore` in die App.
+Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen, Navlog, Direct-To und Flugplatzinfos (M6). Die App zeichnet und liest Sensoren. Was fliegerisch stimmen muss, rechnet der Rust-Kern; er kommt als Swift Package `OFDCore` in die App.
 
 | Datei | Aufgabe |
 | --- | --- |
@@ -9,7 +9,11 @@ Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5). Die App zei
 | `App/Sources/MapIcons.swift` | Zeichnet die Bilder, die der Kartenstil erwartet (Flugzeug, Flugplätze, Funkfeuer, Meldepunkte, Hindernisse) |
 | `App/Sources/LocationSource.swift` | Fixe des eingebauten Empfängers an den Kern |
 | `App/Sources/ContentView.swift` | Datenleiste, Hinweise, Schaltflächen und die Zeile mit Quelle und Stand der Daten |
-| `App/Sources/InspectionSheet.swift` | Die Auskunft „Was ist hier“ |
+| `App/Sources/InspectionSheet.swift` | Die Auskunft „Was ist hier“ mit Direct-To und „Zur Route“ |
+| `App/Sources/PlanPanel.swift` | Die Spalte „Planen“: Suche, Route, Angaben für das Navlog, Navlog, Lufträume entlang der Route |
+| `App/Sources/NearestSheet.swift` | Die nächsten Flugplätze; ein Tipp ist Direct-To |
+| `App/Sources/AirportSheet.swift` | Flugplatzinfos: Höhe, Pisten, Frequenzen |
+| `App/Sources/Format.swift` | Zahlen in deutscher Schreibweise |
 | `App/Sources/DataScreen.swift`, `PackageDownloads.swift` | Pakete auf dem Gerät mit Quellen, Pakete von der Ablage laden |
 | `App/Resources/Schriften/` | Schriften der Karte |
 
@@ -46,7 +50,7 @@ Denselben Bau macht die CI (`.github/workflows/ios.yml`), aber nur, wenn sich di
 ## Ausprobieren ohne zu fliegen
 
 - **Simulation:** Im Bildschirm „Daten“ lässt sich ein Kreisflug um Schönhagen (EDAZ) einschalten. Die Datenleiste zeigt dann „SIMULATION“; Fixe des Empfängers zählen währenddessen nicht.
-- **Startargumente** für Bildschirmfotos und Tests: `-ofdSimulation YES`, `-ofdNight YES`, `-ofdNorthUp YES`.
+- **Startargumente** für Bildschirmfotos und Tests: `-ofdSimulation YES`, `-ofdNight YES`, `-ofdNorthUp YES`, `-ofdPlan YES` (Spalte „Planen“ offen).
 - **Mitlesen, was der Empfänger liefert:** `xcrun devicectl device process launch --console --terminate-existing --device <UDID> -- <Bundle-ID> -ofdLogFixes YES` schreibt jeden Fix mit Abstand, Alter und Genauigkeit auf die Konsole. Das iPad muss dafür entsperrt sein.
 - **Position im Simulator:** `xcrun simctl location <gerät> set 52.2036,13.1586` setzt eine Position, `xcrun simctl location <gerät> clear` nimmt sie wieder weg. So lässt sich der Hinweis „Keine Position“ prüfen.
 

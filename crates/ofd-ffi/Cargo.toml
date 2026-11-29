@@ -38,3 +38,7 @@ ofd-geo.workspace = true
 ofd-flight.workspace = true
 ofd-navdata.workspace = true
 uniffi = "0.32"
+
+[dev-dependencies]
+# Die Testdaten von openAIP liegen gepackt im Repository.
+flate2 = "1"

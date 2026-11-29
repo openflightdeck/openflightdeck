@@ -16,7 +16,8 @@ use ofd_units::{AltitudeAmsl, Distance, MagneticCourse, Speed, TrueCourse};
 use serde_json::json;
 
 use crate::library::{Library, PackageKind};
-use crate::plan::PlannedWaypoint;
+use crate::plan::{PlannedWaypoint, WaypointKind};
+use crate::points::NamedPoint;
 use crate::state::DataStatus;
 use crate::time::{Clock, days_between, german_date};
 
@@ -487,7 +488,8 @@ pub(crate) fn magnetic_variation(
 ///
 /// Die Legs der Route sind Linien der Art `route`; `active` kennzeichnet das
 /// Leg zum nächsten Wegpunkt, `passed` die Legs davor. Die Wegpunkte sind
-/// Punkte der Art `route-waypoint` mit ihrem Namen.
+/// Punkte der Art `route-waypoint` mit ihrem Namen; die eigene Position am
+/// Anfang eines Direct-To bekommt keinen.
 pub(crate) fn overlay_geojson(
     ownship: Option<&Ownship>,
     last_known: Option<LatLon>,
@@ -512,6 +514,11 @@ pub(crate) fn overlay_geojson(
         }));
     }
     for (index, waypoint) in route.waypoints.iter().enumerate() {
+        // Der Anfang eines Direct-To ist die Stelle, an der das Flugzeug
+        // war; dort steht kein Wegpunkt, nur der Anfang der Linie.
+        if waypoint.kind == WaypointKind::Ownship {
+            continue;
+        }
         features.push(json!({
             "type": "Feature",
             "geometry": point(waypoint.position),
@@ -615,6 +622,11 @@ pub struct Inspection {
     pub airspaces: Vec<InspectedAirspace>,
     /// Flugplätze im Umkreis, der nächste zuerst, mit Entfernung vom Ort.
     pub airports: Vec<(Airport, Distance)>,
+    /// Der benannte Punkt unter dem Finger, wenn dort einer liegt: der
+    /// Flugplatz, das Funkfeuer oder der Meldepunkt, der dem Ort am nächsten
+    /// ist, mit seiner Entfernung. Auf ihn rastet die Route ein, wenn der
+    /// Pilot den Ort zum Wegpunkt macht.
+    pub point: Option<(NamedPoint, Distance)>,
     /// Weg von der eigenen Position, wenn sie gilt.
     pub from_ownship: Option<FromOwnship>,
     /// Geländehöhe, wenn ein Geländepaket geladen ist und den Ort abdeckt.

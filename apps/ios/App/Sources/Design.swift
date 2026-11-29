@@ -7,10 +7,17 @@ enum Design {
     static let pointsPerMillimeter: CGFloat = 132.0 / 25.4
     /// Kleinste Tippfläche: 15 mm.
     static let touch: CGFloat = 15 * pointsPerMillimeter
+    /// Tippfläche für die wichtigste Aktion im Flug: 22 mm.
+    static let primaryTouch: CGFloat = 22 * pointsPerMillimeter
+    /// Breite der Spalte „Planen“ neben der Karte.
+    static let planWidth: CGFloat = 410
     /// Abstand der Bedienelemente vom Rand und voneinander.
     static let gap: CGFloat = 12
     /// Farbe für Warnhinweise auf der Karte.
     static let caution = Color(red: 0.95, green: 0.62, blue: 0.07)
+    /// Farbe der Route und von allem, was zu ihr gehört: das Magenta der
+    /// Kurslinie auf der Karte.
+    static let route = Color(red: 0.77, green: 0.09, blue: 0.56)
 }
 
 /// Runde Schaltfläche am Kartenrand mit Symbol und kurzer Beschriftung.

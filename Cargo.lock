@@ -574,6 +574,7 @@ dependencies = [
 name = "ofd-ffi"
 version = "0.0.0"
 dependencies = [
+ "flate2",
  "ofd-core",
  "ofd-flight",
  "ofd-geo",

@@ -39,10 +39,23 @@ struct MapView: UIViewRepresentable {
         }
         mapView.addGestureRecognizer(tap)
 
+        // Lange drücken auf die Route und ziehen: das Gummiband (PLN-003).
+        let press = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pressed(_:)))
+        press.minimumPressDuration = 0.3
+        press.delegate = context.coordinator
+        mapView.addGestureRecognizer(press)
+
         context.coordinator.mapView = mapView
         context.coordinator.styleVersion = styleVersion
         model.onFrame = { [weak coordinator = context.coordinator] frame in
             coordinator?.apply(frame)
+        }
+        model.mapCenter = { [weak mapView] in
+            let center = mapView?.centerCoordinate ?? CLLocationCoordinate2D(latitude: 51.2, longitude: 10.4)
+            return (center.latitude, center.longitude)
+        }
+        model.onShowRoute = { [weak coordinator = context.coordinator] waypoints in
+            coordinator?.show(waypoints)
         }
         return mapView
     }
@@ -51,17 +64,22 @@ struct MapView: UIViewRepresentable {
         guard context.coordinator.styleVersion != styleVersion else { return }
         context.coordinator.styleVersion = styleVersion
         context.coordinator.overlay = nil
+        context.coordinator.draft = nil
         if let url = model.writeStyle() {
             mapView.styleURL = url
         }
     }
 
     @MainActor
-    final class Coordinator: NSObject, @preconcurrency MLNMapViewDelegate {
+    final class Coordinator: NSObject, @preconcurrency MLNMapViewDelegate, UIGestureRecognizerDelegate {
         let model: AppModel
         weak var mapView: MLNMapView?
         var styleVersion = 0
         var overlay: MLNShapeSource?
+        /// Die Quelle für die Linie beim Ziehen am Gummiband.
+        var draft: MLNShapeSource?
+        /// Was gerade gezogen wird, und die Wegpunkte davor und dahinter.
+        private var dragging: (hit: RouteHitView, anchors: [CLLocationCoordinate2D])?
         private var lastOverlay = ""
         private var night = false
         /// Ob die Karte nach dem ersten Fix schon einmal auf einen
@@ -75,6 +93,7 @@ struct MapView: UIViewRepresentable {
                 style.setImage(image, forName: name)
             }
             overlay = style.source(withIdentifier: "overlay") as? MLNShapeSource
+            draft = style.source(withIdentifier: "entwurf") as? MLNShapeSource
             lastOverlay = ""
         }
 
@@ -96,6 +115,108 @@ struct MapView: UIViewRepresentable {
             model.inspect(latitude: coordinate.latitude, longitude: coordinate.longitude, radiusM: radius)
         }
 
+        /// Umkreis eines Fingers um einen Ort beim aktuellen Maßstab: 7,5 mm.
+        private func fingerRadius(at coordinate: CLLocationCoordinate2D) -> Double {
+            guard let mapView else { return 0 }
+            return mapView.metersPerPoint(atLatitude: coordinate.latitude) * Double(Design.touch) / 2
+        }
+
+        // Das lange Drücken darf neben den Gesten der Karte laufen; erst
+        // wenn es die Route trifft, hält es die Karte fest.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        /// Das Gummiband: Auf einem Leg entsteht beim Loslassen ein neuer
+        /// Wegpunkt, ein Wegpunkt wird verlegt. Liegt unter dem Finger ein
+        /// Flugplatz, Funkfeuer oder Meldepunkt, rastet der Kern darauf ein.
+        /// Hier wird nur die Linie unter dem Finger gezeichnet; was getroffen
+        /// ist und was daraus wird, entscheidet der Kern.
+        @objc func pressed(_ recognizer: UILongPressGestureRecognizer) {
+            guard let mapView else { return }
+            let coordinate = mapView.convert(recognizer.location(in: mapView), toCoordinateFrom: mapView)
+            switch recognizer.state {
+            case .began:
+                guard let hit = model.routeHit(
+                    latitude: coordinate.latitude,
+                    longitude: coordinate.longitude,
+                    radiusM: fingerRadius(at: coordinate)
+                ) else { return }
+                let waypoints = (model.route?.waypoints ?? []).map {
+                    CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)
+                }
+                let neighbours: [Int]
+                switch hit {
+                case .leg(let index): neighbours = [Int(index), Int(index) + 1]
+                case .waypoint(let index): neighbours = [Int(index) - 1, Int(index) + 1]
+                }
+                dragging = (hit, neighbours.filter(waypoints.indices.contains).map { waypoints[$0] })
+                // Solange gezogen wird, bleibt die Karte stehen.
+                mapView.isScrollEnabled = false
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                drawDraft(to: coordinate)
+            case .changed:
+                if dragging != nil { drawDraft(to: coordinate) }
+            case .ended:
+                guard let dragging else { return }
+                let place = WaypointInput.near(
+                    lat: coordinate.latitude,
+                    lon: coordinate.longitude,
+                    radiusM: fingerRadius(at: coordinate)
+                )
+                switch dragging.hit {
+                case .leg(let index): model.insertWaypoint(place, at: Int(index) + 1)
+                case .waypoint(let index): model.replaceWaypoint(place, at: Int(index))
+                }
+                endDrag()
+            default:
+                endDrag()
+            }
+        }
+
+        private func drawDraft(to coordinate: CLLocationCoordinate2D) {
+            guard let dragging, let draft else { return }
+            var line: [CLLocationCoordinate2D] = [coordinate]
+            if let before = dragging.anchors.first { line.insert(before, at: 0) }
+            if dragging.anchors.count > 1, let after = dragging.anchors.last { line.append(after) }
+            // Am Anfang oder Ende der Route gibt es nur einen Nachbarn.
+            if case .waypoint(let index) = dragging.hit, index == 0, let after = dragging.anchors.first {
+                line = [coordinate, after]
+            }
+            draft.shape = MLNPolylineFeature(coordinates: line, count: UInt(line.count))
+        }
+
+        private func endDrag() {
+            dragging = nil
+            draft?.shape = nil
+            mapView?.isScrollEnabled = true
+        }
+
+        /// Bringt alle Wegpunkte in den sichtbaren Teil der Karte.
+        func show(_ waypoints: [RouteWaypointView]) {
+            guard let mapView, let first = waypoints.first else { return }
+            model.setFollow(false)
+            var south = first.lat, north = first.lat, west = first.lon, east = first.lon
+            for waypoint in waypoints {
+                south = min(south, waypoint.lat)
+                north = max(north, waypoint.lat)
+                west = min(west, waypoint.lon)
+                east = max(east, waypoint.lon)
+            }
+            let bounds = MLNCoordinateBounds(
+                sw: CLLocationCoordinate2D(latitude: south, longitude: west),
+                ne: CLLocationCoordinate2D(latitude: north, longitude: east)
+            )
+            // Der Platz der Spalte „Planen“ steckt schon im Rand der Karte;
+            // hier kommen nur Datenleiste und Schaltflächen dazu.
+            let camera = mapView.cameraThatFitsCoordinateBounds(
+                bounds,
+                edgePadding: UIEdgeInsets(top: 300, left: 50, bottom: 190, right: 130)
+            )
+            camera.heading = mapView.camera.heading
+            mapView.setCamera(camera, animated: true)
+        }
+
         /// Übernimmt den Stand eines Takts: Flugzeugsymbol, Marke und Kamera.
         func apply(_ frame: Frame) {
             guard let mapView else { return }
@@ -109,8 +230,11 @@ struct MapView: UIViewRepresentable {
             // Bei Kurs oben sitzt das Flugzeug im unteren Drittel: Was vor
             // ihm liegt, ist wichtiger als was hinter ihm liegt.
             let ahead = frame.trackUp && frame.follow ? mapView.bounds.height * 0.3 : 0
-            if abs(mapView.contentInset.top - ahead) > 1 {
-                mapView.setContentInset(UIEdgeInsets(top: ahead, left: 0, bottom: 0, right: 0), animated: false, completionHandler: nil)
+            // Neben der Spalte „Planen“ ist die Mitte der Karte die Mitte
+            // dessen, was von ihr zu sehen ist.
+            let beside = model.showsPlan ? Design.planWidth + Design.gap : 0
+            if abs(mapView.contentInset.top - ahead) > 1 || abs(mapView.contentInset.left - beside) > 1 {
+                mapView.setContentInset(UIEdgeInsets(top: ahead, left: beside, bottom: 0, right: 0), animated: false, completionHandler: nil)
             }
 
             let camera = mapView.camera

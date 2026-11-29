@@ -1141,6 +1141,13 @@ fn flt_002_nearest_airports() {
     };
     assert_eq!((from, data), (here, status()));
     assert_eq!(airports.len(), 15);
+    // Von einem genannten Ort aus gibt es keine Flugzeit.
+    assert!(airports.iter().all(|entry| entry.time.is_none()));
+    assert!(
+        airports
+            .iter()
+            .all(|entry| entry.magnetic_bearing.is_some())
+    );
 
     let mut expected: Vec<(f64, f64, &str)> = germany()
         .airports
@@ -1194,6 +1201,15 @@ fn flt_002_nearest_airports() {
         panic!();
     };
     assert_eq!(airports[0].airport.icao.as_deref(), Some("EDAZ"));
+    // Von der eigenen Position aus kommen die missweisende Peilung (in
+    // Deutschland 2 bis 6,5 Grad weniger) und die Flugzeit bei 100 kt dazu.
+    for entry in &airports {
+        let magnetic = entry.magnetic_bearing.unwrap().as_degrees();
+        let east = (entry.bearing.as_degrees() - magnetic).rem_euclid(360.0);
+        assert!((2.0..6.5).contains(&east), "{east}");
+        let expected = entry.distance.as_nm() / 100.0 * 3600.0;
+        assert!((entry.time.unwrap().as_secs_f64() - expected).abs() < 0.01);
+    }
     // 2,8 s nach dem letzten Fix gilt die Position nicht mehr.
     assert_eq!(
         nearest(&mut core, None, clock(3.9)),
@@ -1243,6 +1259,15 @@ fn flt_002_direct_to_the_nearest_airport() {
     let guidance = route.guidance.unwrap();
     assert!((guidance.distance.as_m() - airports[0].distance.as_m()).abs() < 0.01);
     assert!((guidance.bearing.as_degrees() - airports[0].bearing.as_degrees()).abs() < 1e-6);
+    // Auf der Karte: die Linie von der Stelle des Flugzeugs zum Ziel und nur
+    // das Ziel als Wegpunkt.
+    let features: Value = serde_json::from_str(&display.overlay_geojson).unwrap();
+    let features = features["features"].as_array().unwrap();
+    assert_eq!(of_kind(features, "route").len(), 1);
+    let marked = of_kind(features, "route-waypoint");
+    assert_eq!(marked.len(), 1);
+    assert_eq!(marked[0]["properties"]["name"], target.label().as_str());
+    assert_eq!(marked[0]["properties"]["active"], true);
     // Gesichert wird die geplante Route, nicht das Direct-To.
     let saved: Value = serde_json::from_str(&core.route_snapshot().unwrap()).unwrap();
     assert_eq!(saved["waypoints"].as_array().unwrap().len(), 3);
@@ -1391,6 +1416,33 @@ fn flt_005_guidance_in_the_display() {
     edit(&mut core, RouteEdit::SetTarget { index: 2 }).unwrap();
     let status = edit(&mut core, RouteEdit::Append(airport("EDDB"))).unwrap();
     assert_eq!(status.target, Some(2));
+    assert_eq!(status.waypoints[2].name, "EDDP");
+    // Fügt er einen Wegpunkt in das Leg zum nächsten ein (Gummiband), geht
+    // es zuerst dorthin; in ein Leg davor eingefügt, ändert sich das Ziel
+    // nicht.
+    let status = edit(
+        &mut core,
+        RouteEdit::Insert {
+            index: 2,
+            waypoint: WaypointRef::Position(ll(51.3, 13.0)),
+        },
+    )
+    .unwrap();
+    assert_eq!(status.target, Some(2));
+    assert_eq!(status.waypoints[2].kind, WaypointKind::Position);
+    let status = edit(
+        &mut core,
+        RouteEdit::Insert {
+            index: 1,
+            waypoint: WaypointRef::Position(ll(51.8, 13.4)),
+        },
+    )
+    .unwrap();
+    assert_eq!(status.target, Some(3));
+    assert_eq!(status.waypoints[3].kind, WaypointKind::Position);
+    edit(&mut core, RouteEdit::Remove { index: 1 }).unwrap();
+    edit(&mut core, RouteEdit::Remove { index: 2 }).unwrap();
+    let status = edit(&mut core, RouteEdit::SetTarget { index: 2 }).unwrap();
     assert_eq!(status.waypoints[2].name, "EDDP");
     // Fällt der nächste Wegpunkt weg, beginnt die Führung von vorn.
     let status = edit(&mut core, RouteEdit::Remove { index: 2 }).unwrap();

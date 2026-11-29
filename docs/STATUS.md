@@ -6,6 +6,26 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Umfang Phase 1 erweitert (28.11.2026):** Die Planungsfunktionen aus Phase 2 gehören jetzt zum MVP: NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Leistungsprofile, Höhenwind, VFR-Flugplan, eigene Checklisten, mehrere Etappen und Logbuch. Neue Meilensteine M9 bis M11, die Beta ist jetzt M12. Der Web-Planer wandert nach Phase 4, Phase 2 sind nur noch weitere Länder und Android. Die Grafik `OpenFlightDeck - Roadmap.png` zeigt noch den alten Stand.
 
+## M6 Planen und Navlog (gebaut am 29.11.2026, Pull Request offen, Probe auf dem iPad offen)
+
+Abnahmekriterium: Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-To, Nearest. Gebaut und im Simulator geprüft; Bilder und Ergebnisse stehen in [planen-m6.md](planen-m6.md).
+
+| Punkt | Stand |
+| --- | --- |
+| Navlog im Kern: Kurs in der Mitte des Legs, Winddreieck, Zeit, Kraftstoff, Reserve (`ofd-flight`) | erledigt (FLT-001): zehn Legs gegen eine unabhängige Rechnung, Abweichung unter 0,01° und 0,1 s |
+| Suche über Kennung und Namen: Flugplätze, Funkfeuer, Meldepunkte | erledigt (PLN-001) |
+| Route Schritt für Schritt bearbeiten, Einrasten auf benannte Punkte, Gummiband auf der Karte | erledigt (PLN-002, PLN-003), im Simulator geprüft |
+| Route sichern und wiederherstellen, auch über neue Daten hinweg | erledigt (PLN-004) |
+| Direct-To und nächste Flugplätze, Führung zum nächsten Wegpunkt in der Datenleiste | erledigt (FLT-002, FLT-005), im Simulator in zwei Tipps |
+| Flugplatzinfos: Pisten, Frequenzen, Höhe | erledigt (APT-001); Platzrunden haben weiter keine Quelle |
+| Meldepunkte kennen ihren Flugplatz; Datenbank in Schema 2, Schema 1 bleibt lesbar | erledigt (NAV-015) |
+| Programm `ofd`: `plan` mit Navlog, `search`, `nearest`, `airport` | erledigt |
+| iPad-App: Spalte „Planen“, Schaltfläche „Nearest“, Flugplatzinfos, Aktionen in „Was ist hier“ | gebaut, läuft im Simulator |
+| Neues Navigationsdatenpaket in Schema 2 (und Luftfahrtlayer mit derselben Version) | offen: bauen und veröffentlichen braucht Renes Freigabe. Bis dahin zeigt die Suche Meldepunkte ohne Flugplatz |
+| Probe auf dem iPad: Gummiband mit dem Finger, Zahlen tippen, Direct-To mit echter Position | offen |
+
+Was M6 bewusst noch nicht hat: Abgleich der Lufträume mit einer Flughöhe und Vertikalprofil (M7), Flugzeugprofile mit Steig- und Sinkflug (M9), Wind je Höhe und Leg (M11), mehrere Etappen (M11). Die Track-Aufzeichnung (FLT-003) stand in `parity.md` unter M5 bis M6; laut Fahrplan gehört sie zu M12 und steht jetzt dort.
+
 ## M5 Moving Map (in `main` seit dem 29.11.2026, Blick auf die Lufträume offen)
 
 Abnahmekriterium: iPad-App mit Karte, eigener Position, Track-up, „Was ist hier“, Tag- und Nachttheme. Die App läuft im Simulator und auf Renes iPad Air 4 mit den veröffentlichten Paketen; Bilder und Ergebnisse stehen in [karte-m5.md](karte-m5.md). Rene hat den Merge von Pull Request 11 am 29.11.2026 freigegeben. Abgenommen ist M5, wenn er die Darstellung der Lufträume gegen die ICAO-Karte gehalten hat.
@@ -25,7 +45,7 @@ Abnahmekriterium: iPad-App mit Karte, eigener Position, Track-up, „Was ist hie
 | Probe auf dem iPad: Flugmodus, Empfänger im Stand und in Bewegung, Bedienung | erledigt am 29.11.2026 bis auf die Bewegung: Pakete auf dem Gerät geladen und geprüft, Karte steht und bleibt im Flugmodus vollständig, Position mit Satellitenempfang dauerhaft richtig (Meldungen von Rene). Die Pfeilspitze in Bewegung hat mit dem echten Empfänger noch niemand gesehen |
 | Blick eines Menschen auf die Darstellung der Lufträume gegen die ICAO-Karte | offen |
 
-Was M5 bewusst noch nicht hat: Suche, Route auf der Karte, Direct-To und Nearest (M6), Warnungen (M7), Pisten und Frequenzen in der Auskunft zum Flugplatz (APT-001, M6), Hintergrundortung bei gesperrtem Bildschirm (kommt mit den Warnungen, M7). Navaids, Meldepunkte und Hindernisse sind auf der Karte, aber noch nicht in „Was ist hier“.
+Was M5 bewusst noch nicht hatte: Suche, Route auf der Karte, Direct-To, Nearest und Flugplatzinfos (mit M6 gebaut), Warnungen (M7), Hintergrundortung bei gesperrtem Bildschirm (kommt mit den Warnungen, M7). Seit M6 nennt „Was ist hier“ den Flugplatz, das Funkfeuer oder den Meldepunkt unter dem Finger; Hindernisse stehen dort noch nicht.
 
 ## M4 Headless-Planer (gebaut am 29.11.2026, Prüfung gegen die Karte offen)
 
@@ -121,7 +141,8 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 1. M5 abnehmen: Es fehlt nur noch Renes Blick auf die Lufträume gegen die ICAO-Karte (zusammen mit GEO-004, sobald die Papierkarten da sind).
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-3. M6, Planen und Navlog.
+3. M6 abschließen: Pull Request durchsehen und mergen, neues Navigationsdatenpaket (Schema 2) bauen und veröffentlichen, Probe auf dem iPad.
+4. M7, Warnungen und Profil.
 
 Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).
 
@@ -140,13 +161,17 @@ Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App e
 - Betriebszeiten von Lufträumen je Wochentag (`hoursOfOperation`) sind noch nicht im Modell. Ein Luftraum gilt innerhalb seiner Befristung als durchgehend aktiv; das ist die vorsichtige Seite, zeigt aber mehr an als nötig.
 - Die Meldepunkte von openAIP und open flightmaps widersprechen sich häufig: Von 238 gemeinsamen Punkten liegen 142 mehr als 100 m auseinander, 6 mehr als 1 km, einer 7,4 km; bei 6 ist strittig, ob sie Pflicht sind. In die Pakete geht openAIP ([decisions/0005](decisions/0005-open-flightmaps.md)). Welche Angabe stimmt, klärt nur ein Abgleich mit dem Luftfahrthandbuch (AIP VFR); bis dahin sind Meldepunkte in der App mit Vorsicht zu lesen. Das Protokoll des Vergleichs liegt auf Renes Mac in `~/Code/openflightdeck-daten/ofm/2612/meldepunkte-vergleich.txt`.
 - Vorgemerkt für später, erst nach einer Antwort von open flightmaps (Rene, 29.11.2026): deren 249 Naturschutzgebiete als Lufträume, Rollwege und Vorfelder je Flugplatz und die fertige VFR-Karte 1:500 000. Im MVP bleibt openAIP die einzige Quelle der Pakete.
-- Für Platzrunden gibt es noch keine Quelle (APT-001): Weder openAIP noch der Export von open flightmaps für DE enthält sie.
-- Meldepunkte tragen im Modell nur Name, Pflicht und Lage. Beide Quellen kennen zusätzlich den zugehörigen Flugplatz, open flightmaps auch das Kürzel (etwa „N2“); für Suche und Anzeige wird das gebraucht (M6).
+- Für Platzrunden gibt es noch keine Quelle (APT-001): Weder openAIP noch der Export von open flightmaps für DE enthält sie. openAIP nennt je Piste, auf welcher Seite die Platzrunde liegt (`turnDirection`), dazu verfügbare Start- und Landestrecken; beides ist noch nicht im Modell.
+- Meldepunkte tragen seit M6 ihren Flugplatz (NAV-015). Das Kürzel, das open flightmaps zusätzlich kennt (etwa „N2“), ist nicht im Modell; openAIP hat es nicht.
+- Die Datenbank der Navigationsdaten hat seit M6 Schema 2. Die App liest weiter Schema 1; eine ältere Fassung der App lehnt ein Paket in Schema 2 ab. Wer ein neues Paket veröffentlicht, muss deshalb zuerst die neue App verteilt haben.
+- Die Liste der nächsten Flugplätze lässt geschlossene Plätze, Hubschrauberlandeplätze und Wasserflugplätze weg. Ob UL-Gelände und Segelfluggelände für jedes Flugzeug dazugehören sollen, hängt vom Flugzeugprofil ab (M9).
+- Das Navlog rechnet mit einem Wind und einer Geschwindigkeit für die ganze Route und ohne Steig- und Sinkflug. Die Deviation des Kompasses ist nicht eingerechnet.
+- Beim Direct-To zu einem Wegpunkt der Route geht es dahinter auf der Route weiter; die ursprüngliche Route wartet dahinter und kommt mit „Zur Route“ zurück. Gesichert wird über einen Neustart nur die geplante Route, nicht das Direct-To.
 - GEO-004 ist erst abgeschlossen, wenn die 20 Fälle mit echten Lufträumen von einem Menschen gegen die ICAO-Karte geprüft sind.
-- Die Liste des Planers ist lang, weil sie auch Fluginformationsgebiete, FIS-Sektoren und Lufträume der Klasse E nennt (17 Einträge für Schönhagen nach Dresden). „Was ist hier“ stellt FIR, UIR, FIS- und ACC-Sektoren als „großräumig“ ans Ende; für die Route folgt das mit M6.
+- Die Liste des Planers ist lang, weil sie auch Fluginformationsgebiete, FIS-Sektoren und Lufträume der Klasse E nennt (17 Einträge für Schönhagen nach Dresden). Wie „Was ist hier“ stellen Planer und App FIR, UIR, FIS- und ACC-Sektoren seit M6 als „großräumig“ ans Ende.
 - Das Messmodul des Spikes (`ofd_core::spike`, `ofd spike-bench`, `cargo xtask spike-tiles`) ist mit M5 entfernt; die Messwerte bleiben in [spike-m1.md](spike-m1.md). Den simulierten Flug liefert jetzt `ofd_core::sim` mit den Typen aus `ofd-units`.
 - Die App hält einen Fix 1,8 s lang für gültig. Auf Renes iPad stand die Position mit Satellitenempfang dauerhaft (WLAN aus, Balkon). Mit WLAN lieferte das iPad an derselben Stelle nur die Ortung über WLAN, einen Fix alle 15 s; die Karte zeigt dann „Keine Position“ und einen grauen Ring an der letzten bekannten Stelle. Warum das iPad mit WLAN nicht auf Satelliten wechselt, ist nicht geklärt; mit einem Verkehrsempfänger mit eigenem WLAN (M8) ist das neu zu prüfen.
-- Der Kurs in der Datenleiste und die Peilung in „Was ist hier“ stehen missweisend da (aus dem WMM), die Peilung zusätzlich rechtweisend. Ob das im Flug so gewünscht ist oder einstellbar sein soll, ist eine Frage für die Einstellungen (M6).
+- Der Kurs in der Datenleiste und die Peilung in „Was ist hier“ stehen missweisend da (aus dem WMM), die Peilung zusätzlich rechtweisend. Dasselbe gilt seit M6 für Navlog, Führung und die Liste der nächsten Plätze. Ob das im Flug so gewünscht ist oder einstellbar sein soll, ist eine Frage für die Einstellungen.
 - Die Karte zeichnet FIS-Sektoren, ACC-Sektoren und die UIR nicht; in „Was ist hier“ stehen sie. Die Liste steht in `ofd_core::mapstyle::AIRSPACES_NOT_DRAWN`. Jede andere Art von Luftraum wird gezeichnet, unbekannte in einer eigenen Auffanggruppe.
 - Die Höhenkacheln der Schummerung tragen die mittlere Höhe je Bildpunkt und sind nur zum Zeichnen da. Höhen für Abfragen kommen aus der Geländedatei (höchste Höhe je Zelle).
 - Die Liste der Releases holt die App ohne Anmeldung von der GitHub-API; die erlaubt je Adresse 60 Abrufe in der Stunde. Für eine Beta mit vielen Nutzern hinter derselben Adresse braucht es eine eigene kleine Listendatei (vor M12).

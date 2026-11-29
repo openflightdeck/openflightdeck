@@ -1,0 +1,589 @@
+import OFDCore
+import SwiftUI
+
+/// Die Spalte „Planen“ neben der Karte: suchen, die Route zusammenstellen,
+/// Angaben für das Navlog, das Navlog und die Lufträume entlang der Route.
+/// Jede Eingabe geht als Command an den Kern; hier wird nichts gerechnet.
+struct PlanPanel: View {
+    let model: AppModel
+    @State private var query = ""
+    @State private var hits: [PointView] = []
+    @FocusState private var searching: Bool
+
+    private var route: RouteView? { model.route }
+    private var waypoints: [RouteWaypointView] { route?.waypoints ?? [] }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            searchField
+            List {
+                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    resultsSection
+                } else {
+                    noticesSection
+                    routeSection
+                    PlanningSection(model: model)
+                    navlogSection
+                    airspaceSections
+                    footerSection
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollDismissesKeyboard(.immediately)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .shadow(radius: 8, y: 2)
+    }
+
+    private var header: some View {
+        HStack {
+            Text("Planen")
+                .font(.title2.weight(.bold))
+            Spacer()
+            Button {
+                searching = false
+                model.showsPlan = false
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 52, height: 52)
+            }
+            .accessibilityLabel("Planen schließen")
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 6)
+        .padding(.top, 6)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Flugplatz, Funkfeuer, Meldepunkt", text: $query)
+                .focused($searching)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onChange(of: query) { _, text in hits = model.search(text) }
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    hits = []
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Suche leeren")
+            }
+        }
+        .padding(.leading, 12)
+        .frame(minHeight: 48)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: Suche
+
+    @ViewBuilder
+    private var resultsSection: some View {
+        Section {
+            if hits.isEmpty {
+                Text("Nichts gefunden.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(hits, id: \.key) { hit in
+                SearchRow(hit: hit) {
+                    model.appendWaypoint(.record(key: hit.key))
+                    query = ""
+                    hits = []
+                    searching = false
+                } info: {
+                    model.showAirport(hit.key)
+                } direct: {
+                    if model.directTo(.record(key: hit.key)) {
+                        query = ""
+                        hits = []
+                        searching = false
+                    }
+                }
+            }
+        } header: {
+            Text("Treffer")
+        } footer: {
+            Text("Tippen hängt den Punkt an die Route an.")
+        }
+    }
+
+    // MARK: Route
+
+    @ViewBuilder
+    private var noticesSection: some View {
+        if let notices = route?.notices, !notices.isEmpty {
+            Section {
+                ForEach(notices, id: \.self) { notice in
+                    Label(notice, systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .listRowBackground(Design.caution.opacity(0.35))
+                }
+            }
+        }
+    }
+
+    private var routeSection: some View {
+        Section {
+            if waypoints.isEmpty {
+                Text("Noch keine Route. Oben suchen, oder auf die Karte tippen und „Zur Route“ wählen.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(waypoints.enumerated()), id: \.offset) { index, waypoint in
+                WaypointRow(
+                    number: index + 1,
+                    waypoint: waypoint,
+                    isTarget: route?.target.map(Int.init) == index
+                ) {
+                    if let key = waypoint.key, waypoint.kind == "airport" { model.showAirport(key) }
+                }
+            }
+            .onMove { source, destination in
+                guard let from = source.first else { return }
+                // SwiftUI nennt die Stelle vor dem Herausnehmen.
+                model.moveWaypoint(from: from, to: destination > from ? destination - 1 : destination)
+            }
+            .onDelete { offsets in
+                if let index = offsets.first { model.removeWaypoint(at: index) }
+            }
+            if waypoints.count > 1 {
+                HStack(spacing: 10) {
+                    Button("Zeigen") { model.showRouteOnMap() }
+                    Button("Umkehren") { model.reverseRoute() }
+                    Spacer(minLength: 0)
+                    Button("Leeren", role: .destructive) { model.clearRoute() }
+                }
+                .buttonStyle(.bordered)
+                .lineLimit(1)
+                .font(.subheadline.weight(.semibold))
+            } else if waypoints.count == 1 {
+                Button(role: .destructive) { model.clearRoute() } label: {
+                    Label("Leeren", systemImage: "trash")
+                }
+                .buttonStyle(.bordered)
+            }
+        } header: {
+            HStack {
+                Text(route?.directTo == true ? "Direct-To" : "Route")
+                Spacer()
+                if let route, !route.legs.isEmpty {
+                    Text(Format.nauticalMiles(route.totalDistanceNm))
+                        .monospacedDigit()
+                }
+            }
+        } footer: {
+            if waypoints.count > 1 {
+                Text("Reihenfolge: Zeile halten und ziehen. Entfernen: nach links wischen. Auf der Karte: Wegpunkt oder Linie lange drücken und ziehen, um die Route zu verlegen.")
+            }
+        }
+    }
+
+    // MARK: Navlog
+
+    @ViewBuilder
+    private var navlogSection: some View {
+        if let route, !route.legs.isEmpty {
+            Section {
+                if let problem = route.navlogProblem {
+                    Label(problem, systemImage: "wind")
+                        .font(.subheadline.weight(.semibold))
+                        .listRowBackground(Design.caution.opacity(0.35))
+                }
+                ForEach(Array(route.legs.enumerated()), id: \.offset) { _, leg in
+                    LegRow(leg: leg)
+                }
+                if let totals = route.navlog {
+                    NavlogTotals(route: route, totals: totals)
+                }
+            } header: {
+                Text(route.navlog == nil ? "Legs" : "Navlog")
+            } footer: {
+                if route.navlog != nil {
+                    Text("mwK: missweisender Kurs in der Mitte des Legs. mwSK: missweisender Steuerkurs, ohne Deviation. Steht rw davor, ließ sich die Missweisung nicht bestimmen, und die Angabe ist rechtweisend. Ein Wind und eine Geschwindigkeit für die ganze Route; Steig- und Sinkflug, Rollen und Ausweichplatz sind nicht eingerechnet.")
+                } else if route.navlogProblem == nil {
+                    Text("Mit einer Reisegeschwindigkeit rechnet der Kern das Navlog: Steuerkurs, Zeit und Kraftstoff je Leg.")
+                }
+            }
+        }
+    }
+
+    // MARK: Lufträume
+
+    @ViewBuilder
+    private var airspaceSections: some View {
+        if let route, !route.legs.isEmpty {
+            let local = route.airspaces.filter { !$0.wideArea }
+            let wide = route.airspaces.filter(\.wideArea)
+            Section {
+                if local.isEmpty {
+                    Text("Die Route kreuzt keinen Luftraum aus den Daten.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(Array(local.enumerated()), id: \.offset) { _, airspace in
+                    RouteAirspaceRow(airspace: airspace)
+                }
+            } header: {
+                Text("Lufträume entlang der Route (\(local.count))")
+            } footer: {
+                Text("Aufgeführt ist jeder Luftraum, dessen seitliche Grenze die Route kreuzt, unabhängig von der Flughöhe. Strecken in NM ab dem ersten Wegpunkt.")
+            }
+            if !wide.isEmpty {
+                Section("Großräumig (\(wide.count))") {
+                    ForEach(Array(wide.enumerated()), id: \.offset) { _, airspace in
+                        RouteAirspaceRow(airspace: airspace)
+                    }
+                }
+            }
+        }
+    }
+
+    private var footerSection: some View {
+        Section {
+            if let data = route?.data {
+                Text(data)
+                    .font(.caption)
+            }
+            Text("Entwicklungsstand. Nicht für die Navigation.")
+                .font(.caption.weight(.semibold))
+        }
+    }
+}
+
+/// Ein Treffer der Suche: Tippen hängt ihn an; daneben Flugplatzinfos und
+/// Direct-To.
+private struct SearchRow: View {
+    let hit: PointView
+    let add: () -> Void
+    let info: () -> Void
+    let direct: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: add) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(hit.title)
+                            .font(.headline)
+                        Spacer()
+                        if let distance = hit.distanceNm {
+                            Text(Format.nauticalMiles(distance))
+                                .font(.subheadline)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(hit.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(hit.origin)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if hit.isAirport {
+                Button(action: info) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 22))
+                        .frame(width: 44, height: 52)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Flugplatzinfos \(hit.title)")
+            }
+            Button(action: direct) {
+                Text("D→")
+                    .font(.system(size: 18, weight: .bold))
+                    .frame(width: 44, height: 52)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Direct-To \(hit.title)")
+        }
+    }
+}
+
+private struct WaypointRow: View {
+    let number: Int
+    let waypoint: RouteWaypointView
+    let isTarget: Bool
+    let info: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("\(number)")
+                .font(.subheadline.weight(.bold))
+                .monospacedDigit()
+                .frame(width: 26, height: 26)
+                .foregroundStyle(isTarget ? Color.white : Color.primary)
+                .background(isTarget ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(waypoint.name)
+                    .font(.headline)
+                Text(waypoint.description)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                if let origin = waypoint.origin {
+                    Text(origin)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            Spacer(minLength: 0)
+            if waypoint.kind == "airport" {
+                Button(action: info) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 22))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Flugplatzinfos \(waypoint.name)")
+            }
+        }
+        .frame(minHeight: 48)
+    }
+}
+
+/// Die Angaben für das Navlog. Jede Änderung geht an den Kern, der die
+/// Route neu rechnet.
+private struct PlanningSection: View {
+    let model: AppModel
+    @State private var airspeed = ""
+    @State private var windFrom = ""
+    @State private var windSpeed = ""
+    @State private var fuelFlow = ""
+    @State private var reserve = ""
+    @State private var loaded = false
+    @FocusState private var focus: Field?
+
+    private enum Field {
+        case airspeed, windFrom, windSpeed, fuelFlow, reserve
+
+        /// Was in dem Feld stehen darf. Alles andere gilt als nicht
+        /// eingegeben, und das Feld zeigt es rot an.
+        var range: ClosedRange<Double> {
+            switch self {
+            case .airspeed: 20...500
+            case .windFrom: 0...360
+            case .windSpeed: 0...200
+            case .fuelFlow: 0.1...2000
+            case .reserve: 0...600
+            }
+        }
+
+        func value(_ text: String) -> Double? {
+            Format.number(text).flatMap { range.contains($0) ? $0 : nil }
+        }
+    }
+
+    var body: some View {
+        Section {
+            field("Reisegeschwindigkeit (TAS)", text: $airspeed, unit: "kt", .airspeed)
+            HStack(spacing: 8) {
+                Text("Wind aus")
+                Spacer()
+                number($windFrom, width: 58, .windFrom)
+                Text("°")
+                Text("mit")
+                number($windSpeed, width: 52, .windSpeed)
+                Text("kt")
+                    .foregroundStyle(.secondary)
+            }
+            field("Verbrauch", text: $fuelFlow, unit: "l/h", .fuelFlow)
+            field("Reserve", text: $reserve, unit: "min", .reserve)
+        } header: {
+            Text("Angaben für das Navlog")
+        } footer: {
+            Text("Windrichtung rechtweisend, wie in METAR und Windvorhersage. Ohne Wind gilt Windstille. Mit rot umrandeten Eingaben wird nicht gerechnet.")
+        }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            let planning = model.planning
+            airspeed = Format.input(planning.trueAirspeedKt)
+            windFrom = Format.input(planning.windFromDeg)
+            windSpeed = Format.input(planning.windSpeedKt)
+            fuelFlow = Format.input(planning.fuelFlowLph)
+            reserve = Format.input(planning.reserveMin)
+        }
+        .onChange(of: [airspeed, windFrom, windSpeed, fuelFlow, reserve]) { _, _ in apply() }
+    }
+
+    private func field(_ label: String, text: Binding<String>, unit: String, _ field: Field) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+            Spacer()
+            number(text, width: 64, field)
+            Text(unit)
+                .foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .leading)
+        }
+    }
+
+    private func number(_ text: Binding<String>, width: CGFloat, _ field: Field) -> some View {
+        TextField("–", text: text)
+            .focused($focus, equals: field)
+            .keyboardType(.decimalPad)
+            .multilineTextAlignment(.trailing)
+            .monospacedDigit()
+            .font(.body.weight(.semibold))
+            .padding(.horizontal, 8)
+            .frame(width: width, height: 44)
+            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+            // Eine Eingabe, mit der nicht gerechnet wird, ist rot umrandet.
+            .overlay {
+                let ignored = !text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty
+                    && field.value(text.wrappedValue) == nil
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.red, lineWidth: ignored ? 2 : 0)
+            }
+            // Das ganze Kästchen nimmt den Tipp an, nicht nur die Ziffern
+            // darin.
+            .contentShape(Rectangle())
+            .onTapGesture { focus = field }
+    }
+
+    /// Übernimmt, was sinnvoll gelesen werden kann; Unsinn zählt als leer.
+    /// Ob der Wind zur Geschwindigkeit passt, sagt der Kern im Navlog.
+    private func apply() {
+        guard loaded else { return }
+        var settings = PlanningSettings()
+        settings.trueAirspeedKt = Field.airspeed.value(airspeed)
+        settings.windFromDeg = Field.windFrom.value(windFrom)
+        settings.windSpeedKt = Field.windSpeed.value(windSpeed)
+        settings.fuelFlowLph = Field.fuelFlow.value(fuelFlow)
+        settings.reserveMin = Field.reserve.value(reserve) ?? 0
+        model.setPlanning(settings)
+    }
+}
+
+/// Ein Leg: ohne Navlog Strecke und Kurs, mit Navlog Kurs, Steuerkurs,
+/// Geschwindigkeit, Zeit und Kraftstoff.
+private struct LegRow: View {
+    let leg: RouteLegView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(leg.from) → \(leg.to)")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                Spacer()
+                Text(Format.nauticalMiles(leg.distanceNm))
+                    .font(.subheadline)
+                    .monospacedDigit()
+            }
+            if let heading = leg.trueHeadingDeg, let speed = leg.groundSpeedKt, let time = leg.timeS {
+                // Der Bezug steht in der Überschrift der Spalte, damit die
+                // Zahl in eine Zeile passt.
+                HStack(alignment: .top, spacing: 0) {
+                    value(
+                        leg.magneticCourseDeg == nil ? "rwK" : "mwK",
+                        Format.degrees(leg.magneticCourseDeg ?? leg.trueCourseDeg)
+                    )
+                    value(
+                        leg.magneticHeadingDeg == nil ? "rwSK" : "mwSK",
+                        Format.degrees(leg.magneticHeadingDeg ?? heading),
+                        strong: true
+                    )
+                    value("GS kt", String(format: "%.0f", speed))
+                    value("Zeit", Format.hoursMinutes(time), strong: true)
+                    if let fuel = leg.fuelL {
+                        value("Liter", Format.decimal(fuel, 1))
+                    }
+                }
+            } else {
+                Text("Kurs \(Format.degrees(leg.trueCourseDeg)) rechtweisend")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func value(_ label: String, _ text: String, strong: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(text)
+                .font(.system(size: 17, weight: strong ? .bold : .regular))
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct NavlogTotals: View {
+    let route: RouteView
+    let totals: NavlogTotalsView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Gesamt")
+                    .font(.headline)
+                Spacer()
+                Text("\(Format.nauticalMiles(route.totalDistanceNm)) · \(Format.hoursMinutes(totals.timeS)) h")
+                    .font(.headline)
+                    .monospacedDigit()
+            }
+            if let trip = totals.tripFuelL, let reserve = totals.reserveFuelL, let required = totals.requiredFuelL {
+                Text("Kraftstoff: Route \(Format.decimal(trip, 1)) l, Reserve für \(Format.decimal(totals.reserveMin, 0)) min \(Format.decimal(reserve, 1)) l")
+                    .font(.subheadline)
+                Text("Zusammen \(Format.decimal(required, 1)) l")
+                    .font(.headline)
+                    .monospacedDigit()
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct RouteAirspaceRow: View {
+    let airspace: RouteAirspaceView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(airspace.name)
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(airspace.class == "–" ? airspace.kind : "\(airspace.kind) · \(airspace.class)")
+                    .font(.caption.weight(.semibold))
+            }
+            Text("\(airspace.lower)  bis  \(airspace.upper)")
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+            Text(airspace.sections.map(section).joined(separator: "; "))
+                .font(.caption)
+                .monospacedDigit()
+            if !airspace.notes.isEmpty {
+                Text(airspace.notes.joined(separator: ", "))
+                    .font(.caption)
+            }
+            Text(airspace.origin)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func section(_ section: RouteSectionView) -> String {
+        let entry = section.entryNm.map { Format.decimal($0, 1) } ?? "Start"
+        let exit = section.exitNm.map { Format.decimal($0, 1) } ?? "Ziel"
+        return "\(entry) bis \(exit) (\(Format.decimal(section.lengthNm, 1)) NM)"
+    }
+}
