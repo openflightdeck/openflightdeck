@@ -1,0 +1,65 @@
+name: iOS
+
+# Baut die iPad-App für den Simulator (MAP-008). Der Lauf dauert deutlich
+# länger als die Prüfungen des Kerns und startet deshalb nur, wenn sich die
+# App, die Brücke `ofd-ffi` oder der Kern `ofd-core` ändern.
+on:
+  pull_request:
+    paths:
+      - "apps/ios/**"
+      - "crates/ofd-ffi/**"
+      - "crates/ofd-core/**"
+      - "xtask/src/ios.rs"
+      - ".github/workflows/ios.yml"
+  push:
+    branches: [main]
+    # Dieselbe Liste wie oben.
+    paths:
+      - "apps/ios/**"
+      - "crates/ofd-ffi/**"
+      - "crates/ofd-core/**"
+      - "xtask/src/ios.rs"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: iOS-Build (Simulator)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Werkzeuge
+        run: |
+          xcodebuild -version
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-ios-sim
+          brew install xcodegen
+      - uses: Swatinem/rust-cache@v2
+      # Nur der Teil für den Simulator: Das XCFramework für das Gerät braucht
+      # der Bau hier nicht.
+      - name: Kern für den Simulator bauen
+        run: cargo xtask ios --simulator
+      - name: Xcode-Projekt erzeugen
+        working-directory: apps/ios
+        run: xcodegen
+      - name: App für den Simulator bauen
+        working-directory: apps/ios
+        run: |
+          xcodebuild -project OpenFlightDeck.xcodeproj -scheme OpenFlightDeck \
+            -sdk iphonesimulator -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
+            build

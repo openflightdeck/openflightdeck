@@ -565,6 +565,7 @@ dependencies = [
  "ofd-traffic",
  "ofd-units",
  "ofd-wx",
+ "serde",
  "serde_json",
 ]
 
@@ -573,6 +574,10 @@ name = "ofd-ffi"
 version = "0.0.0"
 dependencies = [
  "ofd-core",
+ "ofd-flight",
+ "ofd-geo",
+ "ofd-navdata",
+ "ofd-units",
  "uniffi",
 ]
 
@@ -612,6 +617,7 @@ dependencies = [
 name = "ofd-pipeline"
 version = "0.0.0"
 dependencies = [
+ "flate2",
  "ofd-geo",
  "ofd-navdata",
  "ofd-units",

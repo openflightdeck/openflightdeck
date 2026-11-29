@@ -36,7 +36,7 @@ pub const SEA_LIST: &str = "meer.txt";
 /// von 300 mal 300 Zellen, gepackt je rund 100 KB.
 const BLOCKS_PER_DEGREE: u16 = 4;
 /// Höhen unter diesem Wert in Metern gelten als „keine Angabe“ in der Quelle.
-const LOWEST_VALID_M: f32 = -1000.0;
+pub(crate) const LOWEST_VALID_M: f32 = -1000.0;
 /// Bruchteil einer Zelle, um den ein Bildpunkt an einer Zellgrenze als „auf
 /// der Grenze“ gilt.
 const EDGE: f64 = 1e-6;
@@ -89,7 +89,7 @@ pub fn tile_name(lat: i16, lon: i16) -> String {
     )
 }
 
-fn terrain_error(path: &Path, detail: impl ToString) -> PipelineError {
+pub(crate) fn terrain_error(path: &Path, detail: impl ToString) -> PipelineError {
     PipelineError::Io {
         path: path.to_owned(),
         detail: detail.to_string(),
@@ -97,19 +97,19 @@ fn terrain_error(path: &Path, detail: impl ToString) -> PipelineError {
 }
 
 /// Höhen einer Kachel mit ihrer Georeferenz.
-struct SourceTile {
-    width: usize,
-    height: usize,
+pub(crate) struct SourceTile {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
     /// Länge der Mitte des ersten Bildpunkts und Abstand der Spalten in Grad.
-    lon0: f64,
-    lon_step: f64,
+    pub(crate) lon0: f64,
+    pub(crate) lon_step: f64,
     /// Breite der Mitte des ersten Bildpunkts (oben) und Abstand der Zeilen.
-    lat0: f64,
-    lat_step: f64,
-    values: Vec<f32>,
+    pub(crate) lat0: f64,
+    pub(crate) lat_step: f64,
+    pub(crate) values: Vec<f32>,
 }
 
-fn read_tile(path: &Path) -> Result<SourceTile, PipelineError> {
+pub(crate) fn read_tile(path: &Path) -> Result<SourceTile, PipelineError> {
     let file = File::open(path).map_err(|err| io_error(path, &err))?;
     let bad = |detail: String| terrain_error(path, detail);
     let mut decoder =

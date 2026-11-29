@@ -11,11 +11,11 @@ pub mod command;
 pub mod install;
 pub mod labels;
 pub mod library;
+pub mod mapstyle;
 pub mod moving_map;
 pub mod packages;
 pub mod plan;
 pub mod sim;
-pub mod spike;
 pub mod state;
 pub mod time;
 

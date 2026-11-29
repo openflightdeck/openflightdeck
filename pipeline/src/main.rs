@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use ofd_navdata::{CalendarDate, DEFAULT_PART_BYTES, NavStore, join_parts, split_file};
 use ofd_pipeline::compare::{CompareConfig, compare_reporting_points};
 use ofd_pipeline::layers::write_layers;
+use ofd_pipeline::relief::{ReliefConfig, build_relief};
 use ofd_pipeline::seal::seal_package;
 use ofd_pipeline::terrain::{TerrainConfig, build_terrain};
 use ofd_pipeline::{
@@ -23,6 +24,7 @@ Befehle:
   public-key   Öffentlichen Schlüssel zu einer Schlüsseldatei ausgeben
   layers       Aus einer Datenbank die Luftfahrtlayer für die Karte schreiben
   terrain      Aus den Kacheln eines Höhenmodells die Geländedatei rechnen
+  relief       Aus den Kacheln eines Höhenmodells die Höhenkacheln der Schummerung rechnen
   seal         Dateien in einem Ordner zu einem signierten Paket machen
   split        Eine große Datei für die Ablage in Teile schneiden
   join         Teile wieder zur Datei zusammensetzen und prüfen
@@ -59,6 +61,19 @@ Optionen für terrain:
   --as-of <JJJJ-MM-TT>    Datenstand der Quelle
   --out <datei>           Geländedatei, darf noch nicht existieren
 
+Optionen für relief:
+  --input <ordner>        Ordner mit den GeoTIFF-Kacheln und meer.txt
+  --south <grad>          Südrand der Abdeckung, ganze Grad
+  --west <grad>           Westrand der Abdeckung, ganze Grad
+  --rows <zahl>           Gradfelder nach Norden
+  --cols <zahl>           Gradfelder nach Osten
+  --min-zoom <zahl>       Kleinste Zoomstufe, sonst 4
+  --max-zoom <zahl>       Größte Zoomstufe, sonst 10
+  --step <meter>          Raster, auf das Höhen gerundet werden, sonst 0.25
+  --source <name>         Name der Quelle
+  --attribution <text>    Namensnennung der Quelle
+  --out <datei>           PMTiles-Datei, darf noch nicht existieren
+
 Optionen für seal:
   --spec <datei>          Paketbeschreibung als JSON (Region, Version, Quellen, Dateien)
   --dir <ordner>          Ordner mit den Dateien; dort entstehen Manifest und Signatur
@@ -94,6 +109,7 @@ fn main() -> ExitCode {
         "public-key" => show_public_key(&rest),
         "layers" => layers(&rest),
         "terrain" => terrain(&rest),
+        "relief" => relief(&rest),
         "seal" => seal(&rest),
         "split" => split(&rest),
         "join" => join(&rest),
@@ -267,6 +283,50 @@ fn terrain(args: &[String]) -> Result<ExitCode, PipelineError> {
         "{} Gradfelder mit Höhen, {} als Meer; Höhen von {} m bis {} m; geschrieben nach {}",
         report.tiles_with_heights,
         report.sea_tiles,
+        report.lowest_m,
+        report.highest_m,
+        config.output.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Liest eine Zahl aus einer Option, die fehlen darf.
+fn number_or<T: std::str::FromStr>(
+    options: &mut HashMap<String, String>,
+    key: &str,
+    default: T,
+) -> Result<T, PipelineError> {
+    match options.remove(key) {
+        Some(text) => text.parse().map_err(|_| {
+            PipelineError::Usage(format!("--{key}: „{text}“ ist keine passende Zahl"))
+        }),
+        None => Ok(default),
+    }
+}
+
+fn relief(args: &[String]) -> Result<ExitCode, PipelineError> {
+    let mut options = options(args)?;
+    let config = ReliefConfig {
+        input_dir: PathBuf::from(required(&mut options, "input")?),
+        south: number(&mut options, "south")?,
+        west: number(&mut options, "west")?,
+        rows: number(&mut options, "rows")?,
+        cols: number(&mut options, "cols")?,
+        min_zoom: number_or(&mut options, "min-zoom", 4)?,
+        max_zoom: number_or(&mut options, "max-zoom", 10)?,
+        step_m: number_or(&mut options, "step", 0.25)?,
+        source: required(&mut options, "source")?,
+        attribution: required(&mut options, "attribution")?,
+        output: PathBuf::from(required(&mut options, "out")?),
+    };
+    no_leftovers(&options)?;
+
+    let report = build_relief(&config)?;
+    for (zoom, tiles) in &report.tiles_per_zoom {
+        println!("Zoom {zoom}: {tiles} Kacheln");
+    }
+    println!(
+        "mittlere Höhen von {:.0} m bis {:.0} m; geschrieben nach {}",
         report.lowest_m,
         report.highest_m,
         config.output.display()

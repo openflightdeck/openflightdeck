@@ -1,7 +1,7 @@
 //! Kurze Bezeichnungen für die Anzeige, damit CLI und App dieselben Wörter
 //! benutzen.
 
-use ofd_navdata::{AirspaceClass, AirspaceKind};
+use ofd_navdata::{AirportKind, Airspace, AirspaceClass, AirspaceKind};
 
 /// Kurzzeichen einer Luftraumklasse, wie es auf der Karte steht.
 #[must_use]
@@ -64,11 +64,63 @@ pub fn airspace_kind(kind: AirspaceKind) -> &'static str {
     }
 }
 
+/// Bezeichnung der Art eines Flugplatzes.
+#[must_use]
+pub fn airport_kind(kind: AirportKind) -> &'static str {
+    match kind {
+        AirportKind::Airport => "Flughafen",
+        AirportKind::GliderSite => "Segelfluggelände",
+        AirportKind::AirfieldCivil => "Flugplatz",
+        AirportKind::InternationalAirport => "Internationaler Flughafen",
+        AirportKind::HeliportMilitary => "Hubschrauberlandeplatz (militärisch)",
+        AirportKind::MilitaryAerodrome => "Militärflugplatz",
+        AirportKind::UltralightSite => "UL-Gelände",
+        AirportKind::HeliportCivil => "Hubschrauberlandeplatz",
+        AirportKind::Closed => "Geschlossener Flugplatz",
+        AirportKind::AirfieldIfr => "Flugplatz mit IFR-Verfahren",
+        AirportKind::AirfieldWater => "Wasserflugplatz",
+        AirportKind::LandingStrip => "Landestreifen",
+        AirportKind::AgriculturalStrip => "Landwirtschaftlicher Landestreifen",
+        AirportKind::Altiport => "Gebirgsflugplatz",
+        AirportKind::Unknown => "Flugplatz unbekannter Art",
+    }
+}
+
+/// Was zu einem Luftraum über Art, Klasse und Grenzen hinaus gesagt werden
+/// muss: Zusätze zu den Grenzen, Aktivierung und Befristung, wie die Quelle
+/// sie nennt.
+#[must_use]
+pub fn airspace_notes(airspace: &Airspace) -> Vec<String> {
+    let mut notes = Vec::new();
+    if let Some(minimum) = airspace.lower_minimum {
+        notes.push(format!("Untergrenze mindestens {minimum}"));
+    }
+    if let Some(maximum) = airspace.upper_maximum {
+        notes.push(format!("Obergrenze höchstens {maximum}"));
+    }
+    if airspace.activation.by_notam {
+        notes.push("aktiv nach NOTAM".to_owned());
+    }
+    if airspace.activation.on_request {
+        notes.push("aktiv auf Anfrage".to_owned());
+    }
+    if airspace.activation.on_demand {
+        notes.push("aktiv bei Bedarf".to_owned());
+    }
+    if let Some(from) = airspace.active_from {
+        notes.push(format!("gültig ab {from}"));
+    }
+    if let Some(until) = airspace.active_until {
+        notes.push(format!("gültig bis {until}"));
+    }
+    notes
+}
+
 #[cfg(test)]
 mod tests {
-    use ofd_navdata::{AirspaceClass, AirspaceKind};
+    use ofd_navdata::{AirportKind, AirspaceClass, AirspaceKind};
 
-    use super::{airspace_class, airspace_kind};
+    use super::{airport_kind, airspace_class, airspace_kind};
 
     /// CLI-005: Jede Art und jede Klasse hat eine Bezeichnung, und keine zwei
     /// Arten heißen gleich.
@@ -82,7 +134,8 @@ mod tests {
             .iter()
             .map(|c| airspace_class(*c))
             .collect();
-        for labels in [&kinds, &classes] {
+        let airports: Vec<&str> = AirportKind::ALL.iter().map(|k| airport_kind(*k)).collect();
+        for labels in [&kinds, &classes, &airports] {
             for (index, label) in labels.iter().enumerate() {
                 assert!(!label.is_empty());
                 assert!(

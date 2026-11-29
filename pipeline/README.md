@@ -80,7 +80,26 @@ pipeline/karte/luftfahrtlayer.sh <layer-ordner> <ziel.pmtiles>
 
 Der erste Schritt schreibt je Objektart eine Datei mit einem GeoJSON-Objekt je Zeile: `airspaces`, `airports`, `navaids`, `obstacles`, `reporting_points`. Jedes Objekt trägt Kennung, Quelle und Datenstand. Luftraumflächen folgen der Grenze, gegen die der Kern rechnet. Der zweite Schritt baut daraus mit tippecanoe die Kacheln, Zoom 3 bis 12, ohne ein Objekt wegzulassen.
 
-Geländeschummerung als Kacheln, Schriften für Beschriftungen und das Style-JSON entstehen mit der Karte in der App (M5, MAP-006).
+Den Kartenstil schreibt der Kern (`ofd_core::mapstyle`), die Schriften liegen in der App (`apps/ios/App/Resources/Schriften`).
+
+### Geländeschummerung
+
+```
+cargo run --release -p ofd-pipeline -- relief \
+  --input <höhenordner> --south 47 --west 5 --rows 9 --cols 11 \
+  --source "Copernicus DEM GLO-30" --attribution "<Pflichtvermerk der Quelle>" \
+  --out <ziel>/schummerung.pmtiles
+```
+
+Aus denselben Kacheln des Höhenmodells wie die Geländedatei entstehen Bildkacheln, in denen jeder Bildpunkt eine Höhe trägt (Kodierung „Terrarium“, PNG, 256 Bildpunkte, Zoom 4 bis 10, Höhen auf 0,25 m gerundet). Die Karte der App rechnet daraus die Schummerung und kann sie für Tag und Nacht verschieden zeichnen. Für Deutschland sind das 1891 Kacheln und 107 MB; der Lauf dauert rund 80 Sekunden und braucht 1 GB Arbeitsspeicher.
+
+Jeder Bildpunkt trägt die mittlere Höhe der Quelle, nicht die höchste: Diese Kacheln sind nur zum Zeichnen da. Höhen für Abfragen und Profil kommen aus der Geländedatei.
+
+Was in einer PMTiles-Datei steckt, zeigt:
+
+```
+cargo run --release -p ofd-pipeline --example pmtiles_info -- <datei> [zoom x y]
+```
 
 ## Gelände
 
@@ -120,7 +139,9 @@ cargo run --release -p ofd-pipeline -- seal --spec <beschreibung.json> --dir <or
 
 Im Ordner entstehen `manifest.json` und `manifest.sig`. Ein Ordner, der schon ein Manifest enthält, wird nicht angefasst.
 
-Der Luftfahrtlayer ist ein eigenes, viertes Paket mit derselben Version wie die Navigationsdaten, aus denen er gebaut ist.
+Der Luftfahrtlayer ist ein eigenes, viertes Paket mit derselben Version wie die Navigationsdaten, aus denen er gebaut ist. Die Geländeschummerung ist das fünfte.
+
+Die App erkennt an der Datei, zu welcher Art ein Paket gehört: `navdata.sqlite`, `luftfahrt.pmtiles`, `gelaende.ofdterr`, `schummerung.pmtiles`; jede andere PMTiles-Datei ist eine Basiskarte. Der Tag des Releases muss dazu passen, sonst nimmt die App das Paket nicht.
 
 ## Veröffentlichen
 

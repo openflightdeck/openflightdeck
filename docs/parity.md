@@ -79,18 +79,20 @@ Wo die Nachweise stehen: `crates/ofd-core/tests/plan.rs`, `crates/ofd-cli/tests/
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
-| MAP-001 | Offline-Karte | Karte aus lokalen PMTiles ohne Netzverbindung | offen | – |
-| MAP-002 | Track-up und North-up | Umschalten mit einem Tipp, Beschriftungen bleiben lesbar | offen | – |
-| MAP-003 | Was ist hier | Tipp auf die Karte zeigt Lufträume mit Grenzen, Flugplatz, Distanz, Peilung, Zeit | offen | – |
-| MAP-004 | Positionsverlust | Flugzeugsymbol verschwindet und Banner erscheint innerhalb von 2 s | offen | – |
-| MAP-005 | Datenalter sichtbar | Datenstand und Quelle sind auf der Karte immer sichtbar | offen | – |
-| MAP-006 | Kartenstil | Basiskarte, Luftfahrtlayer und Geländeschummerung erscheinen mit lokalen Schriften und einem Style-JSON als fertige, beschriftete Karte ohne Netzverbindung | offen | nein |
-| MAP-007 | Pakete laden | Die App lädt ein Paket von der Ablage, setzt geteilte Dateien zusammen, prüft Signatur und Prüfsummen und benutzt es erst danach; ein abgebrochener Download hinterlässt kein halbes Paket | offen | – |
-| MAP-008 | iOS-Build in der CI | Ein Job auf macOS baut die App für den Simulator, aber nur, wenn sich App, `ofd-ffi` oder `ofd-core` ändern, damit andere Durchläufe schnell bleiben | offen | – |
+| MAP-001 | Offline-Karte | Karte aus lokalen PMTiles ohne Netzverbindung | in Arbeit: Der Kartenstil liest nur lokale Dateien (Test grün), und im Simulator zeichnet die App die Karte aus den Paketen. Offen ist die Probe im Flugmodus auf dem iPad | – |
+| MAP-002 | Track-up und North-up | Umschalten mit einem Tipp, Beschriftungen bleiben lesbar | in Arbeit: Umschalten als Command mit Tests, im Simulator geprüft; kein Text des Stils dreht sich mit der Karte (Test grün). Offen: Die Karte hat noch keine Beschriftung, weil die Schriften fehlen (MAP-006) | – |
+| MAP-003 | Was ist hier | Tipp auf die Karte zeigt Lufträume mit Grenzen, Flugplatz, Distanz, Peilung, Zeit | erledigt: Am Flughafen Berlin Brandenburg nennt die Auskunft genau die sechs Lufträume, die eine eigene Rechnung über die rohen Daten findet, mit Art, Klasse und Grenzen; Entfernung und Peilung von Schönhagen stimmen mit GeographicLib auf 1 m und 0,001°. Dazu Geländehöhe und zu jedem Eintrag die Herkunft. Im Simulator geprüft | nein |
+| MAP-004 | Positionsverlust | Flugzeugsymbol verschwindet und Banner erscheint innerhalb von 2 s | erledigt: Der Kern lässt einen Fix 1,8 s gelten, die App fragt zehnmal je Sekunde; der Hinweis steht damit spätestens 1,9 s nach dem letzten Fix. Tests im Kern und durch die Brücke; im Simulator stand der Hinweis 2,2 s nach dem Abschalten der Position | – |
+| MAP-005 | Datenalter sichtbar | Datenstand und Quelle sind auf der Karte immer sichtbar | erledigt: Jeder Stand der Anzeige trägt Quelle, Datenstand und Alter der Luftfahrtdaten und die Namensnennungen aller Pakete; fehlende, veraltete, abgelehnte und nicht zueinander passende Pakete stehen als Hinweis auf der Karte | – |
+| MAP-006 | Kartenstil | Basiskarte, Luftfahrtlayer und Geländeschummerung erscheinen mit lokalen Schriften und einem Style-JSON als fertige, beschriftete Karte ohne Netzverbindung | in Arbeit: Stil für Tag und Nacht mit Tests, Höhenkacheln für die Schummerung für DE gerechnet, beides im Simulator zu sehen. Offen: Schriften, das Paket der Schummerung ist noch nicht veröffentlicht, und kein Mensch hat die Darstellung gegen die ICAO-Karte gehalten | nein |
+| MAP-007 | Pakete laden | Die App lädt ein Paket von der Ablage, setzt geteilte Dateien zusammen, prüft Signatur und Prüfsummen und benutzt es erst danach; ein abgebrochener Download hinterlässt kein halbes Paket | erledigt: Tests für jeden Schritt samt Abbruch, beschädigtem Teil, fremder Signatur und falschem Paket. Im Simulator hat die App die vier veröffentlichten Pakete von GitHub geladen (3,25 GB), die Basiskarte aus drei Teilen zusammengesetzt und alle mit dem echten Schlüssel geprüft (Protokoll in karte-m5.md) | – |
+| MAP-008 | iOS-Build in der CI | Ein Job auf macOS baut die App für den Simulator, aber nur, wenn sich App, `ofd-ffi` oder `ofd-core` ändern, damit andere Durchläufe schnell bleiben | in Arbeit: Der Job steht in `.github/workflows/ios.yml`; erledigt ist die Zeile, wenn er auf GitHub einmal grün gelaufen ist | – |
 | FLT-001 | Navlog | Kurs, Zeit und Kraftstoff je Leg mit Wind, gegen Handrechnung auf 1° und 1 min | offen | – |
 | FLT-002 | Direct-To und Nearest | Großer Button, Direct-To zum nächsten Flugplatz in höchstens zwei Tipps | offen | – |
 | FLT-003 | Track-Aufzeichnung | Aufzeichnung im Hintergrund, GPX-Export, der sich in gängigen Viewern öffnet | offen | – |
 | APT-001 | Flugplatzinfos | Pisten, Frequenzen, Höhe und Platzrunde, wo vorhanden | offen. Für Platzrunden gibt es noch keine Quelle: Weder openAIP noch der Export von open flightmaps für DE enthält sie | – |
+
+Wo die Nachweise für M5 stehen: `crates/ofd-flight/src/position.rs`, `crates/ofd-core/tests/moving_map.rs`, `mapstyle.rs` und `install.rs`, `crates/ofd-ffi/src/lib.rs`, `crates/ofd-navdata/tests/package.rs` und `parts.rs`, `pipeline/tests/relief.rs`. Was sich nur am Bildschirm zeigt, steht mit Bildern in [karte-m5.md](karte-m5.md). Die erwarteten Lufträume für MAP-003 stammen aus einer eigenen Rechnung über die rohen Ecken des openAIP-Exports; gegen die ICAO-Karte hat sie noch niemand gehalten.
 
 ## M7 Warnungen und Profil
 

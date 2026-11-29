@@ -13,6 +13,7 @@ use ofd_units::{Distance, TrueCourse};
 
 use crate::command::{Command, CoreError, Outcome};
 use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES};
+use crate::mapstyle::{StyleInputs, map_style};
 use crate::moving_map::{
     DataNotice, DataSummary, DisplayState, InspectMap, InspectedTerrain, Inspection,
     MAX_INSPECT_AIRPORTS, MAX_INSPECT_RADIUS_M, MIN_INSPECT_RADIUS_M, Orientation, Theme,
@@ -438,6 +439,26 @@ impl Core {
             data,
             inspected: self.inspected,
         }
+    }
+
+    /// Der Kartenstil für MapLibre als JSON: aus den geladenen Paketen, im
+    /// gewählten Farbschema. `glyphs_dir` ist der Ordner mit den Schriften
+    /// der App; ohne ihn hat die Karte keine Beschriftung.
+    #[must_use]
+    pub fn map_style(&self, glyphs_dir: Option<&Path>) -> String {
+        let file = |kind: PackageKind| {
+            self.library
+                .current(kind)
+                .and_then(InstalledPackage::data_file)
+        };
+        map_style(&StyleInputs {
+            theme: self.theme,
+            base_map: file(PackageKind::BaseMap),
+            aero_layer: file(PackageKind::AeroLayer),
+            relief: file(PackageKind::Hillshade),
+            glyphs_dir: glyphs_dir.map(Path::to_owned),
+        })
+        .to_string()
     }
 
     /// Herkunft der geladenen Navigationsdaten, wenn welche geladen sind.

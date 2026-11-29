@@ -6,6 +6,27 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Umfang Phase 1 erweitert (28.11.2026):** Die Planungsfunktionen aus Phase 2 gehören jetzt zum MVP: NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Leistungsprofile, Höhenwind, VFR-Flugplan, eigene Checklisten, mehrere Etappen und Logbuch. Neue Meilensteine M9 bis M11, die Beta ist jetzt M12. Der Web-Planer wandert nach Phase 4, Phase 2 sind nur noch weitere Länder und Android. Die Grafik `OpenFlightDeck - Roadmap.png` zeigt noch den alten Stand.
 
+## M5 Moving Map (in Arbeit seit dem 29.11.2026)
+
+Abnahmekriterium: iPad-App mit Karte, eigener Position, Track-up, „Was ist hier“, Tag- und Nachttheme. Die App läuft im Simulator mit den veröffentlichten Paketen; Bilder und Messwerte stehen in [karte-m5.md](karte-m5.md). Auf dem iPad war sie noch nicht.
+
+| Punkt | Stand |
+| --- | --- |
+| Eigene Position im Kern: Fixe annehmen, Verlust nach 1,8 s ohne neuen Fix, Hochrechnen zwischen zwei Fixen (`ofd-flight`, `ofd-core`) | erledigt (MAP-004) |
+| Ausrichtung nach Kurs oder Norden, Farbschema, Folgen der Position als Commands | erledigt im Kern und im Simulator; die Beschriftung fehlt noch (MAP-002) |
+| „Was ist hier“: Lufträume mit Grenzen, Flugplatz, Weg von der eigenen Position, Geländehöhe | erledigt (MAP-003) |
+| Datenstand, Quellen und Hinweise zu fehlenden, veralteten oder abgelehnten Paketen in jeder Anzeige | erledigt (MAP-005) |
+| Pakete laden: Liste der Releases lesen, Schritte für den Download, Teile zusammensetzen, prüfen, in einem Schritt einrichten | erledigt (MAP-007); im Simulator alle vier Pakete von GitHub geladen |
+| Kartenstil für Tag und Nacht aus dem Kern (`ofd_core::mapstyle`) | gebaut und im Simulator zu sehen (MAP-006) |
+| Geländeschummerung: `ofd-pipeline relief` rechnet Höhenkacheln (Terrarium, PMTiles) aus Copernicus DEM | gebaut: 107 MB für DE, lokal signiert als `schummerung-de-2026-11-29.1`; **noch nicht veröffentlicht** |
+| Schriften für die Beschriftung | **offen:** Die Dateien müssen geladen werden (Noto Sans, SIL Open Font License); das wartet auf Renes Freigabe |
+| iPad-App `apps/ios`: Karte, Datenleiste, Hinweise, „Was ist hier“, Bildschirm „Daten“ mit Quellen | gebaut, läuft im Simulator; die Spike-App aus M1 ist ersetzt |
+| iOS-Build in der CI, nur bei Änderungen an App, `ofd-ffi` oder `ofd-core` | Job steht in `.github/workflows/ios.yml` (MAP-008), erster Lauf mit dem Pull Request |
+| Probe auf dem iPad: Flugmodus, Empfänger im Stand und in Bewegung, Bedienung | offen, braucht das iPad am Mac |
+| Blick eines Menschen auf die Darstellung der Lufträume gegen die ICAO-Karte | offen |
+
+Was M5 bewusst noch nicht hat: Suche, Route auf der Karte, Direct-To und Nearest (M6), Warnungen (M7), Pisten und Frequenzen in der Auskunft zum Flugplatz (APT-001, M6), Hintergrundortung bei gesperrtem Bildschirm (kommt mit den Warnungen, M7). Navaids, Meldepunkte und Hindernisse sind auf der Karte, aber noch nicht in „Was ist hier“.
+
 ## M4 Headless-Planer (gebaut am 29.11.2026, Prüfung gegen die Karte offen)
 
 Abnahmekriterium: `ofd-cli` plant eine Route durch Deutschland und listet alle durchflogenen Lufträume mit korrekten Grenzen.
@@ -98,8 +119,9 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 ## Nächste Schritte
 
-1. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-2. M5, die Moving Map auf dem iPad. Dazu gehören die nach M5 verschobenen Punkte: Kartenstil mit Geländeschummerung und Schriften (MAP-006), Pakete laden (MAP-007), iOS-Build in der CI (MAP-008).
+1. M5 abschließen: Schriften laden und in die App legen, Paket der Geländeschummerung veröffentlichen, App aufs iPad bringen und dort prüfen (Liste am Ende von [karte-m5.md](karte-m5.md)).
+2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
+3. M6, Planen und Navlog.
 
 Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).
 
@@ -119,12 +141,17 @@ Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App e
 - Die Meldepunkte von openAIP und open flightmaps widersprechen sich häufig: Von 238 gemeinsamen Punkten liegen 142 mehr als 100 m auseinander, 6 mehr als 1 km, einer 7,4 km; bei 6 ist strittig, ob sie Pflicht sind. In die Pakete geht openAIP ([decisions/0005](decisions/0005-open-flightmaps.md)). Welche Angabe stimmt, klärt nur ein Abgleich mit dem Luftfahrthandbuch (AIP VFR); bis dahin sind Meldepunkte in der App mit Vorsicht zu lesen. Das Protokoll des Vergleichs liegt auf Renes Mac in `~/Code/openflightdeck-daten/ofm/2612/meldepunkte-vergleich.txt`.
 - Vorgemerkt für später, erst nach einer Antwort von open flightmaps (Rene, 29.11.2026): deren 249 Naturschutzgebiete als Lufträume, Rollwege und Vorfelder je Flugplatz und die fertige VFR-Karte 1:500 000. Im MVP bleibt openAIP die einzige Quelle der Pakete.
 - Für Platzrunden gibt es noch keine Quelle (APT-001): Weder openAIP noch der Export von open flightmaps für DE enthält sie.
-- Meldepunkte tragen im Modell nur Name, Pflicht und Lage. Beide Quellen kennen zusätzlich den zugehörigen Flugplatz, open flightmaps auch das Kürzel (etwa „N2“); für Suche und Anzeige wird das gebraucht (M5).
+- Meldepunkte tragen im Modell nur Name, Pflicht und Lage. Beide Quellen kennen zusätzlich den zugehörigen Flugplatz, open flightmaps auch das Kürzel (etwa „N2“); für Suche und Anzeige wird das gebraucht (M6).
 - GEO-004 ist erst abgeschlossen, wenn die 20 Fälle mit echten Lufträumen von einem Menschen gegen die ICAO-Karte geprüft sind.
-- Die Liste des Planers ist lang, weil sie auch Fluginformationsgebiete, FIS-Sektoren und Lufträume der Klasse E nennt (17 Einträge für Schönhagen nach Dresden). Was davon in der App hervorgehoben oder ausgeblendet wird, ist eine Frage der Darstellung (M5/M6).
-- `ofd-core::spike` rechnet noch mit nackten `f64`; das Modul wird ersetzt, sobald `ofd-flight` und `ofd-alerts` existieren.
+- Die Liste des Planers ist lang, weil sie auch Fluginformationsgebiete, FIS-Sektoren und Lufträume der Klasse E nennt (17 Einträge für Schönhagen nach Dresden). „Was ist hier“ stellt FIR, UIR, FIS- und ACC-Sektoren als „großräumig“ ans Ende; für die Route folgt das mit M6.
+- Das Messmodul des Spikes (`ofd_core::spike`, `ofd spike-bench`, `cargo xtask spike-tiles`) ist mit M5 entfernt; die Messwerte bleiben in [spike-m1.md](spike-m1.md). Den simulierten Flug liefert jetzt `ofd_core::sim` mit den Typen aus `ofd-units`.
+- Die App hält einen Fix 1,8 s lang für gültig. Das setzt voraus, dass der Empfänger mindestens einen Fix je Sekunde liefert, auch im Stand. Auf dem iPad ist das zu prüfen; ein externer Empfänger über GDL90 (M8) liefert ebenfalls einmal je Sekunde.
+- Der Kurs in der Datenleiste und die Peilung in „Was ist hier“ stehen missweisend da (aus dem WMM), die Peilung zusätzlich rechtweisend. Ob das im Flug so gewünscht ist oder einstellbar sein soll, ist eine Frage für die Einstellungen (M6).
+- Die Karte zeichnet FIS-Sektoren, ACC-Sektoren und die UIR nicht; in „Was ist hier“ stehen sie. Die Liste steht in `ofd_core::mapstyle::AIRSPACES_NOT_DRAWN`. Jede andere Art von Luftraum wird gezeichnet, unbekannte in einer eigenen Auffanggruppe.
+- Die Höhenkacheln der Schummerung tragen die mittlere Höhe je Bildpunkt und sind nur zum Zeichnen da. Höhen für Abfragen kommen aus der Geländedatei (höchste Höhe je Zelle).
+- Die Liste der Releases holt die App ohne Anmeldung von der GitHub-API; die erlaubt je Adresse 60 Abrufe in der Stunde. Für eine Beta mit vielen Nutzern hinter derselben Adresse braucht es eine eigene kleine Listendatei (vor M12).
 - Höhen aus dem GNSS sind keine barometrischen Höhen. `ofd-geo` vergleicht, was es bekommt; die Korrektur gehört in `ofd-flight` oder `ofd-alerts` (M7).
 - WMM2025 gilt bis Ende 2029. Danach liefert `ofd-geo` einen Fehler statt einer veralteten Missweisung, bis WMM2030 eingebettet ist.
 - `ofd-ffi` hat eigene Lints mit `unsafe_code = "deny"` und erlaubt unsafe nur für den von UniFFI erzeugten Code (begründet in `lib.rs`).
-- Labels auf der Karte brauchen lokale Glyphen (Font-PBFs); der Spike zeichnet deshalb noch keine Texte.
+- Labels auf der Karte brauchen lokale Glyphen (Font-PBFs). Der Kartenstil und der Ordner in der App sind dafür vorbereitet (`apps/ios/App/Resources/Schriften`); solange die Dateien fehlen, zeichnet die Karte ohne Beschriftung.
 - Testpiloten, Enroute-Team, NOTAM-Quelle, UL-Regeln und Hosting: siehe Implementierungsplan, „Offene Punkte“.
