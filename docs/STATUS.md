@@ -6,6 +6,25 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Umfang Phase 1 erweitert (28.11.2026):** Die Planungsfunktionen aus Phase 2 gehören jetzt zum MVP: NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Leistungsprofile, Höhenwind, VFR-Flugplan, eigene Checklisten, mehrere Etappen und Logbuch. Neue Meilensteine M9 bis M11, die Beta ist jetzt M12. Der Web-Planer wandert nach Phase 4, Phase 2 sind nur noch weitere Länder und Android. Die Grafik `OpenFlightDeck - Roadmap.png` zeigt noch den alten Stand.
 
+## M4 Headless-Planer (gebaut am 29.11.2026, Prüfung gegen die Karte offen)
+
+Abnahmekriterium: `ofd-cli` plant eine Route durch Deutschland und listet alle durchflogenen Lufträume mit korrekten Grenzen.
+
+```
+cargo run --release -p ofd-cli -- plan --data <navdata-paket> EDAZ EDDC
+```
+
+| Punkt | Stand |
+| --- | --- |
+| Route aus Wegpunkten mit Legs, Länge und rechtweisendem Kurs (`ofd-flight`) | erledigt (FLT-004) |
+| Flugplatz über die ICAO-Kennung, Lufträume entlang der Route (`ofd-navdata`) | erledigt (NAV-013, NAV-014) |
+| Commands im Kern: `route.plan` und `data.describe`; der Kern öffnet nur signierte Pakete | erledigt (CLI-002, NAV-006) |
+| Programm `ofd plan` und `ofd data`, jede Ausgabe mit Quelle und Datenstand | erledigt (CLI-001, CLI-003, CLI-004) |
+| Vergleich mit einer unabhängigen Rechnung | erledigt: sieben Routen, 249 Lufträume, größte Abweichung 0,12 m |
+| Prüfung durch einen Menschen gegen die ICAO-Karte | offen, läuft über die 20 Fälle von GEO-004: Der Planer findet jeden dieser Fälle mit denselben Punkten |
+
+Was der Planer bewusst noch nicht tut: Er filtert nicht nach Flughöhe. Aufgeführt wird jeder Luftraum, dessen seitliche Grenze die Route kreuzt, mit seinen Höhengrenzen. Ob eine Flughöhe einen Luftraum berührt, hängt von QNH und Gelände ab und kommt mit dem Vertikalprofil (M7). Wegpunkte sind ICAO-Kennungen oder Koordinaten; Meldepunkte und Funkfeuer als Wegpunkte kommen mit dem Planen in der App (M6).
+
 ## M3 Datenpipeline Deutschland (abgeschlossen am 29.11.2026)
 
 Abnahmekriterium: Paket mit Navdaten und Karte für DE, Prüfungen grün, signiert ausgeliefert. Erfüllt: Vier Pakete für DE (Navigationsdaten, Luftfahrtlayer, Basiskarte, Gelände) sind mit dem echten Schlüssel signiert und als Releases auf GitHub veröffentlicht, siehe [decisions/0004](decisions/0004-pakete-schluessel-und-ablage.md) und <https://github.com/openflightdeck/openflightdeck/releases>.
@@ -80,9 +99,11 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 ## Nächste Schritte
 
 1. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-2. M4, der Headless-Planer.
+2. M5, die Moving Map auf dem iPad. Dazu gehören die nach M5 verschobenen Punkte: Kartenstil mit Geländeschummerung und Schriften (MAP-006), Pakete laden (MAP-007), iOS-Build in der CI (MAP-008).
 
-Bei Rene liegen: den Signaturschlüssel im Passwortmanager sichern (`~/.config/openflightdeck/pipeline.key`), und das Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
+Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).
+
+Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App erscheint. Rene will sie nicht über die Think Digital GmbH laufen lassen; eine eigene Mitgliedschaft als Einzelperson wäre nötig, weil TestFlight und App Store mit dem kostenlosen Konto nicht gehen. Offen ist dabei die Frage der Haftung des Herausgebers. Bis dahin reicht das kostenlose persönliche Team in `apps/ios/Local.xcconfig` (Builds laufen 7 Tage).
 
 ## Offene Punkte
 
@@ -96,9 +117,11 @@ Bei Rene liegen: den Signaturschlüssel im Passwortmanager sichern (`~/.config/o
 - Was der Lauf mit dem echten Export für DE vom 28.11.2026 gezeigt hat: Kein Luftraum hat Löcher oder mehrere Teilflächen, die höchste Obergrenze ist FL660, „unbegrenzt“ kommt nicht vor. Rund vier von fünf Hindernissen haben keine Höhenangabe (meist Windkraftanlagen aus OpenStreetMap); sie bleiben mit unbekannter Höhe im Bestand. Acht Lufträume sind befristet.
 - Betriebszeiten von Lufträumen je Wochentag (`hoursOfOperation`) sind noch nicht im Modell. Ein Luftraum gilt innerhalb seiner Befristung als durchgehend aktiv; das ist die vorsichtige Seite, zeigt aber mehr an als nötig.
 - Die Meldepunkte von openAIP und open flightmaps widersprechen sich häufig: Von 238 gemeinsamen Punkten liegen 142 mehr als 100 m auseinander, 6 mehr als 1 km, einer 7,4 km; bei 6 ist strittig, ob sie Pflicht sind. In die Pakete geht openAIP ([decisions/0005](decisions/0005-open-flightmaps.md)). Welche Angabe stimmt, klärt nur ein Abgleich mit dem Luftfahrthandbuch (AIP VFR); bis dahin sind Meldepunkte in der App mit Vorsicht zu lesen. Das Protokoll des Vergleichs liegt auf Renes Mac in `~/Code/openflightdeck-daten/ofm/2612/meldepunkte-vergleich.txt`.
+- Vorgemerkt für später, erst nach einer Antwort von open flightmaps (Rene, 29.11.2026): deren 249 Naturschutzgebiete als Lufträume, Rollwege und Vorfelder je Flugplatz und die fertige VFR-Karte 1:500 000. Im MVP bleibt openAIP die einzige Quelle der Pakete.
 - Für Platzrunden gibt es noch keine Quelle (APT-001): Weder openAIP noch der Export von open flightmaps für DE enthält sie.
 - Meldepunkte tragen im Modell nur Name, Pflicht und Lage. Beide Quellen kennen zusätzlich den zugehörigen Flugplatz, open flightmaps auch das Kürzel (etwa „N2“); für Suche und Anzeige wird das gebraucht (M5).
 - GEO-004 ist erst abgeschlossen, wenn die 20 Fälle mit echten Lufträumen von einem Menschen gegen die ICAO-Karte geprüft sind.
+- Die Liste des Planers ist lang, weil sie auch Fluginformationsgebiete, FIS-Sektoren und Lufträume der Klasse E nennt (17 Einträge für Schönhagen nach Dresden). Was davon in der App hervorgehoben oder ausgeblendet wird, ist eine Frage der Darstellung (M5/M6).
 - `ofd-core::spike` rechnet noch mit nackten `f64`; das Modul wird ersetzt, sobald `ofd-flight` und `ofd-alerts` existieren.
 - Höhen aus dem GNSS sind keine barometrischen Höhen. `ofd-geo` vergleicht, was es bekommt; die Korrektur gehört in `ofd-flight` oder `ofd-alerts` (M7).
 - WMM2025 gilt bis Ende 2029. Danach liefert `ofd-geo` einen Fehler statt einer veralteten Missweisung, bis WMM2030 eingebettet ist.

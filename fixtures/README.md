@@ -45,3 +45,18 @@ Der öffentliche Export von openAIP für Deutschland als fester Stand für Tests
 ## ofm/
 
 Die Meldepunkte aus dem OFMX-Export von open flightmaps für Deutschland als fester Stand für Tests. Für diese Datei gilt die Lizenz von open flightmaps, nicht die des Codes; Einzelheiten in `ofm/README.md`.
+
+## cli/
+
+| Datei | Test-ID | Inhalt | Quelle | Mensch |
+| --- | --- | --- | --- | --- |
+| `route-plan-de.json` | CLI-001 | Sieben Routen durch Deutschland mit allen 249 seitlich gekreuzten Lufträumen, deren Grenzen und den Ein- und Austrittspunkten | Lufträume und Flugplätze von openAIP (CC BY-NC 4.0, Stand 28.11.2026); Schnitte unabhängig vom Kern gerechnet | **offen** |
+
+Erzeugt von `tools/geo-fixtures/route_plan_de.py`. Das Skript prüft jeden der 764 Lufträume einzeln gegen jede Route, ohne Vorauswahl, auf dem Ellipsoid mit GeographicLib. Mit `--selfcheck` rechnet es die 20 Fälle von GEO-004 nach und vergleicht mit dem langsameren Verfahren, das sie erzeugt hat (Abweichung unter 0,01 mm).
+
+```
+.venv/bin/python tools/geo-fixtures/route_plan_de.py --selfcheck
+.venv/bin/python tools/geo-fixtures/route_plan_de.py > fixtures/cli/route-plan-de.json
+```
+
+Der zweite Aufruf läuft rund zwei Minuten.

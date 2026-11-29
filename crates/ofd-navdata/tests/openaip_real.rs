@@ -248,3 +248,113 @@ fn nav_005_germany_what_is_here() {
         times[times.len() - 1]
     );
 }
+
+/// NAV-013: Die Abfrage „Lufträume entlang der Route“ findet genau die
+/// Lufträume, die auch der direkte Schnitt der Route mit jedem einzelnen der
+/// 764 Lufträume findet. Die Vorauswahl über den Index verliert keinen, auch
+/// nicht bei langen Legs, deren Geodäte sich nach Norden wölbt.
+#[test]
+fn nav_013_airspaces_along_route_match_brute_force() {
+    let (data, _) = germany();
+    let store = NavStore::in_memory(data).unwrap();
+    let at = |lat: f64, lon: f64| LatLon::new(lat, lon).unwrap();
+    let routes: Vec<Vec<LatLon>> = vec![
+        // Kurz, im Osten.
+        vec![at(52.2036, 13.1586), at(51.1343, 13.7680)],
+        // Lang von West nach Ost auf gleicher Breite: die Geodäte liegt bis
+        // zu einige Kilometer nördlich der geraden Linie in Breite und Länge.
+        vec![at(51.0, 6.2), at(51.0, 14.8)],
+        vec![at(53.9, 7.0), at(53.9, 14.0)],
+        // Lang von Nord nach Süd.
+        vec![at(54.8, 9.5), at(47.6, 10.3)],
+        // Schräg durch das ganze Land.
+        vec![at(54.3, 13.4), at(47.7, 7.7)],
+        // Mehrere Legs mit Richtungswechsel, Start in einer Kontrollzone.
+        vec![
+            at(50.0333, 8.5706),
+            at(49.2, 9.5),
+            at(48.3538, 11.7861),
+            at(49.5, 11.08),
+            at(50.98, 10.96),
+        ],
+        // Hin und zurück über denselben Punkt.
+        vec![at(48.0, 11.0), at(48.7, 9.2), at(48.0, 11.0)],
+        // Ganz außerhalb aller Lufträume der Daten (Nordsee, weit draußen).
+        vec![at(57.5, 2.0), at(57.6, 2.4)],
+    ];
+
+    let mut total = 0;
+    for route in &routes {
+        let found = store.airspaces_along(route).unwrap();
+        let mut found_ids: Vec<&str> = found
+            .iter()
+            .map(|crossing| crossing.airspace.origin.record_id.as_str())
+            .collect();
+        found_ids.sort_unstable();
+
+        let mut expected_ids = Vec::new();
+        for airspace in &data.airspaces {
+            let traversals = airspace
+                .shape
+                .volume()
+                .boundary()
+                .traversals(route)
+                .unwrap();
+            if !traversals.is_empty() {
+                expected_ids.push(airspace.origin.record_id.as_str());
+                let crossing = found
+                    .iter()
+                    .find(|c| c.airspace.origin.record_id == airspace.origin.record_id)
+                    .unwrap_or_else(|| panic!("{} fehlt in der Abfrage", airspace.name));
+                assert_eq!(crossing.traversals, traversals, "{}", airspace.name);
+            }
+        }
+        expected_ids.sort_unstable();
+        assert_eq!(found_ids, expected_ids);
+
+        // Geordnet nach dem ersten Eintritt.
+        let entries: Vec<f64> = found
+            .iter()
+            .map(|c| c.traversals[0].entry.distance.as_m())
+            .collect();
+        assert!(entries.windows(2).all(|pair| pair[0] <= pair[1]));
+        total += found.len();
+    }
+    // Die letzte Route liegt über offener See.
+    assert!(
+        store
+            .airspaces_along(routes.last().unwrap())
+            .unwrap()
+            .is_empty()
+    );
+    assert!(total > 100, "nur {total} Lufträume auf allen Routen");
+
+    assert!(matches!(
+        store.airspaces_along(&[at(52.0, 13.0)]),
+        Err(ofd_navdata::NavdataError::Route { .. })
+    ));
+}
+
+/// NAV-014: Ein Flugplatz lässt sich über seine ICAO-Ortskennung finden,
+/// unabhängig von Groß- und Kleinschreibung; eine unbekannte Kennung ergibt
+/// nichts.
+#[test]
+fn nav_014_airport_by_icao_code() {
+    let (data, _) = germany();
+    let store = NavStore::in_memory(data).unwrap();
+    for code in ["EDAZ", "edaz", " EDAZ "] {
+        let found = store.airports_by_icao(code).unwrap();
+        assert_eq!(found.len(), 1, "{code}");
+        assert_eq!(found[0].icao.as_deref(), Some("EDAZ"));
+        assert_eq!(found[0].origin.source, Source::OpenAip);
+        assert!(!found[0].runways.is_empty());
+    }
+    assert!(store.airports_by_icao("XXXX").unwrap().is_empty());
+    assert!(store.airports_by_icao("").unwrap().is_empty());
+    // Im Export für DE ist keine Kennung doppelt vergeben.
+    for airport in &data.airports {
+        if let Some(code) = &airport.icao {
+            assert_eq!(store.airports_by_icao(code).unwrap().len(), 1, "{code}");
+        }
+    }
+}
