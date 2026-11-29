@@ -22,7 +22,7 @@ Abnahmekriterium: iPad-App mit Karte, eigener Position, Track-up, „Was ist hie
 | Schriften für die Beschriftung | erledigt: Noto Sans (SIL Open Font License) liegt in `apps/ios/App/Resources/Schriften`, von Rene am 29.11.2026 freigegeben; Herkunft und Lizenz stehen dort |
 | iPad-App `apps/ios`: Karte, Datenleiste, Hinweise, „Was ist hier“, Bildschirm „Daten“ mit Quellen | gebaut, läuft im Simulator; die Spike-App aus M1 ist ersetzt |
 | iOS-Build in der CI, nur bei Änderungen an App, `ofd-ffi` oder `ofd-core` | erledigt (MAP-008): Job in `.github/workflows/ios.yml`, auf GitHub grün in dreieinhalb Minuten statt der befürchteten zehn bis fünfzehn. Pflicht-Check ist er nicht, weil er nicht bei jedem Pull Request läuft |
-| Probe auf dem iPad: Flugmodus, Empfänger im Stand und in Bewegung, Bedienung | teils erledigt am 29.11.2026: Pakete auf dem Gerät geladen und geprüft, Karte steht, Position mit Satellitenempfang dauerhaft richtig, Karte ohne WLAN vollständig. Offen: ausdrücklich im Flugmodus, in Bewegung |
+| Probe auf dem iPad: Flugmodus, Empfänger im Stand und in Bewegung, Bedienung | erledigt am 29.11.2026 bis auf die Bewegung: Pakete auf dem Gerät geladen und geprüft, Karte steht und bleibt im Flugmodus vollständig, Position mit Satellitenempfang dauerhaft richtig (Meldungen von Rene). Die Pfeilspitze in Bewegung hat mit dem echten Empfänger noch niemand gesehen |
 | Blick eines Menschen auf die Darstellung der Lufträume gegen die ICAO-Karte | offen |
 
 Was M5 bewusst noch nicht hat: Suche, Route auf der Karte, Direct-To und Nearest (M6), Warnungen (M7), Pisten und Frequenzen in der Auskunft zum Flugplatz (APT-001, M6), Hintergrundortung bei gesperrtem Bildschirm (kommt mit den Warnungen, M7). Navaids, Meldepunkte und Hindernisse sind auf der Karte, aber noch nicht in „Was ist hier“.
@@ -119,7 +119,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 ## Nächste Schritte
 
-1. M5 abschließen: App aufs iPad bringen und dort prüfen (Liste am Ende von [karte-m5.md](karte-m5.md)). Dafür muss das iPad am Mac hängen.
+1. M5 abschließen: Pull Request 11 mergen, sobald Rene es sagt. Danach fehlt für die Abnahme nur noch Renes Blick auf die Lufträume gegen die ICAO-Karte (zusammen mit GEO-004, sobald die Papierkarten da sind).
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
 3. M6, Planen und Navlog.
 
