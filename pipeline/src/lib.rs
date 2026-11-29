@@ -20,6 +20,7 @@
 //! Dieses Programm läuft nur in der Pipeline. Der geheime Signaturschlüssel
 //! kommt aus einer Datei, die nie im Repository liegt.
 
+pub mod compare;
 pub mod layers;
 pub mod seal;
 pub mod terrain;
