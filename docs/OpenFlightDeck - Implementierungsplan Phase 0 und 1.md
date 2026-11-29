@@ -1,6 +1,6 @@
 # OpenFlightDeck – Implementierungsplan Phase 0 und 1
 
-Stand: 22.11.2026, Umfang von Phase 1 erweitert am 28.11.2026
+Stand: 22.11.2026, Umfang von Phase 1 erweitert am 28.11.2026, Bereiche nach Flugphase (M7b) ergänzt am 29.11.2026
 
 ## Ziel und Scope
 
@@ -149,20 +149,48 @@ Vor dem eigentlichen Bau prüft ein Spike die zwei offenen technischen Fragen: o
 
 ## iPad-App
 
-Die App hat zwei klar getrennte Modi: Planen am Boden mit allen Eingaben, Fliegen mit großen Zielen und nur Tippen und Wischen. Gleiche Aktion, gleicher Ort, in beiden Modi.
+Die App hat drei klar getrennte Bereiche auf derselben Karte: Planen am Boden mit allen Eingaben, Fliegen mit großen Zielen und nur Tippen und Wischen, Nach dem Flug mit Track, Zeiten und Logbuch. Gleiche Aktion, gleicher Ort, in allen Bereichen. Jeder Bereich zeigt nur, was in dieser Phase gebraucht wird.
+
+Bis M6 stand alles auf einem Bildschirm. Am 29.11.2026 hat Rene entschieden, die Gliederung als eigenen Meilenstein M7b direkt nach M7 zu bauen, bevor mit M8 bis M11 die übrigen Bildschirme dazukommen.
+
+### Bereiche
+
+| Bereich | Wann | Zeigt | Zeigt bewusst nicht |
+| --- | --- | --- | --- |
+| Planen | am Boden | Karte mit Planungsspalte: Route, Navlog, Wetter, Flugzeug, NOTAMs, Flugplan; Daten und Einstellungen | Datenleiste, Direct-To, Nearest, rote Meldung zur fehlenden Position |
+| Fliegen | vom Losrollen bis zum Abstellen | vollflächige Karte, geplante Strecke, Datenleiste, nächster Wegpunkt, nächste Zone mit Frequenz, Warnungen, Vertikalprofil, Direct-To und Nearest, Checklisten | Routeneingabe ohne Bestätigung, Eingaben fürs Navlog, Daten laden, Einstellungen |
+| Nach dem Flug | nach der Landung | geflogener Track, Flugzeiten, Logbucheintrag, Export | alles aus Planen und Fliegen |
+
+### Wechsel zwischen den Bereichen
+
+- Ein Umschalter an fester Stelle zeigt immer den Bereich und wechselt ihn von Hand. Am Ende der Planung steht zusätzlich „Flug starten“.
+- **Automatisch nach Fliegen**, sobald das Flugzeug rollt. Startwert: schneller als 10 kt für 5 Sekunden; der Wert wird im Simulator und in den ersten Flügen eingestellt.
+- **Nie automatisch aus Fliegen heraus.** Steht das Flugzeug nach einem Flug 2 Minuten, bietet die App „Flug beenden“ an; erst der Tipp führt zu Nach dem Flug. Platzrunden, Touch-and-go und Zwischenstopps ändern den Bereich nicht.
+- Zurück nach Planen geht im Flug nur mit Bestätigung, solange sich das Flugzeug bewegt.
+- Bei Positionsverlust und nach einem Neustart der App im Flug bleibt die App im Bereich Fliegen oder kehrt dorthin zurück.
+- **Der Bereich bestimmt nur die Anzeige.** Position, Warnungen und Aufzeichnung laufen unabhängig vom Bereich, sobald sich das Flugzeug bewegt. Eine Warnung erscheint auch, wenn der Pilot im Flug im Bereich Planen ist.
+- Abheben und Aufsetzen erkennt der Kern getrennt vom Bereich, für Flugzeiten und Logbuch. Die Schwelle kommt mit M9 aus dem Flugzeugprofil, bis dahin gilt ein fester Wert.
+
+Der Bereich ist Zustand im Kern (`ofd-core`) und wird über Commands gewechselt; die Erkennung von Rollen, Abheben und Aufsetzen liegt in `ofd-flight`. Die Oberfläche zeigt nur an.
+
+### Nächste Zone
+
+Im Bereich Fliegen steht unter dem nächsten Wegpunkt eine ruhige Zeile mit dem nächsten Luftraum auf dem Kurs und in der Flughöhe, in dem der Pilot etwas tun muss: Zeit bis zum Eintritt, Rufname der Stelle und Frequenz. Wird es eng, übernimmt das Warnbanner aus M7. Steht keine Zone an, nennt die Zeile die FIS-Frequenz des Sektors, in dem das Flugzeug fliegt. Kurz vor dem Ziel wechselt sie auf den Zielplatz mit Frequenz, Pisten und Platzhöhe. Voraussetzung ist die Frequenz am Luftraum im Datenmodell: openAIP liefert sie, der Import übernimmt sie bis M7 noch nicht.
 
 ### Bildschirme
 
-| Bildschirm | Inhalt | Modus |
+| Bildschirm | Inhalt | Bereich |
 | --- | --- | --- |
-| Karte (Fly) | vollflächige Karte, Datenleiste oben (GS, TRK, ALT, nächster Wegpunkt, ETE), einklappbares Vertikalprofil unten, großer Direct-To/Nearest-Button | Flug |
-| Warnbanner | Hinweis, Vorsicht (Amber), Warnung (Rot mit Ton), Quittieren mit einem Tipp | Flug |
-| Was ist hier | Sheet nach Tipp auf die Karte: Lufträume mit Grenzen, Flugplatz, Distanz, Peilung, Zeit | beide |
-| Planen | Route per Rubber-Band und Suche, Navlog-Tabelle, Kraftstoff, Wind | Boden |
-| Flugplatz | Pisten, Frequenzen, Höhe, METAR/TAF, Platzrunde | beide |
-| Verkehr | Geräteverbindung, Status, Liste der Ziele | beide |
-| Daten | Pakete laden, Datenstand, Quellen, Credits | Boden |
-| Einstellungen | Themes, Einheiten, Warnschwellen, Datenleiste | Boden |
+| Karte (Fly) | vollflächige Karte, Datenleiste oben (GS, TRK, ALT, nächster Wegpunkt, ETE), Zeile „Nächste Zone“, einklappbares Vertikalprofil unten, großer Direct-To/Nearest-Button | Fliegen |
+| Warnbanner | Hinweis, Vorsicht (Amber), Warnung (Rot mit Ton), Quittieren mit einem Tipp | alle, sobald sich das Flugzeug bewegt |
+| Was ist hier | Sheet nach Tipp auf die Karte: Lufträume mit Grenzen, Flugplatz, Distanz, Peilung, Zeit | alle |
+| Planen | Route per Rubber-Band und Suche, Navlog-Tabelle, Kraftstoff, Wind | Planen; im Flug Navlog nur lesend |
+| Flugplatz | Pisten, Frequenzen, Höhe, METAR/TAF, Platzrunde | alle |
+| Verkehr | Geräteverbindung, Status, Liste der Ziele | einrichten in Planen, Ziele in Fliegen |
+| Checklisten | anlegen und pro Flugzeug pflegen, im Flug abhaken | anlegen in Planen, abhaken in Fliegen |
+| Zusammenfassung des Flugs | Track, Block- und Flugzeiten, Logbucheintrag, GPX-Export | Nach dem Flug |
+| Daten | Pakete laden, Datenstand, Quellen, Credits | Planen, Nach dem Flug |
+| Einstellungen | Themes, Einheiten, Warnschwellen, Datenleiste | Planen, Nach dem Flug |
 
 ### Kartenintegration
 
@@ -181,7 +209,7 @@ Tokens in physischen Millimetern statt Punkten: mindestens 15 mm Touch-Fläche, 
 
 ## Meilensteine
 
-Dreizehn Meilensteine führen vom leeren Repository zur TestFlight-Beta; jeder endet mit einem prüfbaren Kriterium, nicht mit einem Datum. M0 bis M4 bilden Phase 0, M5 bis M12 Phase 1.
+Vierzehn Meilensteine führen vom leeren Repository zur TestFlight-Beta; jeder endet mit einem prüfbaren Kriterium, nicht mit einem Datum. M0 bis M4 bilden Phase 0, M5 bis M12 Phase 1. M7b kam am 29.11.2026 dazu; die Nummern der übrigen Meilensteine bleiben, wie sie sind.
 
 | # | Meilenstein | Abnahmekriterium |
 | --- | --- | --- |
@@ -193,6 +221,7 @@ Dreizehn Meilensteine führen vom leeren Repository zur TestFlight-Beta; jeder e
 | M5 | Moving Map | iPad-App mit Karte, eigener Position, Track-up, „Was ist hier“, Tag- und Nachttheme |
 | M6 | Planen und Navlog | Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-To, Nearest |
 | M7 | Warnungen und Profil | Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; Simulatorflüge ohne Fehlalarm |
+| M7b | Bereiche nach Flugphase | App in drei Bereichen (Planen, Fliegen, Nach dem Flug); Wechsel nach Fliegen beim Losrollen, heraus nur per Tipp; Zeile „Nächste Zone“ mit Rufname und Frequenz; simulierte Flüge mit Platzrunde und Touch-and-go ohne falschen Wechsel |
 | M8 | Wetter und Verkehr | METAR/TAF auf der Karte, DWD-Radar, Verkehr von Stratux und FLARM mit relativer Höhe |
 | M9 | Flugzeug und Checklisten | Flugzeugprofile mit Leistungsdaten im Navlog, Masse und Schwerpunkt stimmt mit der Handrechnung aus dem Flughandbuch, eigene Checklisten im Flugmodus bedienbar |
 | M10 | NOTAMs und Sperrgebiete | NOTAMs grafisch und im Klartext, für 10 Routen vollständig gegenüber dem DFS-Briefing; aktive ED-R und TRA stimmen |
