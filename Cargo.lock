@@ -546,13 +546,18 @@ dependencies = [
 name = "ofd-cli"
 version = "0.0.0"
 dependencies = [
+ "flate2",
  "ofd-core",
+ "ofd-geo",
+ "ofd-navdata",
+ "ofd-units",
 ]
 
 [[package]]
 name = "ofd-core"
 version = "0.0.0"
 dependencies = [
+ "flate2",
  "ofd-alerts",
  "ofd-flight",
  "ofd-geo",

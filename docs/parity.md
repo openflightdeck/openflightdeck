@@ -64,8 +64,16 @@ Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die 
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
-| CLI-001 | Route planen | `ofd` plant eine Route durch DE und listet alle durchflogenen Lufträume mit Grenzen | offen | nein |
-| CLI-002 | Commands | Jede Aktion des CLI läuft über einen Command in `ofd-core`, nicht über eigene Logik | offen | – |
+| CLI-001 | Route planen | `ofd` plant eine Route durch DE und listet alle durchflogenen Lufträume mit Grenzen | erledigt: Für sieben Routen durch DE nennt der Planer genau die 249 Lufträume, die eine unabhängige Rechnung über alle 764 Lufträume findet, mit Klasse, Unter- und Obergrenze; Ein- und Austritt stimmen auf 0,12 m (gefordert 50 m). Aufgeführt wird jeder Luftraum, dessen seitliche Grenze die Route kreuzt, unabhängig von der Flughöhe. Die Prüfung durch einen Menschen läuft über die 20 Fälle von GEO-004, die der Planer ebenfalls findet | nein |
+| CLI-002 | Commands | Jede Aktion des CLI läuft über einen Command in `ofd-core`, nicht über eigene Logik | erledigt: `plan` und `data` bauen nur die Commands `route.plan` und `data.describe` und geben deren Ergebnis aus. Ausnahme ist `spike-bench`, das Messwerkzeug aus M1 | – |
+| CLI-003 | Wegpunkte angeben | Ein Wegpunkt ist eine ICAO-Ortskennung oder Breite,Länge; unbekannte, mehrdeutige oder unlesbare Angaben und unbrauchbare Routen sind Fehler in Klartext, geraten wird nicht | erledigt | – |
+| CLI-004 | Datenstand in jedem Ergebnis | Jedes Ergebnis nennt Paket, Quellen, Datenstand, Lizenz und Namensnennung; jeder Luftraum und Flugplatz darin trägt seine Herkunft | erledigt | – |
+| CLI-005 | Bezeichnungen | Jede Art und jede Klasse von Luftraum hat eine eigene Kurzbezeichnung, die CLI und App gemeinsam benutzen | erledigt | – |
+| FLT-004 | Route und Legs | Eine Route aus Wegpunkten liefert je Leg Länge und rechtweisenden Anfangskurs, gegen GeographicLib auf 1 mm und 0,0001°; weniger als zwei Wegpunkte oder zwei gleiche hintereinander werden abgelehnt | erledigt | – |
+| NAV-013 | Lufträume entlang der Route | Die Abfrage über den Index liefert genau die Lufträume, die der direkte Schnitt der Route mit jedem einzelnen Luftraum findet, auch bei langen Legs | erledigt (acht Routen gegen alle 764 echten Lufträume für DE) | – |
+| NAV-014 | Flugplatz nach Kennung | Ein Flugplatz wird über seine ICAO-Ortskennung gefunden, unabhängig von Groß- und Kleinschreibung; mehrere Treffer werden alle geliefert | erledigt (im Export für DE ist keine Kennung doppelt) | – |
+
+Wo die Nachweise stehen: `crates/ofd-core/tests/plan.rs`, `crates/ofd-cli/tests/cli.rs`, `crates/ofd-flight/src/route.rs` und `crates/ofd-navdata/tests/openaip_real.rs`. Die Erwartungen für CLI-001 liegen in `fixtures/cli/route-plan-de.json` und stammen aus `tools/geo-fixtures/route_plan_de.py`, das auf dem Ellipsoid mit GeographicLib rechnet und jeden Luftraum einzeln prüft.
 
 ## M5 bis M6 Moving Map, Planen und Navlog
 

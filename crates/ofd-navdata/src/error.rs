@@ -37,6 +37,12 @@ pub enum NavdataError {
         /// Version, die diese Fassung liest.
         expected: u32,
     },
+    /// Eine Route ließ sich nicht mit den Lufträumen schneiden, etwa weil
+    /// sie weniger als zwei Wegpunkte hat.
+    Route {
+        /// Meldung der Geometrie.
+        detail: String,
+    },
     /// In der Datenbank steht etwas, das sich nicht ins Modell zurücklesen
     /// lässt.
     StoreCorrupt {
@@ -58,6 +64,7 @@ impl fmt::Display for NavdataError {
                 f,
                 "Datenbank hat Schema-Version „{found}“, erwartet wird {expected}"
             ),
+            Self::Route { detail } => write!(f, "Route nicht auswertbar: {detail}"),
             Self::StoreCorrupt { table, detail } => {
                 write!(f, "Datenbank beschädigt, Tabelle {table}: {detail}")
             }

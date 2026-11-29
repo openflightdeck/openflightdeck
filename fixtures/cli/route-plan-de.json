@@ -1,0 +1,7558 @@
+{
+ "id": "CLI-001",
+ "description": "Routen durch Deutschland mit allen seitlich gekreuzten Lufträumen",
+ "source": "Lufträume und Flugplätze: openAIP (https://www.openaip.net), CC BY-NC 4.0, Export vom 28.11.2026; Schnitte unabhängig vom Rust-Kern gerechnet mit GeographicLib (Python-Paket geographiclib 2.1)",
+ "license": "CC BY-NC 4.0",
+ "generated_by": "tools/geo-fixtures/route_plan_de.py",
+ "generated_on": "2026-11-29",
+ "human_verified": false,
+ "routes": [
+  {
+   "name": "Schönhagen nach Dresden",
+   "waypoints": [
+    {
+     "ref": "EDAZ",
+     "name": "SCHOENHAGEN",
+     "position": [
+      52.20389,
+      13.16
+     ]
+    },
+    {
+     "ref": "EDDC",
+     "name": "DRESDEN",
+     "position": [
+      51.1342,
+      13.7678
+     ]
+    }
+   ],
+   "legs": [
+    {
+     "distance_m": 126223.5801263761,
+     "initial_course_deg": 160.30214337493248
+    }
+   ],
+   "length_m": 126223.5801263761,
+   "airspaces": [
+    {
+     "openaip_id": "67dbc56da7f2a48e4ede56e0",
+     "name": "AREA",
+     "class": "E",
+     "lower": "2500 ft AGL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.1342,
+         13.7678
+        ],
+        "distance_m": 126223.5801263761,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede56f2",
+     "name": "BERLIN",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         52.056677051933,
+         13.24547861392593
+        ],
+        "distance_m": 17394.794125109718,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee0507c",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "2500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         52.15465625730419,
+         13.188654373318103
+        ],
+        "distance_m": 5818.360495365205,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcb5269956d2e48576f96",
+     "name": "EDWW",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.508704285662525,
+         13.558463272275732
+        ],
+        "distance_m": 82076.66386668394,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b175",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.877504112034366,
+         13.34870894814675
+        ],
+        "distance_m": 38555.61270478531,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee053e3",
+     "name": "RMZ EDAZ",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "1000 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         52.15675666911282,
+         13.187433298278984
+        ],
+        "distance_m": 5570.155158342881,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05082",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.15465625730419,
+         13.188654373318103
+        ],
+        "distance_m": 5818.360495365205,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.08901533161899,
+         13.226753015674648
+        ],
+        "distance_m": 13574.342445523638,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee050a1",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "5500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.08901533161899,
+         13.226753015674648
+        ],
+        "distance_m": 13574.342445523638,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.01185793832412,
+         13.27138361302384
+        ],
+        "distance_m": 22689.11947414047,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee050ad",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.01185793832412,
+         13.27138361302384
+        ],
+        "distance_m": 22689.11947414047,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.93292378736226,
+         13.316872707101265
+        ],
+        "distance_m": 32011.605730103027,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b191",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.877504112034366,
+         13.34870894814675
+        ],
+        "distance_m": 38555.61270478531,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.1342,
+         13.7678
+        ],
+        "distance_m": 126223.5801263761,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede574d",
+     "name": "HOLZDORF A",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.85516023837779,
+         13.361520935563167
+        ],
+        "distance_m": 41193.69342804405,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.69226406358057,
+         13.454518379336365
+        ],
+        "distance_m": 60421.14740210844,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5750",
+     "name": "HOLZDORF B",
+     "class": "E",
+     "lower": "1700 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.69226406358057,
+         13.454518379336365
+        ],
+        "distance_m": 60421.14740210844,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.58168369441181,
+         13.517243972095578
+        ],
+        "distance_m": 73468.27869199638,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcbec69956d2e48577a75",
+     "name": "EDMM",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.508704285662525,
+         13.558463272275732
+        ],
+        "distance_m": 82076.66386668394,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.1342,
+         13.7678
+        ],
+        "distance_m": 126223.5801263761,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee0541c",
+     "name": "TMZ-EDDC",
+     "class": "E",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.44329901089118,
+         13.595285546168567
+        ],
+        "distance_m": 89790.09337860894,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.1342,
+         13.7678
+        ],
+        "distance_m": 126223.5801263761,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee0529c",
+     "name": "DRESDEN",
+     "class": "D",
+     "lower": "2500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.317424488050015,
+         13.66583672143585
+        ],
+        "distance_m": 104630.76993831787,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.1342,
+         13.7678
+        ],
+        "distance_m": 126223.5801263761,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5719",
+     "name": "DRESDEN",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.317193026645526,
+         13.665966073655385
+        ],
+        "distance_m": 104658.05446763987,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.1342,
+         13.7678
+        ],
+        "distance_m": 126223.5801263761,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee051b8",
+     "name": "CTR DRESDEN",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.18785514468402,
+         13.73803044113471
+        ],
+        "distance_m": 119901.53173010955,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.1342,
+         13.7678
+        ],
+        "distance_m": 126223.5801263761,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Hamburg nach München",
+   "waypoints": [
+    {
+     "ref": "EDDH",
+     "name": "HAMBURG",
+     "position": [
+      53.63889,
+      9.98861
+     ]
+    },
+    {
+     "ref": "EDDM",
+     "name": "MUENCHEN",
+     "position": [
+      48.3536,
+      11.7858
+     ]
+    }
+   ],
+   "legs": [
+    {
+     "distance_m": 601309.4489101518,
+     "initial_course_deg": 167.18504657117785
+    }
+   ],
+   "length_m": 601309.4489101518,
+   "airspaces": [
+    {
+     "openaip_id": "67dbc56da7f2a48e4ede56e0",
+     "name": "AREA",
+     "class": "E",
+     "lower": "2500 ft AGL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.63889,
+         9.98861
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         48.3536,
+         11.7858
+        ],
+        "distance_m": 601309.4489101518,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee051d9",
+     "name": "CTR HAMBURG",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.63889,
+         9.98861
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         53.511217562543024,
+         10.03732730337864
+        ],
+        "distance_m": 14571.413868056286,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcb5269956d2e48576f96",
+     "name": "EDWW",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.63889,
+         9.98861
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.586743204507464,
+         10.737049392256981
+        ],
+        "distance_m": 233916.73006057984,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b16d",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.63889,
+         9.98861
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         52.67663580132735,
+         10.348532128109632
+        ],
+        "distance_m": 109761.19140596,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5741",
+     "name": "HAMBURG",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.63889,
+         9.98861
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         53.36071665961538,
+         10.094369878733485
+        ],
+        "distance_m": 31744.977321466806,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05145",
+     "name": "HAMBURG A",
+     "class": "C",
+     "lower": "2500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.63889,
+         9.98861
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         53.36099511304357,
+         10.094264722063365
+        ],
+        "distance_m": 31713.206441559203,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee051dc",
+     "name": "CTR SECTOR BOBERG HX",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.511217562543024,
+         10.03732730337864
+        ],
+        "distance_m": 14571.413868056286,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.46183505848802,
+         10.056089930865864
+        ],
+        "distance_m": 20206.81121801148,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee0514b",
+     "name": "HAMBURG C",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.36066377591243,
+         10.094389849863843
+        ],
+        "distance_m": 31751.011225976963,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.312576600440906,
+         10.112528574717523
+        ],
+        "distance_m": 37237.463546311956,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05154",
+     "name": "HAMBURG F",
+     "class": "C",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.312576600440906,
+         10.112528574717523
+        ],
+        "distance_m": 37237.463546311956,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.26331197275438,
+         10.13106798544162
+        ],
+        "distance_m": 42857.88429188983,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee05510",
+     "name": "WINSEN",
+     "class": "unclassified",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.312576600440906,
+         10.112528574717523
+        ],
+        "distance_m": 37237.463546311956,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.26331197275438,
+         10.13106798544162
+        ],
+        "distance_m": 42857.88429188983,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee05514",
+     "name": "LUENEBURG",
+     "class": "unclassified",
+     "lower": "FL060",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.26331197275438,
+         10.13106798544162
+        ],
+        "distance_m": 42857.88429188983,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.198672317338904,
+         10.155326968476583
+        ],
+        "distance_m": 50231.817313761756,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee05464",
+     "name": "TMZ-EDDH",
+     "class": "E",
+     "lower": "FL060",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.26331197275438,
+         10.13106798544162
+        ],
+        "distance_m": 42857.88429188983,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.198672317338904,
+         10.155326968476583
+        ],
+        "distance_m": 50231.817313761756,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ca7f2a48e4ee04f2a",
+     "name": "ED-R32B MUNSTER MON-FRI+",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "10500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.065431098206346,
+         10.205095697684483
+        ],
+        "distance_m": 65429.625661351936,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.99172617019657,
+         10.232490672025358
+        ],
+        "distance_m": 73835.42179723825,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5744",
+     "name": "HANNOVER A",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.065431098206346,
+         10.205095697684483
+        ],
+        "distance_m": 65429.625661351936,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.18286352181825,
+         10.526966725656623
+        ],
+        "distance_m": 166030.3990180759,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee051c1",
+     "name": "CTR FASSBERG",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.97037004156221,
+         10.24041048774276
+        ],
+        "distance_m": 76270.86176293126,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.86058404508772,
+         10.280997700129038
+        ],
+        "distance_m": 88789.70499007362,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ca7f2a48e4ee04f2d",
+     "name": "ED-R33A UNTERLUESS MON-SAT",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "24000 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.944482484260234,
+         10.249999999994444
+        ],
+        "distance_m": 79222.97072658461,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.850006301505175,
+         10.284897095634934
+        ],
+        "distance_m": 89995.78425698815,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ca7f2a48e4ee04f30",
+     "name": "ED-R33B UNTERLUESS (NOTAM)",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "24000 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.850006301505175,
+         10.284897095634934
+        ],
+        "distance_m": 89995.78425698815,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.79995609189955,
+         10.303321277660787
+        ],
+        "distance_m": 95702.30556738768,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b179",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.67662605645387,
+         10.34853569035639
+        ],
+        "distance_m": 109762.30226187425,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.76630973795337,
+         11.017123218720158
+        ],
+        "distance_m": 327268.83788019745,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee05470",
+     "name": "TMZ-EDDV HX-EAST",
+     "class": "E",
+     "lower": "FL065",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.59440845604366,
+         10.37853250290799
+        ],
+        "distance_m": 119134.10655674699,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.41509933352378,
+         10.443554130008666
+        ],
+        "distance_m": 139569.72312175157,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee0547c",
+     "name": "TMZ-EDDV HX-EAST",
+     "class": "E",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.41509933352378,
+         10.443554130008666
+        ],
+        "distance_m": 139569.72312175157,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.299812544647025,
+         10.485074049775584
+        ],
+        "distance_m": 152706.3343128117,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05199",
+     "name": "CTR BRAUNSCHWEIG",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2200 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.366339363206635,
+         10.46114188936406
+        ],
+        "distance_m": 145126.02141771777,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.267459528091806,
+         10.496685994990559
+        ],
+        "distance_m": 156392.52694256936,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee05635",
+     "name": "HARZ",
+     "class": "unclassified",
+     "lower": "FL100",
+     "upper": "FL200",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.02411232827747,
+         10.583473399629737
+        ],
+        "distance_m": 184113.88881343475,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.86749570248574,
+         10.638818756266604
+        ],
+        "distance_m": 201950.7449352726,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcbec69956d2e48577a75",
+     "name": "EDMM",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.58667379706331,
+         10.737073522756837
+        ],
+        "distance_m": 233924.63132865226,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.3536,
+         11.7858
+        ],
+        "distance_m": 601309.4489101518,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5725",
+     "name": "ERFURT",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.15282213637227,
+         10.886449475825255
+        ],
+        "distance_m": 283301.09262036835,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.832890783759154,
+         10.994771403169633
+        ],
+        "distance_m": 319696.2964526478,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee05434",
+     "name": "TMZ-EDDE HX",
+     "class": "E",
+     "lower": "3500 ft AMSL",
+     "upper": "FL065",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.0840362299412,
+         10.909868303024856
+        ],
+        "distance_m": 291127.2727936045,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.928273339833716,
+         10.962636649820865
+        ],
+        "distance_m": 308847.0355213637,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee051be",
+     "name": "CTR ERFURT",
+     "class": "D",
+     "lower": "GND",
+     "upper": "3500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.05888092004835,
+         10.918414864555206
+        ],
+        "distance_m": 293989.1853093866,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.928273339833716,
+         10.962636649820865
+        ],
+        "distance_m": 308847.0355213637,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee14a7f2a48e4ee05651",
+     "name": "OBERERTHUER.WALD",
+     "class": "unclassified",
+     "lower": "FL160",
+     "upper": "FL220",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.84819956259367,
+         10.989622884207705
+        ],
+        "distance_m": 317955.0836207778,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.66217305922861,
+         11.051952483848513
+        ],
+        "distance_m": 339111.5915716344,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee14a7f2a48e4ee0564d",
+     "name": "UNTERERTHUER.WALD",
+     "class": "unclassified",
+     "lower": "FL100",
+     "upper": "FL160",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.84819956259367,
+         10.989622884207705
+        ],
+        "distance_m": 317955.0836207778,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.66217305922861,
+         11.051952483848513
+        ],
+        "distance_m": 339111.5915716344,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b189",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.76630973795337,
+         11.017123218720158
+        ],
+        "distance_m": 327268.83788019745,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.74652264582494,
+         11.02375335850041
+        ],
+        "distance_m": 329519.19631077047,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b191",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.74652264582494,
+         11.02375335850041
+        ],
+        "distance_m": 329519.19631077047,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.657212757624976,
+         11.380149951054792
+        ],
+        "distance_m": 453328.8050342159,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "6832e5997529ec5757be3834",
+     "name": "COBURG",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.31487447565195,
+         11.166975725980265
+        ],
+        "distance_m": 378597.48884924466,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.17350662572514,
+         11.213304385270497
+        ],
+        "distance_m": 394665.8710270098,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055d3",
+     "name": "FEUERSTEIN-OST",
+     "class": "unclassified",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.76031557573524,
+         11.34712214693873
+        ],
+        "distance_m": 441616.52841907484,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.68918753730776,
+         11.36992253172931
+        ],
+        "distance_m": 449696.6699842744,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee054d4",
+     "name": "TMZ-EDDN",
+     "class": "E",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.760251989154625,
+         11.347142560427528
+        ],
+        "distance_m": 441623.75212384085,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.24170409806889,
+         11.511817257634293
+        ],
+        "distance_m": 500516.93187101686,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee0533c",
+     "name": "NUERNBERG",
+     "class": "D",
+     "lower": "4500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.68916316205268,
+         11.369930333613928
+        ],
+        "distance_m": 449699.4389076185,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.35066859177642,
+         11.477508597267583
+        ],
+        "distance_m": 488144.11897175,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055a7",
+     "name": "ERLANGEN-LAUF",
+     "class": "unclassified",
+     "lower": "4500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.689079990033534,
+         11.369956954751892
+        ],
+        "distance_m": 449708.88688802277,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.5846110858666,
+         11.403321288259157
+        ],
+        "distance_m": 461575.446052299,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5771",
+     "name": "NUERNBERG",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.68894962217087,
+         11.369998681829081
+        ],
+        "distance_m": 449723.69610974554,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.35001564413709,
+         11.47771464757784
+        ],
+        "distance_m": 488218.2646926866,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b195",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.657212757624976,
+         11.380149951054792
+        ],
+        "distance_m": 453328.8050342159,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.3536,
+         11.7858
+        ],
+        "distance_m": 601309.4489101518,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05338",
+     "name": "NUERNBERG",
+     "class": "D",
+     "lower": "3500 ft AMSL",
+     "upper": "4500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.584656388297816,
+         11.403306851668422
+        ],
+        "distance_m": 461570.3004597615,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.48131480313019,
+         11.436167739705466
+        ],
+        "distance_m": 473307.5267769343,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055af",
+     "name": "HAPPURG",
+     "class": "unclassified",
+     "lower": "4500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.48170232971745,
+         11.436044777875335
+        ],
+        "distance_m": 473263.5150439696,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.41440962168359,
+         11.457366907525406
+        ],
+        "distance_m": 480905.74011336325,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055b3",
+     "name": "ALTDORF-OST",
+     "class": "unclassified",
+     "lower": "4500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.41440962168359,
+         11.457366907525406
+        ],
+        "distance_m": 480905.74011336325,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.350475224950145,
+         11.477569618508472
+        ],
+        "distance_m": 488166.0768214873,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05344",
+     "name": "NUERNBERG",
+     "class": "D",
+     "lower": "5500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.35066859177642,
+         11.477508597267583
+        ],
+        "distance_m": 488144.11897175,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.34305707309229,
+         11.479910212456657
+        ],
+        "distance_m": 489008.44479742006,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055bf",
+     "name": "POPPERG",
+     "class": "unclassified",
+     "lower": "5500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.35066859177642,
+         11.477508597267583
+        ],
+        "distance_m": 488144.11897175,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.34305707309229,
+         11.479910212456657
+        ],
+        "distance_m": 489008.44479742006,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5762",
+     "name": "MUENCHEN",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.9160124312004,
+         11.613449110081092
+        ],
+        "distance_m": 537490.6799409452,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.3536,
+         11.7858
+        ],
+        "distance_m": 601309.4489101518,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee051fa",
+     "name": "CTR INGOLSTADT",
+     "class": "D",
+     "lower": "GND",
+     "upper": "3700 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.813242262032084,
+         11.64523754852882
+        ],
+        "distance_m": 549155.0083250401,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.697613684917826,
+         11.680844423549424
+        ],
+        "distance_m": 562277.3213938009,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0da7f2a48e4ee05017",
+     "name": "ED-R147 MANCHING HX (FIS)",
+     "class": "unclassified",
+     "lower": "3700 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.78474369895544,
+         11.65402901713232
+        ],
+        "distance_m": 552389.3586316274,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.678791416763545,
+         11.686624762559859
+        ],
+        "distance_m": 564413.2567300883,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05178",
+     "name": "MUENCHEN",
+     "class": "C",
+     "lower": "FL085",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.68667981994366,
+         11.684202762962872
+        ],
+        "distance_m": 563518.0921575057,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.637674324057926,
+         11.699236524365526
+        ],
+        "distance_m": 569079.0514947055,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05172",
+     "name": "MUENCHEN",
+     "class": "C",
+     "lower": "FL065",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.637674324057926,
+         11.699236524365526
+        ],
+        "distance_m": 569079.0514947055,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.57203668717746,
+         11.71932594162508
+        ],
+        "distance_m": 576526.9411281024,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee0517e",
+     "name": "MUENCHEN",
+     "class": "C",
+     "lower": "5500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.57203668717746,
+         11.71932594162508
+        ],
+        "distance_m": 576526.9411281024,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.539184688520365,
+         11.729360799291033
+        ],
+        "distance_m": 580254.4697921558,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee0516c",
+     "name": "MUENCHEN",
+     "class": "C",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.539184688520365,
+         11.729360799291033
+        ],
+        "distance_m": 580254.4697921558,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.473554300130864,
+         11.749368232067129
+        ],
+        "distance_m": 587700.8146032647,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05169",
+     "name": "MUENCHEN",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.473554300130864,
+         11.749368232067129
+        ],
+        "distance_m": 587700.8146032647,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.3536,
+         11.7858
+        ],
+        "distance_m": 601309.4489101518,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee05230",
+     "name": "CTR MUENCHEN",
+     "class": "D",
+     "lower": "GND",
+     "upper": "3500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.446955810006784,
+         11.75746172821832
+        ],
+        "distance_m": 590718.5107744499,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.3536,
+         11.7858
+        ],
+        "distance_m": 601309.4489101518,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Köln/Bonn nach Berlin",
+   "waypoints": [
+    {
+     "ref": "EDDK",
+     "name": "KOELN/BONN",
+     "position": [
+      50.86778,
+      7.1475
+     ]
+    },
+    {
+     "ref": "EDDB",
+     "name": "BERLIN-BRANDENBURG",
+     "position": [
+      52.35228,
+      13.49726
+     ]
+    }
+   ],
+   "legs": [
+    {
+     "distance_m": 469658.56199019594,
+     "initial_course_deg": 66.94958420741787
+    }
+   ],
+   "length_m": 469658.56199019594,
+   "airspaces": [
+    {
+     "openaip_id": "67dbc56da7f2a48e4ede56e0",
+     "name": "AREA",
+     "class": "E",
+     "lower": "2500 ft AGL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.86778,
+         7.1475
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         52.35228,
+         13.49726
+        ],
+        "distance_m": 469658.56199019594,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee05206",
+     "name": "CTR KOELN/BONN",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.86778,
+         7.1475
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         50.924864447211185,
+         7.360481307353038
+        ],
+        "distance_m": 16274.23228636575,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede571c",
+     "name": "DUESSELDORF",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.86778,
+         7.1475
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.01165267415882,
+         7.688126016692168
+        ],
+        "distance_m": 41232.890158889364,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcc3169956d2e48577e15",
+     "name": "EDGG",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.86778,
+         7.1475
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.33349289327463,
+         8.946336610338781
+        ],
+        "distance_m": 136232.38622018942,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b17d",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.86778,
+         7.1475
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.29685957919582,
+         8.799500810755616
+        ],
+        "distance_m": 125213.40952984321,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee050e4",
+     "name": "KOELN-BONN",
+     "class": "C",
+     "lower": "2500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.86778,
+         7.1475
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         50.96047154099642,
+         7.494338525388362
+        ],
+        "distance_m": 26482.180909642364,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee050f7",
+     "name": "KOELN-BONN",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.96047154099642,
+         7.494338525388362
+        ],
+        "distance_m": 26482.180909642364,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.98307315478653,
+         7.579712444345366
+        ],
+        "distance_m": 32984.66822146361,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05103",
+     "name": "KOELN-BONN",
+     "class": "C",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.98307315478653,
+         7.579712444345366
+        ],
+        "distance_m": 32984.66822146361,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.01165267415882,
+         7.688126016692168
+        ],
+        "distance_m": 41232.890158889364,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee0554d",
+     "name": "KOELN-OST A",
+     "class": "unclassified",
+     "lower": "4500 ft AMSL",
+     "upper": "FL065",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.98978507041074,
+         7.6051271779344
+        ],
+        "distance_m": 34919.158379141416,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.01165267415882,
+         7.688126016692168
+        ],
+        "distance_m": 41232.890158889364,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee0510c",
+     "name": "KOELN-BONN",
+     "class": "C",
+     "lower": "FL065",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.01165267415882,
+         7.688126016692168
+        ],
+        "distance_m": 41232.890158889364,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.04277383155755,
+         7.806770875791076
+        ],
+        "distance_m": 50247.937048742446,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee05551",
+     "name": "KOELN-OST B",
+     "class": "unclassified",
+     "lower": "FL065",
+     "upper": "FL085",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.01165267415882,
+         7.688126016692168
+        ],
+        "distance_m": 41232.890158889364,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.04277383155755,
+         7.806770875791076
+        ],
+        "distance_m": 50247.937048742446,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05115",
+     "name": "KOELN-BONN",
+     "class": "C",
+     "lower": "FL085",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.04277383155755,
+         7.806770875791076
+        ],
+        "distance_m": 50247.937048742446,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.06136767626363,
+         7.877953880463757
+        ],
+        "distance_m": 55650.884810312855,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "69286a579e7826cfd9d9aeb2",
+     "name": "LFA 3 NORDHESSEN",
+     "class": "unclassified",
+     "lower": "250 ft AGL",
+     "upper": "500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.050718402742135,
+         7.83715785473787
+        ],
+        "distance_m": 52554.90542932323,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.373066824988165,
+         9.106061834883665
+        ],
+        "distance_m": 148198.76507500195,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee15a7f2a48e4ee05776",
+     "name": "PARA SCHMALLENBERG EDKR",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.14792967305504,
+         8.21231859569061
+        ],
+        "distance_m": 80972.33592159452,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.17309499737163,
+         8.310462559886778
+        ],
+        "distance_m": 88386.8986789503,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b179",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.29685957919582,
+         8.799500810755616
+        ],
+        "distance_m": 125213.40952984321,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.99700744042871,
+         11.794453198878948
+        ],
+        "distance_m": 346647.53520889516,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcb5269956d2e48576f96",
+     "name": "EDWW",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.33349289327463,
+         8.946336610338781
+        ],
+        "distance_m": 136232.38622018942,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.35228,
+         13.49726
+        ],
+        "distance_m": 469658.56199019594,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5774",
+     "name": "PADERBORN",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.35040011280452,
+         9.014434939155297
+        ],
+        "distance_m": 141336.73466569843,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.55206482347049,
+         9.843409753905322
+        ],
+        "distance_m": 203175.9184032965,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee05203",
+     "name": "CTR KASSEL",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2700 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.398856980666196,
+         9.2107801861801
+        ],
+        "distance_m": 156032.95230851206,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.46590689564485,
+         9.485390204848148
+        ],
+        "distance_m": 176535.45629218343,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee15a7f2a48e4ee05716",
+     "name": "PARA KASSEL EDVK",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.431113128155125,
+         9.342459157571632
+        ],
+        "distance_m": 165871.65283211143,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.43693309089599,
+         9.36630235144345
+        ],
+        "distance_m": 167651.67383263822,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee05635",
+     "name": "HARZ",
+     "class": "unclassified",
+     "lower": "FL100",
+     "upper": "FL200",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.801860581777966,
+         10.916424938921713
+        ],
+        "distance_m": 282429.6522047136,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.859669132664614,
+         11.172684693011517
+        ],
+        "distance_m": 301229.847698234,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede56fb",
+     "name": "COCHSTEDT",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.815847729211114,
+         10.978142032893416
+        ],
+        "distance_m": 286961.85977121186,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.02328573321425,
+         11.915590084991582
+        ],
+        "distance_m": 355464.0591934571,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05374",
+     "name": "ATZ-HIGH COCHSTEDT NOTAM",
+     "class": "unclassified",
+     "lower": "1600 ft AMSL",
+     "upper": "3000 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.87221318956112,
+         11.22870819521789
+        ],
+        "distance_m": 305333.55312849785,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.89641719006254,
+         11.337234172062075
+        ],
+        "distance_m": 313276.56967030995,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05370",
+     "name": "ATZ-LOW COCHSTEDT NOTAM",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "1600 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.87221318956112,
+         11.22870819521789
+        ],
+        "distance_m": 305333.55312849785,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.89641719006254,
+         11.337234172062075
+        ],
+        "distance_m": 313276.56967030995,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee053a0",
+     "name": "RMZ EDBC",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "1000 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.87221318956112,
+         11.22870819521789
+        ],
+        "distance_m": 305333.55312849785,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.89641719006254,
+         11.337234172062075
+        ],
+        "distance_m": 313276.56967030995,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b175",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.99700744042871,
+         11.794453198878948
+        ],
+        "distance_m": 346647.53520889516,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.35228,
+         13.49726
+        ],
+        "distance_m": 469658.56199019594,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0da7f2a48e4ee04f81",
+     "name": "ED-R73D ALTENGRABOW MON-FRI+",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "18000 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.09595011282539,
+         12.254350679865212
+        ],
+        "distance_m": 380065.10213934263,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.09951351910185,
+         12.271109552978956
+        ],
+        "distance_m": 381280.07786340744,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0da7f2a48e4ee04f7e",
+     "name": "ED-R73C ALTENGRABOW NOTAM",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "10700 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.09951351910185,
+         12.271109552978956
+        ],
+        "distance_m": 381280.07786340744,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.11095213695448,
+         12.32499999998577
+        ],
+        "distance_m": 385185.68738999666,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05090",
+     "name": "BERLIN (HX-WEST)",
+     "class": "C",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.16772678009376,
+         12.594635282723498
+        ],
+        "distance_m": 404697.13837814087,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.19538876804127,
+         12.727333512333635
+        ],
+        "distance_m": 414281.3643914039,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee050c0",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.19538876804127,
+         12.727333512333635
+        ],
+        "distance_m": 414281.3643914039,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.21667569596616,
+         12.830054176489286
+        ],
+        "distance_m": 421692.29667136667,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05085",
+     "name": "BERLIN (HX-WEST)",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.19538876804127,
+         12.727333512333635
+        ],
+        "distance_m": 414281.3643914039,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.21667569596616,
+         12.830054176489286
+        ],
+        "distance_m": 421692.29667136667,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ca7f2a48e4ee04f63",
+     "name": "ED-R54 LEHNIN MON-FRI",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "3500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.21111141735904,
+         12.803152378490623
+        ],
+        "distance_m": 419752.11146386596,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.21419241408489,
+         12.818043676126328
+        ],
+        "distance_m": 420826.14699996077,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05082",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.21663371045095,
+         12.829851051409864
+        ],
+        "distance_m": 421677.64889890177,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.23786791020646,
+         12.932847834527065
+        ],
+        "distance_m": 429101.4237524126,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee0507c",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "2500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.23786791020646,
+         12.932847834527065
+        ],
+        "distance_m": 429101.4237524126,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.35228,
+         13.49726
+        ],
+        "distance_m": 469658.56199019594,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede56f2",
+     "name": "BERLIN",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.23796184687167,
+         12.933304666010237
+        ],
+        "distance_m": 429134.33536775364,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.35228,
+         13.49726
+        ],
+        "distance_m": 469658.56199019594,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee050d2",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "1500 ft AMSL",
+     "upper": "2500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.266910617669616,
+         13.074592895222903
+        ],
+        "distance_m": 439306.54436991445,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.294598177122886,
+         13.210679154692091
+        ],
+        "distance_m": 449091.75583668327,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05196",
+     "name": "CTR BERLIN",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.29459169758543,
+         13.210647196898785
+        ],
+        "distance_m": 449089.4593583214,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.35228,
+         13.49726
+        ],
+        "distance_m": 469658.56199019594,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Sylt nach Friedrichshafen",
+   "waypoints": [
+    {
+     "ref": "EDXW",
+     "name": "SYLT",
+     "position": [
+      54.91164,
+      8.34239
+     ]
+    },
+    {
+     "ref": "EDNY",
+     "name": "FRIEDRICHSHAFEN",
+     "position": [
+      47.67127,
+      9.5114
+     ]
+    }
+   ],
+   "legs": [
+    {
+     "distance_m": 809602.7869058276,
+     "initial_course_deg": 173.75844644385614
+    }
+   ],
+   "length_m": 809602.7869058276,
+   "airspaces": [
+    {
+     "openaip_id": "67dbc56da7f2a48e4ede56e0",
+     "name": "AREA",
+     "class": "E",
+     "lower": "2500 ft AGL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.91164,
+         8.34239
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         47.67127,
+         9.5114
+        ],
+        "distance_m": 809602.7869058276,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee0526d",
+     "name": "CTR SYLT",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2600 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.91164,
+         8.34239
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         54.81046013537439,
+         8.361549180446284
+        ],
+        "distance_m": 11330.434656240617,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0da7f2a48e4ee0502b",
+     "name": "ED-R201E TRA-FRIESLAND MON-FRI",
+     "class": "unclassified",
+     "lower": "FL080",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.91164,
+         8.34239
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         54.162602871212336,
+         8.481976870055329
+        ],
+        "distance_m": 83867.1223702764,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcb5269956d2e48576f96",
+     "name": "EDWW",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.91164,
+         8.34239
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.33357333546004,
+         8.966579832174832
+        ],
+        "distance_m": 400379.71028465265,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b16d",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.91164,
+         8.34239
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         54.32566760122308,
+         8.45202562031463
+        ],
+        "distance_m": 65611.73976747697,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee15a7f2a48e4ee05799",
+     "name": "PARA SYLT EDXW",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.91164,
+         8.34239
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         54.878596043090766,
+         8.348657777975873
+        ],
+        "distance_m": 3700.4227758137995,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5789",
+     "name": "SYLT",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.91164,
+         8.34239
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         54.68972784528152,
+         8.384284696283538
+        ],
+        "distance_m": 24849.721073063087,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede56f5",
+     "name": "BREDSTEDT",
+     "class": "E",
+     "lower": "1700 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.68972784528152,
+         8.384284696283538
+        ],
+        "distance_m": 24849.721073063087,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.914103556802445,
+         8.527166296667913
+        ],
+        "distance_m": 111684.51258409889,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b171",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.32879917566289,
+         8.45144808309296
+        ],
+        "distance_m": 65261.14147971709,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.752195233494646,
+         8.731495343932263
+        ],
+        "distance_m": 241710.54932403413,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ca7f2a48e4ee04f00",
+     "name": "ED-R13B MELDORFER BUCHT MON-FRI+",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "24500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.23272457273,
+         8.469126329566839
+        ],
+        "distance_m": 76017.03783558962,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         54.001243839543655,
+         8.511381765624135
+        ],
+        "distance_m": 101930.24503709009,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0da7f2a48e4ee05026",
+     "name": "ED-R201D TRA-FRIESLAND MON-FRI",
+     "class": "unclassified",
+     "lower": "FL080",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         54.162602871212336,
+         8.481976870055329
+        ],
+        "distance_m": 83867.1223702764,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.9811126871054,
+         8.515034213689248
+        ],
+        "distance_m": 104183.70968587376,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0da7f2a48e4ee05023",
+     "name": "ED-R201C TRA-FRIESLAND MON-FRI",
+     "class": "unclassified",
+     "lower": "FL080",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.9811126871054,
+         8.515034213689248
+        ],
+        "distance_m": 104183.70968587376,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.49532966729832,
+         8.602107942574552
+        ],
+        "distance_m": 158555.8398383804,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee0537c",
+     "name": "RMZ ETMN-GLIDER HX",
+     "class": "unclassified",
+     "lower": "1500 ft AMSL",
+     "upper": "5000 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.914103556802445,
+         8.527166296667913
+        ],
+        "distance_m": 111684.51258409889,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.585714545275245,
+         8.586059783194807
+        ],
+        "distance_m": 148440.2210843006,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee054f0",
+     "name": "TMZ ETMN HX",
+     "class": "E",
+     "lower": "1500 ft AMSL",
+     "upper": "5000 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.914103556802445,
+         8.527166296667913
+        ],
+        "distance_m": 111684.51258409889,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.585714545275245,
+         8.586059783194807
+        ],
+        "distance_m": 148440.2210843006,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5735",
+     "name": "FRIESLAND",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.914060373407985,
+         8.527174102429514
+        ],
+        "distance_m": 111689.3463336095,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.585037755451836,
+         8.586180206339971
+        ],
+        "distance_m": 148515.966946784,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05378",
+     "name": "RMZ ETMN-GLIDER HX",
+     "class": "unclassified",
+     "lower": "1000 ft AMSL",
+     "upper": "5000 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.80653663940926,
+         8.546559667460706
+        ],
+        "distance_m": 123724.77186805589,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.7064833296235,
+         8.564508670883482
+        ],
+        "distance_m": 134923.50396242854,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee054ec",
+     "name": "TMZ ETMN HX",
+     "class": "E",
+     "lower": "1000 ft AMSL",
+     "upper": "5000 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.80653663940926,
+         8.546559667460706
+        ],
+        "distance_m": 123724.77186805589,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.7064833296235,
+         8.564508670883482
+        ],
+        "distance_m": 134923.50396242854,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee05242",
+     "name": "CTR NORDHOLZ",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2600 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.8064640167712,
+         8.546572726823213
+        ],
+        "distance_m": 123732.90052689612,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.70632275753768,
+         8.564537407515965
+        ],
+        "distance_m": 134941.47602644918,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee0528e",
+     "name": "BREMEN",
+     "class": "D",
+     "lower": "3500 ft AMSL",
+     "upper": "FL065",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.191377635974256,
+         8.655574527401676
+        ],
+        "distance_m": 192570.4070432115,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         53.141810838308494,
+         8.664221192183106
+        ],
+        "distance_m": 198116.8942687115,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05407",
+     "name": "TMZ-EDDW",
+     "class": "E",
+     "lower": "FL065",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.191377635974256,
+         8.655574527401676
+        ],
+        "distance_m": 192570.4070432115,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.89374224215458,
+         8.707195583751457
+        ],
+        "distance_m": 225873.83715432452,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede56f8",
+     "name": "BREMEN",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.19127870546368,
+         8.655591805344184
+        ],
+        "distance_m": 192581.47740887303,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.89343078208559,
+         8.707249228229252
+        ],
+        "distance_m": 225908.68528838496,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee0528b",
+     "name": "BREMEN",
+     "class": "D",
+     "lower": "2500 ft AMSL",
+     "upper": "FL065",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.141810838308494,
+         8.664221192183106
+        ],
+        "distance_m": 198116.8942687115,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.94345071664615,
+         8.69862406040541
+        ],
+        "distance_m": 220312.07843845832,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee051a0",
+     "name": "CTR BREMEN",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         53.09591474350041,
+         8.672209628527726
+        ],
+        "distance_m": 203252.52870230674,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.98057937731947,
+         8.692208801848421
+        ],
+        "distance_m": 216157.7683407743,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee05291",
+     "name": "BREMEN",
+     "class": "D",
+     "lower": "3500 ft AMSL",
+     "upper": "FL065",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.94345071664615,
+         8.69862406040541
+        ],
+        "distance_m": 220312.07843845832,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.89374224215458,
+         8.707195583751457
+        ],
+        "distance_m": 225873.83715432452,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "692831199e7826cfd9d733e8",
+     "name": "LFA 1 NIEDERSACHSEN",
+     "class": "unclassified",
+     "lower": "250 ft AGL",
+     "upper": "500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.89331352687025,
+         8.70726942353771
+        ],
+        "distance_m": 225921.80454668892,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.879847161852055,
+         8.709588054993862
+        ],
+        "distance_m": 227428.502716262,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b17d",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.75236483735932,
+         8.731466322747812
+        ],
+        "distance_m": 241691.57408477733,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.49595943811072,
+         8.775082318547335
+        ],
+        "distance_m": 270376.62344319467,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b179",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.49595943811072,
+         8.775082318547335
+        ],
+        "distance_m": 270376.62344319467,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.178980907269,
+         8.991310996003932
+        ],
+        "distance_m": 417665.0476224208,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5744",
+     "name": "HANNOVER A",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.452629715194256,
+         8.78240237666556
+        ],
+        "distance_m": 275223.7846939509,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.13636269337706,
+         8.83539660695836
+        ],
+        "distance_m": 310600.98897369544,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0da7f2a48e4ee05040",
+     "name": "ED-R203A TRA-MUENSTERLAND MON-FRI",
+     "class": "unclassified",
+     "lower": "FL080",
+     "upper": "FL150",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.13580164409716,
+         8.835489943366532
+        ],
+        "distance_m": 310663.7431454788,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.56306439804297,
+         8.929555449529328
+        ],
+        "distance_m": 374717.8511420983,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5774",
+     "name": "PADERBORN",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.83343913374238,
+         8.88544962573889
+        ],
+        "distance_m": 344481.3597895857,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.40096810584813,
+         8.955745657983336
+        ],
+        "distance_m": 392843.81777165283,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee0561b",
+     "name": "SENNE",
+     "class": "unclassified",
+     "lower": "2500 ft AMSL",
+     "upper": "FL060",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.739353690188004,
+         8.90085788396422
+        ],
+        "distance_m": 355003.47263636475,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.60886642480164,
+         8.922121061674146
+        ],
+        "distance_m": 369595.9568221235,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee054dc",
+     "name": "TMZ-EDLP",
+     "class": "E",
+     "lower": "2500 ft AMSL",
+     "upper": "FL060",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.739353690188004,
+         8.90085788396422
+        ],
+        "distance_m": 355003.47263636475,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.61840553558944,
+         8.9205708146188
+        ],
+        "distance_m": 368529.2168509222,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "69286a579e7826cfd9d9aeb2",
+     "name": "LFA 3 NORDHESSEN",
+     "class": "unclassified",
+     "lower": "250 ft AGL",
+     "upper": "500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.63674591971198,
+         8.917588386439968
+        ],
+        "distance_m": 366478.23648481583,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.259804876973575,
+         8.978401936241038
+        ],
+        "distance_m": 408628.06256878923,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee054e4",
+     "name": "TMZ-EDLP",
+     "class": "E",
+     "lower": "3500 ft AMSL",
+     "upper": "FL060",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.61840553558944,
+         8.9205708146188
+        ],
+        "distance_m": 368529.2168509222,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.53030398640366,
+         8.934863738859702
+        ],
+        "distance_m": 378381.2863963202,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcc3169956d2e48577e15",
+     "name": "EDGG",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.33357333546004,
+         8.966579832174832
+        ],
+        "distance_m": 400379.71028465265,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         47.79860517202977,
+         9.493776869226636
+        ],
+        "distance_m": 795383.4307773416,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee05627",
+     "name": "BAD WILDUNGEN",
+     "class": "unclassified",
+     "lower": "FL100",
+     "upper": "FL195",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.29017162185414,
+         8.973540002964977
+        ],
+        "distance_m": 405232.6617533064,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.196793095343914,
+         8.988469981609583
+        ],
+        "distance_m": 415673.4787633853,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "69bb94ed51e402d2a077d5a7",
+     "name": "FRITZLAR",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.214957688547386,
+         8.985570481575806
+        ],
+        "distance_m": 413642.4934940521,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.00546573645467,
+         9.01887131404631
+        ],
+        "distance_m": 437064.94234328775,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b189",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.178980907269,
+         8.991310996003932
+        ],
+        "distance_m": 417665.0476224208,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.396756676418136,
+         9.264907390427592
+        ],
+        "distance_m": 616866.1866546331,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05136",
+     "name": "FRANKFURT",
+     "class": "C",
+     "lower": "FL065",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.46953535021676,
+         9.102703088384834
+        ],
+        "distance_m": 496976.5623766859,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.4393632915281,
+         9.107365728583504
+        ],
+        "distance_m": 500349.1311947624,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      },
+      {
+       "entry": {
+        "position": [
+         49.84870707756804,
+         9.19745626537633
+        ],
+        "distance_m": 566363.7469470529,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.74303911328395,
+         9.2133397451024
+        ],
+        "distance_m": 578172.1859117022,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05130",
+     "name": "FRANKFURT",
+     "class": "C",
+     "lower": "5500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.4393632915281,
+         9.107365728583504
+        ],
+        "distance_m": 500349.1311947624,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.35085940748071,
+         9.121008249247646
+        ],
+        "distance_m": 510241.6863361569,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5728",
+     "name": "FRANKFURT",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.388494041840715,
+         9.11521328290489
+        ],
+        "distance_m": 506035.1011774787,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.90853614977356,
+         9.188432046009043
+        ],
+        "distance_m": 559677.6191001884,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      },
+      {
+       "entry": {
+        "position": [
+         49.74304175122321,
+         9.213339349449898
+        ],
+        "distance_m": 578171.8911266264,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.73134422796994,
+         9.215093382350044
+        ],
+        "distance_m": 579479.0659768316,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05121",
+     "name": "FRANKFURT",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.35085940748071,
+         9.121008249247646
+        ],
+        "distance_m": 510241.6863361569,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.90853510974794,
+         9.18843220307531
+        ],
+        "distance_m": 559677.7353283186,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee14a7f2a48e4ee056d1",
+     "name": "PARA GELNHAUSEN EDFG",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         50.22612452274464,
+         9.140148993822141
+        ],
+        "distance_m": 524183.41598886915,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         50.16849058067968,
+         9.148959007049775
+        ],
+        "distance_m": 530624.9930223972,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee0512a",
+     "name": "FRANKFURT",
+     "class": "C",
+     "lower": "5500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.90853510974794,
+         9.18843220307531
+        ],
+        "distance_m": 559677.7353283186,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.84870707756804,
+         9.19745626537633
+        ],
+        "distance_m": 566363.7469470529,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee0513c",
+     "name": "FRANKFURT",
+     "class": "C",
+     "lower": "FL085",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.74303616886868,
+         9.213340186721794
+        ],
+        "distance_m": 578172.5149449324,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.67932156026496,
+         9.222883843220416
+        ],
+        "distance_m": 585292.4271033965,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b185",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.396273285853795,
+         9.264978863715724
+        ],
+        "distance_m": 616920.1978626468,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.16748756652878,
+         9.442229081107492
+        ],
+        "distance_m": 754187.2916339918,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05360",
+     "name": "STUTTGART",
+     "class": "D",
+     "lower": "5500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.973695578163586,
+         9.326924773233944
+        ],
+        "distance_m": 664132.9303138927,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.92236033854635,
+         9.334378007627306
+        ],
+        "distance_m": 669867.9010478263,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "6b0005f158990692e922e5bf",
+     "name": "LUDWIGSBURG",
+     "class": "unclassified",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.973642134594144,
+         9.326932540599106
+        ],
+        "distance_m": 664138.9008735977,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.94866922009057,
+         9.33056021458371
+        ],
+        "distance_m": 666928.7895757314,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05358",
+     "name": "STUTTGART",
+     "class": "D",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.922357562200006,
+         9.334378410301104
+        ],
+        "distance_m": 669868.2112074606,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.86919527126408,
+         9.342080679651193
+        ],
+        "distance_m": 675807.1822380396,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      },
+      {
+       "entry": {
+        "position": [
+         48.56777851807737,
+         9.385441544241658
+        ],
+        "distance_m": 709477.5282688104,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.50694121426835,
+         9.394130338907951
+        ],
+        "distance_m": 716273.043203461,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede578c",
+     "name": "STUTTGART",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.86913891700388,
+         9.342088835641649
+        ],
+        "distance_m": 675813.4777369837,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.56777851807737,
+         9.385441544241658
+        ],
+        "distance_m": 709477.5282688104,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05184",
+     "name": "STUTTGART",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "5500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.86913891700388,
+         9.342088835641649
+        ],
+        "distance_m": 675813.4777369837,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.56777851807737,
+         9.385441544241658
+        ],
+        "distance_m": 709477.5282688104,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee0535c",
+     "name": "STUTTGART",
+     "class": "D",
+     "lower": "5500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.86913891700388,
+         9.342088835641649
+        ],
+        "distance_m": 675813.4777369837,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.56777851807737,
+         9.385441544241658
+        ],
+        "distance_m": 709477.5282688104,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "6b00069658990692e922e8f8",
+     "name": "JAEGERHAUS II",
+     "class": "unclassified",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.869128150304384,
+         9.342090393873088
+        ],
+        "distance_m": 675814.680516406,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.81473524441022,
+         9.349953913799647
+        ],
+        "distance_m": 681891.011973005,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "6b00070858990692e922ea46",
+     "name": "JAEGERHAUS I",
+     "class": "unclassified",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.81403844069941,
+         9.350054538522791
+        ],
+        "distance_m": 681968.8524335723,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.768475106646164,
+         9.356628193016379
+        ],
+        "distance_m": 687058.7245517564,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "6b00078e58990692e922ec73",
+     "name": "JAEGERHAUS I IN CTR",
+     "class": "unclassified",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.768475106646164,
+         9.356628193016379
+        ],
+        "distance_m": 687058.7245517564,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.759021017907045,
+         9.35799067920331
+        ],
+        "distance_m": 688114.8288508567,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee0526a",
+     "name": "CTR STUTTGART",
+     "class": "D",
+     "lower": "GND",
+     "upper": "3500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.76764601116422,
+         9.35674769964999
+        ],
+        "distance_m": 687151.3419013654,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.666438016620084,
+         9.371306174246833
+        ],
+        "distance_m": 698456.9719660147,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "6b0008b358990692e922f09b",
+     "name": "HAHNWEIDE",
+     "class": "unclassified",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.615815855432984,
+         9.378565971147871
+        ],
+        "distance_m": 704111.6642408064,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.567904858103205,
+         9.385423478461226
+        ],
+        "distance_m": 709463.4159612728,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055e7",
+     "name": "ALB-NORD_UGR. 4.5",
+     "class": "unclassified",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.567904858103205,
+         9.385423478461226
+        ],
+        "distance_m": 709463.4159612728,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.50679232941883,
+         9.394151576920008
+        ],
+        "distance_m": 716289.6734337164,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05368",
+     "name": "STUTTGART",
+     "class": "D",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.50694121426835,
+         9.394130338907951
+        ],
+        "distance_m": 716273.043203461,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.44660542176091,
+         9.402726805974014
+        ],
+        "distance_m": 723012.3959527418,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055ef",
+     "name": "ALB-SUED",
+     "class": "unclassified",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.50662215874372,
+         9.39417585114249
+        ],
+        "distance_m": 716308.6812599692,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.44660542176091,
+         9.402726805974014
+        ],
+        "distance_m": 723012.3959527418,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5759",
+     "name": "LAUPHEIM A",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.16738840775999,
+         9.442243037630375
+        ],
+        "distance_m": 754198.3662173483,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         47.96668506453907,
+         9.470381179458554
+        ],
+        "distance_m": 776613.2130118853,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b19d",
+     "name": "FIS ZUERICH",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.167302108132276,
+         9.442255184194542
+        ],
+        "distance_m": 754208.0046225204,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         47.67127,
+         9.5114
+        ],
+        "distance_m": 809602.7869058276,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee053d3",
+     "name": "RMZ EDTM",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "1000 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.11750948350334,
+         9.4492565858889
+        ],
+        "distance_m": 759769.0638136324,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.01681993864958,
+         9.463373044961754
+        ],
+        "distance_m": 771014.2217210431,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee15a7f2a48e4ee0576e",
+     "name": "PARA SAULGAU EDTU",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.04044125428187,
+         9.460066371838412
+        ],
+        "distance_m": 768376.1932679277,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.012842270652925,
+         9.463929566273963
+        ],
+        "distance_m": 771458.4455524692,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee053d7",
+     "name": "RMZ SEKTOR SAULGAU",
+     "class": "G",
+     "lower": "GND",
+     "upper": "1000 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.025536330249814,
+         9.462153219858964
+        ],
+        "distance_m": 770040.7776417609,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.016765845956805,
+         9.463380613728354
+        ],
+        "distance_m": 771020.2627680933,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee0543c",
+     "name": "TMZ-EDNY",
+     "class": "E",
+     "lower": "5500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         47.892303444383025,
+         9.480753486277615
+        ],
+        "distance_m": 784919.8681030113,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         47.878821038908946,
+         9.48263036071265
+        ],
+        "distance_m": 786425.5088622665,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede572c",
+     "name": "FRIEDRICHSHAFEN A",
+     "class": "E",
+     "lower": "1700 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         47.879172042794714,
+         9.482581510212587
+        ],
+        "distance_m": 786386.3107707035,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         47.84809600745429,
+         9.48690389817613
+        ],
+        "distance_m": 789856.6850273004,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee05438",
+     "name": "TMZ-EDNY",
+     "class": "E",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         47.87881723585576,
+         9.482630889993885
+        ],
+        "distance_m": 786425.9335653093,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         47.67127,
+         9.5114
+        ],
+        "distance_m": 809602.7869058276,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5732",
+     "name": "FRIEDRICHSHAFEN C",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         47.84809600745429,
+         9.48690389817613
+        ],
+        "distance_m": 789856.6850273004,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         47.67127,
+         9.5114
+        ],
+        "distance_m": 809602.7869058276,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcbec69956d2e48577a75",
+     "name": "EDMM",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         47.798526892744455,
+         9.493787729718411
+        ],
+        "distance_m": 795392.1723155775,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         47.67127,
+         9.5114
+        ],
+        "distance_m": 809602.7869058276,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee051c7",
+     "name": "CTR FRIEDRICHSHAFEN",
+     "class": "D",
+     "lower": "GND",
+     "upper": "4500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         47.72357430857981,
+         9.504171596069781
+        ],
+        "distance_m": 803762.1064576777,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         47.67127,
+         9.5114
+        ],
+        "distance_m": 809602.7869058276,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Egelsbach über Mannheim und Schwäbisch Hall nach Bayreuth",
+   "waypoints": [
+    {
+     "ref": "EDFE",
+     "name": "FRANKFURT-EGELSBACH",
+     "position": [
+      49.96082,
+      8.64146
+     ]
+    },
+    {
+     "ref": "EDFM",
+     "name": "MANNHEIM CITY",
+     "position": [
+      49.47269,
+      8.5142
+     ]
+    },
+    {
+     "ref": "EDTY",
+     "name": "SCHWAEBISCH HALL",
+     "position": [
+      49.11838,
+      9.78362
+     ]
+    },
+    {
+     "ref": "EDQD",
+     "name": "BAYREUTH",
+     "position": [
+      49.985,
+      11.64083
+     ]
+    }
+   ],
+   "legs": [
+    {
+     "distance_m": 55061.77355700541,
+     "initial_course_deg": 189.64319717245047
+    },
+    {
+     "distance_m": 100389.92258952501,
+     "initial_course_deg": 112.62874154361542
+    },
+    {
+     "distance_m": 165371.449728263,
+     "initial_course_deg": 53.64708199283822
+    }
+   ],
+   "length_m": 320823.1458747934,
+   "airspaces": [
+    {
+     "openaip_id": "67dbc56da7f2a48e4ede56e0",
+     "name": "AREA",
+     "class": "E",
+     "lower": "2500 ft AGL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.96082,
+         8.64146
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.985,
+         11.64083
+        ],
+        "distance_m": 320823.1458747934,
+        "leg": 2,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcc3169956d2e48577e15",
+     "name": "EDGG",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.96082,
+         8.64146
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.60828897868499,
+         10.817511699645593
+        ],
+        "distance_m": 248233.52081870125,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b189",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.96082,
+         8.64146
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.46538396235862,
+         8.541080186118325
+        ],
+        "distance_m": 57172.7644422216,
+        "leg": 1,
+        "crosses_boundary": true
+       }
+      },
+      {
+       "entry": {
+        "position": [
+         49.30906504259366,
+         10.181280111997019
+        ],
+        "distance_m": 191356.38571627063,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.50814534186549,
+         10.602879510761912
+        ],
+        "distance_m": 229123.37301094114,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5728",
+     "name": "FRANKFURT",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.96082,
+         8.64146
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.290028400432774,
+         9.177153414271503
+        ],
+        "distance_m": 107310.70296777462,
+        "leg": 1,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee0511e",
+     "name": "FRANKFURT",
+     "class": "C",
+     "lower": "2500 ft AMSL",
+     "upper": "3500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.96082,
+         8.64146
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.815138632258424,
+         8.603206800271735
+        ],
+        "distance_m": 16435.213571607157,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05121",
+     "name": "FRANKFURT",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.96082,
+         8.64146
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.73670285619758,
+         8.582707788613874
+        ],
+        "distance_m": 25283.277960599968,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee052ac",
+     "name": "FRANKFURT",
+     "class": "D",
+     "lower": "1500 ft AMSL",
+     "upper": "2500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.96082,
+         8.64146
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.840395833631305,
+         8.60982208236678
+        ],
+        "distance_m": 13585.924554662888,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee053c3",
+     "name": "RMZ/ATZ/TMZ EDFE",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "1500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.96082,
+         8.64146
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.9169391067246,
+         8.629912996431731
+        ],
+        "distance_m": 4950.667836075845,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05124",
+     "name": "FRANKFURT",
+     "class": "C",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.73654297088328,
+         8.582666071714096
+        ],
+        "distance_m": 25301.313520964315,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.68495933143298,
+         8.5692215462879
+        ],
+        "distance_m": 31119.993895715335,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "69bb94ec51e402d2a077d589",
+     "name": "FRANKFURT",
+     "class": "C",
+     "lower": "FL085",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.626261419760276,
+         8.553957991279676
+        ],
+        "distance_m": 37740.89347889308,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.559528097266806,
+         8.536650252984662
+        ],
+        "distance_m": 45267.799664396036,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee05227",
+     "name": "CTR MANNHEIM",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2000 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.52236714114101,
+         8.527033119418805
+        ],
+        "distance_m": 49459.050272274006,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.43708272626297,
+         8.644913867519431
+        ],
+        "distance_m": 65333.077842605,
+        "leg": 1,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b185",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.465304318138834,
+         8.541373040299959
+        ],
+        "distance_m": 57195.76671841638,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.30909191923424,
+         10.18133658135944
+        ],
+        "distance_m": 191361.46476650418,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5780",
+     "name": "SCHWAEBISCH HALL",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.22969167835533,
+         9.392102989836644
+        ],
+        "distance_m": 124335.2076932759,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.20180262673097,
+         9.956863125460703
+        ],
+        "distance_m": 171127.7657450705,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee053e7",
+     "name": "RMZ EDTY",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "1000 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.16182694801853,
+         9.631568017466288
+        ],
+        "distance_m": 143350.51978372218,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.160041404035425,
+         9.869997391085713
+        ],
+        "distance_m": 163274.21910843116,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede577a",
+     "name": "ROTHENBURG",
+     "class": "E",
+     "lower": "1700 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.318279308606904,
+         10.200646829153952
+        ],
+        "distance_m": 193097.97145640955,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.4066141098124,
+         10.387028727509783
+        ],
+        "distance_m": 209825.56125415885,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5771",
+     "name": "NUERNBERG",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.4066141098124,
+         10.387028727509783
+        ],
+        "distance_m": 209825.56125415885,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.71914439751542,
+         11.057143972172717
+        ],
+        "distance_m": 269477.68106155685,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee054d4",
+     "name": "TMZ-EDDN",
+     "class": "E",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.413692362588925,
+         10.402020101444196
+        ],
+        "distance_m": 211168.42195747228,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.77639056433858,
+         11.18174455890749
+        ],
+        "distance_m": 280485.8946089136,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05340",
+     "name": "NUERNBERG",
+     "class": "D",
+     "lower": "5500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.45734582534663,
+         10.494663049380895
+        ],
+        "distance_m": 219458.41083345155,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.515757811127465,
+         10.619134117258424
+        ],
+        "distance_m": 230573.36865258368,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055c3",
+     "name": "WEIHENZELL",
+     "class": "unclassified",
+     "lower": "5500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.45742727004569,
+         10.494836196171743
+        ],
+        "distance_m": 219473.89079710824,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.50045232104035,
+         10.586462999930298
+        ],
+        "distance_m": 227658.47772138723,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055c7",
+     "name": "LANGENFELD",
+     "class": "unclassified",
+     "lower": "5500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.50045232104035,
+         10.586462999930298
+        ],
+        "distance_m": 227658.47772138723,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.51596808687221,
+         10.619583251940218
+        ],
+        "distance_m": 230613.42741907143,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b195",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.50814534186549,
+         10.602879510761912
+        ],
+        "distance_m": 229123.37301094114,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.713455170131205,
+         11.044792897769183
+        ],
+        "distance_m": 268385.0754037499,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee0533c",
+     "name": "NUERNBERG",
+     "class": "D",
+     "lower": "4500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.515757811127465,
+         10.619134117258424
+        ],
+        "distance_m": 230573.36865258368,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.71952525067724,
+         11.057970994072868
+        ],
+        "distance_m": 269550.83228360664,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05338",
+     "name": "NUERNBERG",
+     "class": "D",
+     "lower": "3500 ft AMSL",
+     "upper": "4500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.57147233705726,
+         10.73840288240054
+        ],
+        "distance_m": 241199.02166197676,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.6366700532036,
+         10.878656169433
+        ],
+        "distance_m": 253663.35263485747,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcbec69956d2e48577a75",
+     "name": "EDMM",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.60828897868499,
+         10.817511699645593
+        ],
+        "distance_m": 248233.52081870125,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.985,
+         11.64083
+        ],
+        "distance_m": 320823.1458747934,
+        "leg": 2,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b191",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.713455170131205,
+         11.044792897769183
+        ],
+        "distance_m": 268385.0754037499,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.985,
+         11.64083
+        ],
+        "distance_m": 320823.1458747934,
+        "leg": 2,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055cf",
+     "name": "FEUERSTEIN-WEST",
+     "class": "unclassified",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.719615097931644,
+         11.05816610097422
+        ],
+        "distance_m": 269568.0895899714,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.72534881618137,
+         11.070620071427513
+        ],
+        "distance_m": 270669.5179684337,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055d3",
+     "name": "FEUERSTEIN-OST",
+     "class": "unclassified",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.72534881618137,
+         11.070620071427513
+        ],
+        "distance_m": 270669.5179684337,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.77649789296017,
+         11.181978719192461
+        ],
+        "distance_m": 280506.5578326378,
+        "leg": 2,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56da7f2a48e4ede56ef",
+     "name": "BAYREUTH",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.865627389988994,
+         11.377152549226574
+        ],
+        "distance_m": 297697.8031810977,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.985,
+         11.64083
+        ],
+        "distance_m": 320823.1458747934,
+        "leg": 2,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee0539c",
+     "name": "RMZ EDQD",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "1000 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.934415243782006,
+         11.528773817053375
+        ],
+        "distance_m": 311009.4175993151,
+        "leg": 2,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.985,
+         11.64083
+        ],
+        "distance_m": 320823.1458747934,
+        "leg": 2,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stuttgart nach Nürnberg",
+   "waypoints": [
+    {
+     "ref": "EDDS",
+     "name": "STUTTGART",
+     "position": [
+      48.68988,
+      9.22196
+     ]
+    },
+    {
+     "ref": "EDDN",
+     "name": "NUERNBERG",
+     "position": [
+      49.49871,
+      11.07806
+     ]
+    }
+   ],
+   "legs": [
+    {
+     "distance_m": 162679.5735211646,
+     "initial_course_deg": 55.73421806250263
+    }
+   ],
+   "length_m": 162679.5735211646,
+   "airspaces": [
+    {
+     "openaip_id": "67dbc56da7f2a48e4ede56e0",
+     "name": "AREA",
+     "class": "E",
+     "lower": "2500 ft AGL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.68988,
+         9.22196
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.49871,
+         11.07806
+        ],
+        "distance_m": 162679.5735211646,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee0526a",
+     "name": "CTR STUTTGART",
+     "class": "D",
+     "lower": "GND",
+     "upper": "3500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.68988,
+         9.22196
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         48.78002681165019,
+         9.422563763184197
+        ],
+        "distance_m": 17839.350283217806,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcc3169956d2e48577e15",
+     "name": "EDGG",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.68988,
+         9.22196
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.448986342853146,
+         10.960145292693193
+        ],
+        "distance_m": 152500.41035240935,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b185",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.68988,
+         9.22196
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         49.26388543071887,
+         10.525746406829201
+        ],
+        "distance_m": 114821.2950272395,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede578c",
+     "name": "STUTTGART",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.68988,
+         9.22196
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         48.84131188191738,
+         9.559802198025995
+        ],
+        "distance_m": 30007.09621649434,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05184",
+     "name": "STUTTGART",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "5500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.68988,
+         9.22196
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         48.841323048165464,
+         9.559827267183378
+        ],
+        "distance_m": 30009.316175145243,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee0535c",
+     "name": "STUTTGART",
+     "class": "D",
+     "lower": "5500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.68988,
+         9.22196
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         48.84131188191738,
+         9.559802198025995
+        ],
+        "distance_m": 30007.09621649434,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05358",
+     "name": "STUTTGART",
+     "class": "D",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.841323048165464,
+         9.559827267183378
+        ],
+        "distance_m": 30009.316175145243,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.885062553854986,
+         9.65820640551447
+        ],
+        "distance_m": 38713.52962638822,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "6b00083558990692e922ef1b",
+     "name": "WELZHEIM",
+     "class": "unclassified",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.84475071412525,
+         9.5675237707055
+        ],
+        "distance_m": 30690.820925342327,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.88479651572655,
+         9.657606938427188
+        ],
+        "distance_m": 38660.53695782847,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee05603",
+     "name": "GOEPPINGEN",
+     "class": "unclassified",
+     "lower": "5500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.885070062585534,
+         9.658223325226777
+        ],
+        "distance_m": 38715.025314533515,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.92307623739162,
+         9.744001295315737
+        ],
+        "distance_m": 46291.97483128781,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05360",
+     "name": "STUTTGART",
+     "class": "D",
+     "lower": "5500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.885070062585534,
+         9.658223325226777
+        ],
+        "distance_m": 38715.025314533515,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.922221747549386,
+         9.742069734489093
+        ],
+        "distance_m": 46121.482376197615,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05368",
+     "name": "STUTTGART",
+     "class": "D",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.922221747549386,
+         9.742069734489093
+        ],
+        "distance_m": 46121.482376197615,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.955558894674276,
+         9.817531349655486
+        ],
+        "distance_m": 52777.90691057853,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee05607",
+     "name": "HORNBERG",
+     "class": "unclassified",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         48.92307623739162,
+         9.744001295315737
+        ],
+        "distance_m": 46291.97483128781,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         48.955558894674276,
+         9.817531349655486
+        ],
+        "distance_m": 52777.90691057853,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5780",
+     "name": "SCHWAEBISCH HALL",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.002819680006134,
+         9.924876326906332
+        ],
+        "distance_m": 62231.497090365854,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.14915561531874,
+         10.260015031084556
+        ],
+        "distance_m": 91631.84343423609,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "6928174b9e7826cfd9d63fee",
+     "name": "LFA 7 BAYERN",
+     "class": "unclassified",
+     "lower": "250 ft AGL",
+     "upper": "500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.111781770118924,
+         10.17402057984962
+        ],
+        "distance_m": 84104.35866608487,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.247702135859356,
+         10.488102462992146
+        ],
+        "distance_m": 111542.75486987253,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede5771",
+     "name": "NUERNBERG",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.217939654333314,
+         10.41901066544491
+        ],
+        "distance_m": 105519.72875974467,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.49871,
+         11.07806
+        ],
+        "distance_m": 162679.5735211646,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0fa7f2a48e4ee05187",
+     "name": "CTR ANSBACH",
+     "class": "D",
+     "lower": "GND",
+     "upper": "3000 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.260237035883655,
+         10.517255229211553
+        ],
+        "distance_m": 114081.95646234638,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.35915350927977,
+         10.748436082868968
+        ],
+        "distance_m": 134172.39198838093,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b195",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.26388543071887,
+         10.525746406829201
+        ],
+        "distance_m": 114821.2950272395,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.49871,
+         11.07806
+        ],
+        "distance_m": 162679.5735211646,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee054d4",
+     "name": "TMZ-EDDN",
+     "class": "E",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.265174483867995,
+         10.528747162980384
+        ],
+        "distance_m": 115082.54894450477,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.49871,
+         11.07806
+        ],
+        "distance_m": 162679.5735211646,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05340",
+     "name": "NUERNBERG",
+     "class": "D",
+     "lower": "5500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.32033358605792,
+         10.6574689513907
+        ],
+        "distance_m": 126276.62217820913,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.336031559096604,
+         10.694216674188645
+        ],
+        "distance_m": 129467.74846196141,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055c3",
+     "name": "WEIHENZELL",
+     "class": "unclassified",
+     "lower": "5500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.320417435805254,
+         10.657665102141847
+        ],
+        "distance_m": 126293.66105210617,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.336031559096604,
+         10.694216674188645
+        ],
+        "distance_m": 129467.74846196141,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee0533c",
+     "name": "NUERNBERG",
+     "class": "D",
+     "lower": "4500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.336031559096604,
+         10.694216674188645
+        ],
+        "distance_m": 129467.74846196141,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.49871,
+         11.07806
+        ],
+        "distance_m": 162679.5735211646,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee13a7f2a48e4ee055bb",
+     "name": "SECKENDORF",
+     "class": "unclassified",
+     "lower": "4500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.336031559096604,
+         10.694216674188645
+        ],
+        "distance_m": 129467.74846196141,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.403928488017335,
+         10.853746204867225
+        ],
+        "distance_m": 143297.6233248955,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05338",
+     "name": "NUERNBERG",
+     "class": "D",
+     "lower": "3500 ft AMSL",
+     "upper": "4500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.40385913161721,
+         10.853582756030978
+        ],
+        "distance_m": 143283.47315278108,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.49871,
+         11.07806
+        ],
+        "distance_m": 162679.5735211646,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcbec69956d2e48577a75",
+     "name": "EDMM",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.448986342853146,
+         10.960145292693193
+        ],
+        "distance_m": 152500.41035240935,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.49871,
+         11.07806
+        ],
+        "distance_m": 162679.5735211646,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee05249",
+     "name": "CTR NUERNBERG",
+     "class": "D",
+     "lower": "GND",
+     "upper": "3500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         49.45410700960048,
+         10.972264237261928
+        ],
+        "distance_m": 153547.54713116912,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         49.49871,
+         11.07806
+        ],
+        "distance_m": 162679.5735211646,
+        "leg": 0,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Schönhagen über einen freien Punkt nach Leipzig/Halle",
+   "waypoints": [
+    {
+     "ref": "EDAZ",
+     "name": "SCHOENHAGEN",
+     "position": [
+      52.20389,
+      13.16
+     ]
+    },
+    {
+     "ref": "52.0,12.0",
+     "name": null,
+     "position": [
+      52.0,
+      12.0
+     ]
+    },
+    {
+     "ref": "EDDP",
+     "name": "LEIPZIG/HALLE",
+     "position": [
+      51.4239,
+      12.2361
+     ]
+    }
+   ],
+   "legs": [
+    {
+     "distance_m": 82658.58343457608,
+     "initial_course_deg": 254.5284252869586
+    },
+    {
+     "distance_m": 66142.55202938842,
+     "initial_course_deg": 165.62373521135623
+    }
+   ],
+   "length_m": 148801.13546396449,
+   "airspaces": [
+    {
+     "openaip_id": "67dbc56da7f2a48e4ede56e0",
+     "name": "AREA",
+     "class": "E",
+     "lower": "2500 ft AGL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.4239,
+         12.2361
+        ],
+        "distance_m": 148801.13546396449,
+        "leg": 1,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede56f2",
+     "name": "BERLIN",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         52.17364171279066,
+         12.983034083205037
+        ],
+        "distance_m": 12561.77840273168,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee0507c",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "2500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         52.1736071509982,
+         12.98283290264309
+        ],
+        "distance_m": 12576.068756467947,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcb5269956d2e48576f96",
+     "name": "EDWW",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.90051255866273,
+         12.041218823105206
+        ],
+        "distance_m": 94085.2018419039,
+        "leg": 1,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b175",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         51.98033687379421,
+         12.008161672000949
+        ],
+        "distance_m": 84917.13640340923,
+        "leg": 1,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee053e3",
+     "name": "RMZ EDAZ",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "1000 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.20389,
+         13.16
+        ],
+        "distance_m": 0.0,
+        "leg": 0,
+        "crosses_boundary": false
+       },
+       "exit": {
+        "position": [
+         52.18015157431198,
+         13.020968575598573
+        ],
+        "distance_m": 9867.592968630848,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05082",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.1736071509982,
+         12.98283290264309
+        ],
+        "distance_m": 12576.068756467947,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.155013124862506,
+         12.874932067445181
+        ],
+        "distance_m": 20243.730736842313,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee050c0",
+     "name": "BERLIN",
+     "class": "C",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.15505065181985,
+         12.875149169950811
+        ],
+        "distance_m": 20228.296548960334,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.1366033780276,
+         12.768748394241564
+        ],
+        "distance_m": 27795.62676716943,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05085",
+     "name": "BERLIN (HX-WEST)",
+     "class": "C",
+     "lower": "3500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.15505065181985,
+         12.875149169950811
+        ],
+        "distance_m": 20228.296548960334,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.1366033780276,
+         12.768748394241564
+        ],
+        "distance_m": 27795.62676716943,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee0ea7f2a48e4ee05090",
+     "name": "BERLIN (HX-WEST)",
+     "class": "C",
+     "lower": "4500 ft AMSL",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.1366033780276,
+         12.768748394241564
+        ],
+        "distance_m": 27795.62676716943,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.10733456956355,
+         12.601233134704577
+        ],
+        "distance_m": 39722.20859647426,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee15a7f2a48e4ee057ba",
+     "name": "PARA ZERBST EDUZ",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         52.028366582221985,
+         12.156957358020563
+        ],
+        "distance_m": 71429.75146660613,
+        "leg": 0,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         52.01676090238462,
+         12.092577007948057
+        ],
+        "distance_m": 76033.84626731722,
+        "leg": 0,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbf09ba7f2a48e4ee0b191",
+     "name": "FIS LANGEN",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.98033687379421,
+         12.008161672000949
+        ],
+        "distance_m": 84917.13640340923,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.4239,
+         12.2361
+        ],
+        "distance_m": 148801.13546396449,
+        "leg": 1,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "68cbcbec69956d2e48577a75",
+     "name": "EDMM",
+     "class": "unclassified",
+     "lower": "GND",
+     "upper": "FL245",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.90051255866273,
+         12.041218823105206
+        ],
+        "distance_m": 94085.2018419039,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.4239,
+         12.2361
+        ],
+        "distance_m": 148801.13546396449,
+        "leg": 1,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee11a7f2a48e4ee05310",
+     "name": "LEIPZIG",
+     "class": "D",
+     "lower": "5500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.644908778377406,
+         12.146258777237701
+        ],
+        "distance_m": 123434.11971795667,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.59574402083989,
+         12.166322607050482
+        ],
+        "distance_m": 129077.9350098538,
+        "leg": 1,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee12a7f2a48e4ee05484",
+     "name": "TMZ-EDDP",
+     "class": "E",
+     "lower": "FL075",
+     "upper": "FL100",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.644908778377406,
+         12.146258777237701
+        ],
+        "distance_m": 123434.11971795667,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.4239,
+         12.2361
+        ],
+        "distance_m": 148801.13546396449,
+        "leg": 1,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee052fc",
+     "name": "LEIPZIG",
+     "class": "D",
+     "lower": "3500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.59574402083989,
+         12.166322607050482
+        ],
+        "distance_m": 129077.9350098538,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.54708375322198,
+         12.186136405358813
+        ],
+        "distance_m": 134663.40438044223,
+        "leg": 1,
+        "crosses_boundary": true
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbc56ea7f2a48e4ede575f",
+     "name": "LEIPZIG",
+     "class": "E",
+     "lower": "1000 ft AGL",
+     "upper": "2500 ft AGL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.59564813566166,
+         12.166361693322097
+        ],
+        "distance_m": 129088.94161471786,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.4239,
+         12.2361
+        ],
+        "distance_m": 148801.13546396449,
+        "leg": 1,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee052f4",
+     "name": "LEIPZIG",
+     "class": "D",
+     "lower": "2500 ft AMSL",
+     "upper": "FL075",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.54708375322198,
+         12.186136405358813
+        ],
+        "distance_m": 134663.40438044223,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.4239,
+         12.2361
+        ],
+        "distance_m": 148801.13546396449,
+        "leg": 1,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    },
+    {
+     "openaip_id": "67dbee10a7f2a48e4ee0521e",
+     "name": "CTR LEIPZIG",
+     "class": "D",
+     "lower": "GND",
+     "upper": "2500 ft AMSL",
+     "traversals": [
+      {
+       "entry": {
+        "position": [
+         51.481201448828024,
+         12.212893102997512
+        ],
+        "distance_m": 142225.02092411794,
+        "leg": 1,
+        "crosses_boundary": true
+       },
+       "exit": {
+        "position": [
+         51.4239,
+         12.2361
+        ],
+        "distance_m": 148801.13546396449,
+        "leg": 1,
+        "crosses_boundary": false
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

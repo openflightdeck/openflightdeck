@@ -15,6 +15,13 @@ workspace = true
 
 [dependencies]
 ofd-core.workspace = true
+ofd-units.workspace = true
+ofd-geo.workspace = true
+ofd-navdata.workspace = true
+
+[dev-dependencies]
+# Die Testdaten von openAIP liegen gepackt im Repository.
+flate2 = "1"
 
 [[bin]]
 name = "ofd"

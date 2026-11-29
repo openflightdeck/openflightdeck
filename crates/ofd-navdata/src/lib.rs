@@ -51,5 +51,5 @@ pub use parts::{
     DEFAULT_PART_BYTES, PART_LIST_FORMAT, PART_LIST_SUFFIX, Part, PartList, join_parts,
     read_part_list, split_file,
 };
-pub use store::{NavStore, SCHEMA_VERSION};
+pub use store::{AirspaceCrossing, NavStore, SCHEMA_VERSION};
 pub use terrain::{TerrainBuilder, TerrainStore, TerrainTile};

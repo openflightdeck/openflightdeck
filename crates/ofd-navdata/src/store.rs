@@ -8,11 +8,11 @@
 //! prüft sie dann genau mit `ofd-geo`. Einmal gelesene Lufträume bleiben im
 //! Speicher, weil ihr Aufbau die eigentliche Arbeit ist.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ofd_geo::{LatLon, VerticalBounds, VerticalLimit, distance};
+use ofd_geo::{LatLon, Traversal, VerticalBounds, VerticalLimit, direct, distance, inverse};
 use ofd_units::{AltitudeAmsl, Distance, FlightLevel, HeightAgl, TrueCourse};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 
@@ -30,6 +30,12 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// Zugabe um das Rechteck eines Luftraums in Grad (rund 100 m). Sie deckt ab,
 /// dass Geodäten zwischen zwei Ecken leicht über deren Rechteck hinausragen.
 const BOX_MARGIN_DEG: f64 = 0.001;
+
+/// Längstes Stück einer Route, um das ein Suchrechteck gelegt wird. Eine
+/// Geodäte dieser Länge weicht von der geraden Linie zwischen ihren Enden in
+/// Breite und Länge um höchstens rund zehn Meter ab; [`BOX_MARGIN_DEG`] deckt
+/// das ab.
+const ROUTE_STEP_M: f64 = 20_000.0;
 
 /// Meter je Grad Breite, bewusst knapp angesetzt, damit Suchrechtecke eher zu
 /// groß als zu klein werden.
@@ -91,6 +97,16 @@ const AIRSPACE_COLUMNS: &str = "id, name, class, kind, lower, upper, lower_minim
      by_notam, on_request, on_demand, corners, source, record_id, as_of, active_from, active_until";
 const AIRPORT_COLUMNS: &str =
     "id, name, icao, kind, lat, lon, elevation_ft, ppr, private_use, source, record_id, as_of";
+
+/// Ein Luftraum, dessen seitliche Grenze eine Route kreuzt oder enthält.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AirspaceCrossing {
+    /// Der Luftraum.
+    pub airspace: Arc<Airspace>,
+    /// Abschnitte der Route innerhalb der seitlichen Grenze, in Flugrichtung.
+    /// Mindestens einer.
+    pub traversals: Vec<Traversal>,
+}
 
 /// Geöffnete Navigationsdatenbank.
 #[derive(Debug)]
@@ -176,6 +192,110 @@ impl NavStore {
             }
         }
         Ok(found)
+    }
+
+    /// Lufträume entlang der Route: alle, deren seitliche Grenze die Route
+    /// kreuzt oder in denen sie beginnt, endet oder ganz verläuft, ohne
+    /// Rücksicht auf die Höhe. Geordnet nach dem ersten Eintritt, bei
+    /// Gleichstand nach dem Namen.
+    ///
+    /// `route` sind die Wegpunkte in Flugrichtung, verbunden durch Geodäten.
+    pub fn airspaces_along(&self, route: &[LatLon]) -> Result<Vec<AirspaceCrossing>, NavdataError> {
+        let unusable = |err: ofd_geo::GeoError| NavdataError::Route {
+            detail: err.to_string(),
+        };
+        if route.len() < 2 {
+            return Err(unusable(ofd_geo::GeoError::RouteTooShort));
+        }
+        let mut candidates = BTreeSet::new();
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id FROM airspace_index \
+             WHERE max_lat >= ?1 AND min_lat <= ?2 AND max_lon >= ?3 AND min_lon <= ?4",
+        )?;
+        for (from, to) in route.iter().zip(route.iter().skip(1)) {
+            let line = inverse(*from, *to).map_err(unusable)?;
+            let length_m = line.distance.as_m();
+            // Das Leg in Stücke von höchstens ROUTE_STEP_M teilen und um jedes
+            // ein Rechteck legen.
+            let pieces = (length_m / ROUTE_STEP_M).ceil().max(1.0);
+            let mut start = *from;
+            let mut piece = 1.0;
+            while piece <= pieces {
+                let end = if piece >= pieces {
+                    *to
+                } else {
+                    let along = Distance::from_m(length_m * piece / pieces)
+                        .map_err(|err| unusable(err.into()))?;
+                    direct(*from, line.initial_course, along).map_err(unusable)?
+                };
+                let (min_lat, max_lat) = (start.lat().min(end.lat()), start.lat().max(end.lat()));
+                let (mut min_lon, mut max_lon) =
+                    (start.lon().min(end.lon()), start.lon().max(end.lon()));
+                if max_lon - min_lon > 180.0 {
+                    // Das Stück läuft über die Datumsgrenze.
+                    min_lon = -180.0;
+                    max_lon = 180.0;
+                }
+                let ids = statement
+                    .query_map(
+                        params![
+                            min_lat - BOX_MARGIN_DEG,
+                            max_lat + BOX_MARGIN_DEG,
+                            min_lon - BOX_MARGIN_DEG,
+                            max_lon + BOX_MARGIN_DEG
+                        ],
+                        |row| row.get::<_, i64>(0),
+                    )?
+                    .collect::<Result<Vec<i64>, _>>()?;
+                candidates.extend(ids);
+                start = end;
+                piece += 1.0;
+            }
+        }
+
+        let mut found = Vec::new();
+        for id in candidates {
+            let airspace = self.airspace(id)?;
+            let traversals = airspace
+                .shape
+                .volume()
+                .boundary()
+                .traversals(route)
+                .map_err(unusable)?;
+            if !traversals.is_empty() {
+                found.push(AirspaceCrossing {
+                    airspace,
+                    traversals,
+                });
+            }
+        }
+        let first_entry = |crossing: &AirspaceCrossing| {
+            crossing
+                .traversals
+                .first()
+                .map_or(0.0, |traversal| traversal.entry.distance.as_m())
+        };
+        found.sort_by(|a, b| {
+            first_entry(a)
+                .total_cmp(&first_entry(b))
+                .then_with(|| a.airspace.name.cmp(&b.airspace.name))
+        });
+        Ok(found)
+    }
+
+    /// Flugplätze mit der ICAO-Ortskennung `code`; Groß- und Kleinschreibung
+    /// spielen keine Rolle. Die Kennung sollte eindeutig sein, die Quelle
+    /// garantiert das aber nicht; deshalb eine Liste.
+    pub fn airports_by_icao(&self, code: &str) -> Result<Vec<Airport>, NavdataError> {
+        let sql = format!(
+            "SELECT {AIRPORT_COLUMNS} FROM airport WHERE upper(icao) = upper(?1) ORDER BY id"
+        );
+        let rows = self
+            .connection
+            .prepare_cached(&sql)?
+            .query_map([code.trim()], airport_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter().map(|row| self.airport(row)).collect()
     }
 
     /// Flugplätze im Umkreis `radius` um `center`, der nächste zuerst, jeweils

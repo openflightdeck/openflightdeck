@@ -23,7 +23,7 @@ pub const TRUSTED_PACKAGE_KEYS: [&str; 1] =
 pub fn trusted_package_keys() -> Result<Vec<[u8; 32]>, PackageError> {
     TRUSTED_PACKAGE_KEYS
         .iter()
-        .map(|hex| key_bytes(hex))
+        .map(|hex| parse_public_key(hex))
         .collect()
 }
 
@@ -33,7 +33,8 @@ pub fn open_trusted_package(directory: &Path) -> Result<Manifest, PackageError> 
     open_package(directory, &trusted_package_keys()?)
 }
 
-fn key_bytes(hex: &str) -> Result<[u8; 32], PackageError> {
+/// Liest einen öffentlichen Schlüssel aus 64 Hex-Zeichen.
+pub fn parse_public_key(hex: &str) -> Result<[u8; 32], PackageError> {
     if hex.len() != 64 || !hex.is_ascii() {
         return Err(PackageError::InvalidKey);
     }
@@ -50,7 +51,7 @@ fn key_bytes(hex: &str) -> Result<[u8; 32], PackageError> {
 mod tests {
     use ofd_navdata::PackageError;
 
-    use super::{TRUSTED_PACKAGE_KEYS, key_bytes, trusted_package_keys};
+    use super::{TRUSTED_PACKAGE_KEYS, parse_public_key, trusted_package_keys};
 
     /// NAV-006: Die hinterlegten Schlüssel sind lesbar und verschieden.
     #[test]
@@ -69,7 +70,11 @@ mod tests {
             &"ab".repeat(31),
             &"ä".repeat(32),
         ] {
-            assert_eq!(key_bytes(bad), Err(PackageError::InvalidKey), "{bad}");
+            assert_eq!(
+                parse_public_key(bad),
+                Err(PackageError::InvalidKey),
+                "{bad}"
+            );
         }
     }
 }
