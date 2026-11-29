@@ -2,7 +2,7 @@
 
 Stand: 29.11.2026
 
-Nachweis für das, was sich bei M5 nur am Bildschirm zeigt: MAP-001 bis MAP-007 in [parity.md](parity.md). Geprüft im Simulator (iPad Pro 11 Zoll, iOS 27.0) auf einem Mac mit Apple Silicon, Debug-Build, mit den veröffentlichten Paketen für DE. **Die Probe auf dem iPad steht noch aus.**
+Nachweis für das, was sich bei M5 nur am Bildschirm zeigt: MAP-001 bis MAP-007 in [parity.md](parity.md). Geprüft im Simulator (iPad Pro 11 Zoll, iOS 27.0) auf einem Mac mit Apple Silicon, Debug-Build, mit den veröffentlichten Paketen für DE. Die ersten Ergebnisse vom iPad stehen weiter unten.
 
 ## Pakete laden (MAP-007)
 
@@ -60,7 +60,20 @@ Ein Tipp auf den Flugplatz Schönhagen nennt Entfernung, Peilung (missweisend un
 
 Unten links steht dauerhaft: „Luftfahrtdaten: openAIP, Stand 28.11.2026 (1 Tag alt)“, darunter die Namensnennungen „openAIP · © OpenStreetMap-Mitwirkende · © OpenMapTiles · Copernicus DEM GLO-30“ und „Entwicklungsstand. Nicht für die Navigation.“ Ohne Pakete steht dort „Keine Luftfahrtdaten geladen“, und jedes fehlende Paket erscheint als Hinweis oben auf der Karte. Der Bildschirm „Daten“ nennt je Paket Quelle, Datenstand, Lizenz und den vollen Wortlaut der Namensnennung.
 
+## Auf dem iPad Air 4 (29.11.2026)
+
+Release-Build, persönliches Signier-Team, installiert mit `devicectl`. Rene hat die App geöffnet, die Ortung erlaubt und „Alle fehlenden laden“ angetippt.
+
+![Die Karte auf dem iPad Air 4, drinnen ohne Satellitenempfang](img/m5-ipad-air4.jpg)
+
+- **Pakete:** Alle fünf Pakete kamen über das WLAN vom iPad selbst von GitHub, die Basiskarte in drei Teilen. Zusammensetzen und Prüfen liefen auf dem Gerät durch; danach lagen in der Ablage der App fünf Ordner mit je Manifest, Signatur und Datendatei, der Arbeitsordner war leer.
+- **Fehler in der Anzeige, gefunden von Rene:** Der Fortschrittsbalken war sofort voll, und die Zahl lief bei der Basiskarte über die Paketgröße hinaus („4,28 GB von 3,14 GB“). Geladen wurde richtig, gezählt falsch. Behoben: Der Kern zählt jetzt, was vollständig im Arbeitsordner liegt (`install::staged_bytes`, mit Test), und „Alle fehlenden laden“ ist gesperrt, solange etwas lädt.
+- **Karte:** Tagkarte mit Beschriftung, Lufträumen, Flugplätzen und Schummerung steht, Schieben und Zoomen gehen.
+- **Position drinnen:** Der Empfänger liefert im Haus nur alle paar Sekunden einen Fix, teils seltener als alle zehn Sekunden. Die App zeigt deshalb fast durchgehend „Keine Position · letzter Fix vor … s“. Das Alter des letzten Fixes im Hinweis ist dafür neu dazugekommen. Ob der Empfänger mit freier Sicht zum Himmel einen Fix je Sekunde liefert, ist noch zu prüfen.
+
 ## Offen für die Abnahme von M5
 
-1. App aufs iPad bringen: Probe im Flugmodus (MAP-001), Empfänger im Stand und in Bewegung (MAP-004), Bedienung mit dem Daumen.
-2. Blick eines Menschen auf die Darstellung der Lufträume gegen die ICAO-Karte.
+1. Auf dem iPad mit freier Sicht zum Himmel: Kommt ein Fix je Sekunde, bleibt das Flugzeugsymbol stehen und stimmt die Position (MAP-004)?
+2. Auf dem iPad im Flugmodus: Die Karte bleibt vollständig (MAP-001).
+3. Entscheidung von Rene: Soll die Karte bei „Keine Position“ zusätzlich eine deutlich andere Marke an der letzten bekannten Position zeigen, damit man sich am Boden und im Haus zurechtfindet?
+4. Blick eines Menschen auf die Darstellung der Lufträume gegen die ICAO-Karte.

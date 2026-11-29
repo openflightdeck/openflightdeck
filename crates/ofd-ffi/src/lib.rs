@@ -131,6 +131,9 @@ pub struct Frame {
     pub ownship: Option<OwnshipView>,
     /// Text des Hinweises, warum es keine Position gibt.
     pub position_notice: Option<String>,
+    /// Alter des letzten Fixes in Sekunden, wenn die Position verloren ist
+    /// und es je einen Fix gab.
+    pub last_fix_age_s: Option<f64>,
     /// Ob der Kurs über Grund oben ist; sonst Norden.
     pub track_up: bool,
     /// Richtung, die auf der Karte oben ist, rechtweisend in Grad.
@@ -167,6 +170,7 @@ impl From<DisplayState> for Frame {
                 simulated: ownship.simulated,
             }),
             position_notice: state.position_notice.map(|notice| notice.to_string()),
+            last_fix_age_s: state.last_fix_age.map(|age| age.as_secs_f64()),
             track_up: state.orientation == Orientation::TrackUp,
             map_bearing_true_deg: state.map_bearing.as_degrees(),
             follow: state.follow,
@@ -795,6 +799,7 @@ mod tests {
         let frame = app.frame(2.8, unix + 2.8).unwrap();
         assert!(frame.ownship.is_none());
         assert_eq!(frame.position_notice.as_deref(), Some("Keine Position"));
+        assert!((frame.last_fix_age_s.unwrap() - 1.8).abs() < 1e-9);
         assert!(!frame.overlay_geojson.contains("ownship"));
 
         // Unbrauchbare Angaben werden abgelehnt, nicht gedeutet.

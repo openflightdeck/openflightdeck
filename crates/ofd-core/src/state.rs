@@ -431,6 +431,7 @@ impl Core {
             overlay_geojson: overlay_geojson(position.ownship.as_ref(), self.inspected),
             ownship: position.ownship,
             position_notice: position.notice,
+            last_fix_age: position.last_fix_age,
             orientation: self.orientation,
             map_bearing,
             follow: self.follow,

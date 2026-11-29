@@ -303,6 +303,10 @@ pub struct DisplayState {
     /// Hinweis, warum es keine Position gibt. Genau dann gesetzt, wenn
     /// `ownship` fehlt.
     pub position_notice: Option<PositionNotice>,
+    /// Alter des letzten Fixes, wenn die Position verloren ist und es je
+    /// einen Fix gab. Die Anzeige nennt es im Hinweis, damit der Pilot
+    /// sieht, ob der Empfänger selten oder gar nicht mehr liefert.
+    pub last_fix_age: Option<Duration>,
     /// Ausrichtung der Karte.
     pub orientation: Orientation,
     /// Richtung, die auf der Karte oben ist. Bei Norden oben immer Nord; bei
@@ -327,6 +331,7 @@ pub struct DisplayState {
 pub(crate) struct PositionDisplay {
     pub ownship: Option<Ownship>,
     pub notice: Option<PositionNotice>,
+    pub last_fix_age: Option<Duration>,
 }
 
 /// Leitet aus dem Stand der Position ab, was die Karte zeigt.
@@ -339,17 +344,20 @@ pub(crate) fn position_display(
         PositionState::Waiting => PositionDisplay {
             ownship: None,
             notice: Some(PositionNotice::Waiting),
+            last_fix_age: None,
         },
-        PositionState::Lost { reason, .. } => PositionDisplay {
+        PositionState::Lost { reason, last } => PositionDisplay {
             ownship: None,
             notice: Some(match reason {
                 LossReason::Timeout => PositionNotice::Lost,
                 LossReason::ReceiverUnavailable => PositionNotice::Unavailable,
             }),
+            last_fix_age: last.map(|fix| clock.monotonic.saturating_sub(fix.time)),
         },
         PositionState::Valid { fix, age } => PositionDisplay {
             ownship: Some(ownship(fix, *age, clock, simulated)),
             notice: None,
+            last_fix_age: None,
         },
     }
 }

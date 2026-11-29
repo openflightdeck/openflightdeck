@@ -153,6 +153,17 @@ final class AppModel {
             }
         }
         hud.positionNotice = frame.positionNotice
+        if let notice = frame.positionNotice, let age = frame.lastFixAgeS {
+            // Auf ganze Sekunden, bei längeren Zeiten gröber, damit die
+            // Anzeige nicht unnötig oft neu zeichnet.
+            let text: String
+            switch age {
+            case ..<60: text = "\(Int(age)) s"
+            case ..<3600: text = "\(Int(age / 60)) min"
+            default: text = "über einer Stunde"
+            }
+            hud.positionNotice = "\(notice) · letzter Fix vor \(text)"
+        }
         hud.trackUp = frame.trackUp
         hud.follow = frame.follow
         hud.night = frame.night

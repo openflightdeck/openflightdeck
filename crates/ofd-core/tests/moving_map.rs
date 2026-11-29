@@ -538,6 +538,7 @@ fn map_004_symbol_disappears_and_notice_appears() {
     let state = core.display(clock(0.5));
     assert!(state.ownship.is_none());
     assert_eq!(state.position_notice, Some(PositionNotice::Waiting));
+    assert_eq!(state.last_fix_age, None);
     assert!(overlay_kinds(&state).is_empty());
 
     done(&mut core, Command::ReportPosition(fix(10.0)));
@@ -560,6 +561,10 @@ fn map_004_symbol_disappears_and_notice_appears() {
         );
     }
     assert_eq!(PositionNotice::Lost.to_string(), "Keine Position");
+    // Der Hinweis kann sagen, wie alt der letzte Fix ist; solange die
+    // Position gilt oder es nie einen Fix gab, gibt es kein solches Alter.
+    assert_eq!(core.display(clock(11.0)).last_fix_age, None);
+    assert_eq!(core.display(clock(24.5)).last_fix_age, Some(at(14.5)));
 
     // Ein neuer Fix bringt das Symbol zurück.
     done(&mut core, Command::ReportPosition(fix(20.0)));
