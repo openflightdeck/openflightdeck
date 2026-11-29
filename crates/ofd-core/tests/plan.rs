@@ -377,7 +377,7 @@ fn cli_004_results_carry_source_and_age_of_data() {
         core.execute(Command::DescribeData).unwrap(),
         Outcome::Data(status())
     );
-    assert_eq!(core.data(), &status());
+    assert_eq!(core.data(), Some(&status()));
     assert_eq!(status().oldest_data(), Some(as_of()));
 
     let plan = plan(&mut core, &["EDAZ", "52.0,12.0", "EDDP"]).unwrap();
@@ -440,7 +440,7 @@ fn nav_006_core_opens_only_trusted_navdata_packages() {
     );
     // Mit dem Testschlüssel: geöffnet, Datenstand aus dem Manifest.
     let mut core = Core::open_trusting(&directory, &[public_key(&TEST_KEY)]).unwrap();
-    assert_eq!(core.data(), &status());
+    assert_eq!(core.data(), Some(&status()));
     let plan = plan(&mut core, &["EDAZ", "EDDC"]).unwrap();
     assert_eq!(plan.airspaces.len(), 17);
 

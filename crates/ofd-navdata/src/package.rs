@@ -390,12 +390,39 @@ pub fn sign_package(
     )
 }
 
+/// Wie gründlich die Dateien eines Pakets geprüft werden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileCheck {
+    /// Größe und SHA-256 jeder Datei.
+    Full,
+    /// Größe jeder Datei, SHA-256 aber nur für Dateien bis `full_up_to`
+    /// Byte. Gedacht für den Start der App mit Kartendateien von mehreren
+    /// Gigabyte, die beim Installieren schon ganz geprüft wurden; die volle
+    /// Prüfung läuft dann im Hintergrund nach.
+    Quick {
+        /// Bis zu dieser Größe in Byte wird die Prüfsumme gerechnet.
+        full_up_to: u64,
+    },
+}
+
 /// Prüft ein Paket und liefert sein Manifest. `trusted_keys` sind die
 /// öffentlichen Schlüssel, denen die App vertraut.
 ///
 /// Erst nach `Ok` dürfen die Dateien des Pakets benutzt werden, und nur die,
 /// die das Manifest aufführt.
 pub fn open_package(directory: &Path, trusted_keys: &[[u8; 32]]) -> Result<Manifest, PackageError> {
+    open_package_with(directory, trusted_keys, FileCheck::Full)
+}
+
+/// Liest das Manifest eines Pakets, nachdem die Signatur geprüft ist. Die
+/// Dateien des Pakets sind damit noch nicht geprüft und dürfen noch nicht
+/// benutzt werden; das Manifest sagt aber verlässlich, welche Dateien mit
+/// welcher Größe und Prüfsumme dazugehören. Die App braucht das, bevor sie
+/// die großen Dateien eines Pakets lädt.
+pub fn read_signed_manifest(
+    directory: &Path,
+    trusted_keys: &[[u8; 32]],
+) -> Result<Manifest, PackageError> {
     if trusted_keys.is_empty() {
         return Err(PackageError::NoTrustedKey);
     }
@@ -414,11 +441,34 @@ pub fn open_package(directory: &Path, trusted_keys: &[[u8; 32]]) -> Result<Manif
     if !verified {
         return Err(PackageError::SignatureInvalid);
     }
-
     let manifest = Manifest::from_json(&manifest_bytes)?;
     for file in &manifest.files {
+        safe_path(directory, &file.path)?;
+    }
+    Ok(manifest)
+}
+
+/// Wie [`open_package`], mit wählbarer Gründlichkeit für die Dateien. Die
+/// Signatur des Manifests und die Größe jeder Datei werden immer geprüft.
+pub fn open_package_with(
+    directory: &Path,
+    trusted_keys: &[[u8; 32]],
+    check: FileCheck,
+) -> Result<Manifest, PackageError> {
+    let manifest = read_signed_manifest(directory, trusted_keys)?;
+    for file in &manifest.files {
         let path = safe_path(directory, &file.path)?;
-        let (bytes, sha256) = digest_file(&path)?;
+        let with_checksum = match check {
+            FileCheck::Full => true,
+            FileCheck::Quick { full_up_to } => file.bytes <= full_up_to,
+        };
+        let (bytes, sha256) = if with_checksum {
+            let (bytes, sha256) = digest_file(&path)?;
+            (bytes, Some(sha256))
+        } else {
+            let metadata = std::fs::metadata(&path).map_err(|err| io_error(&path, &err))?;
+            (metadata.len(), None)
+        };
         if bytes != file.bytes {
             return Err(PackageError::SizeMismatch {
                 path: file.path.clone(),
@@ -426,7 +476,7 @@ pub fn open_package(directory: &Path, trusted_keys: &[[u8; 32]]) -> Result<Manif
                 found: bytes,
             });
         }
-        if sha256 != file.sha256 {
+        if sha256.is_some_and(|sha256| sha256 != file.sha256) {
             return Err(PackageError::ChecksumMismatch {
                 path: file.path.clone(),
             });

@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 use ofd_navdata::{
     CalendarDate, MANIFEST_FILE, Manifest, PackageError, PackageSource, PartList, SIGNATURE_FILE,
-    join_parts, open_package, public_key, read_part_list, sign_package, split_file,
+    join_parts, join_parts_removing, open_package, public_key, read_part_list, sign_package,
+    split_file,
 };
 
 const KEY: [u8; 32] = [7; 32];
@@ -293,4 +294,67 @@ fn nav_012_nothing_is_overwritten() {
         split_file(&source, &fresh_dir("nav-012-null"), 0),
         Err(PackageError::PartListMalformed { .. })
     ));
+}
+
+/// MAP-007: Beim Zusammensetzen auf dem Gerät verschwindet jedes Teil, sobald
+/// es in der Datei steht; das Ergebnis ist Byte für Byte die Quelle.
+#[test]
+fn map_007_join_removing_frees_the_parts() {
+    let (source, parts_dir, list) = split_fixture("map-007-teile-raeumen", 2500);
+    let target = parts_dir.join("karte.bin");
+    let joined = join_parts_removing(&parts_dir, "karte.bin.teile.json", &target).unwrap();
+    assert_eq!(joined, list);
+    assert_eq!(
+        std::fs::read(&target).unwrap(),
+        std::fs::read(&source).unwrap()
+    );
+    for part in &list.parts {
+        assert!(!parts_dir.join(&part.name).exists(), "{}", part.name);
+    }
+    assert!(list_path(&parts_dir).exists());
+}
+
+/// MAP-007: Ist ein Teil beschädigt, bleibt kein halbes Ziel liegen. Nur das
+/// beschädigte Teil wird entfernt, damit es neu geladen wird; die guten
+/// bleiben.
+#[test]
+fn map_007_damaged_part_is_removed_and_good_parts_stay() {
+    let (_, parts_dir, _) = split_fixture("map-007-teil-beschaedigt", 2500);
+    let damaged = parts_dir.join("karte.bin.teil-001");
+    let mut bytes = std::fs::read(&damaged).unwrap();
+    bytes[500] ^= 0x01;
+    std::fs::write(&damaged, bytes).unwrap();
+
+    let target = parts_dir.join("karte.bin");
+    assert_eq!(
+        join_parts_removing(&parts_dir, "karte.bin.teile.json", &target),
+        Err(PackageError::ChecksumMismatch {
+            path: "karte.bin.teil-001".to_owned()
+        })
+    );
+    assert!(!target.exists());
+    assert!(!damaged.exists());
+    assert!(parts_dir.join("karte.bin.teil-000").exists());
+    assert!(parts_dir.join("karte.bin.teil-002").exists());
+
+    // Ein zu kurzes Teil ebenso.
+    std::fs::write(parts_dir.join("karte.bin.teil-001"), vec![0_u8; 999]).unwrap();
+    assert_eq!(
+        join_parts_removing(&parts_dir, "karte.bin.teile.json", &target),
+        Err(PackageError::SizeMismatch {
+            path: "karte.bin.teil-001".to_owned(),
+            expected: 1000,
+            found: 999
+        })
+    );
+    assert!(!target.exists());
+    assert!(parts_dir.join("karte.bin.teil-000").exists());
+
+    // Fehlt ein Teil ganz, bleibt ebenfalls alles andere liegen.
+    assert!(matches!(
+        join_parts_removing(&parts_dir, "karte.bin.teile.json", &target),
+        Err(PackageError::Io { .. })
+    ));
+    assert!(!target.exists());
+    assert!(parts_dir.join("karte.bin.teil-002").exists());
 }

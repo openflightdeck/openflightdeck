@@ -21,8 +21,10 @@ ofd-wx.workspace = true
 ofd-traffic.workspace = true
 ofd-flight.workspace = true
 ofd-alerts.workspace = true
+# Liste der Releases lesen, GeoJSON und Kartenstil schreiben.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [dev-dependencies]
-serde_json = "1"
 # Die Testdaten von openAIP liegen gepackt im Repository.
 flate2 = "1"

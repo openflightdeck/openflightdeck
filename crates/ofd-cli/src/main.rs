@@ -128,6 +128,13 @@ fn with_core(
     match outcome {
         Outcome::Data(status) => print!("{}", render::data(&status)),
         Outcome::RoutePlanned(plan) => print!("{}", render::route_plan(&plan)),
+        // Das CLI baut bisher nur die beiden Commands oben; die übrigen
+        // gehören zur Karte der App.
+        Outcome::Done | Outcome::Ignored | Outcome::Inspected(_) => {
+            return Err(Failure::Failed(
+                "dieser Befehl hat im CLI keine Ausgabe".to_owned(),
+            ));
+        }
     }
     Ok(())
 }
