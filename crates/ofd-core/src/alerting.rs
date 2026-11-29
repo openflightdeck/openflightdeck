@@ -10,7 +10,8 @@ use std::time::Duration;
 use ofd_alerts::{Alert, AlertLevel, Monitoring, Standby, VerticalRelation};
 use ofd_geo::VerticalLimit;
 use ofd_navdata::{
-    Airport, Airspace, AirspaceClass, AirspaceKind, FrequencyKind, Origin, RadioFrequency,
+    Airport, AirportKind, Airspace, AirspaceClass, AirspaceKind, FrequencyKind, Origin,
+    RadioFrequency,
 };
 use ofd_units::{AltitudeAmsl, Distance};
 
@@ -255,15 +256,27 @@ pub fn level_label(level: AlertLevel) -> &'static str {
 }
 
 /// Wen der Pilot vor dem Einflug in `airspace` rufen kann: die Frequenz des
-/// Flugplatzes, der seitlich im Luftraum liegt.
+/// Flugplatzes, zu dem der Luftraum gehört (ALR-010).
 ///
 /// Das gibt es nur für Lufträume, die zu einem Flugplatz gehören:
-/// Kontrollzonen (Turm), RMZ und Flugplatzverkehrszonen (Info oder Turm).
+/// Kontrollzonen (Turm), RMZ und Flugplatzverkehrszonen (Info, sonst Turm).
 /// Für Lufträume C und D über einem Flughafen und für TMZ nennt die Quelle
 /// die Frequenz am Luftraum selbst; das Datenmodell führt sie noch nicht.
-/// Liegen mehrere Flugplätze im Luftraum, zählt der mit einer passenden
-/// Hauptfrequenz; lässt sich keiner eindeutig bestimmen, gibt es keine
-/// Angabe.
+///
+/// Die Regel, nach der der Flugplatz bestimmt wird:
+///
+/// 1. In Frage kommen die Flugplätze, die seitlich im Luftraum liegen und
+///    eine passende Frequenz haben. Hubschrauberlandeplätze und geschlossene
+///    Plätze zählen nur, wenn es sonst keinen gibt.
+/// 2. Nennt der Name des Luftraums die Ortskennung eines dieser Plätze
+///    („RMZ EDAZ“), ist es dieser.
+/// 3. Sonst, wenn alle dieselbe Frequenz nennen, ist es diese Frequenz.
+/// 4. Sonst, wenn genau einer von ihnen im Namen des Luftraums vorkommt
+///    („CTR HANNOVER“ und der Flughafen Hannover), ist es dieser.
+/// 5. Sonst gibt es keine Angabe. Geraten wird nicht.
+///
+/// Je Platz zählt die Hauptfrequenz der passenden Art, sonst die erste in
+/// der Reihenfolge der Quelle.
 #[must_use]
 pub fn contact_for(airspace: &Airspace, points: &PointIndex) -> Option<Contact> {
     let wanted: &[FrequencyKind] = match airspace.kind {
@@ -284,7 +297,6 @@ pub fn contact_for(airspace: &Airspace, points: &PointIndex) -> Option<Contact> 
                 .iter()
                 .filter(|frequency| frequency.kind == *kind)
                 .collect();
-            // Die Hauptfrequenz zuerst, sonst die Reihenfolge der Quelle.
             matching.sort_by_key(|frequency| !frequency.primary);
             matching.first().map(|frequency| Contact {
                 callsign: frequency.name.clone(),
@@ -295,13 +307,59 @@ pub fn contact_for(airspace: &Airspace, points: &PointIndex) -> Option<Contact> 
             })
         })
     };
-    let mut contacts = points
+    let minor = |airport: &Airport| {
+        matches!(
+            airport.kind,
+            AirportKind::HeliportCivil | AirportKind::HeliportMilitary | AirportKind::Closed
+        )
+    };
+    let mut candidates: Vec<(&Airport, Contact)> = points
         .airports()
         .filter(|airport| volume.contains_lateral(airport.position))
-        .filter_map(|airport| pick(airport));
-    let first = contacts.next()?;
-    // Zwei Plätze mit passender Frequenz im selben Luftraum: nicht raten.
-    contacts.next().is_none().then_some(first)
+        .filter_map(|airport| pick(airport).map(|contact| (airport.as_ref(), contact)))
+        .collect();
+    if candidates.iter().any(|(airport, _)| !minor(airport)) {
+        candidates.retain(|(airport, _)| !minor(airport));
+    }
+
+    let words: Vec<String> = airspace
+        .name
+        .to_uppercase()
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let by_code = candidates.iter().position(|(airport, _)| {
+        airport
+            .icao
+            .as_ref()
+            .is_some_and(|code| words.contains(&code.to_uppercase()))
+    });
+    if let Some(index) = by_code {
+        return Some(candidates.swap_remove(index).1);
+    }
+    let first = candidates.first()?.1.frequency;
+    if candidates
+        .iter()
+        .all(|(_, contact)| contact.frequency == first)
+    {
+        // Der Platz mit Ortskennung zuerst: Er ist der, den der Pilot kennt.
+        let index = candidates
+            .iter()
+            .position(|(airport, _)| airport.icao.is_some())
+            .unwrap_or(0);
+        return Some(candidates.swap_remove(index).1);
+    }
+    let named = |airport: &Airport| {
+        airport
+            .name
+            .to_uppercase()
+            .split(|character: char| !character.is_alphanumeric())
+            .any(|word| word.len() >= 4 && words.iter().any(|other| other == word))
+    };
+    let mut by_name = candidates.into_iter().filter(|(airport, _)| named(airport));
+    let only = by_name.next()?;
+    by_name.next().is_none().then_some(only.1)
 }
 
 #[cfg(test)]

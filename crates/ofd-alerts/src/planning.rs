@@ -147,7 +147,8 @@ pub fn planned_crossing(
     let mut result: Option<PlannedCrossing> = None;
     for traversal in &crossing.traversals {
         let (from, to) = (traversal.entry.distance, traversal.exit.distance);
-        let (lower, upper, uncertain) = limit_spans(bounds, qnh, ground(from, to));
+        let spans = limit_spans(bounds, qnh, ground(from, to));
+        let (lower, upper) = (spans.lower, spans.upper);
         // Die tiefste mögliche Höhe im Abschnitt liegt an einem seiner Enden.
         let lowest = plan.lowest_at(from).as_ft().min(plan.lowest_at(to).as_ft());
 
@@ -167,6 +168,12 @@ pub fn planned_crossing(
             PlannedFit::Above {
                 by: gap(cruise - upper.max),
             }
+        };
+        // Was fehlt, zählt nur, wenn es die Antwort offen lässt.
+        let uncertain = if fit == PlannedFit::Uncertain {
+            spans.missing(cruise < lower.max, cruise > upper.min)
+        } else {
+            Uncertain::default()
         };
         let candidate = PlannedCrossing { fit, uncertain };
         let better = result.is_none_or(|current| {

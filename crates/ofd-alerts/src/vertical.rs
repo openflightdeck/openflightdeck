@@ -56,7 +56,9 @@ pub enum VerticalRelation {
     Unknown,
 }
 
-/// Was für einen sicheren Vergleich fehlt.
+/// Was für einen sicheren Vergleich fehlt. Gesetzt ist nur, worauf es
+/// ankommt: Liegt die Höhe bei jedem QNH und über jedem Gelände klar im
+/// Luftraum oder klar daneben, fehlt nichts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Uncertain {
     /// Der Empfänger nennt keine Höhe.
@@ -139,9 +141,11 @@ impl Span {
     }
 }
 
-/// Wo eine Grenze über dem Meer liegen kann.
-fn span(limit: VerticalLimit, qnh: Option<Qnh>, ground: Ground, uncertain: &mut Uncertain) -> Span {
-    match limit {
+/// Wo eine Grenze über dem Meer liegen kann, und was für eine genaue Angabe
+/// fehlt.
+fn span(limit: VerticalLimit, qnh: Option<Qnh>, ground: Ground) -> (Span, Uncertain) {
+    let mut uncertain = Uncertain::default();
+    let span = match limit {
         VerticalLimit::Ground => Span::exact(f64::NEG_INFINITY),
         VerticalLimit::Unlimited => Span::exact(f64::INFINITY),
         VerticalLimit::Amsl(altitude) => Span::exact(altitude.as_ft()),
@@ -177,20 +181,48 @@ fn span(limit: VerticalLimit, qnh: Option<Qnh>, ground: Ground, uncertain: &mut 
                 }
             }
         },
+    };
+    (span, uncertain)
+}
+
+/// Unter- und Obergrenze als Bereiche über dem Meer.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LimitSpans {
+    pub lower: Span,
+    pub upper: Span,
+    lower_missing: Uncertain,
+    upper_missing: Uncertain,
+}
+
+impl LimitSpans {
+    /// Was für einen sicheren Vergleich fehlt, wenn die Lage der Unter- oder
+    /// der Obergrenze die Antwort offen lässt. Eine ungenau bestimmte
+    /// Grenze, auf die es nicht ankommt, zählt nicht.
+    pub(crate) fn missing(&self, lower_matters: bool, upper_matters: bool) -> Uncertain {
+        let mut missing = Uncertain::default();
+        for (matters, limit) in [
+            (lower_matters, self.lower_missing),
+            (upper_matters, self.upper_missing),
+        ] {
+            if matters {
+                missing.qnh |= limit.qnh;
+                missing.terrain |= limit.terrain;
+            }
+        }
+        missing
     }
 }
 
-/// Wo Unter- und Obergrenze über dem Meer liegen können, und was für eine
-/// genaue Angabe fehlt.
-pub(crate) fn limit_spans(
-    bounds: VerticalBounds,
-    qnh: Option<Qnh>,
-    ground: Ground,
-) -> (Span, Span, Uncertain) {
-    let mut uncertain = Uncertain::default();
-    let lower = span(bounds.lower(), qnh, ground, &mut uncertain);
-    let upper = span(bounds.upper(), qnh, ground, &mut uncertain);
-    (lower, upper, uncertain)
+/// Wo Unter- und Obergrenze über dem Meer liegen können.
+pub(crate) fn limit_spans(bounds: VerticalBounds, qnh: Option<Qnh>, ground: Ground) -> LimitSpans {
+    let (lower, lower_missing) = span(bounds.lower(), qnh, ground);
+    let (upper, upper_missing) = span(bounds.upper(), qnh, ground);
+    LimitSpans {
+        lower,
+        upper,
+        lower_missing,
+        upper_missing,
+    }
 }
 
 /// Vergleicht die Höhe eines Flugzeugs mit den Grenzen eines Luftraums.
@@ -217,9 +249,11 @@ pub fn assess_vertical(
     qnh: Option<Qnh>,
     terrain: Option<AltitudeAmsl>,
 ) -> VerticalAssessment {
-    let (lower, upper, mut uncertain) = limit_spans(bounds, qnh, terrain.into());
+    let spans = limit_spans(bounds, qnh, terrain.into());
+    let (lower, upper) = (spans.lower, spans.upper);
 
     let Some(altitude) = altitude else {
+        let mut uncertain = spans.missing(true, true);
         uncertain.altitude = true;
         return VerticalAssessment {
             fit: VerticalFit::Near,
@@ -239,6 +273,12 @@ pub fn assess_vertical(
 
     let within = now >= lower.max && now <= upper.min;
     let possible = band_high + margin >= lower.min && band_low - margin <= upper.max;
+    // Auf die genaue Lage einer Grenze kommt es an, wenn die Höhe in dem
+    // Bereich liegt, in dem die Grenze liegen kann, samt Abstand.
+    let uncertain = spans.missing(
+        band_high + margin >= lower.min && now < lower.max,
+        band_low - margin <= upper.max && now > upper.min,
+    );
     let fit = if within {
         VerticalFit::Within
     } else if possible {
@@ -436,14 +476,17 @@ mod tests {
         assert!(result.uncertain.qnh);
         assert_eq!(result.lower, None);
         assert_eq!(result.upper, None);
-        // 8000 ft liegen bei jedem QNH zwischen FL65 und FL100.
+        // 8000 ft liegen bei jedem QNH zwischen FL65 und FL100: Dann fehlt
+        // auch nichts.
         let result = with(8000.0, None);
         assert_eq!(result.fit, VerticalFit::Within);
-        assert!(result.uncertain.qnh);
+        assert!(!result.uncertain.any());
+        assert_eq!(result.lower, None);
         // 3000 ft liegen bei jedem QNH darunter.
         let result = with(3000.0, None);
         assert_eq!(result.fit, VerticalFit::Clear);
         assert!(below(result.relation) > 1500.0);
+        assert!(!result.uncertain.any());
     }
 
     /// ALR-007: Grenzen über Grund brauchen die Geländehöhe. Ohne sie bleibt
@@ -476,7 +519,7 @@ mod tests {
         // lässt es sich nicht sagen.
         let result = with(800.0, None);
         assert_eq!(result.fit, VerticalFit::Within);
-        assert!(result.uncertain.terrain);
+        assert!(!result.uncertain.any());
         let result = with(5000.0, None);
         assert_eq!(result.fit, VerticalFit::Near);
         assert_eq!(result.relation, VerticalRelation::Unknown);

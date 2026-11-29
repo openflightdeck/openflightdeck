@@ -15,7 +15,7 @@
  "flights": [
   {
    "name": "Von Westen in die Kontrollzone Leipzig, 2000 ft",
-   "shows": "Warnung vor der Kontrollzone; der Luftraum D darüber (ab 3500 ft) bleibt still",
+   "shows": "Warnung vor der Kontrollzone; die Lufträume D darüber (ab 2500 und 3500 ft) bleiben still",
    "ground_speed_kt": 100,
    "qnh_hpa": null,
    "points": [
@@ -549,8 +549,8 @@
    ]
   },
   {
-   "name": "Über die Kontrollzone Leipzig hinweg, 3000 ft",
-   "shows": "500 ft über der Kontrollzone und 500 ft unter dem Luftraum D: keine Warnung",
+   "name": "In 3000 ft über die Kontrollzone Leipzig",
+   "shows": "500 ft über der Kontrollzone: vor ihr keine Warnung; Warnung vor dem Luftraum D, der ab 2500 ft darüber liegt",
    "ground_speed_kt": 100,
    "qnh_hpa": null,
    "points": [
@@ -1300,8 +1300,8 @@
    ]
   },
   {
-   "name": "Knapp über der Kontrollzone Leipzig, 2600 ft",
-   "shows": "100 ft über der Obergrenze: Vorsicht, aber kein Rot",
+   "name": "In 2600 ft knapp über der Kontrollzone Leipzig",
+   "shows": "100 ft über der Obergrenze der Kontrollzone: vor ihr Vorsicht, aber kein Rot; Warnung vor dem Luftraum D darüber",
    "ground_speed_kt": 100,
    "qnh_hpa": null,
    "points": [
@@ -2701,7 +2701,7 @@
   },
   {
    "name": "Steigflug von unten in den Luftraum D Leipzig (HX-WEST, ab 3500 ft)",
-   "shows": "Unter dem Luftraum still, im Steigflug Vorsicht, beim Durchstoßen der Untergrenze Rot",
+   "shows": "Unter HX-WEST still, im Steigflug Vorsicht, beim Durchstoßen der Untergrenze Rot; danach Warnung vor dem Luftraum D voraus",
    "ground_speed_kt": 100,
    "qnh_hpa": null,
    "points": [

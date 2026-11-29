@@ -805,10 +805,11 @@ fn alr_007_climbing_into_an_airspace_from_below() {
         warning.0
     );
     assert_eq!(warning.2, 1);
-    // Die Obergrenze ist eine Flugfläche; ohne QNH steht das in der Warnung.
+    // Die Obergrenze ist eine Flugfläche und ohne QNH nicht genau bestimmt.
+    // 4300 ft liegen aber bei jedem QNH darunter: Es fehlt nichts.
     let alert = alert_for(&monitor, 399.0, "CHARLIE").unwrap();
     let vertical = alert.vertical.unwrap();
-    assert!(vertical.uncertain.qnh);
+    assert!(!vertical.uncertain.any());
     assert_eq!(vertical.lower, Some(amsl(2500.0)));
     assert_eq!(vertical.upper, None);
 }
