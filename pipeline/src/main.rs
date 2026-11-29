@@ -9,6 +9,8 @@ use std::process::ExitCode;
 
 use ofd_navdata::{CalendarDate, NavStore};
 use ofd_pipeline::layers::write_layers;
+use ofd_pipeline::seal::seal_package;
+use ofd_pipeline::terrain::{TerrainConfig, build_terrain};
 use ofd_pipeline::{
     BuildConfig, Outcome, PipelineError, build_package, public_key_hex, read_signing_key, today_utc,
 };
@@ -19,6 +21,8 @@ Befehle:
   build        Aus Exportdateien ein geprüftes, signiertes Paket bauen
   public-key   Öffentlichen Schlüssel zu einer Schlüsseldatei ausgeben
   layers       Aus einer Datenbank die Luftfahrtlayer für die Karte schreiben
+  terrain      Aus den Kacheln eines Höhenmodells die Geländedatei rechnen
+  seal         Dateien in einem Ordner zu einem signierten Paket machen
 
 Optionen für build (alle nötig, wenn nicht anders vermerkt):
   --input <ordner>        Ordner mit den Exportdateien
@@ -40,6 +44,22 @@ Optionen für layers:
   --database <datei>      navdata.sqlite aus einem Paket
   --out <ordner>          Ausgabeordner, darf noch nicht existieren
 
+Optionen für terrain:
+  --input <ordner>        Ordner mit den GeoTIFF-Kacheln und meer.txt
+  --south <grad>          Südrand der Abdeckung, ganze Grad
+  --west <grad>           Westrand der Abdeckung, ganze Grad
+  --rows <zahl>           Gradfelder nach Norden
+  --cols <zahl>           Gradfelder nach Osten
+  --cell <bogensekunden>  Zellgröße, sonst 3
+  --source <name>         Name der Quelle
+  --as-of <JJJJ-MM-TT>    Datenstand der Quelle
+  --out <datei>           Geländedatei, darf noch nicht existieren
+
+Optionen für seal:
+  --spec <datei>          Paketbeschreibung als JSON (Region, Version, Quellen, Dateien)
+  --dir <ordner>          Ordner mit den Dateien; dort entstehen Manifest und Signatur
+  --key-file <datei>      Geheimer Schlüssel, 64 Hex-Zeichen
+
 Schlüssel anlegen:  openssl rand -hex 32 > pipeline.key
 Die Schlüsseldatei gehört nie ins Repository.
 
@@ -53,6 +73,8 @@ fn main() -> ExitCode {
         "build" => build(&rest),
         "public-key" => show_public_key(&rest),
         "layers" => layers(&rest),
+        "terrain" => terrain(&rest),
+        "seal" => seal(&rest),
         "" | "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(ExitCode::SUCCESS)
@@ -184,5 +206,70 @@ fn layers(args: &[String]) -> Result<ExitCode, PipelineError> {
         data.reporting_points.len(),
         out.display()
     );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn number<T: std::str::FromStr>(
+    options: &mut HashMap<String, String>,
+    key: &str,
+) -> Result<T, PipelineError> {
+    let text = required(options, key)?;
+    text.parse()
+        .map_err(|_| PipelineError::Usage(format!("--{key}: „{text}“ ist keine passende Zahl")))
+}
+
+fn terrain(args: &[String]) -> Result<ExitCode, PipelineError> {
+    let mut options = options(args)?;
+    let cell_arcsec = match options.remove("cell") {
+        Some(text) => text
+            .parse()
+            .map_err(|_| PipelineError::Usage(format!("--cell: „{text}“ ist keine Zahl")))?,
+        None => 3,
+    };
+    let config = TerrainConfig {
+        input_dir: PathBuf::from(required(&mut options, "input")?),
+        south: number(&mut options, "south")?,
+        west: number(&mut options, "west")?,
+        rows: number(&mut options, "rows")?,
+        cols: number(&mut options, "cols")?,
+        cell_arcsec,
+        source: required(&mut options, "source")?,
+        as_of: CalendarDate::parse(&required(&mut options, "as-of")?)?,
+        output: PathBuf::from(required(&mut options, "out")?),
+    };
+    no_leftovers(&options)?;
+
+    let report = build_terrain(&config)?;
+    println!(
+        "{} Gradfelder mit Höhen, {} als Meer; Höhen von {} m bis {} m; geschrieben nach {}",
+        report.tiles_with_heights,
+        report.sea_tiles,
+        report.lowest_m,
+        report.highest_m,
+        config.output.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn seal(args: &[String]) -> Result<ExitCode, PipelineError> {
+    let mut options = options(args)?;
+    let spec_file = PathBuf::from(required(&mut options, "spec")?);
+    let directory = PathBuf::from(required(&mut options, "dir")?);
+    let key = read_signing_key(&PathBuf::from(required(&mut options, "key-file")?))?;
+    no_leftovers(&options)?;
+
+    let spec = std::fs::read_to_string(&spec_file).map_err(|err| PipelineError::Io {
+        path: spec_file.clone(),
+        detail: err.to_string(),
+    })?;
+    let manifest = seal_package(&spec, &directory, &key, today_utc()?)?;
+    println!(
+        "Paket {} {} mit {} Dateien signiert und gegengeprüft: {}",
+        manifest.region,
+        manifest.version,
+        manifest.files.len(),
+        directory.display()
+    );
+    println!("Öffentlicher Schlüssel: {}", public_key_hex(&key));
     Ok(ExitCode::SUCCESS)
 }

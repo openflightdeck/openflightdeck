@@ -30,6 +30,7 @@ mod model;
 pub mod openaip;
 mod package;
 mod store;
+mod terrain;
 
 pub use checks::{CheckLimits, check};
 pub use conflicts::{Conflict, ConflictField, ConflictTolerances, find_conflicts};
@@ -45,3 +46,4 @@ pub use package::{
     SIGNATURE_FILE, open_package, public_key, sign_package,
 };
 pub use store::{NavStore, SCHEMA_VERSION};
+pub use terrain::{TerrainBuilder, TerrainStore, TerrainTile};
