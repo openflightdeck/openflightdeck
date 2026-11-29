@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import OFDCore
 import QuartzCore
+import UIKit
 
 /// Was die Bedienelemente über der Karte zeigen. Nur wenn sich hier etwas
 /// ändert, zeichnet SwiftUI neu; die Karte selbst läuft an SwiftUI vorbei.
@@ -91,6 +92,9 @@ final class AppModel {
             try? self?.core?.reportPositionUnavailable(monotonicS: time)
         }
         location.start()
+        // Die Karte wird im Flug angesehen, nicht bedient: Der Bildschirm
+        // darf sich nicht von selbst sperren.
+        UIApplication.shared.isIdleTimerDisabled = true
 
         let arguments = UserDefaults.standard
         if arguments.bool(forKey: "ofdSimulation") { setSimulation(true) }

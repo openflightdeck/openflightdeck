@@ -51,6 +51,11 @@ pub const POOR_ACCURACY_M: f64 = 100.0;
 /// veraltet: ein AIRAC-Zyklus.
 pub const OUTDATED_AFTER_DAYS: i64 = 28;
 
+/// So lange zeigt die Karte nach dem Verlust der Position noch eine Marke am
+/// Ort des letzten Fixes. Danach sagt der Ort nichts mehr darüber, wo das
+/// Flugzeug ist.
+pub const LAST_KNOWN_MAX_AGE: Duration = Duration::from_secs(300);
+
 /// Größter Umkreis, in dem „Was ist hier“ Flugplätze sucht.
 pub const MAX_INSPECT_RADIUS_M: f64 = 20_000.0;
 /// Kleinster Umkreis, in dem „Was ist hier“ Flugplätze sucht.
@@ -307,6 +312,11 @@ pub struct DisplayState {
     /// einen Fix gab. Die Anzeige nennt es im Hinweis, damit der Pilot
     /// sieht, ob der Empfänger selten oder gar nicht mehr liefert.
     pub last_fix_age: Option<Duration>,
+    /// Ort des letzten Fixes, solange die Position verloren und der Fix
+    /// jünger als [`LAST_KNOWN_MAX_AGE`] ist. Die Karte zeigt dort eine
+    /// Marke, die sich vom Flugzeugsymbol deutlich unterscheidet: Sie sagt,
+    /// wo das Flugzeug zuletzt war, nicht wo es ist.
+    pub last_known: Option<LatLon>,
     /// Ausrichtung der Karte.
     pub orientation: Orientation,
     /// Richtung, die auf der Karte oben ist. Bei Norden oben immer Nord; bei
@@ -322,8 +332,9 @@ pub struct DisplayState {
     pub data: DataSummary,
     /// Der Ort der letzten Auskunft „Was ist hier“, solange sie offen ist.
     pub inspected: Option<LatLon>,
-    /// GeoJSON für die Karte: das Flugzeugsymbol und die Marke am Ort der
-    /// Auskunft. Ohne gültige Position enthält es kein Flugzeugsymbol.
+    /// GeoJSON für die Karte: das Flugzeugsymbol, die Marke der letzten
+    /// bekannten Position und die Marke am Ort der Auskunft. Ohne gültige
+    /// Position enthält es kein Flugzeugsymbol.
     pub overlay_geojson: String,
 }
 
@@ -332,6 +343,7 @@ pub(crate) struct PositionDisplay {
     pub ownship: Option<Ownship>,
     pub notice: Option<PositionNotice>,
     pub last_fix_age: Option<Duration>,
+    pub last_known: Option<LatLon>,
 }
 
 /// Leitet aus dem Stand der Position ab, was die Karte zeigt.
@@ -345,19 +357,27 @@ pub(crate) fn position_display(
             ownship: None,
             notice: Some(PositionNotice::Waiting),
             last_fix_age: None,
+            last_known: None,
         },
-        PositionState::Lost { reason, last } => PositionDisplay {
-            ownship: None,
-            notice: Some(match reason {
-                LossReason::Timeout => PositionNotice::Lost,
-                LossReason::ReceiverUnavailable => PositionNotice::Unavailable,
-            }),
-            last_fix_age: last.map(|fix| clock.monotonic.saturating_sub(fix.time)),
-        },
+        PositionState::Lost { reason, last } => {
+            let last_fix_age = last.map(|fix| clock.monotonic.saturating_sub(fix.time));
+            PositionDisplay {
+                ownship: None,
+                notice: Some(match reason {
+                    LossReason::Timeout => PositionNotice::Lost,
+                    LossReason::ReceiverUnavailable => PositionNotice::Unavailable,
+                }),
+                last_fix_age,
+                last_known: last
+                    .filter(|_| last_fix_age.is_some_and(|age| age < LAST_KNOWN_MAX_AGE))
+                    .map(|fix| fix.position),
+            }
+        }
         PositionState::Valid { fix, age } => PositionDisplay {
             ownship: Some(ownship(fix, *age, clock, simulated)),
             notice: None,
             last_fix_age: None,
+            last_known: None,
         },
     }
 }
@@ -410,8 +430,13 @@ pub(crate) fn magnetic_variation(
         .ok()
 }
 
-/// GeoJSON mit Flugzeugsymbol und Marke der Auskunft.
-pub(crate) fn overlay_geojson(ownship: Option<&Ownship>, inspected: Option<LatLon>) -> String {
+/// GeoJSON mit Flugzeugsymbol, Marke der letzten bekannten Position und
+/// Marke der Auskunft.
+pub(crate) fn overlay_geojson(
+    ownship: Option<&Ownship>,
+    last_known: Option<LatLon>,
+    inspected: Option<LatLon>,
+) -> String {
     let point = |position: LatLon| json!({ "type": "Point", "coordinates": [position.lon(), position.lat()] });
     let mut features = Vec::new();
     if let Some(ownship) = ownship {
@@ -424,6 +449,13 @@ pub(crate) fn overlay_geojson(ownship: Option<&Ownship>, inspected: Option<LatLo
                 "track": ownship.track.map_or(0.0, TrueCourse::as_degrees),
                 "simulated": ownship.simulated,
             },
+        }));
+    }
+    if let Some(position) = last_known {
+        features.push(json!({
+            "type": "Feature",
+            "geometry": point(position),
+            "properties": { "kind": "last-known" },
         }));
     }
     if let Some(position) = inspected {

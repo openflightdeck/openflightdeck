@@ -428,7 +428,12 @@ impl Core {
         let mut data = DataSummary::of(&self.library, clock.utc.date());
         data.notices.extend(self.load_problems.iter().cloned());
         DisplayState {
-            overlay_geojson: overlay_geojson(position.ownship.as_ref(), self.inspected),
+            overlay_geojson: overlay_geojson(
+                position.ownship.as_ref(),
+                position.last_known,
+                self.inspected,
+            ),
+            last_known: position.last_known,
             ownship: position.ownship,
             position_notice: position.notice,
             last_fix_age: position.last_fix_age,

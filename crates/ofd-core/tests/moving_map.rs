@@ -554,12 +554,32 @@ fn map_004_symbol_disappears_and_notice_appears() {
             (!valid).then_some(PositionNotice::Lost),
             "{seconds}"
         );
+        // Nach dem Verlust steht dort, wo das Flugzeug zuletzt war, eine
+        // eigene Marke; das Flugzeugsymbol ist weg.
         assert_eq!(
             overlay_kinds(&state),
-            if valid { vec!["ownship"] } else { vec![] },
+            if valid {
+                vec!["ownship"]
+            } else {
+                vec!["last-known"]
+            },
+            "{seconds}"
+        );
+        assert_eq!(
+            state.last_known,
+            (!valid).then_some(ll(52.20389, 13.16)),
             "{seconds}"
         );
     }
+    // Die Marke bleibt fünf Minuten. Danach sagt der Ort nichts mehr; der
+    // Hinweis mit dem Alter des letzten Fixes bleibt.
+    let state = core.display(clock(10.0 + 299.9));
+    assert_eq!(overlay_kinds(&state), ["last-known"]);
+    let state = core.display(clock(10.0 + 300.0));
+    assert!(overlay_kinds(&state).is_empty());
+    assert_eq!(state.last_known, None);
+    assert_eq!(state.position_notice, Some(PositionNotice::Lost));
+    assert_eq!(state.last_fix_age, Some(at(300.0)));
     assert_eq!(PositionNotice::Lost.to_string(), "Keine Position");
     // Der Hinweis kann sagen, wie alt der letzte Fix ist; solange die
     // Position gilt oder es nie einen Fix gab, gibt es kein solches Alter.
@@ -580,7 +600,7 @@ fn map_004_symbol_disappears_and_notice_appears() {
     let state = core.display(clock(20.2));
     assert!(state.ownship.is_none());
     assert_eq!(state.position_notice, Some(PositionNotice::Unavailable));
-    assert!(overlay_kinds(&state).is_empty());
+    assert_eq!(overlay_kinds(&state), ["last-known"]);
 
     // Ein Fix ohne gültige Genauigkeit wird abgelehnt und ändert nichts.
     let mut invalid = fix(21.0);

@@ -515,7 +515,10 @@ fn map_006_missing_packages_remove_only_their_layers() {
     nothing.aero_layer = None;
     nothing.relief = None;
     let style = map_style(&nothing);
-    assert_eq!(ids(&style), ["land", "marke", "flugzeug"]);
+    assert_eq!(
+        ids(&style),
+        ["land", "marke", "letzte-position", "flugzeug"]
+    );
     assert_eq!(style["sources"].as_object().unwrap().len(), 1);
 
     let mut no_aero = inputs(Theme::Day);

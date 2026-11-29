@@ -39,7 +39,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_CFBundleDisplayName: OpenFlightDeck
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "OpenFlightDeck zeigt die eigene Position auf der Karte."
-        # Im Flug bleibt der Bildschirm an.
+        # Die Karte braucht den ganzen Bildschirm, kein geteiltes Fenster.
         INFOPLIST_KEY_UIRequiresFullScreen: YES
         MARKETING_VERSION: "0.0.1"
         CURRENT_PROJECT_VERSION: "1"

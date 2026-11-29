@@ -1160,6 +1160,16 @@ fn overlay_layers(l: &mut Layers) {
             "circle-stroke-color": p.marker, "circle-stroke-width": 2.5,
         },
     }));
+    // Letzte bekannte Position: ein leerer grauer Ring. Er darf nie wie das
+    // Flugzeugsymbol aussehen, denn dort ist das Flugzeug nicht mehr sicher.
+    l.push(json!({
+        "id": "letzte-position", "type": "circle", "source": SOURCE_OVERLAY,
+        "filter": ["==", ["get", "kind"], "last-known"],
+        "paint": {
+            "circle-radius": 12, "circle-color": p.label_minor, "circle-opacity": 0.12,
+            "circle-stroke-color": p.label_minor, "circle-stroke-width": 3,
+        },
+    }));
     l.push(json!({
         "id": "flugzeug", "type": "symbol", "source": SOURCE_OVERLAY,
         "filter": ["==", ["get", "kind"], "ownship"],
