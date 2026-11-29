@@ -21,7 +21,10 @@ Abnahmekriterium: Paket mit Navdaten und Karte für DE, Prüfungen grün, signie
 | Signiertes Paket: Manifest, Ed25519-Signatur, SHA-256 je Datei | erledigt (NAV-006) |
 | Paketbau als Programm `ofd-pipeline build`: einlesen, prüfen, Bericht, SQLite, Manifest, Signatur, Gegenprüfung | erledigt (NAV-007), Anleitung in `pipeline/README.md` |
 | Pipeline-Lauf auf dem Server: Daten regelmäßig abholen, Paket ausliefern | offen, braucht Datenfreigabe, Signaturschlüssel und Hosting |
-| Karte: Basiskarte aus OSM, Geländeschummerung, Luftfahrtlayer als PMTiles, Style-JSON | offen |
+| Basiskarte aus OpenStreetMap als PMTiles | erledigt (NAV-009), lokal gebaut am 29.11.2026: 3,1 GB, Zoom 0 bis 14, Protokoll in [karte-m3.md](karte-m3.md) |
+| Luftfahrtlayer als PMTiles | erledigt (NAV-008), lokal aus den echten Daten gebaut: 12,5 MB |
+| Geländeschummerung, Schriften für Beschriftungen, Style-JSON | offen |
+| Karte ins signierte Paket aufnehmen | offen; Vorschlag: Karte und Navigationsdaten als getrennte Pakete, weil die Karte groß ist und sich selten ändert |
 | Höhenmodell (Copernicus DEM) als Quelle für `ofd_geo::TerrainModel` | offen |
 | 20 echte Fälle für GEO-004, gegen die ICAO-Karte geprüft | offen, braucht echte Luftraumdaten |
 
@@ -74,13 +77,15 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 ## Nächste Schritte
 
 1. Antworten von openAIP und open flightmaps abwarten (Anfragen sind laut Rene verschickt). Erst danach kommen echte Daten ins Repository oder in ein Paket. Lokal prüfen geht schon: Export von <https://www.openaip.net/data/exports?country=DE> laden und `openaip_check` laufen lassen (siehe Kopf von `crates/ofd-navdata/examples/openaip_check.rs`).
-2. Bis dahin ohne echte Daten möglich: Basiskarte aus OSM als PMTiles, Höhenmodell, Luftfahrtlayer und Style-JSON aus dem Paket erzeugen.
+2. Entscheiden, ob Karte und Navigationsdaten getrennte Pakete werden, und die Karte dann signiert verpacken. Danach Höhenmodell (Copernicus DEM) für Geländeschummerung und Profil, Schriften und Style-JSON.
 3. Entscheiden, wo der Signaturschlüssel der Pipeline liegt und wie er abgelöst wird; Hosting für die Pakete auswählen.
 4. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
 5. Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
 
 ## Offene Punkte
 
+- Die Kartendaten liegen auf Renes Mac in `~/Code/openflightdeck-daten/karte` (rund 9 GB), außerhalb des Repositorys. Die Luftfahrtlayer dort stammen aus dem echten openAIP-Export und dürfen erst verteilt werden, wenn openAIP die Nutzung bestätigt hat.
+- Die Zoomstufen, ab denen Luftfahrtobjekte erscheinen, sind eine erste Setzung in `pipeline/src/layers.rs`. Die Symbolik-Spezifikation legt sie später fest.
 - `rust-version` im Workspace ist von 1.85 auf 1.89 gestiegen: Erst `rusqlite` ab 0.41 bringt ein SQLite ohne die Lücke RUSTSEC-2026-0459 mit, und das verlangt Rust 1.89.
 - Was der Lauf mit dem echten Export für DE vom 28.11.2026 gezeigt hat: Kein Luftraum hat Löcher oder mehrere Teilflächen, die höchste Obergrenze ist FL660, „unbegrenzt“ kommt nicht vor. Rund vier von fünf Hindernissen haben keine Höhenangabe (meist Windkraftanlagen aus OpenStreetMap); sie bleiben mit unbekannter Höhe im Bestand. Acht Lufträume sind befristet.
 - Betriebszeiten von Lufträumen je Wochentag (`hoursOfOperation`) sind noch nicht im Modell. Ein Luftraum gilt innerhalb seiner Befristung als durchgehend aktiv; das ist die vorsichtige Seite, zeigt aber mehr an als nötig.

@@ -14,8 +14,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ofd-geo.workspace = true
 ofd-navdata.workspace = true
+serde_json = "1"
 
 [dev-dependencies]
-ofd-geo.workspace = true
 ofd-units.workspace = true

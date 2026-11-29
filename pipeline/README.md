@@ -1,6 +1,6 @@
 # Pipeline
 
-Server-Jobs von OpenFlightDeck. Bisher einer: aus den Exportdateien einer Quelle ein geprüftes, signiertes Datenpaket bauen.
+Server-Jobs von OpenFlightDeck: aus den Exportdateien einer Quelle ein geprüftes, signiertes Datenpaket bauen, und die Karte dazu.
 
 ## Paket bauen
 
@@ -36,6 +36,31 @@ Die Datei gehört nie ins Repository (`*.key` steht in `.gitignore`) und nie in 
 ```
 cargo run --release -p ofd-pipeline -- public-key --key-file pipeline.key
 ```
+
+## Karte
+
+Die Karte besteht aus getrennten PMTiles-Dateien. Alle entstehen außerhalb des Repositorys.
+
+### Basiskarte
+
+```
+JAVA=/opt/homebrew/opt/openjdk@21/bin/java pipeline/karte/basiskarte.sh <datenordner>
+```
+
+Das Skript lädt Planetiler (mit Prüfsumme), den OpenStreetMap-Auszug für Deutschland von Geofabrik und die Hilfsdaten und baut `germany.pmtiles` im Schema von OpenMapTiles, Zoom 0 bis 14. Braucht Java 21, rund 10 GB Arbeitsspeicher und reichlich freien Platz (mitten im Bau waren es 16 GB, mit 25 GB ist man auf der sicheren Seite). Messwerte eines Laufs stehen in `docs/karte-m3.md`.
+
+Die Karte muss sichtbar nennen: © OpenMapTiles © OpenStreetMap-Mitwirkende.
+
+### Luftfahrtlayer
+
+```
+cargo run --release -p ofd-pipeline -- layers --database <paket>/navdata.sqlite --out <layer-ordner>
+pipeline/karte/luftfahrtlayer.sh <layer-ordner> <ziel.pmtiles>
+```
+
+Der erste Schritt schreibt je Objektart eine Datei mit einem GeoJSON-Objekt je Zeile: `airspaces`, `airports`, `navaids`, `obstacles`, `reporting_points`. Jedes Objekt trägt Kennung, Quelle und Datenstand. Luftraumflächen folgen der Grenze, gegen die der Kern rechnet. Der zweite Schritt baut daraus mit tippecanoe die Kacheln, Zoom 3 bis 12, ohne ein Objekt wegzulassen.
+
+Noch offen: Geländeschummerung, Schriften für Beschriftungen und das Style-JSON.
 
 ## Daten
 

@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use ofd_navdata::CalendarDate;
+use ofd_navdata::{CalendarDate, NavStore};
+use ofd_pipeline::layers::write_layers;
 use ofd_pipeline::{
     BuildConfig, Outcome, PipelineError, build_package, public_key_hex, read_signing_key, today_utc,
 };
@@ -17,6 +18,7 @@ const HELP: &str = "ofd-pipeline <befehl> [optionen]
 Befehle:
   build        Aus Exportdateien ein geprüftes, signiertes Paket bauen
   public-key   Öffentlichen Schlüssel zu einer Schlüsseldatei ausgeben
+  layers       Aus einer Datenbank die Luftfahrtlayer für die Karte schreiben
 
 Optionen für build (alle nötig, wenn nicht anders vermerkt):
   --input <ordner>        Ordner mit den Exportdateien
@@ -34,6 +36,10 @@ Optionen für build (alle nötig, wenn nicht anders vermerkt):
 Option für public-key:
   --key-file <datei>
 
+Optionen für layers:
+  --database <datei>      navdata.sqlite aus einem Paket
+  --out <ordner>          Ausgabeordner, darf noch nicht existieren
+
 Schlüssel anlegen:  openssl rand -hex 32 > pipeline.key
 Die Schlüsseldatei gehört nie ins Repository.
 
@@ -46,6 +52,7 @@ fn main() -> ExitCode {
     let result = match command.as_str() {
         "build" => build(&rest),
         "public-key" => show_public_key(&rest),
+        "layers" => layers(&rest),
         "" | "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(ExitCode::SUCCESS)
@@ -157,5 +164,25 @@ fn show_public_key(args: &[String]) -> Result<ExitCode, PipelineError> {
     let key_file = PathBuf::from(required(&mut options, "key-file")?);
     no_leftovers(&options)?;
     println!("{}", public_key_hex(&read_signing_key(&key_file)?));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn layers(args: &[String]) -> Result<ExitCode, PipelineError> {
+    let mut options = options(args)?;
+    let database = PathBuf::from(required(&mut options, "database")?);
+    let out = PathBuf::from(required(&mut options, "out")?);
+    no_leftovers(&options)?;
+
+    let data = NavStore::open(&database)?.load_all()?;
+    write_layers(&data, &out)?;
+    println!(
+        "{} Lufträume, {} Flugplätze, {} Navaids, {} Hindernisse, {} Meldepunkte nach {}",
+        data.airspaces.len(),
+        data.airports.len(),
+        data.navaids.len(),
+        data.obstacles.len(),
+        data.reporting_points.len(),
+        out.display()
+    );
     Ok(ExitCode::SUCCESS)
 }
