@@ -303,7 +303,9 @@ fn prf_003_terrain_is_taken_from_a_strip_around_the_route() {
 fn prf_003_allowance_follows_the_relief() {
     assert!(allowance_for_relief(meters(0.0)).as_m().abs() < 1e-9);
     assert!((allowance_for_relief(meters(100.0)).as_m() - 30.0).abs() < 1e-9);
-    assert!((allowance_for_relief(meters(500.0)).as_m() - MAX_ALLOWANCE_M).abs() < 1e-9);
+    assert!((allowance_for_relief(meters(500.0)).as_m() - 150.0).abs() < 1e-9);
+    assert!((allowance_for_relief(meters(700.0)).as_m() - MAX_ALLOWANCE_M).abs() < 1e-9);
+    assert!((MAX_ALLOWANCE_M - 200.0).abs() < 1e-9);
     assert!((allowance_for_relief(meters(2000.0)).as_m() - MAX_ALLOWANCE_M).abs() < 1e-9);
     assert!(allowance_for_relief(meters(-50.0)).as_m().abs() < 1e-9);
 
@@ -337,7 +339,9 @@ fn prf_003_allowance_follows_the_relief() {
     // kommt in Zellen von 90 m, in denen die höchste Höhe überall gilt.
     let found = at_peak.highest.unwrap();
     assert!((7500.0..=9000.0).contains(&found.as_ft()), "{found}");
-    assert!((at_peak.safe_height().unwrap().as_m() - (found.as_m() + 150.0)).abs() < 1e-6);
+    assert!(
+        (at_peak.safe_height().unwrap().as_m() - (found.as_m() + MAX_ALLOWANCE_M)).abs() < 1e-6
+    );
     // Zehn Kilometer weiter ist es wieder flach.
     let far = samples
         .iter()

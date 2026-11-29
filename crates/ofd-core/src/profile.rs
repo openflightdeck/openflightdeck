@@ -215,6 +215,39 @@ pub(crate) fn build(parts: ProfileParts<'_>) -> Profile {
         slot.0 = raise(slot.0, sample.highest);
         slot.1 = raise(slot.1, sample.safe_height());
     }
+    // Ist eine Spalte schmaler als der Abstand der Stützstellen, fällt keine
+    // hinein. Sie bekommt das Höhere der beiden Stützstellen links und rechts
+    // von ihrer Mitte; eine Lücke gäbe es sonst, wo Daten vorliegen.
+    if let Some(samples) = parts.samples {
+        let mut hit = vec![false; count];
+        for sample in samples {
+            let index = ((sample.distance.as_m() / width_m).floor() as usize).min(count - 1);
+            if let Some(slot) = hit.get_mut(index) {
+                *slot = true;
+            }
+        }
+        for (index, slot) in heights.iter_mut().enumerate() {
+            if hit.get(index).copied().unwrap_or(true) {
+                continue;
+            }
+            let middle = at((index as f64 + 0.5) * width_m);
+            let after = samples.partition_point(|sample| sample.distance < middle);
+            let around = [after.checked_sub(1), Some(after)];
+            let near = |pick: fn(&CorridorSample) -> Option<AltitudeAmsl>| {
+                around
+                    .iter()
+                    .flatten()
+                    .filter_map(|position| samples.get(*position))
+                    .filter_map(pick)
+                    .map(AltitudeAmsl::as_ft)
+                    .reduce(f64::max)
+            };
+            *slot = (
+                near(|sample| sample.highest),
+                near(CorridorSample::safe_height),
+            );
+        }
+    }
     let feet = |value: Option<f64>| value.and_then(|feet| AltitudeAmsl::from_ft(feet).ok());
     let terrain: Vec<ProfileColumn> = if parts.samples.is_some() {
         heights

@@ -18,6 +18,10 @@ final class LocationSource: NSObject, CLLocationManagerDelegate {
     /// (`devicectl device process launch --console …`).
     private let logsFixes = UserDefaults.standard.bool(forKey: "ofdLogFixes")
     private var lastArrival: CFTimeInterval = 0
+    #if DEBUG
+    private let testAltitudeFt: Double? = UserDefaults.standard.object(forKey: "ofdTestAltitudeFt") as? Double
+        ?? (UserDefaults.standard.string(forKey: "ofdTestAltitudeFt")).flatMap(Double.init)
+    #endif
 
     func start() {
         manager.delegate = self
@@ -28,6 +32,15 @@ final class LocationSource: NSObject, CLLocationManagerDelegate {
         let navigation = UserDefaults.standard.string(forKey: "ofdActivity") == "navigation"
         manager.activityType = navigation ? .otherNavigation : .airborne
         manager.pausesLocationUpdatesAutomatically = false
+        // Die Warnungen sollen auch bei gesperrtem Bildschirm laufen
+        // (ALR-009). Das geht nur, wenn die App die Hintergrundortung
+        // angemeldet hat; sonst bräche die Zeile die App ab.
+        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+        if modes.contains("location") {
+            manager.allowsBackgroundLocationUpdates = true
+            // Der Pilot sieht in der Statusleiste, dass die Ortung läuft.
+            manager.showsBackgroundLocationIndicator = true
+        }
         manager.requestWhenInUseAuthorization()
         manager.startUpdatingLocation()
     }
@@ -62,10 +75,17 @@ final class LocationSource: NSObject, CLLocationManagerDelegate {
                 ))
                 lastArrival = now
             }
+            var altitude = location.verticalAccuracy > 0 ? location.altitude : nil
+            #if DEBUG
+            // Nur beim Entwickeln: Der Simulator liefert keine Höhe. Mit
+            // `-ofdTestAltitudeFt 2000` bekommt jeder Fix ohne Höhe diese,
+            // damit sich Warnungen mit `simctl location` ausprobieren lassen.
+            if altitude == nil, let feet = testAltitudeFt { altitude = feet * 0.3048 }
+            #endif
             onFix?(Fix(
                 lat: location.coordinate.latitude,
                 lon: location.coordinate.longitude,
-                gnssAltitudeM: location.verticalAccuracy > 0 ? location.altitude : nil,
+                gnssAltitudeM: altitude,
                 // Kurs und Geschwindigkeit sind negativ, wenn der Empfänger
                 // sie nicht kennt.
                 trackTrueDeg: location.course >= 0 ? location.course : nil,

@@ -16,27 +16,45 @@ struct ContentView: View {
                         .frame(width: Design.planWidth)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
-                VStack(spacing: Design.gap) {
-                    HStack(alignment: .top, spacing: Design.gap) {
-                        VStack(alignment: .leading, spacing: Design.gap) {
-                            DataBar(hud: model.hud)
-                            if let guidance = model.hud.guidance {
-                                GuidanceBar(guidance: guidance) { model.endDirectTo() }
+                // Oben und unten sind getrennt angeordnet: Wird es eng,
+                // überdecken sie sich in der Mitte, statt einander aus dem
+                // Bildschirm zu schieben.
+                ZStack {
+                    VStack(spacing: Design.gap) {
+                        HStack(alignment: .top, spacing: Design.gap) {
+                            VStack(alignment: .leading, spacing: Design.gap) {
+                                DataBar(hud: model.hud)
+                                if let guidance = model.hud.guidance {
+                                    GuidanceBar(guidance: guidance) { model.endDirectTo() }
+                                }
                             }
+                            Spacer(minLength: 0)
                         }
+                        Notices(hud: model.hud)
+                        AlertBanners(alerts: model.hud.alerts) { model.acknowledge($0) }
                         Spacer(minLength: 0)
                     }
-                    Notices(hud: model.hud)
-                    Spacer(minLength: 0)
-                    HStack(alignment: .bottom, spacing: Design.gap) {
-                        DataFooter(hud: model.hud)
+                    VStack(spacing: 0) {
                         Spacer(minLength: 0)
-                        Controls(model: model)
+                        HStack(alignment: .bottom, spacing: Design.gap) {
+                            VStack(alignment: .leading, spacing: Design.gap) {
+                                DataFooter(hud: model.hud)
+                                if model.showsProfile {
+                                    ProfilePanel(profile: model.profile, problem: model.profileProblem) {
+                                        model.showsProfile = false
+                                    }
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                                }
+                            }
+                            if !model.showsProfile { Spacer(minLength: 0) }
+                            Controls(model: model)
+                        }
                     }
                 }
             }
             .padding(Design.gap)
             .animation(.easeOut(duration: 0.2), value: model.showsPlan)
+            .animation(.easeOut(duration: 0.2), value: model.showsProfile)
         }
         .sheet(isPresented: $model.showsData) {
             DataScreen(model: model)
@@ -88,6 +106,8 @@ private struct DataBar: View {
             value("TRK", hud.track)
             // Höhe aus dem Satellitenempfänger, nicht vom Höhenmesser.
             value("ALT GPS", hud.altitude)
+            // Das QNH, mit dem Grenzen als Flugfläche verglichen werden.
+            value("QNH", hud.qnh)
             if hud.simulating {
                 // Wo der Platz nicht reicht, die Kurzform statt eines
                 // abgeschnittenen Wortes.
@@ -199,6 +219,9 @@ private struct Notices: View {
             if let note = hud.accuracyNote {
                 banner(note, symbol: "scope", color: Design.caution, text: .black)
             }
+            if let note = hud.alertNotice {
+                banner(note, symbol: "bell.slash.fill", color: Design.caution, text: .black)
+            }
             ForEach(hud.dataNotices, id: \.self) { notice in
                 banner(notice, symbol: "exclamationmark.triangle.fill", color: Design.caution, text: .black)
             }
@@ -247,6 +270,10 @@ private struct Controls: View {
             }
             MapButton(symbol: "point.topleft.down.to.point.bottomright.curvepath", label: "Planen", highlighted: model.showsPlan) {
                 model.showsPlan.toggle()
+                model.refreshProfile()
+            }
+            MapButton(symbol: "chart.xyaxis.line", label: "Profil", highlighted: model.showsProfile) {
+                model.showsProfile.toggle()
             }
             MapButton(
                 symbol: model.hud.night ? "sun.max" : "moon",

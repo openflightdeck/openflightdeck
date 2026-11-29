@@ -1055,6 +1055,21 @@ fn prf_002_profile_in_flight() {
     // Mindestens 20 Spalten, auch wenn weniger verlangt sind.
     assert_eq!(short.terrain.len(), 20);
 
+    // Mehr Spalten als Stützstellen (10 NM sind 186 Stützstellen): Keine
+    // Spalte bleibt ohne Gelände, wo die Geländedatei Daten hat.
+    let request = ProfileRequest {
+        clock: clock(2.0),
+        columns: 600,
+        reach: Distance::from_nm(10.0).unwrap(),
+        whole_route: false,
+    };
+    let Outcome::Profile(fine) = core.execute(Command::DescribeProfile(request)).unwrap() else {
+        panic!("kein Profil");
+    };
+    assert_eq!(fine.terrain.len(), 600);
+    assert!(fine.terrain.iter().all(|column| column.terrain.is_some()));
+    assert!(fine.terrain.iter().all(|column| column.safe.is_some()));
+
     // Im Stand: die ganze Route.
     let mut parked = fix(10.0);
     parked.ground_speed = Some(Speed::from_kt(0.0).unwrap());
@@ -1145,4 +1160,54 @@ fn sim_001_simulation_flies_the_planned_route() {
         .unwrap()
         .as_m();
     assert!((radius - 5000.0).abs() < 0.01);
+}
+
+/// ALR-006: Die Einstufung über alle 764 Lufträume des Exports für DE. Die
+/// Zahlen folgen aus Art, Klasse und Aktivierung, wie die Quelle sie nennt.
+#[test]
+fn alr_006_levels_of_the_german_airspaces() {
+    use ofd_alerts::highest_level;
+    use ofd_navdata::AirspaceKind as Kind;
+
+    let count = |wanted: Option<AlertLevel>| {
+        germany()
+            .airspaces
+            .iter()
+            .filter(|airspace| highest_level(airspace) == wanted)
+            .count()
+    };
+    assert_eq!(germany().airspaces.len(), 764);
+    // 63 Kontrollzonen, 158 Lufträume C und D über Flughäfen, 11 sonstige
+    // der Klasse D und 111 Beschränkungsgebiete ohne Vorbehalt.
+    assert_eq!(count(Some(AlertLevel::Warning)), 343);
+    // 55 TMZ, 31 RMZ, 26 Gefahrengebiete, 3 ATZ und die 31
+    // Beschränkungsgebiete, die nur nach NOTAM oder bei Bedarf aktiv sind.
+    assert_eq!(count(Some(AlertLevel::Caution)), 146);
+    // 86 Sprunggebiete und 10 militärische Übungsgebiete.
+    assert_eq!(count(Some(AlertLevel::Notice)), 96);
+    // Luftraum E und G, Segelflugsektoren, FIR und FIS-Sektoren.
+    assert_eq!(count(None), 179);
+
+    let kinds = |kind: Kind, wanted: Option<AlertLevel>| {
+        germany()
+            .airspaces
+            .iter()
+            .filter(|airspace| airspace.kind == kind)
+            .all(|airspace| highest_level(airspace) == wanted)
+    };
+    assert!(kinds(Kind::Ctr, Some(AlertLevel::Warning)));
+    assert!(kinds(Kind::Tmz, Some(AlertLevel::Caution)));
+    assert!(kinds(Kind::Rmz, Some(AlertLevel::Caution)));
+    assert!(kinds(Kind::SportingActivity, Some(AlertLevel::Notice)));
+    assert!(kinds(Kind::GlidingSector, None));
+    assert!(kinds(Kind::Fir, None));
+    assert!(kinds(Kind::FisSector, None));
+    // Jeder Luftraum C oder D warnt bis zur höchsten Stufe.
+    assert!(
+        germany()
+            .airspaces
+            .iter()
+            .filter(|airspace| airspace.kind == Kind::Tma)
+            .all(|airspace| highest_level(airspace) == Some(AlertLevel::Warning))
+    );
 }

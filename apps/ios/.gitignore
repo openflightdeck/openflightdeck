@@ -1,5 +1,6 @@
 # Erzeugt von xcodegen bzw. cargo xtask ios
 *.xcodeproj/
+App/Info.plist
 OFDCore/ofd_ffiFFI.xcframework/
 OFDCore/Sources/OFDCore/ofd_ffi.swift
 build/

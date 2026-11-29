@@ -36,9 +36,12 @@ pub const RELIEF_WINDOW_M: f64 = 500.0;
 /// Anteil des Höhenunterschieds in der Umgebung, der als Zuschlag gilt.
 pub const ALLOWANCE_PER_RELIEF: f64 = 0.3;
 
-/// Höchster Zuschlag in Metern: etwas mehr als der größte gemessene Fehler
-/// des Höhenmodells (140 m am Großglockner).
-pub const MAX_ALLOWANCE_M: f64 = 150.0;
+/// Höchster Zuschlag in Metern: deutlich mehr als der größte gemessene Fehler
+/// des Höhenmodells (140 m am Großglockner), weil drei gemessene Gipfel wenig
+/// über die übrigen sagen. Mit der echten Geländedatei gerechnet liegt die
+/// Geländehöhe samt Zuschlag am Großglockner 30 m, am Watzmann 146 m und an
+/// der Zugspitze 177 m über dem wahren Gipfel.
+pub const MAX_ALLOWANCE_M: f64 = 200.0;
 
 /// Mindestabstand zum Gelände in Fuß, unter dem die Planung einen Hinweis
 /// gibt: die Mindesthöhe über Grund für Flüge nach Sichtflugregeln außerhalb

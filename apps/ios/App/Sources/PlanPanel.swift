@@ -25,6 +25,7 @@ struct PlanPanel: View {
                     routeSection
                     PlanningSection(model: model)
                     navlogSection
+                    terrainSection
                     airspaceSections
                     footerSection
                 }
@@ -218,6 +219,56 @@ struct PlanPanel: View {
         }
     }
 
+    // MARK: Gelände
+
+    /// Was der Kern über das Gelände entlang der Route sagt (PRF-003).
+    @ViewBuilder
+    private var terrainSection: some View {
+        if let route, !route.legs.isEmpty, let terrain = route.terrain {
+            Section {
+                if let highest = terrain.highestFt, let at = terrain.highestAtNm {
+                    LabeledContent("Höchstes Gelände") {
+                        Text("\(feet(highest)) bei \(Format.nauticalMiles(at))")
+                            .monospacedDigit()
+                    }
+                } else {
+                    Text("Die Geländedatei deckt die Route nicht ab.")
+                        .foregroundStyle(.secondary)
+                }
+                if let clearance = terrain.clearanceFt, let at = terrain.clearanceAtNm {
+                    LabeledContent("Geringster Abstand") {
+                        Text("\(feet(clearance)) bei \(Format.nauticalMiles(at))")
+                            .monospacedDigit()
+                            .fontWeight(.semibold)
+                    }
+                    .listRowBackground(terrain.belowMinimum ? Color.red.opacity(0.3) : nil)
+                    if terrain.belowMinimum {
+                        Label("Die geplante Flughöhe liegt weniger als 500 ft über dem Gelände.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .listRowBackground(Color.red.opacity(0.3))
+                    }
+                }
+                if terrain.withoutDataNm > 0.05 {
+                    Text("Ohne Geländedaten: \(Format.nauticalMiles(terrain.withoutDataNm)) der Route.")
+                        .font(.subheadline)
+                }
+                Button {
+                    model.showsProfile = true
+                } label: {
+                    Label("Profil zeigen", systemImage: "chart.xyaxis.line")
+                }
+            } header: {
+                Text("Gelände")
+            } footer: {
+                Text("Höchstes Gelände in einem Streifen von 500 m links und rechts der Route, mit einem Zuschlag für zu niedrige Gipfel im Höhenmodell. Hindernisse sind nicht berücksichtigt. \(terrain.source).")
+            }
+        }
+    }
+
+    private func feet(_ value: Double) -> String {
+        "\(Int((value / 10).rounded() * 10)) ft"
+    }
+
     // MARK: Lufträume
 
     @ViewBuilder
@@ -225,25 +276,60 @@ struct PlanPanel: View {
         if let route, !route.legs.isEmpty {
             let local = route.airspaces.filter { !$0.wideArea }
             let wide = route.airspaces.filter(\.wideArea)
-            Section {
-                if local.isEmpty {
-                    Text("Die Route kreuzt keinen Luftraum aus den Daten.")
-                        .foregroundStyle(.secondary)
+            if route.cruiseFt == nil {
+                Section {
+                    if local.isEmpty {
+                        Text("Die Route kreuzt keinen Luftraum aus den Daten.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(local.enumerated()), id: \.offset) { _, airspace in
+                        RouteAirspaceRow(airspace: airspace)
+                    }
+                } header: {
+                    Text("Lufträume entlang der Route (\(local.count))")
+                } footer: {
+                    Text("Aufgeführt ist jeder Luftraum, dessen seitliche Grenze die Route kreuzt, unabhängig von der Flughöhe. Mit einer geplanten Flughöhe ordnet der Kern sie danach, ob der Flug sie berührt. Strecken in NM ab dem ersten Wegpunkt.")
                 }
-                ForEach(Array(local.enumerated()), id: \.offset) { _, airspace in
-                    RouteAirspaceRow(airspace: airspace)
-                }
-            } header: {
-                Text("Lufträume entlang der Route (\(local.count))")
-            } footer: {
-                Text("Aufgeführt ist jeder Luftraum, dessen seitliche Grenze die Route kreuzt, unabhängig von der Flughöhe. Strecken in NM ab dem ersten Wegpunkt.")
+            } else {
+                // Mit geplanter Flughöhe (PLN-005): zuerst, was der Flug
+                // berührt oder berühren kann.
+                altitudeGroup("In Reiseflughöhe durchflogen", local, [.cruise], empty: "Kein Luftraum in der geplanten Flughöhe.")
+                altitudeGroup("Im Steig- oder Sinkflug möglich", local, [.climbOrDescent], empty: nil)
+                altitudeGroup("Nicht sicher zu sagen", local, [.uncertain], empty: nil)
+                altitudeGroup("Darüber oder darunter, nicht berührt", local, [.below, .above], empty: nil, footer: "Steig- und Sinkflug sind noch nicht geplant: An Start- und Zielplatz gilt jeder Luftraum als möglich, den ein Flug mit mindestens 200 ft je NM treffen kann. Ohne QNH gelten Grenzen als Flugfläche für jedes QNH von 950 bis 1050 hPa. Strecken in NM ab dem ersten Wegpunkt.")
             }
             if !wide.isEmpty {
                 Section("Großräumig (\(wide.count))") {
                     ForEach(Array(wide.enumerated()), id: \.offset) { _, airspace in
-                        RouteAirspaceRow(airspace: airspace)
+                        RouteAirspaceRow(airspace: airspace, showsAltitude: false)
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func altitudeGroup(
+        _ title: String,
+        _ airspaces: [RouteAirspaceView],
+        _ fits: [AltitudeFitView],
+        empty: String?,
+        footer: String? = nil
+    ) -> some View {
+        let members = airspaces.filter { airspace in airspace.altitude.map(fits.contains) ?? false }
+        if !members.isEmpty || empty != nil || footer != nil {
+            Section {
+                if members.isEmpty, let empty {
+                    Text(empty)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(Array(members.enumerated()), id: \.offset) { _, airspace in
+                    RouteAirspaceRow(airspace: airspace)
+                }
+            } header: {
+                Text("\(title) (\(members.count))")
+            } footer: {
+                if let footer { Text(footer) }
             }
         }
     }
@@ -365,11 +451,13 @@ private struct PlanningSection: View {
     @State private var windSpeed = ""
     @State private var fuelFlow = ""
     @State private var reserve = ""
+    @State private var altitude = ""
+    @State private var qnh = ""
     @State private var loaded = false
     @FocusState private var focus: Field?
 
     private enum Field {
-        case airspeed, windFrom, windSpeed, fuelFlow, reserve
+        case airspeed, windFrom, windSpeed, fuelFlow, reserve, altitude, qnh
 
         /// Was in dem Feld stehen darf. Alles andere gilt als nicht
         /// eingegeben, und das Feld zeigt es rot an.
@@ -380,6 +468,8 @@ private struct PlanningSection: View {
             case .windSpeed: 0...200
             case .fuelFlow: 0.1...2000
             case .reserve: 0...600
+            case .altitude: 0...60000
+            case .qnh: 800...1100
             }
         }
 
@@ -389,6 +479,14 @@ private struct PlanningSection: View {
     }
 
     var body: some View {
+        Section {
+            field("Flughöhe (über dem Meer)", text: $altitude, unit: "ft", .altitude, width: 76)
+            field("QNH", text: $qnh, unit: "hPa", .qnh)
+        } header: {
+            Text("Flughöhe")
+        } footer: {
+            Text("Mit der Flughöhe ordnet der Kern die Lufträume entlang der Route und nennt den Abstand zum Gelände. Das QNH braucht es für Grenzen als Flugfläche, beim Planen und in den Warnungen; es gilt, bis die App beendet wird.")
+        }
         Section {
             field("Reisegeschwindigkeit (TAS)", text: $airspeed, unit: "kt", .airspeed)
             HStack(spacing: 8) {
@@ -417,15 +515,26 @@ private struct PlanningSection: View {
             windSpeed = Format.input(planning.windSpeedKt)
             fuelFlow = Format.input(planning.fuelFlowLph)
             reserve = Format.input(planning.reserveMin)
+            altitude = Format.input(planning.altitudeFt)
+            qnh = Format.input(model.qnhHpa)
         }
-        .onChange(of: [airspeed, windFrom, windSpeed, fuelFlow, reserve]) { _, _ in apply() }
+        .onChange(of: [airspeed, windFrom, windSpeed, fuelFlow, reserve, altitude]) { _, _ in apply() }
+        .onChange(of: qnh) { _, text in
+            // Ein halb getipptes QNH („10“) ist noch keines.
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty {
+                model.setQnh(nil)
+            } else if let value = Field.qnh.value(text) {
+                model.setQnh(value)
+            }
+        }
     }
 
-    private func field(_ label: String, text: Binding<String>, unit: String, _ field: Field) -> some View {
+    private func field(_ label: String, text: Binding<String>, unit: String, _ field: Field, width: CGFloat = 64) -> some View {
         HStack(spacing: 8) {
             Text(label)
             Spacer()
-            number(text, width: 64, field)
+            number(text, width: width, field)
             Text(unit)
                 .foregroundStyle(.secondary)
                 .frame(width: 34, alignment: .leading)
@@ -465,6 +574,7 @@ private struct PlanningSection: View {
         settings.windSpeedKt = Field.windSpeed.value(windSpeed)
         settings.fuelFlowLph = Field.fuelFlow.value(fuelFlow)
         settings.reserveMin = Field.reserve.value(reserve) ?? 0
+        settings.altitudeFt = Field.altitude.value(altitude)
         model.setPlanning(settings)
     }
 }
@@ -555,10 +665,19 @@ private struct NavlogTotals: View {
 
 private struct RouteAirspaceRow: View {
     let airspace: RouteAirspaceView
+    var showsAltitude = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
+                // Ein Punkt in der Farbe der Stufe, wenn vor dem Luftraum
+                // gewarnt werden kann.
+                if let level = airspace.alertLevel {
+                    Circle()
+                        .fill(level.color)
+                        .frame(width: 10, height: 10)
+                        .accessibilityLabel(level.label)
+                }
                 Text(airspace.name)
                     .font(.subheadline.weight(.semibold))
                 Spacer()
@@ -568,6 +687,10 @@ private struct RouteAirspaceRow: View {
             Text("\(airspace.lower)  bis  \(airspace.upper)")
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
+            if showsAltitude, let text = airspace.altitudeText {
+                Text(text)
+                    .font(.caption.weight(.semibold))
+            }
             Text(airspace.sections.map(section).joined(separator: "; "))
                 .font(.caption)
                 .monospacedDigit()
