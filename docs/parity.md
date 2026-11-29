@@ -148,3 +148,4 @@ Wo die Nachweise stehen: `crates/ofd-core/tests/plan.rs`, `crates/ofd-cli/tests/
 | APP-003 | Themes | Tag, Nacht und Farbsehschwäche-Theme gegen Golden-Screenshots | offen | – |
 | APP-004 | Testflüge | 20 dokumentierte Testflüge ohne Absturz und ohne falsche Luftraumwarnung | offen | nein |
 | APP-005 | Datenpakete im Takt | Ein Lauf ohne Mensch holt den aktuellen Export, baut und prüft die Pakete und veröffentlicht sie signiert; ein blockierender Mangel stoppt die Veröffentlichung und wird gemeldet | offen | – |
+| APP-006 | Herausgeber bei Apple | Entschieden und eingerichtet ist, unter welchem Entwicklerkonto die App in TestFlight und im App Store erscheint; die Haftungsfrage ist geklärt | offen | – |

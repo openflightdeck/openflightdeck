@@ -101,7 +101,9 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 1. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
 2. M5, die Moving Map auf dem iPad. Dazu gehören die nach M5 verschobenen Punkte: Kartenstil mit Geländeschummerung und Schriften (MAP-006), Pakete laden (MAP-007), iOS-Build in der CI (MAP-008).
 
-Bei Rene liegen: den Signaturschlüssel im Passwortmanager sichern (`~/.config/openflightdeck/pipeline.key`), und das Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
+Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).
+
+Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App erscheint. Rene will sie nicht über die Think Digital GmbH laufen lassen; eine eigene Mitgliedschaft als Einzelperson wäre nötig, weil TestFlight und App Store mit dem kostenlosen Konto nicht gehen. Offen ist dabei die Frage der Haftung des Herausgebers. Bis dahin reicht das kostenlose persönliche Team in `apps/ios/Local.xcconfig` (Builds laufen 7 Tage).
 
 ## Offene Punkte
 
