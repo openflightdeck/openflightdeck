@@ -78,6 +78,7 @@ Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die 
 | MAP-005 | Datenalter sichtbar | Datenstand und Quelle sind auf der Karte immer sichtbar | offen | – |
 | MAP-006 | Kartenstil | Basiskarte, Luftfahrtlayer und Geländeschummerung erscheinen mit lokalen Schriften und einem Style-JSON als fertige, beschriftete Karte ohne Netzverbindung | offen | nein |
 | MAP-007 | Pakete laden | Die App lädt ein Paket von der Ablage, setzt geteilte Dateien zusammen, prüft Signatur und Prüfsummen und benutzt es erst danach; ein abgebrochener Download hinterlässt kein halbes Paket | offen | – |
+| MAP-008 | iOS-Build in der CI | Ein Job auf macOS baut die App für den Simulator, aber nur, wenn sich App, `ofd-ffi` oder `ofd-core` ändern, damit andere Durchläufe schnell bleiben | offen | – |
 | FLT-001 | Navlog | Kurs, Zeit und Kraftstoff je Leg mit Wind, gegen Handrechnung auf 1° und 1 min | offen | – |
 | FLT-002 | Direct-To und Nearest | Großer Button, Direct-To zum nächsten Flugplatz in höchstens zwei Tipps | offen | – |
 | FLT-003 | Track-Aufzeichnung | Aufzeichnung im Hintergrund, GPX-Export, der sich in gängigen Viewern öffnet | offen | – |

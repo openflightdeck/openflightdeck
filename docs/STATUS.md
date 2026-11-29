@@ -57,7 +57,7 @@ Abnahmekriterium: iPad zeigt eine lokale PMTiles-Karte mit Overlay aus Rust bei 
 | Spike-App `apps/ios` baut für Simulator und Gerät | erledigt |
 | Messung im Simulator (10, 20, 60 Hz) | erledigt, flüssig, siehe spike-m1.md |
 | Messung auf einem echten iPad (iPad Air 4) | erledigt, flüssig: p95 unter 1,8 ms, 56 bis 60 fps |
-| macOS-Job in CI für den iOS-Build | offen, als Nächstes dran |
+| macOS-Job in CI für den iOS-Build | nach M5 verschoben (MAP-008), von Rene am 29.11.2026 so entschieden: Der Job würde jeden Durchlauf von rund einer Minute auf geschätzt zehn bis fünfzehn verlängern und lohnt erst, wenn die eigentliche App entsteht. Bis dahin wird die App bei Bedarf lokal gebaut |
 
 ## M0 Fundament (abgeschlossen)
 
@@ -80,8 +80,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 ## Nächste Schritte
 
 1. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-2. macOS-Job in CI für den iOS-Build (letzter offener Punkt aus M1).
-3. Danach M4, der Headless-Planer.
+2. M4, der Headless-Planer.
 
 Bei Rene liegen: den Signaturschlüssel im Passwortmanager sichern (`~/.config/openflightdeck/pipeline.key`), und das Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
 
