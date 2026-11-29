@@ -60,3 +60,15 @@ Erzeugt von `tools/geo-fixtures/route_plan_de.py`. Das Skript prüft jeden der 7
 ```
 
 Der zweite Aufruf läuft rund zwei Minuten.
+
+## flight/
+
+| Datei | Test-ID | Inhalt | Quelle | Mensch |
+| --- | --- | --- | --- | --- |
+| `navlog-de.json` | FLT-001 | Sieben Routen zwischen Flugplätzen in Deutschland mit Kurs, Luvwinkel, Steuerkurs, Geschwindigkeit über Grund, Zeit und Kraftstoff je Leg | Flugplätze von openAIP (CC BY-NC 4.0, Stand 28.11.2026); Rechnung unabhängig vom Kern | nicht nötig, Rechenwerte |
+
+Erzeugt von `tools/flight-fixtures/navlog_reference.py`. Das Skript rechnet auf einem anderen Weg als der Kern: Strecke und Kurs in der Mitte des Legs mit GeographicLib, das Winddreieck mit Vektoren und Halbieren statt mit der Formel für den Luvwinkel. Missweisende Kurse stehen nicht in der Datei; die Missweisung prüft GEO-002.
+
+```
+.venv/bin/python tools/flight-fixtures/navlog_reference.py > fixtures/flight/navlog-de.json
+```

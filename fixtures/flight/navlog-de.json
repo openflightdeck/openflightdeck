@@ -1,0 +1,257 @@
+{
+ "id": "FLT-001",
+ "description": "Navlog für Routen zwischen Flugplätzen in Deutschland: Kurs, Luvwinkel, Steuerkurs, Geschwindigkeit über Grund, Zeit und Kraftstoff je Leg",
+ "source": "Flugplätze: openAIP (https://www.openaip.net), CC BY-NC 4.0, Export vom 28.11.2026; Rechnung unabhängig vom Rust-Kern mit GeographicLib (Python-Paket geographiclib 2.1) und einem Winddreieck aus Vektoren",
+ "license": "CC BY-NC 4.0",
+ "generated_by": "tools/flight-fixtures/navlog_reference.py",
+ "generated_on": "2026-11-29",
+ "human_verified": false,
+ "cases": [
+  {
+   "name": "Schönhagen nach Dresden, Wind von rechts vorn",
+   "waypoints": [
+    "EDAZ",
+    "EDDC"
+   ],
+   "true_airspeed_kt": 100,
+   "wind_from_deg": 240,
+   "wind_speed_kt": 15,
+   "fuel_flow_l_per_h": 20.0,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDAZ",
+     "to": "EDDC",
+     "distance_m": 126223.58,
+     "true_course_deg": 160.54423,
+     "wind_correction_deg": 8.48017,
+     "true_heading_deg": 169.0244,
+     "ground_speed_kt": 96.1618,
+     "time_s": 2551.52,
+     "fuel_l": 14.1751
+    }
+   ],
+   "total_distance_m": 126223.58,
+   "total_time_s": 2551.52,
+   "trip_fuel_l": 14.1751,
+   "reserve_fuel_l": 10.0,
+   "required_fuel_l": 24.1751
+  },
+  {
+   "name": "Schönhagen nach Dresden, Windstille",
+   "waypoints": [
+    "EDAZ",
+    "EDDC"
+   ],
+   "true_airspeed_kt": 100,
+   "wind_from_deg": null,
+   "wind_speed_kt": null,
+   "fuel_flow_l_per_h": 20.0,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDAZ",
+     "to": "EDDC",
+     "distance_m": 126223.58,
+     "true_course_deg": 160.54423,
+     "wind_correction_deg": 0.0,
+     "true_heading_deg": 160.54423,
+     "ground_speed_kt": 100.0,
+     "time_s": 2453.59,
+     "fuel_l": 13.6311
+    }
+   ],
+   "total_distance_m": 126223.58,
+   "total_time_s": 2453.59,
+   "trip_fuel_l": 13.6311,
+   "reserve_fuel_l": 10.0,
+   "required_fuel_l": 23.6311
+  },
+  {
+   "name": "Egelsbach über Mannheim und Schwäbisch Hall nach Bayreuth",
+   "waypoints": [
+    "EDFE",
+    "EDFM",
+    "EDTY",
+    "EDQD"
+   ],
+   "true_airspeed_kt": 110,
+   "wind_from_deg": 280,
+   "wind_speed_kt": 25,
+   "fuel_flow_l_per_h": 32.0,
+   "reserve_min": 45,
+   "legs": [
+    {
+     "from": "EDFE",
+     "to": "EDFM",
+     "distance_m": 55061.774,
+     "true_course_deg": 189.59433,
+     "wind_correction_deg": 13.13622,
+     "true_heading_deg": 202.73055,
+     "ground_speed_kt": 107.2986,
+     "time_s": 997.51,
+     "fuel_l": 8.8668
+    },
+    {
+     "from": "EDFM",
+     "to": "EDTY",
+     "distance_m": 100389.923,
+     "true_course_deg": 113.11228,
+     "wind_correction_deg": 2.95543,
+     "true_heading_deg": 116.06771,
+     "ground_speed_kt": 134.2019,
+     "time_s": 1454.1,
+     "fuel_l": 12.9253
+    },
+    {
+     "from": "EDTY",
+     "to": "EDQD",
+     "distance_m": 165371.45,
+     "true_course_deg": 54.34526,
+     "wind_correction_deg": -9.35389,
+     "true_heading_deg": 44.99137,
+     "ground_speed_kt": 126.0119,
+     "time_s": 2551.0,
+     "fuel_l": 22.6756
+    }
+   ],
+   "total_distance_m": 320823.146,
+   "total_time_s": 5002.61,
+   "trip_fuel_l": 44.4676,
+   "reserve_fuel_l": 24.0,
+   "required_fuel_l": 68.4676
+  },
+  {
+   "name": "Hamburg nach München, kräftiger Wind aus Süd",
+   "waypoints": [
+    "EDDH",
+    "EDDM"
+   ],
+   "true_airspeed_kt": 140,
+   "wind_from_deg": 180,
+   "wind_speed_kt": 40,
+   "fuel_flow_l_per_h": 45.0,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDDH",
+     "to": "EDDM",
+     "distance_m": 601309.449,
+     "true_course_deg": 167.93686,
+     "wind_correction_deg": 3.42324,
+     "true_heading_deg": 171.3601,
+     "ground_speed_kt": 100.6335,
+     "time_s": 11614.94,
+     "fuel_l": 145.1868
+    }
+   ],
+   "total_distance_m": 601309.449,
+   "total_time_s": 11614.94,
+   "trip_fuel_l": 145.1868,
+   "reserve_fuel_l": 22.5,
+   "required_fuel_l": 167.6868
+  },
+  {
+   "name": "Sylt nach Friedrichshafen und zurück",
+   "waypoints": [
+    "EDXW",
+    "EDNY",
+    "EDXW"
+   ],
+   "true_airspeed_kt": 120,
+   "wind_from_deg": 310,
+   "wind_speed_kt": 30,
+   "fuel_flow_l_per_h": 38.0,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDXW",
+     "to": "EDNY",
+     "distance_m": 809602.787,
+     "true_course_deg": 174.26295,
+     "wind_correction_deg": 10.04887,
+     "true_heading_deg": 184.31181,
+     "ground_speed_kt": 139.6434,
+     "time_s": 11269.72,
+     "fuel_l": 118.9581
+    },
+    {
+     "from": "EDNY",
+     "to": "EDXW",
+     "distance_m": 809602.787,
+     "true_course_deg": 354.26295,
+     "wind_correction_deg": -10.04887,
+     "true_heading_deg": 344.21408,
+     "ground_speed_kt": 96.6748,
+     "time_s": 16278.72,
+     "fuel_l": 171.8309
+    }
+   ],
+   "total_distance_m": 1619205.574,
+   "total_time_s": 27548.44,
+   "trip_fuel_l": 290.7891,
+   "reserve_fuel_l": 19.0,
+   "required_fuel_l": 309.7891
+  },
+  {
+   "name": "Langsames UL bei starkem Seitenwind",
+   "waypoints": [
+    "EDAZ",
+    "EDDP"
+   ],
+   "true_airspeed_kt": 65,
+   "wind_from_deg": 350,
+   "wind_speed_kt": 30,
+   "fuel_flow_l_per_h": 13.0,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDAZ",
+     "to": "EDDP",
+     "distance_m": 107660.024,
+     "true_course_deg": 216.28156,
+     "wind_correction_deg": 19.48588,
+     "true_heading_deg": 235.76744,
+     "ground_speed_kt": 82.0105,
+     "time_s": 2551.8,
+     "fuel_l": 9.2148
+    }
+   ],
+   "total_distance_m": 107660.024,
+   "total_time_s": 2551.8,
+   "trip_fuel_l": 9.2148,
+   "reserve_fuel_l": 6.5,
+   "required_fuel_l": 15.7148
+  },
+  {
+   "name": "Stuttgart nach Nürnberg, Wind über Nord hinweg",
+   "waypoints": [
+    "EDDS",
+    "EDDN"
+   ],
+   "true_airspeed_kt": 95,
+   "wind_from_deg": 5,
+   "wind_speed_kt": 20,
+   "fuel_flow_l_per_h": 24.0,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDDS",
+     "to": "EDDN",
+     "distance_m": 162679.574,
+     "true_course_deg": 56.42783,
+     "wind_correction_deg": -9.47367,
+     "true_heading_deg": 46.95415,
+     "ground_speed_kt": 81.2343,
+     "time_s": 3892.74,
+     "fuel_l": 25.9516
+    }
+   ],
+   "total_distance_m": 162679.574,
+   "total_time_s": 3892.74,
+   "trip_fuel_l": 25.9516,
+   "reserve_fuel_l": 12.0,
+   "required_fuel_l": 37.9516
+  }
+ ]
+}

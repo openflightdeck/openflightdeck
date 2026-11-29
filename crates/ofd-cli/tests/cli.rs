@@ -1,5 +1,7 @@
 //! Nachweise für M4 am fertigen Programm `ofd`: CLI-001, CLI-002, CLI-003 und
-//! CLI-004 in `docs/parity.md`.
+//! CLI-004 in `docs/parity.md`. Dazu für M6, was das Programm vom Planen
+//! zeigt: FLT-001 (Navlog), FLT-002 (Nearest), APT-001 (Flugplatzinfos) und
+//! PLN-001 (Suche).
 //!
 //! Das Testpaket entsteht aus dem echten Export von openAIP für DE vom
 //! 28.11.2026 (`fixtures/openaip/`, CC BY-NC 4.0) und ist mit einem
@@ -49,6 +51,10 @@ fn package() -> &'static PathBuf {
         let data = NavData {
             airspaces: openaip::airspaces(&export("asp"), as_of).unwrap().records,
             airports: openaip::airports(&export("apt"), as_of).unwrap().records,
+            navaids: openaip::navaids(&export("nav"), as_of).unwrap().records,
+            reporting_points: openaip::reporting_points(&export("rpp"), as_of)
+                .unwrap()
+                .records,
             ..NavData::default()
         };
         NavStore::create(&directory.join("navdata.sqlite"), &data).unwrap();
@@ -216,6 +222,30 @@ fn cli_003_errors_are_plain_and_distinct() {
         vec!["plan", "--data", "x", "EDAZ", "Dresden"],
         vec!["data", "--data", "x", "zuviel"],
         vec!["fliegen"],
+        vec!["plan", "--data", "x", "--tas", "schnell", "EDAZ", "EDDC"],
+        vec!["plan", "--data", "x", "--tas", "5", "EDAZ", "EDDC"],
+        vec!["plan", "--data", "x", "--wind", "240/15", "EDAZ", "EDDC"],
+        vec![
+            "plan", "--data", "x", "--tas", "100", "--wind", "240", "EDAZ", "EDDC",
+        ],
+        vec![
+            "plan", "--data", "x", "--tas", "100", "--wind", "400/15", "EDAZ", "EDDC",
+        ],
+        vec![
+            "plan", "--data", "x", "--tas", "100", "--burn", "0", "EDAZ", "EDDC",
+        ],
+        vec![
+            "plan", "--data", "x", "--tas", "100", "--date", "gestern", "EDAZ", "EDDC",
+        ],
+        vec!["plan", "--data", "x", "--tas"],
+        vec!["search", "--data", "x"],
+        vec!["search", "--data", "x", "--tas", "100", "EDAZ"],
+        vec!["nearest", "--data", "x"],
+        vec!["nearest", "--data", "x", "EDAZ"],
+        vec!["nearest", "--data", "x", "52.0,13.0", "53.0,13.0"],
+        vec!["airport", "--data", "x"],
+        vec!["airport", "--data", "x", "52.0,13.0"],
+        vec!["airport", "--data", "x", "Schönhagen"],
     ] {
         let output = ofd(&args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
@@ -230,4 +260,135 @@ fn cli_003_errors_are_plain_and_distinct() {
     let help = ofd(&["help"]);
     assert!(help.status.success());
     assert!(stdout(&help).contains("plan --data <paketordner>"));
+}
+
+/// FLT-001 am Programm: Mit Reisegeschwindigkeit, Wind und Verbrauch kommt
+/// das Navlog dazu. Die Zahlen sind die der unabhängigen Rechnung in
+/// `fixtures/flight/navlog-de.json`, auf ganze Grad, Knoten und Minuten
+/// gerundet: Kurs 160,5°, Luvwinkel 8,5°, Steuerkurs 169,0°, 96,2 kt,
+/// 42 min 32 s, 14,18 l.
+#[test]
+fn flt_001_plan_prints_the_navlog() {
+    let output = ofd_with_data(
+        "plan",
+        &[
+            "--tas",
+            "100",
+            "--wind",
+            "240/15",
+            "--burn",
+            "20",
+            "--date",
+            "2026-11-29",
+            "EDAZ",
+            "EDDC",
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "Navlog: TAS 100 kt, Wind 240°/15 kt (rechtweisend), Verbrauch 20,0 l/h",
+        "  Leg                        NM  rwK  mwK   Luv rwSK mwSK    GS   Zeit   Liter",
+        "  EDAZ – EDDC              68,2  161  155    +8  169  164    96   0:43    14,2",
+        "  Summe                    68,2                                   0:43    14,2",
+        "Kraftstoff: Route 14,2 l, Reserve für 30 min 10,0 l, zusammen 24,2 l.",
+        // Das Übrige steht weiter da.
+        "       160° rechtweisend, 68,2 NM",
+        "Lufträume entlang der Route: 17",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // Großräumige Gebiete stehen hinter den übrigen Lufträumen.
+    let wide = text.find("\nGroßräumig:\n").unwrap();
+    assert!(text.find("RMZ EDAZ").unwrap() < wide);
+    assert!(text[wide..].contains("FIS-Sektor") || text[wide..].contains("FIR"));
+    assert!(!text[..wide].contains("    FIR, "));
+
+    // Ohne Wind und Verbrauch: Windstille, kein Kraftstoff, andere Reserve
+    // spielt dann keine Rolle.
+    let calm = ofd_with_data("plan", &["--tas", "100", "EDAZ", "EDDC"]);
+    let text = stdout(&calm);
+    assert!(text.contains("Navlog: TAS 100 kt, Windstille\n"), "{text}");
+    assert!(
+        text.contains(
+            "  EDAZ – EDDC              68,2  161  155    +0  161  155   100   0:41       –"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("Kraftstoff:"));
+
+    // Ohne --tas gibt es kein Navlog.
+    let plain = ofd_with_data("plan", &["EDAZ", "EDDC"]);
+    assert!(!stdout(&plain).contains("Navlog"));
+
+    // Wind, gegen den es nicht geht: Die Route steht da, das Navlog nicht.
+    let storm = ofd_with_data("plan", &["--tas", "60", "--wind", "250/70", "EDAZ", "EDDC"]);
+    assert!(storm.status.success());
+    let text = stdout(&storm);
+    assert!(
+        text.contains(
+            "Kein Navlog: Leg 1: Der Seitenwind ist stärker als die Reisegeschwindigkeit"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("Lufträume entlang der Route: 17"));
+}
+
+/// PLN-001, FLT-002 und APT-001 am Programm: Suche, nächste Flugplätze und
+/// die Auskunft zu einem Flugplatz, jede mit Quelle und Datenstand.
+#[test]
+fn pln_001_search_nearest_and_airport() {
+    let footer = "Entwicklungsstand. Nicht für die Navigation.\n";
+
+    let found = ofd_with_data("search", &["eddb"]);
+    assert!(found.status.success(), "{}", stderr(&found));
+    let text = stdout(&found);
+    assert!(
+        text.starts_with(
+            "Treffer: 3\n\
+             EDDB  BERLIN-BRANDENBURG · Internationaler Flughafen  52.35228°N 13.49726°E\n    \
+             Quelle: openAIP, Stand 28.11.2026 (62614a43cb27f425094443a9)\n\
+             EDDB MIKE  Pflichtmeldepunkt · EDDB BERLIN-BRANDENBURG  "
+        ),
+        "{text}"
+    );
+    assert!(text.ends_with(footer));
+    // Mehrere Wörter sind eine Suche.
+    let narrowed = ofd_with_data("search", &["dresden", "tango"]);
+    assert!(stdout(&narrowed).starts_with("Treffer: 1\nEDDC TANGO  "));
+    let nothing = ofd_with_data("search", &["xyzzy"]);
+    assert!(nothing.status.success());
+    assert!(stdout(&nothing).starts_with("Treffer: 0\n"));
+
+    let near = ofd_with_data("nearest", &["52.41,12.56"]);
+    assert!(near.status.success(), "{}", stderr(&near));
+    let text = stdout(&near);
+    assert!(
+        text.starts_with(
+            "Nächste Flugplätze zu 52.41000°N 12.56000°E:\n\
+             Ohne geschlossene Plätze, Hubschrauberlandeplätze und Wasserflugplätze. \
+             Peilung rechtweisend.\n   \
+             2,0 NM  037°  EDBE BRANDENBURG-MUEHLENFELD, Flugplatz, 730 m Gras\n"
+        ),
+        "{text}"
+    );
+    assert_eq!(text.matches(" NM  ").count(), 15);
+    assert!(text.ends_with(footer));
+
+    let field = ofd_with_data("airport", &["edaz"]);
+    assert!(field.status.success(), "{}", stderr(&field));
+    let text = stdout(&field);
+    for expected in [
+        "EDAZ  SCHOENHAGEN\nFlugplatz mit IFR-Verfahren, Platzhöhe 135 ft (41 m)\n",
+        "Pisten: 2\n  07   072° rechtweisend, 1510 × 23 m, Asphalt\n  25   252° rechtweisend, 1510 × 23 m, Asphalt\n",
+        "Frequenzen: 2\n  131.155 MHz  Info  SCHÖNHAGEN INFORMATION  (Hauptfrequenz)\n  118.490 MHz  ATIS  SCHÖNHAGEN ATIS\n",
+        "Platzrunde: nicht in den Daten.",
+        "Quelle: openAIP, Stand 28.11.2026 (62614aa95e9ded5710445641)\n",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    assert!(text.ends_with(footer));
+    let unknown = ofd_with_data("airport", &["EDZZ"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(stderr(&unknown).contains("kein Flugplatz mit der Kennung EDZZ"));
 }

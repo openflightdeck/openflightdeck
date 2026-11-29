@@ -873,3 +873,51 @@ fn map_005_only_checked_packages_are_used() {
     assert!(strict.data().is_none());
     assert!(strict.display(clock(0.0)).data.packages.is_empty());
 }
+
+/// PLN-004: Kommen neue Navigationsdaten aufs Gerät, bleibt die Route
+/// stehen. Sie ist danach aus den neuen Daten gerechnet und nennt deren
+/// Paket.
+#[test]
+fn pln_004_route_survives_new_navdata() {
+    use ofd_core::{PlanRoute, RouteEdit, WaypointRef};
+
+    let root = full_library("pln-004-neue-daten");
+    let mut core = start(&root);
+    let waypoints = ["EDAZ", "EDDC"]
+        .iter()
+        .map(|code| WaypointRef::parse(code).unwrap())
+        .collect();
+    let Outcome::RoutePlanned(before) = core
+        .execute(Command::PlanRoute(PlanRoute { waypoints }))
+        .unwrap()
+    else {
+        panic!();
+    };
+    assert_eq!(before.data.version, "2026-11-28.1");
+
+    add_package(&root, PackageKind::Navdata, "2026-12-26.1");
+    add_package(&root, PackageKind::AeroLayer, "2026-12-26.1");
+    done(&mut core, Command::ReloadData);
+    let status = core.route_status();
+    let names: Vec<&str> = status.waypoints.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(names, ["EDAZ", "EDDC"]);
+    assert!(status.notices.is_empty());
+    let after = status.plan.unwrap();
+    assert_eq!(after.data.version, "2026-12-26.1");
+    assert_eq!(after.route, before.route);
+    assert_eq!(after.airspaces.len(), before.airspaces.len());
+
+    // Fällt das Navigationsdatenpaket weg, gibt es keine Route mehr, statt
+    // einer, hinter der keine Daten stehen.
+    for package in ["navdata-de-2026-11-28.1", "navdata-de-2026-12-26.1"] {
+        std::fs::remove_dir_all(root.join(package)).unwrap();
+    }
+    done(&mut core, Command::ReloadData);
+    assert!(core.route_status().waypoints.is_empty());
+    assert_eq!(
+        core.execute(Command::EditRoute(RouteEdit::Append(
+            WaypointRef::parse("EDAZ").unwrap()
+        ))),
+        Err(CoreError::NoNavdata)
+    );
+}

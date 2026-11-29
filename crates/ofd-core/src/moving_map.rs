@@ -11,11 +11,13 @@ use std::time::Duration;
 
 use ofd_flight::{LossReason, PositionFix, PositionState};
 use ofd_geo::{LatLon, MagneticModel, VerticalLimit};
-use ofd_navdata::{Airport, Airspace, AirspaceKind, CalendarDate, PackageSource};
+use ofd_navdata::{Airport, Airspace, CalendarDate, PackageSource};
 use ofd_units::{AltitudeAmsl, Distance, MagneticCourse, Speed, TrueCourse};
 use serde_json::json;
 
 use crate::library::{Library, PackageKind};
+use crate::plan::{PlannedWaypoint, WaypointKind};
+use crate::points::NamedPoint;
 use crate::state::DataStatus;
 use crate::time::{Clock, days_between, german_date};
 
@@ -332,10 +334,61 @@ pub struct DisplayState {
     pub data: DataSummary,
     /// Der Ort der letzten Auskunft „Was ist hier“, solange sie offen ist.
     pub inspected: Option<LatLon>,
-    /// GeoJSON für die Karte: das Flugzeugsymbol, die Marke der letzten
-    /// bekannten Position und die Marke am Ort der Auskunft. Ohne gültige
-    /// Position enthält es kein Flugzeugsymbol.
+    /// Die Route, sobald sie mindestens zwei Wegpunkte hat.
+    pub route: Option<RouteDisplay>,
+    /// GeoJSON für die Karte: die Route mit ihren Wegpunkten, das
+    /// Flugzeugsymbol, die Marke der letzten bekannten Position und die
+    /// Marke am Ort der Auskunft. Ohne gültige Position enthält es kein
+    /// Flugzeugsymbol.
     pub overlay_geojson: String,
+}
+
+/// Die Route in der Anzeige im Flug.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RouteDisplay {
+    /// Ob die Route ein Direct-To von der eigenen Position ist.
+    pub direct_to: bool,
+    /// Ob hinter einem Direct-To eine geplante Route wartet.
+    pub can_resume: bool,
+    /// Zahl der Wegpunkte.
+    pub waypoints: usize,
+    /// Nummer des nächsten Wegpunkts, ab 0.
+    pub target: usize,
+    /// Bezeichnung des nächsten Wegpunkts.
+    pub target_name: String,
+    /// Ob der nächste Wegpunkt der letzte der Route ist.
+    pub target_is_last: bool,
+    /// Entfernung, Peilung und Zeit zum nächsten Wegpunkt. Fehlt ohne
+    /// gültige eigene Position: Dann gibt es keine Führung.
+    pub guidance: Option<RouteGuidance>,
+}
+
+/// Führung zum nächsten Wegpunkt (FLT-005).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RouteGuidance {
+    /// Entfernung von der eigenen Position zum nächsten Wegpunkt.
+    pub distance: Distance,
+    /// Rechtweisende Peilung dorthin.
+    pub bearing: TrueCourse,
+    /// Missweisende Peilung, wenn sich die Missweisung bestimmen lässt.
+    pub magnetic_bearing: Option<MagneticCourse>,
+    /// Flugzeit dorthin bei der aktuellen Geschwindigkeit über Grund. Fehlt
+    /// im Stand und ohne Geschwindigkeit.
+    pub time: Option<Duration>,
+    /// Strecke bis zum letzten Wegpunkt der Route.
+    pub remaining_distance: Distance,
+    /// Flugzeit bis zum letzten Wegpunkt bei derselben Geschwindigkeit.
+    pub remaining_time: Option<Duration>,
+}
+
+/// Was die Karte von der Route zeichnet.
+pub(crate) struct RouteOverlay<'a> {
+    /// Die Wegpunkte; auch ein einzelner, bevor es eine Route gibt.
+    pub waypoints: &'a [PlannedWaypoint],
+    /// Die Linie jedes Legs.
+    pub lines: &'a [Vec<LatLon>],
+    /// Nummer des nächsten Wegpunkts, wenn es eine Route gibt.
+    pub target: Option<usize>,
 }
 
 /// Was die Karte über die eigene Position zeigt.
@@ -430,15 +483,53 @@ pub(crate) fn magnetic_variation(
         .ok()
 }
 
-/// GeoJSON mit Flugzeugsymbol, Marke der letzten bekannten Position und
-/// Marke der Auskunft.
+/// GeoJSON mit Route, Flugzeugsymbol, Marke der letzten bekannten Position
+/// und Marke der Auskunft.
+///
+/// Die Legs der Route sind Linien der Art `route`; `active` kennzeichnet das
+/// Leg zum nächsten Wegpunkt, `passed` die Legs davor. Die Wegpunkte sind
+/// Punkte der Art `route-waypoint` mit ihrem Namen; die eigene Position am
+/// Anfang eines Direct-To bekommt keinen.
 pub(crate) fn overlay_geojson(
     ownship: Option<&Ownship>,
     last_known: Option<LatLon>,
     inspected: Option<LatLon>,
+    route: &RouteOverlay<'_>,
 ) -> String {
     let point = |position: LatLon| json!({ "type": "Point", "coordinates": [position.lon(), position.lat()] });
     let mut features = Vec::new();
+    for (index, line) in route.lines.iter().enumerate() {
+        let coordinates: Vec<[f64; 2]> = line
+            .iter()
+            .map(|position| [position.lon(), position.lat()])
+            .collect();
+        features.push(json!({
+            "type": "Feature",
+            "geometry": { "type": "LineString", "coordinates": coordinates },
+            "properties": {
+                "kind": "route",
+                "active": route.target == Some(index + 1),
+                "passed": route.target.is_some_and(|target| index + 1 < target),
+            },
+        }));
+    }
+    for (index, waypoint) in route.waypoints.iter().enumerate() {
+        // Der Anfang eines Direct-To ist die Stelle, an der das Flugzeug
+        // war; dort steht kein Wegpunkt, nur der Anfang der Linie.
+        if waypoint.kind == WaypointKind::Ownship {
+            continue;
+        }
+        features.push(json!({
+            "type": "Feature",
+            "geometry": point(waypoint.position),
+            "properties": {
+                "kind": "route-waypoint",
+                "name": waypoint.name,
+                "active": route.target == Some(index),
+                "passed": route.target.is_some_and(|target| index < target),
+            },
+        }));
+    }
     if let Some(ownship) = ownship {
         features.push(json!({
             "type": "Feature",
@@ -531,6 +622,11 @@ pub struct Inspection {
     pub airspaces: Vec<InspectedAirspace>,
     /// Flugplätze im Umkreis, der nächste zuerst, mit Entfernung vom Ort.
     pub airports: Vec<(Airport, Distance)>,
+    /// Der benannte Punkt unter dem Finger, wenn dort einer liegt: der
+    /// Flugplatz, das Funkfeuer oder der Meldepunkt, der dem Ort am nächsten
+    /// ist, mit seiner Entfernung. Auf ihn rastet die Route ein, wenn der
+    /// Pilot den Ort zum Wegpunkt macht.
+    pub point: Option<(NamedPoint, Distance)>,
     /// Weg von der eigenen Position, wenn sie gilt.
     pub from_ownship: Option<FromOwnship>,
     /// Geländehöhe, wenn ein Geländepaket geladen ist und den Ort abdeckt.
@@ -561,13 +657,7 @@ pub(crate) fn inspected_airspaces(
         .into_iter()
         .map(|airspace| InspectedAirspace {
             valid_now: airspace.is_valid_at(clock.utc),
-            wide_area: matches!(
-                airspace.kind,
-                AirspaceKind::Fir
-                    | AirspaceKind::Uir
-                    | AirspaceKind::FisSector
-                    | AirspaceKind::AccSector
-            ),
+            wide_area: crate::labels::is_wide_area(airspace.kind),
             airspace,
         })
         .collect();

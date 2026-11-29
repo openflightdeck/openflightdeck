@@ -17,6 +17,7 @@ workspace = true
 ofd-core.workspace = true
 ofd-units.workspace = true
 ofd-geo.workspace = true
+ofd-flight.workspace = true
 ofd-navdata.workspace = true
 
 [dev-dependencies]

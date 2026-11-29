@@ -19,6 +19,34 @@ struct Hud: Equatable {
     var dataLabel = ""
     var dataCredits = ""
     var dataNotices: [String] = []
+    /// Die Führung zum nächsten Wegpunkt, sobald es eine Route gibt.
+    var guidance: GuidanceHud?
+}
+
+/// Der nächste Wegpunkt in der Datenleiste. Ohne gültige Position stehen
+/// statt der Zahlen Striche da.
+struct GuidanceHud: Equatable {
+    var target = ""
+    var distance = "–"
+    var bearing = "–"
+    var time = "–"
+    /// Strecke und Zeit bis zum letzten Wegpunkt, wenn der nächste nicht
+    /// schon der letzte ist.
+    var remaining: String?
+    var directTo = false
+    var canResume = false
+    /// Ob der nächste Wegpunkt der letzte der Route ist.
+    var targetIsLast = false
+}
+
+/// Womit das Navlog rechnet, wie der Pilot es eingegeben hat. Die App merkt
+/// sich die Angaben; gerechnet wird im Kern.
+struct PlanningSettings: Equatable, Codable {
+    var trueAirspeedKt: Double?
+    var windFromDeg: Double?
+    var windSpeedKt: Double?
+    var fuelFlowLph: Double?
+    var reserveMin: Double = 30
 }
 
 /// Verbindet Oberfläche und Kern: reicht Aktionen als Commands weiter und
@@ -34,11 +62,25 @@ final class AppModel {
     var message: String?
     var inspection: InspectionView?
     var showsData = false
+    /// Die Route, wie der Kern sie nach dem letzten Schritt gemeldet hat.
+    private(set) var route: RouteView?
+    /// Die Angaben für das Navlog.
+    private(set) var planning = PlanningSettings()
+    /// Ob die Spalte „Planen“ neben der Karte steht.
+    var showsPlan = false
+    /// Die Liste der nächsten Flugplätze, solange sie offen ist.
+    var nearest: NearestList?
+    /// Die Auskunft zu einem Flugplatz, solange sie offen ist.
+    var airport: AirportDetailView?
 
     @ObservationIgnored let core: FlightDeck?
     @ObservationIgnored let downloads: PackageDownloads
     /// Bekommt in jedem Takt den Stand für Kamera und Overlay.
     @ObservationIgnored var onFrame: ((Frame) -> Void)?
+    /// Nennt die Mitte der Karte, als Bezugsort für die Suche.
+    @ObservationIgnored var mapCenter: (() -> (latitude: Double, longitude: Double))?
+    /// Bringt die ganze Route in den sichtbaren Teil der Karte.
+    @ObservationIgnored var onShowRoute: (([RouteWaypointView]) -> Void)?
     @ObservationIgnored private let location = LocationSource()
     @ObservationIgnored private var link: CADisplayLink?
 
@@ -100,6 +142,8 @@ final class AppModel {
         if arguments.bool(forKey: "ofdSimulation") { setSimulation(true) }
         if arguments.bool(forKey: "ofdNight") { setNight(true) }
         if arguments.bool(forKey: "ofdNorthUp") { try? core.setTrackUp(trackUp: false) }
+        restorePlanning()
+        if arguments.bool(forKey: "ofdPlan") { showsPlan = true }
 
         let link = CADisplayLink(target: DisplayLinkTarget { [weak self] in self?.tick() },
                                  selector: #selector(DisplayLinkTarget.fire))
@@ -175,6 +219,31 @@ final class AppModel {
         hud.dataLabel = frame.dataLabel
         hud.dataCredits = frame.dataCredits.joined(separator: " · ")
         hud.dataNotices = frame.dataNotices
+        if let route = frame.route {
+            var guidance = GuidanceHud(target: route.targetName)
+            guidance.directTo = route.directTo
+            guidance.canResume = route.canResume
+            guidance.targetIsLast = route.targetIsLast
+            if let distance = route.distanceNm {
+                guidance.distance = Format.nauticalMiles(distance)
+            }
+            // Missweisend wie der Kurs in der Datenleiste; lässt sich die
+            // Missweisung nicht bestimmen, rechtweisend und so bezeichnet.
+            if let magnetic = route.bearingMagneticDeg {
+                guidance.bearing = Format.degrees(magnetic) + " mw"
+            } else if let trueBearing = route.bearingTrueDeg {
+                guidance.bearing = Format.degrees(trueBearing) + " rw"
+            }
+            if let time = route.timeS {
+                guidance.time = Format.flightTime(time)
+            }
+            if !route.targetIsLast, let distance = route.remainingDistanceNm {
+                var text = "bis zum Ziel " + Format.nauticalMiles(distance)
+                if let time = route.remainingTimeS { text += " · " + Format.flightTime(time) }
+                guidance.remaining = text
+            }
+            hud.guidance = guidance
+        }
         return hud
     }
 
@@ -224,9 +293,202 @@ final class AppModel {
     }
 
     /// Die Pakete auf dem Gerät haben sich geändert: Die Karte lädt ihren
-    /// Stil neu.
+    /// Stil neu. Mit neuen Navigationsdaten hat der Kern auch die Route neu
+    /// gebaut.
     func dataChanged() {
         styleVersion += 1
+        if let core, let current = try? core.route() {
+            if route == nil, current.waypoints.isEmpty {
+                // Beim Start können die Daten noch gefehlt haben.
+                restoreRoute()
+            } else {
+                route = current
+            }
+        }
+    }
+
+    // MARK: Planen
+
+    private static let planningKey = "ofdPlanning"
+    private static let routeKey = "ofdRoute"
+
+    /// Holt die Angaben für das Navlog und die gesicherte Route zurück, wie
+    /// die App sie beim letzten Mal abgelegt hat.
+    private func restorePlanning() {
+        if let data = UserDefaults.standard.data(forKey: Self.planningKey),
+           let saved = try? JSONDecoder().decode(PlanningSettings.self, from: data) {
+            planning = saved
+        }
+        applyPlanning()
+        restoreRoute()
+    }
+
+    private func restoreRoute() {
+        guard let core, let snapshot = UserDefaults.standard.string(forKey: Self.routeKey) else { return }
+        // Ohne Navigationsdaten geht das noch nicht; `dataChanged` versucht
+        // es erneut, sobald Daten da sind.
+        if let restored = try? core.routeRestore(snapshot: snapshot) {
+            route = restored
+        }
+    }
+
+    private func applyPlanning() {
+        guard let core else { return }
+        let input = PlanningInput(
+            trueAirspeedKt: planning.trueAirspeedKt,
+            windFromDeg: planning.windFromDeg,
+            windSpeedKt: planning.windSpeedKt,
+            fuelFlowLph: planning.fuelFlowLph,
+            reserveMin: planning.reserveMin
+        )
+        // Ohne Navigationsdaten merkt sich der Kern die Angaben trotzdem.
+        if let updated = try? core.setPlanning(input: input, unixS: Date().timeIntervalSince1970) {
+            route = updated
+        }
+    }
+
+    /// Neue Angaben für das Navlog: merken und die Route neu rechnen lassen.
+    func setPlanning(_ settings: PlanningSettings) {
+        guard settings != planning else { return }
+        planning = settings
+        if let data = try? JSONEncoder().encode(settings) {
+            UserDefaults.standard.set(data, forKey: Self.planningKey)
+        }
+        applyPlanning()
+    }
+
+    /// Führt einen Schritt an der Route aus, übernimmt ihren neuen Stand und
+    /// sichert sie. Scheitert der Schritt, sagt eine Meldung warum, und die
+    /// Route bleibt, wie sie war.
+    @discardableResult
+    private func edit(_ step: (FlightDeck) throws -> RouteView) -> Bool {
+        guard let core else { return false }
+        do {
+            route = try step(core)
+            if let snapshot = core.routeSnapshot() {
+                UserDefaults.standard.set(snapshot, forKey: Self.routeKey)
+            } else if route?.directTo != true {
+                UserDefaults.standard.removeObject(forKey: Self.routeKey)
+            }
+            return true
+        } catch {
+            message = error.localizedDescription
+            return false
+        }
+    }
+
+    func appendWaypoint(_ waypoint: WaypointInput) {
+        edit { try $0.routeAppend(waypoint: waypoint) }
+    }
+
+    func insertWaypoint(_ waypoint: WaypointInput, at index: Int) {
+        edit { try $0.routeInsert(at: UInt32(index), waypoint: waypoint) }
+    }
+
+    func replaceWaypoint(_ waypoint: WaypointInput, at index: Int) {
+        edit { try $0.routeReplace(at: UInt32(index), waypoint: waypoint) }
+    }
+
+    func removeWaypoint(at index: Int) {
+        edit { try $0.routeRemove(at: UInt32(index)) }
+    }
+
+    func moveWaypoint(from: Int, to: Int) {
+        guard from != to else { return }
+        edit { try $0.routeMove(from: UInt32(from), to: UInt32(to)) }
+    }
+
+    func reverseRoute() {
+        edit { try $0.routeReverse() }
+    }
+
+    func clearRoute() {
+        edit { try $0.routeClear() }
+    }
+
+    func setTarget(_ index: Int) {
+        edit { try $0.routeSetTarget(at: UInt32(index)) }
+    }
+
+    /// Direct-To von der eigenen Position zu `target`.
+    @discardableResult
+    func directTo(_ target: WaypointInput) -> Bool {
+        edit {
+            try $0.directTo(
+                target: target,
+                monotonicS: CACurrentMediaTime(),
+                unixS: Date().timeIntervalSince1970
+            )
+        }
+    }
+
+    /// Beendet ein Direct-To: zurück zur geplanten Route, wenn es eine gibt,
+    /// sonst ohne Route.
+    func endDirectTo() {
+        if route?.canResume == true {
+            edit { try $0.routeResume() }
+        } else {
+            clearRoute()
+        }
+    }
+
+    /// Was an einem Ort der Karte von der Route getroffen wird.
+    func routeHit(latitude: Double, longitude: Double, radiusM: Double) -> RouteHitView? {
+        guard let core else { return nil }
+        return (try? core.routeHit(lat: latitude, lon: longitude, radiusM: radiusM)) ?? nil
+    }
+
+    /// Sucht Flugplätze, Funkfeuer und Meldepunkte; bei gleich guten
+    /// Treffern kommt zuerst, was der Mitte der Karte am nächsten liegt.
+    func search(_ text: String) -> [PointView] {
+        guard let core else { return [] }
+        let center = mapCenter?()
+        return (try? core.search(
+            text: text,
+            nearLat: center?.latitude,
+            nearLon: center?.longitude,
+            monotonicS: CACurrentMediaTime(),
+            unixS: Date().timeIntervalSince1970
+        )) ?? []
+    }
+
+    /// Öffnet die Liste der nächsten Flugplätze zur eigenen Position.
+    func openNearest() {
+        nearest = NearestList(airports: loadNearest())
+    }
+
+    /// Die nächsten Flugplätze zur eigenen Position; `nil` mit dem Grund,
+    /// wenn es gerade keine Position gibt.
+    func loadNearest() -> Result<[NearbyAirportView], NearestList.Unavailable> {
+        guard let core else { return .failure(.init(reason: "Der Kern läuft nicht.")) }
+        do {
+            return .success(try core.nearestAirports(
+                monotonicS: CACurrentMediaTime(),
+                unixS: Date().timeIntervalSince1970
+            ))
+        } catch {
+            return .failure(.init(reason: error.localizedDescription))
+        }
+    }
+
+    /// Pisten, Frequenzen und Höhe eines Flugplatzes.
+    func airportDetail(_ key: PointKeyView) -> AirportDetailView? {
+        guard let core else { return nil }
+        do {
+            return try core.airport(key: key)
+        } catch {
+            message = error.localizedDescription
+            return nil
+        }
+    }
+
+    func showAirport(_ key: PointKeyView) {
+        airport = airportDetail(key)
+    }
+
+    func showRouteOnMap() {
+        guard let waypoints = route?.waypoints, !waypoints.isEmpty else { return }
+        onShowRoute?(waypoints)
     }
 
     /// Der Kartenstil als Datei, wie MapLibre ihn laden kann.

@@ -1,70 +1,647 @@
-//! Der Command `route.plan`: Wegpunkte auflösen, Route bauen, Lufträume
-//! entlang der Route bestimmen.
+//! Planen: Wegpunkte auflösen, Route bauen, Lufträume entlang der Route
+//! bestimmen, Navlog rechnen, die Route bearbeiten, sichern und
+//! wiederherstellen.
+//!
+//! Die Commands dazu stehen in [`crate::command`]; hier liegt, was sie tun.
 
-use ofd_flight::{Route, Waypoint};
-use ofd_navdata::{Airport, AirspaceCrossing, NavStore};
+use std::sync::Arc;
+use std::time::Duration;
 
-use crate::command::{CoreError, PlanRoute, WaypointRef};
+use ofd_flight::{Navlog, NavlogError, Performance, Route, RouteError, Waypoint, Wind};
+use ofd_geo::{LatLon, direct, inverse};
+use ofd_navdata::{Airport, AirspaceCrossing, NavStore, Origin, Source};
+use ofd_units::Distance;
+use serde::{Deserialize, Serialize};
+
+use crate::command::{CoreError, WaypointRef};
+use crate::moving_map::magnetic_variation;
+use crate::points::{NamedPoint, PointIndex, PointKey, PointKind};
 use crate::state::DataStatus;
+use crate::time::Clock;
 
-/// Ergebnis von `route.plan`.
+/// Längstes Stück, in das die Linie der Route für die Karte geteilt wird.
+/// Die Karte verbindet zwei Stützpunkte gerade; bei dieser Länge weicht das
+/// in Deutschland um weniger als drei Meter von der gerechneten Verbindung
+/// ab (PLN-003 verlangt 50 m).
+pub const ROUTE_LINE_STEP_M: f64 = 10_000.0;
+
+/// Liegt ein wiederhergestellter Punkt in den neuen Daten weiter als so
+/// viele Meter von seiner gesicherten Lage, wird das gemeldet.
+pub const MOVED_POINT_M: f64 = 100.0;
+
+/// Fassung des Formats, in dem eine Route gesichert wird.
+const SNAPSHOT_FORMAT: u32 = 1;
+
+/// Was ein Wegpunkt der Route ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaypointKind {
+    /// Ein Flugplatz aus den Daten.
+    Airport,
+    /// Ein Funkfeuer aus den Daten.
+    Navaid,
+    /// Ein Meldepunkt aus den Daten.
+    ReportingPoint,
+    /// Ein Ort, der nur durch seine Koordinaten bestimmt ist.
+    Position,
+    /// Die eigene Position in dem Augenblick, in dem Direct-To gewählt
+    /// wurde.
+    Ownship,
+}
+
+/// Ein Wegpunkt der Route mit dem, was die Daten über ihn sagen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedWaypoint {
+    /// Kurze Bezeichnung für Route und Navlog, z.B. `EDAZ` oder
+    /// `EDDB NOVEMBER 1`.
+    pub name: String,
+    /// Was der Punkt ist, in Worten.
+    pub description: String,
+    /// Lage.
+    pub position: LatLon,
+    /// Art des Wegpunkts.
+    pub kind: WaypointKind,
+    /// Bezeichnung des Datensatzes, wenn der Wegpunkt aus den Daten stammt.
+    pub key: Option<PointKey>,
+    /// Herkunft des Datensatzes, wenn der Wegpunkt aus den Daten stammt.
+    pub origin: Option<Origin>,
+    /// Der Flugplatz, wenn der Wegpunkt einer ist.
+    pub airport: Option<Arc<Airport>>,
+}
+
+impl PlannedWaypoint {
+    /// Wegpunkt zu einem benannten Punkt der Daten.
+    #[must_use]
+    pub fn from_point(point: &NamedPoint) -> Self {
+        Self {
+            name: point.label(),
+            description: point.description(),
+            position: point.position(),
+            kind: match point.kind() {
+                PointKind::Airport => WaypointKind::Airport,
+                PointKind::Navaid => WaypointKind::Navaid,
+                PointKind::ReportingPoint => WaypointKind::ReportingPoint,
+            },
+            key: Some(point.key()),
+            origin: Some(point.origin().clone()),
+            airport: match point {
+                NamedPoint::Airport(airport) => Some(Arc::clone(airport)),
+                _ => None,
+            },
+        }
+    }
+
+    /// Wegpunkt an einem Ort ohne Namen.
+    #[must_use]
+    pub fn at(position: LatLon) -> Self {
+        Self {
+            name: position.to_string(),
+            description: "Koordinate".to_owned(),
+            position,
+            kind: WaypointKind::Position,
+            key: None,
+            origin: None,
+            airport: None,
+        }
+    }
+
+    fn ownship(position: LatLon) -> Self {
+        Self {
+            name: "Position".to_owned(),
+            description: "Eigene Position beim Start von Direct-To".to_owned(),
+            position,
+            kind: WaypointKind::Ownship,
+            key: None,
+            origin: None,
+            airport: None,
+        }
+    }
+
+    /// Ob beide denselben Ort meinen: denselben Datensatz oder Orte, die
+    /// weniger als einen Meter auseinanderliegen.
+    pub(crate) fn same_place(&self, other: &Self) -> bool {
+        match (&self.key, &other.key) {
+            (Some(a), Some(b)) if a == b => true,
+            _ => {
+                inverse(self.position, other.position).is_ok_and(|line| line.distance.as_m() < 1.0)
+            }
+        }
+    }
+}
+
+/// Womit das Navlog rechnet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Planning {
+    /// Geschwindigkeit, Verbrauch und Reserve.
+    pub performance: Performance,
+    /// Wind für die ganze Route; `None` heißt Windstille.
+    pub wind: Option<Wind>,
+    /// Der Zeitpunkt, zu dem die Angaben gemacht wurden. Sein Datum
+    /// bestimmt die Missweisung im Navlog.
+    pub clock: Clock,
+}
+
+/// Das Navlog einer geplanten Route.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NavlogState {
+    /// Es sind keine Reisegeschwindigkeit und kein Wind angegeben.
+    NotRequested,
+    /// Das Navlog.
+    Computed(Navlog),
+    /// Mit den Angaben lässt sich die Route nicht fliegen, etwa weil der
+    /// Wind stärker ist als die Reisegeschwindigkeit.
+    Failed(NavlogError),
+}
+
+impl NavlogState {
+    /// Das Navlog, wenn es gerechnet ist.
+    #[must_use]
+    pub fn computed(&self) -> Option<&Navlog> {
+        match self {
+            Self::Computed(navlog) => Some(navlog),
+            Self::NotRequested | Self::Failed(_) => None,
+        }
+    }
+}
+
+/// Ergebnis von `route.plan` und der Stand einer Route mit mindestens zwei
+/// Wegpunkten.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RoutePlan {
     /// Die Route mit Legs.
     pub route: Route,
-    /// Zu jedem Wegpunkt der Route der Flugplatz, wenn er über eine
-    /// ICAO-Kennung angegeben wurde.
+    /// Die Wegpunkte mit dem, was die Daten über sie sagen; einer je
+    /// Wegpunkt der Route.
+    pub waypoints: Vec<PlannedWaypoint>,
+    /// Zu jedem Wegpunkt der Route der Flugplatz, wenn er einer ist.
     pub airports: Vec<Option<Airport>>,
     /// Alle Lufträume, deren seitliche Grenze die Route kreuzt oder enthält,
     /// ohne Rücksicht auf die Flughöhe, geordnet nach dem ersten Eintritt.
     /// Jeder trägt seine Herkunft.
     pub airspaces: Vec<AirspaceCrossing>,
+    /// Das Navlog, wenn Angaben dafür vorliegen.
+    pub navlog: NavlogState,
     /// Aus welchen Daten das Ergebnis stammt.
     pub data: DataStatus,
 }
 
-pub(crate) fn plan_route(
-    nav: &NavStore,
-    data: &DataStatus,
-    parameters: &PlanRoute,
-) -> Result<RoutePlan, CoreError> {
-    let mut waypoints = Vec::with_capacity(parameters.waypoints.len());
-    let mut airports = Vec::with_capacity(parameters.waypoints.len());
-    for reference in &parameters.waypoints {
+/// Der Stand der Route, wie die Oberfläche ihn nach jedem Schritt bekommt.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RouteStatus {
+    /// Die Wegpunkte in Flugrichtung; auch einer allein oder keiner.
+    pub waypoints: Vec<PlannedWaypoint>,
+    /// Legs, Lufträume und Navlog, sobald es mindestens zwei Wegpunkte
+    /// gibt.
+    pub plan: Option<RoutePlan>,
+    /// Ob die Route ein Direct-To von der eigenen Position ist.
+    pub direct_to: bool,
+    /// Ob hinter einem Direct-To eine geplante Route wartet, zu der der
+    /// Pilot zurückkehren kann.
+    pub can_resume: bool,
+    /// Nummer des nächsten Wegpunkts im Flug, ab 0, sobald es eine Route
+    /// gibt.
+    pub target: Option<usize>,
+    /// Was dem Piloten zur Route gesagt werden muss, etwa dass ein
+    /// wiederhergestellter Punkt nicht mehr in den Daten steht.
+    pub notices: Vec<String>,
+}
+
+/// Was beim Antippen der Route getroffen wurde.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteHit {
+    /// Der Wegpunkt mit dieser Nummer, ab 0.
+    Waypoint(usize),
+    /// Das Leg mit dieser Nummer, ab 0; es führt von Wegpunkt `n` zu
+    /// `n + 1`.
+    Leg(usize),
+}
+
+/// Die Route, wie der Kern sie hält.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct RouteState {
+    pub waypoints: Vec<PlannedWaypoint>,
+    pub plan: Option<RoutePlan>,
+    pub direct_to: bool,
+    pub notices: Vec<String>,
+    /// Die Linie jedes Legs für die Karte, in Stücken von höchstens
+    /// [`ROUTE_LINE_STEP_M`].
+    pub lines: Vec<Vec<LatLon>>,
+}
+
+/// Was zum Auflösen und Rechnen gebraucht wird.
+pub(crate) struct PlanContext<'a> {
+    pub nav: &'a NavStore,
+    pub points: &'a PointIndex,
+    pub data: &'a DataStatus,
+    pub planning: Option<&'a Planning>,
+}
+
+impl PlanContext<'_> {
+    /// Macht aus einer Angabe einen Wegpunkt.
+    pub(crate) fn resolve(&self, reference: &WaypointRef) -> Result<PlannedWaypoint, CoreError> {
         match reference {
             WaypointRef::Airport(code) => {
-                let mut found = nav.airports_by_icao(code)?;
-                let airport = match (found.pop(), found.len()) {
-                    (Some(airport), 0) => airport,
-                    (None, _) => return Err(CoreError::UnknownAirport { code: code.clone() }),
-                    (Some(_), others) => {
-                        return Err(CoreError::AmbiguousAirport {
-                            code: code.clone(),
-                            count: others + 1,
-                        });
+                let mut found = self.points.airports_by_icao(code);
+                match (found.pop(), found.len()) {
+                    (Some(airport), 0) => {
+                        Ok(PlannedWaypoint::from_point(&NamedPoint::Airport(airport)))
                     }
-                };
-                waypoints.push(Waypoint {
-                    name: code.clone(),
-                    position: airport.position,
-                });
-                airports.push(Some(airport));
+                    (None, _) => Err(CoreError::UnknownAirport { code: code.clone() }),
+                    (Some(_), others) => Err(CoreError::AmbiguousAirport {
+                        code: code.clone(),
+                        count: others + 1,
+                    }),
+                }
             }
-            WaypointRef::Position(position) => {
-                waypoints.push(Waypoint {
-                    name: position.to_string(),
-                    position: *position,
-                });
-                airports.push(None);
+            WaypointRef::Position(position) => Ok(PlannedWaypoint::at(*position)),
+            WaypointRef::Record(key) => self
+                .points
+                .get(key)
+                .map(PlannedWaypoint::from_point)
+                .ok_or_else(|| CoreError::UnknownPoint {
+                    record_id: key.record_id.clone(),
+                }),
+            WaypointRef::Near { position, radius } => {
+                Ok(self.points.nearest_within(*position, *radius).map_or_else(
+                    || PlannedWaypoint::at(*position),
+                    |(point, _)| PlannedWaypoint::from_point(point),
+                ))
             }
         }
     }
-    let route = Route::new(waypoints)?;
-    let airspaces = nav.airspaces_along(&route.positions())?;
-    Ok(RoutePlan {
-        route,
-        airports,
-        airspaces,
-        data: data.clone(),
-    })
+
+    /// Baut aus Wegpunkten den Stand der Route: mit Legs, Lufträumen und
+    /// Navlog, sobald es mindestens zwei sind.
+    pub(crate) fn build(
+        &self,
+        waypoints: Vec<PlannedWaypoint>,
+        direct_to: bool,
+        notices: Vec<String>,
+    ) -> Result<RouteState, CoreError> {
+        if waypoints.len() < 2 {
+            return Ok(RouteState {
+                waypoints,
+                plan: None,
+                direct_to,
+                notices,
+                lines: Vec::new(),
+            });
+        }
+        let plan = self.plan(&waypoints)?;
+        let lines = route_lines(&plan.route)?;
+        Ok(RouteState {
+            waypoints,
+            plan: Some(plan),
+            direct_to,
+            notices,
+            lines,
+        })
+    }
+
+    /// Rechnet Legs, Lufträume und Navlog für mindestens zwei Wegpunkte.
+    pub(crate) fn plan(&self, waypoints: &[PlannedWaypoint]) -> Result<RoutePlan, CoreError> {
+        let route = Route::new(
+            waypoints
+                .iter()
+                .map(|waypoint| Waypoint {
+                    name: waypoint.name.clone(),
+                    position: waypoint.position,
+                })
+                .collect(),
+        )?;
+        let airspaces = self.nav.airspaces_along(&route.positions())?;
+        let navlog = match self.planning {
+            None => NavlogState::NotRequested,
+            Some(planning) => {
+                let variation =
+                    |position: LatLon| magnetic_variation(position, None, &planning.clock);
+                match Navlog::compute(&route, planning.performance, planning.wind, &variation) {
+                    Ok(navlog) => NavlogState::Computed(navlog),
+                    Err(err) => NavlogState::Failed(err),
+                }
+            }
+        };
+        Ok(RoutePlan {
+            route,
+            airports: waypoints
+                .iter()
+                .map(|waypoint| waypoint.airport.as_deref().cloned())
+                .collect(),
+            waypoints: waypoints.to_vec(),
+            airspaces,
+            navlog,
+            data: self.data.clone(),
+        })
+    }
+
+    /// Stellt eine gesicherte Route wieder her. Punkte aus den Daten werden
+    /// über ihre Kennung neu gesucht; fehlt einer oder liegt er woanders,
+    /// steht das in den Hinweisen des Ergebnisses.
+    pub(crate) fn restore(&self, snapshot: &str) -> Result<RouteState, CoreError> {
+        let unreadable = |detail: String| CoreError::Snapshot { detail };
+        let saved: Snapshot =
+            serde_json::from_str(snapshot).map_err(|err| unreadable(err.to_string()))?;
+        if saved.format != SNAPSHOT_FORMAT {
+            return Err(unreadable(format!(
+                "Format {} statt {SNAPSHOT_FORMAT}",
+                saved.format
+            )));
+        }
+        let mut waypoints = Vec::with_capacity(saved.waypoints.len());
+        let mut notices = Vec::new();
+        for entry in saved.waypoints {
+            let position = LatLon::new(entry.lat, entry.lon)
+                .map_err(|err| unreadable(format!("{}: {err}", entry.name)))?;
+            let key = match (&entry.kind, &entry.source, &entry.record) {
+                (Some(kind), Some(source), Some(record)) => Some(PointKey {
+                    kind: PointKind::from_code(kind)
+                        .ok_or_else(|| unreadable(format!("unbekannte Art „{kind}“")))?,
+                    source: Source::from_code(source)
+                        .ok_or_else(|| unreadable(format!("unbekannte Quelle „{source}“")))?,
+                    record_id: record.clone(),
+                }),
+                _ => None,
+            };
+            let Some(key) = key else {
+                let mut waypoint = PlannedWaypoint::at(position);
+                if !entry.name.is_empty() {
+                    waypoint.name = entry.name;
+                }
+                waypoints.push(waypoint);
+                continue;
+            };
+            match self.points.get(&key) {
+                Some(point) => {
+                    let moved = inverse(position, point.position())
+                        .map_or(f64::INFINITY, |line| line.distance.as_m());
+                    if moved > MOVED_POINT_M {
+                        notices.push(format!(
+                            "{} liegt in den aktuellen Daten {} von der Stelle entfernt, \
+                             für die die Route geplant wurde",
+                            point.label(),
+                            metres(moved)
+                        ));
+                    }
+                    waypoints.push(PlannedWaypoint::from_point(point));
+                }
+                None => {
+                    notices.push(format!(
+                        "{} steht nicht mehr in den Daten und ist als Koordinate übernommen",
+                        entry.name
+                    ));
+                    let mut waypoint = PlannedWaypoint::at(position);
+                    waypoint.name = entry.name;
+                    waypoint.description = "Koordinate, früher ein Punkt aus den Daten".to_owned();
+                    waypoints.push(waypoint);
+                }
+            }
+        }
+        collapse_repeats(&mut waypoints);
+        self.build(waypoints, false, notices)
+    }
 }
+
+/// Entfernung für einen Hinweis: unter einem Kilometer in Metern, sonst in
+/// Kilometern mit einer Nachkommastelle.
+fn metres(value: f64) -> String {
+    if value < 1000.0 {
+        format!("{value:.0} m")
+    } else {
+        format!("{:.1} km", value / 1000.0).replace('.', ",")
+    }
+}
+
+/// Entfernt Wegpunkte, die am selben Ort liegen wie ihr Vorgänger. Das
+/// entsteht, wenn zwischen zwei gleichen Punkten einer entfernt wird.
+fn collapse_repeats(waypoints: &mut Vec<PlannedWaypoint>) {
+    waypoints.dedup_by(|later, earlier| later.same_place(earlier));
+}
+
+fn index_error(index: usize, count: usize) -> CoreError {
+    CoreError::WaypointIndex { index, count }
+}
+
+impl RouteState {
+    /// Die Wegpunkte nach einem Bearbeitungsschritt, ohne dass schon
+    /// gerechnet wäre.
+    pub(crate) fn appended(&self, waypoint: PlannedWaypoint) -> Vec<PlannedWaypoint> {
+        let mut waypoints = self.waypoints.clone();
+        waypoints.push(waypoint);
+        waypoints
+    }
+
+    pub(crate) fn inserted(
+        &self,
+        index: usize,
+        waypoint: PlannedWaypoint,
+    ) -> Result<Vec<PlannedWaypoint>, CoreError> {
+        if index > self.waypoints.len() {
+            return Err(index_error(index, self.waypoints.len()));
+        }
+        let mut waypoints = self.waypoints.clone();
+        waypoints.insert(index, waypoint);
+        Ok(waypoints)
+    }
+
+    pub(crate) fn replaced(
+        &self,
+        index: usize,
+        waypoint: PlannedWaypoint,
+    ) -> Result<Vec<PlannedWaypoint>, CoreError> {
+        let mut waypoints = self.waypoints.clone();
+        let count = waypoints.len();
+        *waypoints
+            .get_mut(index)
+            .ok_or_else(|| index_error(index, count))? = waypoint;
+        Ok(waypoints)
+    }
+
+    pub(crate) fn removed(&self, index: usize) -> Result<Vec<PlannedWaypoint>, CoreError> {
+        if index >= self.waypoints.len() {
+            return Err(index_error(index, self.waypoints.len()));
+        }
+        let mut waypoints = self.waypoints.clone();
+        waypoints.remove(index);
+        collapse_repeats(&mut waypoints);
+        Ok(waypoints)
+    }
+
+    pub(crate) fn moved(&self, from: usize, to: usize) -> Result<Vec<PlannedWaypoint>, CoreError> {
+        let count = self.waypoints.len();
+        if from >= count {
+            return Err(index_error(from, count));
+        }
+        if to >= count {
+            return Err(index_error(to, count));
+        }
+        let mut waypoints = self.waypoints.clone();
+        let waypoint = waypoints.remove(from);
+        waypoints.insert(to, waypoint);
+        collapse_repeats(&mut waypoints);
+        Ok(waypoints)
+    }
+
+    pub(crate) fn reversed(&self) -> Vec<PlannedWaypoint> {
+        let mut waypoints = self.waypoints.clone();
+        waypoints.reverse();
+        waypoints
+    }
+
+    /// Die Wegpunkte eines Direct-To von `ownship` zu `target`. Steht das
+    /// Ziel schon in der Route, geht es von dort auf der Route weiter.
+    pub(crate) fn direct_to(
+        &self,
+        ownship: LatLon,
+        target: PlannedWaypoint,
+    ) -> Vec<PlannedWaypoint> {
+        let mut waypoints = vec![PlannedWaypoint::ownship(ownship)];
+        let on_route = self
+            .waypoints
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, waypoint)| waypoint.same_place(&target))
+            .map(|(index, _)| index);
+        match on_route {
+            Some(index) => waypoints.extend(self.waypoints.iter().skip(index).cloned()),
+            None => waypoints.push(target),
+        }
+        waypoints
+    }
+
+    /// Sichert die Wegpunkte als Text, den [`PlanContext::restore`] wieder
+    /// liest. Leer, wenn es keine Wegpunkte gibt.
+    pub(crate) fn snapshot(&self) -> Option<String> {
+        if self.waypoints.is_empty() {
+            return None;
+        }
+        let snapshot = Snapshot {
+            format: SNAPSHOT_FORMAT,
+            waypoints: self
+                .waypoints
+                .iter()
+                .map(|waypoint| SnapshotWaypoint {
+                    name: waypoint.name.clone(),
+                    lat: waypoint.position.lat(),
+                    lon: waypoint.position.lon(),
+                    kind: waypoint.key.as_ref().map(|key| key.kind.code().to_owned()),
+                    source: waypoint
+                        .key
+                        .as_ref()
+                        .map(|key| key.source.code().to_owned()),
+                    record: waypoint.key.as_ref().map(|key| key.record_id.clone()),
+                })
+                .collect(),
+        };
+        serde_json::to_string(&snapshot).ok()
+    }
+
+    /// Was an `position` von der Route getroffen wird, wenn etwas innerhalb
+    /// von `radius` liegt. Ein Wegpunkt geht vor; unter mehreren gewinnt der
+    /// nächste.
+    pub(crate) fn hit(&self, position: LatLon, radius: Distance) -> Option<RouteHit> {
+        let reach = radius.as_m().max(0.0);
+        let nearest_waypoint = self
+            .waypoints
+            .iter()
+            .enumerate()
+            .filter_map(|(index, waypoint)| {
+                let apart = inverse(position, waypoint.position).ok()?.distance.as_m();
+                (apart <= reach).then_some((index, apart))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((index, _)) = nearest_waypoint {
+            return Some(RouteHit::Waypoint(index));
+        }
+        self.lines
+            .iter()
+            .enumerate()
+            .filter_map(|(index, line)| {
+                let apart = line
+                    .iter()
+                    .zip(line.iter().skip(1))
+                    .map(|(from, to)| distance_to_segment(position, *from, *to))
+                    .min_by(f64::total_cmp)?;
+                (apart <= reach).then_some((index, apart))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(index, _)| RouteHit::Leg(index))
+    }
+}
+
+/// Abstand von `position` zum kurzen, geraden Stück von `from` nach `to` in
+/// Metern. Gerechnet wird in der Ebene um `position`; für Stücke von
+/// höchstens [`ROUTE_LINE_STEP_M`] und Abstände von wenigen Kilometern liegt
+/// der Fehler weit unter der Breite eines Fingers auf der Karte.
+fn distance_to_segment(position: LatLon, from: LatLon, to: LatLon) -> f64 {
+    const METERS_PER_DEGREE: f64 = 111_195.0;
+    let narrowing = position.lat().to_radians().cos();
+    let plane = |point: LatLon| {
+        let mut east = point.lon() - position.lon();
+        if east > 180.0 {
+            east -= 360.0;
+        } else if east < -180.0 {
+            east += 360.0;
+        }
+        (
+            east * narrowing * METERS_PER_DEGREE,
+            (point.lat() - position.lat()) * METERS_PER_DEGREE,
+        )
+    };
+    let (ax, ay) = plane(from);
+    let (bx, by) = plane(to);
+    let (dx, dy) = (bx - ax, by - ay);
+    let length_squared = dx * dx + dy * dy;
+    let along = if length_squared > 0.0 {
+        (-(ax * dx + ay * dy) / length_squared).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (ax + along * dx).hypot(ay + along * dy)
+}
+
+/// Die Linie jedes Legs als Folge von Stützpunkten auf der gerechneten
+/// Verbindung, höchstens [`ROUTE_LINE_STEP_M`] auseinander.
+fn route_lines(route: &Route) -> Result<Vec<Vec<LatLon>>, CoreError> {
+    let geo = |err: ofd_geo::GeoError| CoreError::Route(RouteError::Geo(err));
+    let mut lines = Vec::with_capacity(route.legs().len());
+    for (leg, pair) in route.legs().iter().zip(route.waypoints().windows(2)) {
+        let [from, to] = pair else { continue };
+        let length = leg.distance.as_m();
+        let pieces = (length / ROUTE_LINE_STEP_M).ceil().max(1.0);
+        let mut line = vec![from.position];
+        let mut piece = 1.0;
+        while piece < pieces {
+            let along = Distance::from_m(length * piece / pieces)
+                .map_err(|err| geo(ofd_geo::GeoError::Units(err)))?;
+            line.push(direct(from.position, leg.initial_course, along).map_err(geo)?);
+            piece += 1.0;
+        }
+        line.push(to.position);
+        lines.push(line);
+    }
+    Ok(lines)
+}
+
+/// Die gesicherte Route.
+#[derive(Debug, Serialize, Deserialize)]
+struct Snapshot {
+    format: u32,
+    waypoints: Vec<SnapshotWaypoint>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SnapshotWaypoint {
+    name: String,
+    lat: f64,
+    lon: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    record: Option<String>,
+}
+
+/// Reserve, mit der das Navlog rechnet, wenn nichts anderes angegeben ist:
+/// 30 Minuten.
+pub const DEFAULT_RESERVE: Duration = Duration::from_secs(30 * 60);

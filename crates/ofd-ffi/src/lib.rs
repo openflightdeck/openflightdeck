@@ -25,12 +25,14 @@ use ofd_core::library::compare_versions;
 use ofd_core::moving_map::{DataLine, InspectedAirspace};
 use ofd_core::time::german_date;
 use ofd_core::{
-    Clock, Command, Core, CoreError, DisplayState, InspectMap, Inspection, Library, Orientation,
-    Outcome, PackageId, Theme, labels,
+    Clock, Command, Core, CoreError, DataStatus, DisplayState, InspectMap, Inspection, Library,
+    NamedPoint, NavlogState, NearbyAirport, Orientation, Outcome, PackageId, PlannedWaypoint,
+    PointKey, PointKind, RouteEdit, RouteHit, RouteStatus, SearchHit, Theme, WaypointKind,
+    WaypointRef, labels,
 };
-use ofd_flight::PositionFix;
+use ofd_flight::{FuelFlow, Performance, PositionFix, Wind};
 use ofd_geo::LatLon;
-use ofd_navdata::FileCheck;
+use ofd_navdata::{Airport, AirspaceCrossing, FileCheck, Origin, Source};
 use ofd_units::{AltitudeAmsl, Distance, Speed, TrueCourse};
 
 uniffi::setup_scaffolding!();
@@ -153,6 +155,36 @@ pub struct Frame {
     pub data_credits: Vec<String>,
     /// Hinweise zu den Daten, die sichtbar sein müssen.
     pub data_notices: Vec<String>,
+    /// Die Route im Flug, sobald sie mindestens zwei Wegpunkte hat.
+    pub route: Option<RouteFrameView>,
+}
+
+/// Die Route in der Anzeige im Flug: der nächste Wegpunkt und die Führung
+/// dorthin.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RouteFrameView {
+    /// Ob die Route ein Direct-To von der eigenen Position ist.
+    pub direct_to: bool,
+    /// Ob hinter einem Direct-To eine geplante Route wartet.
+    pub can_resume: bool,
+    /// Bezeichnung des nächsten Wegpunkts.
+    pub target_name: String,
+    /// Ob der nächste Wegpunkt der letzte der Route ist.
+    pub target_is_last: bool,
+    /// Entfernung zum nächsten Wegpunkt in Seemeilen. Fehlt wie alle
+    /// folgenden Angaben ohne gültige eigene Position.
+    pub distance_nm: Option<f64>,
+    /// Rechtweisende Peilung zum nächsten Wegpunkt in Grad.
+    pub bearing_true_deg: Option<f64>,
+    /// Missweisende Peilung in Grad, wenn sie sich bestimmen lässt.
+    pub bearing_magnetic_deg: Option<f64>,
+    /// Flugzeit zum nächsten Wegpunkt in Sekunden bei der aktuellen
+    /// Geschwindigkeit über Grund.
+    pub time_s: Option<f64>,
+    /// Strecke bis zum letzten Wegpunkt in Seemeilen.
+    pub remaining_distance_nm: Option<f64>,
+    /// Flugzeit bis zum letzten Wegpunkt in Sekunden.
+    pub remaining_time_s: Option<f64>,
 }
 
 impl From<DisplayState> for Frame {
@@ -180,6 +212,25 @@ impl From<DisplayState> for Frame {
             data_label: state.data.map_label(),
             data_credits: state.data.map_credits(),
             data_notices: state.data.notices.iter().map(ToString::to_string).collect(),
+            route: state.route.map(|route| {
+                let guidance = route.guidance;
+                RouteFrameView {
+                    direct_to: route.direct_to,
+                    can_resume: route.can_resume,
+                    target_name: route.target_name,
+                    target_is_last: route.target_is_last,
+                    distance_nm: guidance.map(|g| g.distance.as_nm()),
+                    bearing_true_deg: guidance.map(|g| g.bearing.as_degrees()),
+                    bearing_magnetic_deg: guidance
+                        .and_then(|g| g.magnetic_bearing)
+                        .map(|bearing| bearing.as_degrees()),
+                    time_s: guidance.and_then(|g| g.time).map(|time| time.as_secs_f64()),
+                    remaining_distance_nm: guidance.map(|g| g.remaining_distance.as_nm()),
+                    remaining_time_s: guidance
+                        .and_then(|g| g.remaining_time)
+                        .map(|time| time.as_secs_f64()),
+                }
+            }),
         }
     }
 }
@@ -229,9 +280,162 @@ impl From<&InspectedAirspace> for AirspaceView {
     }
 }
 
+/// Quelle und Datenstand eines Datensatzes, z.B. `openAIP, Stand 28.11.2026`.
+fn origin_text(origin: &Origin) -> String {
+    format!("{}, Stand {}", origin.source, german_date(origin.as_of))
+}
+
+/// Aus welchen Daten ein Ergebnis stammt, z.B.
+/// `openAIP, Stand 28.11.2026 (Paket DE 2026-11-28.1)`.
+fn data_text(data: &DataStatus) -> String {
+    let sources: Vec<String> = data
+        .sources
+        .iter()
+        .map(|source| format!("{}, Stand {}", source.name, german_date(source.as_of)))
+        .collect();
+    format!(
+        "{} (Paket {} {})",
+        sources.join("; "),
+        data.region,
+        data.version
+    )
+}
+
+/// Eindeutige Bezeichnung eines Flugplatzes, Funkfeuers oder Meldepunkts in
+/// den Daten. Die App bekommt sie aus Suche und Auskunft und gibt sie
+/// unverändert zurück.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PointKeyView {
+    /// Art: `airport`, `navaid` oder `reporting-point`.
+    pub kind: String,
+    /// Kurzzeichen der Quelle, z.B. `openaip`.
+    pub source: String,
+    /// Kennung des Datensatzes in der Quelle.
+    pub record_id: String,
+}
+
+impl From<&PointKey> for PointKeyView {
+    fn from(key: &PointKey) -> Self {
+        Self {
+            kind: key.kind.code().to_owned(),
+            source: key.source.code().to_owned(),
+            record_id: key.record_id.clone(),
+        }
+    }
+}
+
+impl TryFrom<PointKeyView> for PointKey {
+    type Error = AppError;
+
+    fn try_from(key: PointKeyView) -> Result<Self, AppError> {
+        Ok(Self {
+            kind: PointKind::from_code(&key.kind)
+                .ok_or_else(|| failed(format!("unbekannte Art „{}“", key.kind)))?,
+            source: Source::from_code(&key.source)
+                .ok_or_else(|| failed(format!("unbekannte Quelle „{}“", key.source)))?,
+            record_id: key.record_id,
+        })
+    }
+}
+
+fn airport_key(airport: &Airport) -> PointKeyView {
+    PointKeyView {
+        kind: PointKind::Airport.code().to_owned(),
+        source: airport.origin.source.code().to_owned(),
+        record_id: airport.origin.record_id.clone(),
+    }
+}
+
+/// Wie die App einen Wegpunkt angibt.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum WaypointInput {
+    /// Ein Punkt aus den Daten, wie Suche oder Auskunft ihn nennen.
+    Record {
+        /// Seine Bezeichnung.
+        key: PointKeyView,
+    },
+    /// Ein Ort, der nur durch seine Koordinaten bestimmt ist.
+    Position {
+        /// Breite in Grad.
+        lat: f64,
+        /// Länge in Grad.
+        lon: f64,
+    },
+    /// Ein Ort auf der Karte: Liegt ein benannter Punkt unter dem Finger,
+    /// gilt der, sonst die Koordinate.
+    Near {
+        /// Breite in Grad.
+        lat: f64,
+        /// Länge in Grad.
+        lon: f64,
+        /// Umkreis eines Fingers beim aktuellen Maßstab in Metern.
+        radius_m: f64,
+    },
+}
+
+impl TryFrom<WaypointInput> for WaypointRef {
+    type Error = AppError;
+
+    fn try_from(input: WaypointInput) -> Result<Self, AppError> {
+        Ok(match input {
+            WaypointInput::Record { key } => Self::Record(key.try_into()?),
+            WaypointInput::Position { lat, lon } => {
+                Self::Position(LatLon::new(lat, lon).map_err(failed)?)
+            }
+            WaypointInput::Near { lat, lon, radius_m } => Self::Near {
+                position: LatLon::new(lat, lon).map_err(failed)?,
+                radius: Distance::from_m(radius_m).map_err(failed)?,
+            },
+        })
+    }
+}
+
+/// Ein benannter Punkt in Suche und Auskunft.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PointView {
+    /// Seine Bezeichnung in den Daten.
+    pub key: PointKeyView,
+    /// Kurze Bezeichnung, z.B. `EDAZ` oder `EDDB NOVEMBER`.
+    pub title: String,
+    /// Was der Punkt ist, z.B. `SCHOENHAGEN · Flugplatz mit IFR-Verfahren`.
+    pub subtitle: String,
+    /// Ob der Punkt ein Flugplatz ist.
+    pub is_airport: bool,
+    /// Breite in Grad.
+    pub lat: f64,
+    /// Länge in Grad.
+    pub lon: f64,
+    /// Entfernung vom Bezugsort in Seemeilen, wenn es einen gab.
+    pub distance_nm: Option<f64>,
+    /// Quelle und Datenstand.
+    pub origin: String,
+}
+
+fn point_view(point: &NamedPoint, distance: Option<Distance>) -> PointView {
+    PointView {
+        key: (&point.key()).into(),
+        title: point.label(),
+        subtitle: point.description(),
+        is_airport: point.kind() == PointKind::Airport,
+        lat: point.position().lat(),
+        lon: point.position().lon(),
+        distance_nm: distance.map(Distance::as_nm),
+        origin: origin_text(point.origin()),
+    }
+}
+
+impl From<&SearchHit> for PointView {
+    fn from(hit: &SearchHit) -> Self {
+        point_view(&hit.point, hit.distance)
+    }
+}
+
 /// Ein Flugplatz in der Auskunft „Was ist hier“.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct AirportView {
+    /// Seine Bezeichnung in den Daten, für Flugplatzinfos, Direct-To und
+    /// Route.
+    pub key: PointKeyView,
     /// Name wie in der Quelle.
     pub name: String,
     /// ICAO-Ortskennung, wenn vorhanden.
@@ -281,6 +485,9 @@ pub struct InspectionView {
     pub airspaces: Vec<AirspaceView>,
     /// Flugplätze im Umkreis, der nächste zuerst.
     pub airports: Vec<AirportView>,
+    /// Der benannte Punkt unter dem Finger, wenn dort einer liegt. Auf ihn
+    /// rastet die Route ein, wenn der Pilot den Ort zum Wegpunkt macht.
+    pub point: Option<PointView>,
     /// Weg von der eigenen Position, wenn sie gilt.
     pub from_ownship: Option<WayView>,
     /// Geländehöhe, wenn bekannt.
@@ -292,12 +499,6 @@ pub struct InspectionView {
 
 impl From<Inspection> for InspectionView {
     fn from(inspection: Inspection) -> Self {
-        let sources: Vec<String> = inspection
-            .data
-            .sources
-            .iter()
-            .map(|source| format!("{}, Stand {}", source.name, german_date(source.as_of)))
-            .collect();
         Self {
             lat: inspection.position.lat(),
             lon: inspection.position.lon(),
@@ -306,18 +507,19 @@ impl From<Inspection> for InspectionView {
                 .airports
                 .iter()
                 .map(|(airport, apart)| AirportView {
+                    key: airport_key(airport),
                     name: airport.name.clone(),
                     icao: airport.icao.clone(),
                     kind: labels::airport_kind(airport.kind).to_owned(),
                     elevation_ft: airport.elevation.map(AltitudeAmsl::as_ft),
                     distance_m: apart.as_m(),
-                    origin: format!(
-                        "{}, Stand {}",
-                        airport.origin.source,
-                        german_date(airport.origin.as_of)
-                    ),
+                    origin: origin_text(&airport.origin),
                 })
                 .collect(),
+            point: inspection
+                .point
+                .as_ref()
+                .map(|(point, apart)| point_view(point, Some(*apart))),
             from_ownship: inspection.from_ownship.map(|way| WayView {
                 distance_nm: way.distance.as_nm(),
                 bearing_true_deg: way.bearing.as_degrees(),
@@ -329,13 +531,445 @@ impl From<Inspection> for InspectionView {
                 elevation_m: terrain.elevation.as_m(),
                 origin: format!("{}, Stand {}", terrain.source, german_date(terrain.as_of)),
             }),
-            data: format!(
-                "{} (Paket {} {})",
-                sources.join("; "),
-                inspection.data.region,
-                inspection.data.version
-            ),
+            data: data_text(&inspection.data),
         }
+    }
+}
+
+/// Ein Wegpunkt der Route.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RouteWaypointView {
+    /// Kurze Bezeichnung, z.B. `EDAZ`.
+    pub name: String,
+    /// Was der Punkt ist, in Worten.
+    pub description: String,
+    /// Art: `airport`, `navaid`, `reporting-point`, `position` oder
+    /// `ownship` (eigene Position beim Start von Direct-To).
+    pub kind: String,
+    /// Breite in Grad.
+    pub lat: f64,
+    /// Länge in Grad.
+    pub lon: f64,
+    /// Bezeichnung des Datensatzes, wenn der Wegpunkt aus den Daten stammt.
+    pub key: Option<PointKeyView>,
+    /// Quelle und Datenstand, wenn der Wegpunkt aus den Daten stammt.
+    pub origin: Option<String>,
+}
+
+impl From<&PlannedWaypoint> for RouteWaypointView {
+    fn from(waypoint: &PlannedWaypoint) -> Self {
+        Self {
+            name: waypoint.name.clone(),
+            description: waypoint.description.clone(),
+            kind: match waypoint.kind {
+                WaypointKind::Airport => "airport",
+                WaypointKind::Navaid => "navaid",
+                WaypointKind::ReportingPoint => "reporting-point",
+                WaypointKind::Position => "position",
+                WaypointKind::Ownship => "ownship",
+            }
+            .to_owned(),
+            lat: waypoint.position.lat(),
+            lon: waypoint.position.lon(),
+            key: waypoint.key.as_ref().map(Into::into),
+            origin: waypoint.origin.as_ref().map(origin_text),
+        }
+    }
+}
+
+/// Ein Leg der Route mit dem, was das Navlog dazu sagt.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RouteLegView {
+    /// Bezeichnung des Wegpunkts am Anfang.
+    pub from: String,
+    /// Bezeichnung des Wegpunkts am Ende.
+    pub to: String,
+    /// Länge in Seemeilen.
+    pub distance_nm: f64,
+    /// Rechtweisender Kurs in der Mitte des Legs in Grad.
+    pub true_course_deg: f64,
+    /// Derselbe Kurs missweisend, wenn ein Navlog gerechnet ist und die
+    /// Missweisung sich bestimmen lässt.
+    pub magnetic_course_deg: Option<f64>,
+    /// Luvwinkel in Grad, positiv nach rechts; nur mit Navlog.
+    pub wind_correction_deg: Option<f64>,
+    /// Rechtweisender Steuerkurs in Grad; nur mit Navlog.
+    pub true_heading_deg: Option<f64>,
+    /// Missweisender Steuerkurs in Grad, ohne Deviation; nur mit Navlog.
+    pub magnetic_heading_deg: Option<f64>,
+    /// Geschwindigkeit über Grund in Knoten; nur mit Navlog.
+    pub ground_speed_kt: Option<f64>,
+    /// Flugzeit für das Leg in Sekunden; nur mit Navlog.
+    pub time_s: Option<f64>,
+    /// Flugzeit vom ersten Wegpunkt bis zum Ende des Legs in Sekunden.
+    pub elapsed_s: Option<f64>,
+    /// Kraftstoff für das Leg in Litern, wenn ein Verbrauch angegeben ist.
+    pub fuel_l: Option<f64>,
+}
+
+/// Summen des Navlogs.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NavlogTotalsView {
+    /// Flugzeit für die ganze Route in Sekunden.
+    pub time_s: f64,
+    /// Kraftstoff für die Route ohne Reserve in Litern.
+    pub trip_fuel_l: Option<f64>,
+    /// Kraftstoff für die Reservezeit in Litern.
+    pub reserve_fuel_l: Option<f64>,
+    /// Kraftstoff für Route und Reserve in Litern. Rollen, Steigflug und
+    /// Ausweichplatz sind nicht enthalten.
+    pub required_fuel_l: Option<f64>,
+    /// Reservezeit in Minuten.
+    pub reserve_min: f64,
+}
+
+/// Ein Abschnitt der Route innerhalb eines Luftraums.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RouteSectionView {
+    /// Strecke ab dem ersten Wegpunkt bis zum Eintritt in Seemeilen; fehlt,
+    /// wenn die Route im Luftraum beginnt.
+    pub entry_nm: Option<f64>,
+    /// Strecke ab dem ersten Wegpunkt bis zum Austritt in Seemeilen; fehlt,
+    /// wenn die Route im Luftraum endet.
+    pub exit_nm: Option<f64>,
+    /// Länge des Abschnitts in Seemeilen.
+    pub length_nm: f64,
+}
+
+/// Ein Luftraum entlang der Route.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RouteAirspaceView {
+    /// Name wie in der Quelle.
+    pub name: String,
+    /// Kurzbezeichnung der Art, z.B. `CTR`.
+    pub kind: String,
+    /// Kurzzeichen der Klasse, z.B. `D`.
+    pub class: String,
+    /// Untergrenze wie veröffentlicht.
+    pub lower: String,
+    /// Obergrenze wie veröffentlicht.
+    pub upper: String,
+    /// Zusätze: Aktivierung, Befristung, Zusätze zu den Grenzen.
+    pub notes: Vec<String>,
+    /// Ob es ein großräumiges Gebiet ist, das die Anzeige ans Ende stellt.
+    pub wide_area: bool,
+    /// Die Abschnitte der Route im Luftraum, in Flugrichtung.
+    pub sections: Vec<RouteSectionView>,
+    /// Quelle und Datenstand.
+    pub origin: String,
+}
+
+impl From<&AirspaceCrossing> for RouteAirspaceView {
+    fn from(crossing: &AirspaceCrossing) -> Self {
+        let airspace = &crossing.airspace;
+        let vertical = airspace.shape.vertical();
+        Self {
+            name: airspace.name.clone(),
+            kind: labels::airspace_kind(airspace.kind).to_owned(),
+            class: labels::airspace_class(airspace.class).to_owned(),
+            lower: vertical.lower().to_string(),
+            upper: vertical.upper().to_string(),
+            notes: labels::airspace_notes(airspace),
+            wide_area: labels::is_wide_area(airspace.kind),
+            sections: crossing
+                .traversals
+                .iter()
+                .map(|traversal| RouteSectionView {
+                    entry_nm: traversal
+                        .entry
+                        .crosses_boundary
+                        .then(|| traversal.entry.distance.as_nm()),
+                    exit_nm: traversal
+                        .exit
+                        .crosses_boundary
+                        .then(|| traversal.exit.distance.as_nm()),
+                    length_nm: traversal.length().as_nm(),
+                })
+                .collect(),
+            origin: origin_text(&airspace.origin),
+        }
+    }
+}
+
+/// Der Stand der Route nach jedem Schritt.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RouteView {
+    /// Die Wegpunkte in Flugrichtung; auch einer allein oder keiner.
+    pub waypoints: Vec<RouteWaypointView>,
+    /// Die Legs, sobald es mindestens zwei Wegpunkte gibt.
+    pub legs: Vec<RouteLegView>,
+    /// Gesamtlänge in Seemeilen.
+    pub total_distance_nm: f64,
+    /// Summen des Navlogs, wenn eines gerechnet ist.
+    pub navlog: Option<NavlogTotalsView>,
+    /// Warum es kein Navlog gibt, obwohl Angaben vorliegen, etwa zu starker
+    /// Wind.
+    pub navlog_problem: Option<String>,
+    /// Alle Lufträume, deren seitliche Grenze die Route kreuzt, ohne
+    /// Rücksicht auf die Flughöhe, geordnet nach dem ersten Eintritt.
+    pub airspaces: Vec<RouteAirspaceView>,
+    /// Ob die Route ein Direct-To von der eigenen Position ist.
+    pub direct_to: bool,
+    /// Ob hinter einem Direct-To eine geplante Route wartet.
+    pub can_resume: bool,
+    /// Nummer des nächsten Wegpunkts im Flug, ab 0.
+    pub target: Option<u32>,
+    /// Was dem Piloten zur Route gesagt werden muss.
+    pub notices: Vec<String>,
+    /// Aus welchen Daten die Route gerechnet ist; fehlt ohne Legs.
+    pub data: Option<String>,
+}
+
+impl From<RouteStatus> for RouteView {
+    fn from(status: RouteStatus) -> Self {
+        let plan = status.plan.as_ref();
+        let navlog = plan.and_then(|plan| plan.navlog.computed());
+        let names: Vec<&str> = status.waypoints.iter().map(|w| w.name.as_str()).collect();
+        let legs = plan.map_or_else(Vec::new, |plan| {
+            plan.route
+                .legs()
+                .iter()
+                .enumerate()
+                .map(|(index, leg)| {
+                    let log = navlog.and_then(|navlog| navlog.legs.get(index));
+                    RouteLegView {
+                        from: names.get(index).copied().unwrap_or_default().to_owned(),
+                        to: names.get(index + 1).copied().unwrap_or_default().to_owned(),
+                        distance_nm: leg.distance.as_nm(),
+                        true_course_deg: leg.mid_course.as_degrees(),
+                        magnetic_course_deg: log
+                            .and_then(|log| log.magnetic_course)
+                            .map(|course| course.as_degrees()),
+                        wind_correction_deg: log.map(|log| log.wind_correction_deg),
+                        true_heading_deg: log.map(|log| log.true_heading.as_degrees()),
+                        magnetic_heading_deg: log
+                            .and_then(|log| log.magnetic_heading)
+                            .map(|course| course.as_degrees()),
+                        ground_speed_kt: log.map(|log| log.ground_speed.as_kt()),
+                        time_s: log.map(|log| log.time.as_secs_f64()),
+                        elapsed_s: log.map(|log| log.elapsed.as_secs_f64()),
+                        fuel_l: log.and_then(|log| log.fuel).map(|fuel| fuel.as_liters()),
+                    }
+                })
+                .collect()
+        });
+        Self {
+            waypoints: status.waypoints.iter().map(Into::into).collect(),
+            legs,
+            total_distance_nm: plan.map_or(0.0, |plan| plan.route.total_distance().as_nm()),
+            navlog: navlog.map(|navlog| NavlogTotalsView {
+                time_s: navlog.total_time.as_secs_f64(),
+                trip_fuel_l: navlog.trip_fuel.map(|fuel| fuel.as_liters()),
+                reserve_fuel_l: navlog.reserve_fuel.map(|fuel| fuel.as_liters()),
+                required_fuel_l: navlog.required_fuel.map(|fuel| fuel.as_liters()),
+                reserve_min: navlog.performance.reserve.as_secs_f64() / 60.0,
+            }),
+            navlog_problem: plan.and_then(|plan| match &plan.navlog {
+                NavlogState::Failed(err) => Some(err.to_string()),
+                NavlogState::NotRequested | NavlogState::Computed(_) => None,
+            }),
+            airspaces: plan.map_or_else(Vec::new, |plan| {
+                plan.airspaces.iter().map(Into::into).collect()
+            }),
+            direct_to: status.direct_to,
+            can_resume: status.can_resume,
+            target: status.target.and_then(|target| u32::try_from(target).ok()),
+            notices: status.notices,
+            data: plan.map(|plan| data_text(&plan.data)),
+        }
+    }
+}
+
+/// Womit das Navlog rechnen soll. Ohne Reisegeschwindigkeit gibt es keines.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PlanningInput {
+    /// Wahre Eigengeschwindigkeit im Reiseflug in Knoten.
+    pub true_airspeed_kt: Option<f64>,
+    /// Richtung, aus der der Wind kommt, rechtweisend in Grad. Wind gibt es
+    /// nur mit Richtung und Geschwindigkeit; sonst gilt Windstille.
+    pub wind_from_deg: Option<f64>,
+    /// Windgeschwindigkeit in Knoten.
+    pub wind_speed_kt: Option<f64>,
+    /// Verbrauch im Reiseflug in Litern je Stunde.
+    pub fuel_flow_lph: Option<f64>,
+    /// Reserve in Minuten.
+    pub reserve_min: f64,
+}
+
+/// Was beim Antippen der Route getroffen wurde.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RouteHitView {
+    /// Ein Wegpunkt.
+    Waypoint {
+        /// Seine Nummer, ab 0.
+        index: u32,
+    },
+    /// Ein Leg.
+    Leg {
+        /// Seine Nummer, ab 0; es führt von Wegpunkt `index` zu `index + 1`.
+        index: u32,
+    },
+}
+
+/// Ein Flugplatz in der Liste der nächsten Plätze.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NearbyAirportView {
+    /// Seine Bezeichnung in den Daten.
+    pub key: PointKeyView,
+    /// ICAO-Ortskennung, wenn vorhanden.
+    pub icao: Option<String>,
+    /// Name wie in der Quelle.
+    pub name: String,
+    /// Bezeichnung der Art, z.B. `Flugplatz`.
+    pub kind: String,
+    /// Entfernung in Seemeilen.
+    pub distance_nm: f64,
+    /// Rechtweisende Peilung in Grad.
+    pub bearing_true_deg: f64,
+    /// Missweisende Peilung in Grad, wenn sie sich bestimmen lässt.
+    pub bearing_magnetic_deg: Option<f64>,
+    /// Flugzeit in Sekunden bei der aktuellen Geschwindigkeit über Grund.
+    pub time_s: Option<f64>,
+    /// Länge der längsten Piste in Metern, wenn die Quelle eine nennt.
+    pub longest_runway_m: Option<f64>,
+    /// Belag der längsten Piste.
+    pub longest_runway_surface: Option<String>,
+    /// Platzhöhe in Fuß über dem Meer.
+    pub elevation_ft: Option<f64>,
+    /// Hauptfrequenz als Text, z.B. `131.155 MHz`, wenn die Quelle eine
+    /// kennzeichnet.
+    pub primary_frequency: Option<String>,
+}
+
+impl From<&NearbyAirport> for NearbyAirportView {
+    fn from(entry: &NearbyAirport) -> Self {
+        let airport = &entry.airport;
+        let longest = airport
+            .runways
+            .iter()
+            .filter_map(|runway| Some((runway.length?.as_m(), runway.surface)))
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        Self {
+            key: airport_key(airport),
+            icao: airport.icao.clone(),
+            name: airport.name.clone(),
+            kind: labels::airport_kind(airport.kind).to_owned(),
+            distance_nm: entry.distance.as_nm(),
+            bearing_true_deg: entry.bearing.as_degrees(),
+            bearing_magnetic_deg: entry.magnetic_bearing.map(|bearing| bearing.as_degrees()),
+            time_s: entry.time.map(|time| time.as_secs_f64()),
+            longest_runway_m: longest.map(|(length, _)| length),
+            longest_runway_surface: longest.map(|(_, surface)| labels::surface(surface).to_owned()),
+            elevation_ft: airport.elevation.map(AltitudeAmsl::as_ft),
+            primary_frequency: airport
+                .frequencies
+                .iter()
+                .find(|frequency| frequency.primary)
+                .map(|frequency| frequency.frequency.to_string()),
+        }
+    }
+}
+
+/// Eine Pistenrichtung.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RunwayView {
+    /// Bezeichnung, z.B. `07` oder `25L`.
+    pub designator: String,
+    /// Rechtweisende Richtung in Grad, wenn bekannt.
+    pub heading_true_deg: Option<f64>,
+    /// Länge in Metern, wenn bekannt.
+    pub length_m: Option<f64>,
+    /// Breite in Metern, wenn bekannt.
+    pub width_m: Option<f64>,
+    /// Belag in Worten.
+    pub surface: String,
+    /// Was zum Betriebszustand gesagt werden muss; leer, wenn die Piste in
+    /// Betrieb ist.
+    pub status: String,
+}
+
+/// Eine Sprechfunkfrequenz.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FrequencyView {
+    /// Die Frequenz als Text, z.B. `131.155 MHz`.
+    pub frequency: String,
+    /// Verwendung in Worten, z.B. `Info`.
+    pub kind: String,
+    /// Rufname oder Bezeichnung wie in der Quelle.
+    pub name: String,
+    /// Ob die Quelle sie als Hauptfrequenz kennzeichnet.
+    pub primary: bool,
+}
+
+/// Alles, was die Daten über einen Flugplatz sagen (APT-001).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AirportDetailView {
+    /// Seine Bezeichnung in den Daten.
+    pub key: PointKeyView,
+    /// Name wie in der Quelle.
+    pub name: String,
+    /// ICAO-Ortskennung, wenn vorhanden.
+    pub icao: Option<String>,
+    /// Bezeichnung der Art.
+    pub kind: String,
+    /// Breite des Flugplatzbezugspunkts in Grad.
+    pub lat: f64,
+    /// Länge des Flugplatzbezugspunkts in Grad.
+    pub lon: f64,
+    /// Platzhöhe in Fuß über dem Meer, wenn die Quelle sie nennt.
+    pub elevation_ft: Option<f64>,
+    /// Platzhöhe in Metern über dem Meer.
+    pub elevation_m: Option<f64>,
+    /// Vorherige Genehmigung nötig (PPR).
+    pub ppr: bool,
+    /// Privatplatz.
+    pub private_use: bool,
+    /// Die Pistenrichtungen.
+    pub runways: Vec<RunwayView>,
+    /// Die Sprechfunkfrequenzen.
+    pub frequencies: Vec<FrequencyView>,
+    /// Quelle und Datenstand des Datensatzes.
+    pub origin: String,
+    /// Aus welchem Paket er stammt.
+    pub data: String,
+}
+
+fn airport_detail(airport: &Airport, data: &DataStatus) -> AirportDetailView {
+    AirportDetailView {
+        key: airport_key(airport),
+        name: airport.name.clone(),
+        icao: airport.icao.clone(),
+        kind: labels::airport_kind(airport.kind).to_owned(),
+        lat: airport.position.lat(),
+        lon: airport.position.lon(),
+        elevation_ft: airport.elevation.map(AltitudeAmsl::as_ft),
+        elevation_m: airport.elevation.map(AltitudeAmsl::as_m),
+        ppr: airport.ppr,
+        private_use: airport.private_use,
+        runways: airport
+            .runways
+            .iter()
+            .map(|runway| RunwayView {
+                designator: runway.designator.clone(),
+                heading_true_deg: runway.true_heading.map(TrueCourse::as_degrees),
+                length_m: runway.length.map(Distance::as_m),
+                width_m: runway.width.map(Distance::as_m),
+                surface: labels::surface(runway.surface).to_owned(),
+                status: labels::runway_status(runway.status).to_owned(),
+            })
+            .collect(),
+        frequencies: airport
+            .frequencies
+            .iter()
+            .map(|frequency| FrequencyView {
+                frequency: frequency.frequency.to_string(),
+                kind: labels::frequency_kind(frequency.kind).to_owned(),
+                name: frequency.name.clone(),
+                primary: frequency.primary,
+            })
+            .collect(),
+        origin: origin_text(&airport.origin),
+        data: data_text(data),
     }
 }
 
@@ -482,6 +1116,14 @@ impl FlightDeck {
         Ok(self.core().execute(command)?)
     }
 
+    /// Führt einen Schritt an der Route aus und liefert ihren neuen Stand.
+    fn edit(&self, edit: RouteEdit) -> Result<RouteView, AppError> {
+        match self.execute(Command::EditRoute(edit))? {
+            Outcome::Route(status) => Ok((*status).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     fn release(&self, name: &str) -> Result<Release, AppError> {
         self.releases()
             .iter()
@@ -489,6 +1131,15 @@ impl FlightDeck {
             .cloned()
             .ok_or_else(|| failed(format!("{name} steht nicht in der Liste der Ablage")))
     }
+}
+
+fn unexpected(outcome: &Outcome) -> AppError {
+    failed(format!("unerwartetes Ergebnis: {outcome:?}"))
+}
+
+/// Nummer eines Wegpunkts, wie die App sie nennt.
+fn index(value: u32) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
 }
 
 fn seconds(value: f64) -> Result<Duration, AppError> {
@@ -607,13 +1258,212 @@ impl FlightDeck {
         });
         match self.execute(command)? {
             Outcome::Inspected(inspection) => Ok((*inspection).into()),
-            other => Err(failed(format!("unerwartetes Ergebnis: {other:?}"))),
+            other => Err(unexpected(&other)),
         }
     }
 
     /// Schließt die Auskunft und nimmt die Marke von der Karte.
     pub fn clear_inspection(&self) -> Result<(), AppError> {
         self.execute(Command::ClearInspection).map(|_| ())
+    }
+
+    /// Legt fest, womit das Navlog rechnet, und liefert die neu gerechnete
+    /// Route. `unix_s` sind Sekunden seit 1970 in UTC; das Datum bestimmt
+    /// die Missweisung.
+    pub fn set_planning(&self, input: PlanningInput, unix_s: f64) -> Result<RouteView, AppError> {
+        let performance = input
+            .true_airspeed_kt
+            .map(|knots| {
+                Ok::<_, AppError>(Performance {
+                    true_airspeed: Speed::from_kt(knots).map_err(failed)?,
+                    fuel_flow: input
+                        .fuel_flow_lph
+                        .map(FuelFlow::from_liters_per_hour)
+                        .transpose()
+                        .map_err(failed)?,
+                    reserve: seconds(input.reserve_min * 60.0)?,
+                })
+            })
+            .transpose()?;
+        let wind = match (input.wind_from_deg, input.wind_speed_kt) {
+            (Some(from), Some(speed)) => Some(Wind {
+                from: TrueCourse::from_degrees(from).map_err(failed)?,
+                speed: Speed::from_kt(speed).map_err(failed)?,
+            }),
+            _ => None,
+        };
+        let command = Command::SetPlanning {
+            performance,
+            wind,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        };
+        match self.execute(command)? {
+            Outcome::Route(status) => Ok((*status).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Der Stand der Route.
+    pub fn route(&self) -> Result<RouteView, AppError> {
+        match self.execute(Command::DescribeRoute)? {
+            Outcome::Route(status) => Ok((*status).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Hängt einen Wegpunkt an die Route an.
+    pub fn route_append(&self, waypoint: WaypointInput) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::Append(waypoint.try_into()?))
+    }
+
+    /// Fügt einen Wegpunkt vor dem Wegpunkt `at` ein.
+    pub fn route_insert(&self, at: u32, waypoint: WaypointInput) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::Insert {
+            index: index(at),
+            waypoint: waypoint.try_into()?,
+        })
+    }
+
+    /// Ersetzt den Wegpunkt `at`.
+    pub fn route_replace(&self, at: u32, waypoint: WaypointInput) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::Replace {
+            index: index(at),
+            waypoint: waypoint.try_into()?,
+        })
+    }
+
+    /// Entfernt den Wegpunkt `at`.
+    pub fn route_remove(&self, at: u32) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::Remove { index: index(at) })
+    }
+
+    /// Verschiebt den Wegpunkt `from` an die Stelle `to`.
+    pub fn route_move(&self, from: u32, to: u32) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::Move {
+            from: index(from),
+            to: index(to),
+        })
+    }
+
+    /// Kehrt die Route um.
+    pub fn route_reverse(&self) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::Reverse)
+    }
+
+    /// Verwirft die Route.
+    pub fn route_clear(&self) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::Clear)
+    }
+
+    /// Direct-To: von der eigenen Position geradewegs zu `target`.
+    pub fn direct_to(
+        &self,
+        target: WaypointInput,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::DirectTo {
+            target: target.try_into()?,
+            clock: Clock::from_seconds(monotonic_s, unix_s)?,
+        })
+    }
+
+    /// Beendet ein Direct-To und kehrt zur geplanten Route zurück.
+    pub fn route_resume(&self) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::Resume)
+    }
+
+    /// Macht den Wegpunkt `at` zum nächsten im Flug.
+    pub fn route_set_target(&self, at: u32) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::SetTarget { index: index(at) })
+    }
+
+    /// Die Route als Text zum Sichern; `None`, wenn es nichts zu sichern
+    /// gibt.
+    pub fn route_snapshot(&self) -> Option<String> {
+        self.core().route_snapshot()
+    }
+
+    /// Stellt eine gesicherte Route wieder her.
+    pub fn route_restore(&self, snapshot: String) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::Restore { snapshot })
+    }
+
+    /// Was an einem Ort der Karte von der Route getroffen wird. `radius_m`
+    /// ist der Umkreis eines Fingers beim aktuellen Maßstab.
+    pub fn route_hit(
+        &self,
+        lat: f64,
+        lon: f64,
+        radius_m: f64,
+    ) -> Result<Option<RouteHitView>, AppError> {
+        let command = Command::HitRoute {
+            position: LatLon::new(lat, lon).map_err(failed)?,
+            radius: Distance::from_m(radius_m).map_err(failed)?,
+        };
+        let number = |value: usize| u32::try_from(value).map_err(failed);
+        match self.execute(command)? {
+            Outcome::RouteHit(None) => Ok(None),
+            Outcome::RouteHit(Some(RouteHit::Waypoint(at))) => {
+                Ok(Some(RouteHitView::Waypoint { index: number(at)? }))
+            }
+            Outcome::RouteHit(Some(RouteHit::Leg(at))) => {
+                Ok(Some(RouteHitView::Leg { index: number(at)? }))
+            }
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Sucht Flugplätze, Funkfeuer und Meldepunkte. `near_lat` und
+    /// `near_lon` nennen den Bezugsort für die Reihenfolge, etwa die Mitte
+    /// der Karte; ohne sie gilt die eigene Position.
+    pub fn search(
+        &self,
+        text: String,
+        near_lat: Option<f64>,
+        near_lon: Option<f64>,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<Vec<PointView>, AppError> {
+        let near = match (near_lat, near_lon) {
+            (Some(lat), Some(lon)) => Some(LatLon::new(lat, lon).map_err(failed)?),
+            _ => None,
+        };
+        let command = Command::Search {
+            text,
+            near,
+            clock: Clock::from_seconds(monotonic_s, unix_s)?,
+        };
+        match self.execute(command)? {
+            Outcome::Found { hits, .. } => Ok(hits.iter().map(Into::into).collect()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Die nächsten Flugplätze zur eigenen Position, der nächste zuerst.
+    /// Ohne gültige Position ein Fehler.
+    pub fn nearest_airports(
+        &self,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<Vec<NearbyAirportView>, AppError> {
+        let command = Command::NearestAirports {
+            from: None,
+            clock: Clock::from_seconds(monotonic_s, unix_s)?,
+        };
+        match self.execute(command)? {
+            Outcome::Nearest { airports, .. } => Ok(airports.iter().map(Into::into).collect()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Pisten, Frequenzen und Höhe eines Flugplatzes.
+    pub fn airport(&self, key: PointKeyView) -> Result<AirportDetailView, AppError> {
+        let command = Command::DescribeAirport(WaypointRef::Record(key.try_into()?));
+        match self.execute(command)? {
+            Outcome::Airport { airport, data } => Ok(airport_detail(&airport, &data)),
+            other => Err(unexpected(&other)),
+        }
     }
 
     /// Der Kartenstil für MapLibre als JSON, passend zu den geladenen
@@ -876,5 +1726,394 @@ mod tests {
         assert!(app.next_install_step("karte-de-1".to_owned()).is_err());
         assert!(app.install_package("kein paket".to_owned()).is_err());
         assert!(app.read_catalog(b"kein json".to_vec()).is_err());
+    }
+
+    /// Eine Brücke über dem echten Export von openAIP für DE vom 28.11.2026
+    /// (`fixtures/openaip/`, CC BY-NC 4.0), ohne Paketablage.
+    fn app_over_germany() -> Arc<FlightDeck> {
+        use std::io::Read as _;
+
+        use ofd_navdata::{CalendarDate, NavData, NavStore, PackageSource, openaip};
+
+        let export = |kind: &str| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                "../../fixtures/openaip/de-2026-11-28/de_{kind}.json.gz"
+            ));
+            let mut text = String::new();
+            flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap())
+                .read_to_string(&mut text)
+                .unwrap();
+            text
+        };
+        let as_of = CalendarDate::new(2026, 11, 28).unwrap();
+        let data = NavData {
+            airspaces: openaip::airspaces(&export("asp"), as_of).unwrap().records,
+            airports: openaip::airports(&export("apt"), as_of).unwrap().records,
+            navaids: openaip::navaids(&export("nav"), as_of).unwrap().records,
+            reporting_points: openaip::reporting_points(&export("rpp"), as_of)
+                .unwrap()
+                .records,
+            ..NavData::default()
+        };
+        let status = DataStatus {
+            region: "DE".to_owned(),
+            version: "test".to_owned(),
+            created: as_of,
+            sources: vec![PackageSource {
+                name: "openAIP".to_owned(),
+                as_of,
+                license: "CC BY-NC 4.0".to_owned(),
+                attribution: "Daten: openAIP".to_owned(),
+            }],
+        };
+        Arc::new(FlightDeck {
+            core: Mutex::new(Core::with_store(
+                NavStore::in_memory(&data).unwrap(),
+                status,
+            )),
+            packages_dir: PathBuf::new(),
+            staging_dir: PathBuf::new(),
+            glyphs_dir: None,
+            releases: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// PLN-001, PLN-002, FLT-001 und APT-001 durch die Brücke: suchen, die
+    /// Route Schritt für Schritt bauen, das Navlog dazu und die Auskunft zu
+    /// einem Flugplatz. Die Zahlen des Navlogs sind die der unabhängigen
+    /// Rechnung in `fixtures/flight/navlog-de.json`.
+    #[test]
+    fn pln_002_planning_through_the_bridge() {
+        let app = app_over_germany();
+        let unix = 1_795_948_432.0;
+        assert_eq!(app.route().unwrap().waypoints.len(), 0);
+
+        let hits = app
+            .search("edaz".to_owned(), None, None, 0.0, unix)
+            .unwrap();
+        assert_eq!(hits[0].title, "EDAZ");
+        assert_eq!(
+            hits[0].subtitle,
+            "SCHOENHAGEN · Flugplatz mit IFR-Verfahren"
+        );
+        assert!(hits[0].is_airport);
+        assert_eq!(hits[0].origin, "openAIP, Stand 28.11.2026");
+        assert_eq!(hits[0].distance_nm, None);
+        let schoenhagen = hits[0].key.clone();
+        assert_eq!(schoenhagen.kind, "airport");
+        assert_eq!(schoenhagen.source, "openaip");
+        // Mit Bezugsort kommt die Entfernung dazu.
+        let near = app
+            .search("november".to_owned(), Some(52.35), Some(13.5), 0.0, unix)
+            .unwrap();
+        assert_eq!(near[0].title, "EDDB NOVEMBER");
+        assert!((near[0].distance_nm.unwrap() - 5.7).abs() < 0.2);
+        assert!(!near[0].is_airport);
+
+        let route = app
+            .route_append(WaypointInput::Record {
+                key: schoenhagen.clone(),
+            })
+            .unwrap();
+        assert_eq!((route.waypoints.len(), route.legs.len()), (1, 0));
+        assert_eq!(route.data, None);
+        let dresden = app
+            .search("EDDC".to_owned(), None, None, 0.0, unix)
+            .unwrap()[0]
+            .key
+            .clone();
+        let route = app
+            .route_append(WaypointInput::Record { key: dresden })
+            .unwrap();
+        assert_eq!(route.legs.len(), 1);
+        assert_eq!(
+            (route.legs[0].from.as_str(), route.legs[0].to.as_str()),
+            ("EDAZ", "EDDC")
+        );
+        assert!((route.total_distance_nm - 68.155).abs() < 0.001);
+        assert_eq!(route.navlog, None);
+        assert_eq!(route.legs[0].ground_speed_kt, None);
+        assert_eq!(route.target, Some(1));
+        assert_eq!(route.airspaces.len(), 17);
+        assert_eq!(
+            route.data.as_deref(),
+            Some("openAIP, Stand 28.11.2026 (Paket DE test)")
+        );
+        let rmz = route
+            .airspaces
+            .iter()
+            .find(|airspace| airspace.name == "RMZ EDAZ")
+            .unwrap();
+        assert_eq!((rmz.kind.as_str(), rmz.lower.as_str()), ("RMZ", "GND"));
+        assert_eq!(rmz.sections[0].entry_nm, None);
+        assert!((rmz.sections[0].exit_nm.unwrap() - 3.0).abs() < 0.05);
+        assert!(route.airspaces.iter().any(|airspace| airspace.wide_area));
+
+        // Das Navlog: 100 kt, Wind 240/15, 20 l/h, 30 min Reserve.
+        let planning = PlanningInput {
+            true_airspeed_kt: Some(100.0),
+            wind_from_deg: Some(240.0),
+            wind_speed_kt: Some(15.0),
+            fuel_flow_lph: Some(20.0),
+            reserve_min: 30.0,
+        };
+        let route = app.set_planning(planning.clone(), unix).unwrap();
+        let leg = &route.legs[0];
+        assert!((leg.true_course_deg - 160.544).abs() < 0.001);
+        assert!((leg.wind_correction_deg.unwrap() - 8.480).abs() < 0.001);
+        assert!((leg.true_heading_deg.unwrap() - 169.024).abs() < 0.001);
+        assert!((leg.ground_speed_kt.unwrap() - 96.162).abs() < 0.001);
+        assert!((leg.time_s.unwrap() - 2551.5).abs() < 0.1);
+        assert!((leg.fuel_l.unwrap() - 14.175).abs() < 0.001);
+        assert_eq!(leg.elapsed_s, leg.time_s);
+        let turned = leg.true_course_deg - leg.magnetic_course_deg.unwrap();
+        assert!((2.0..6.5).contains(&turned), "{turned}");
+        let totals = route.navlog.unwrap();
+        assert!((totals.time_s - 2551.5).abs() < 0.1);
+        assert!((totals.required_fuel_l.unwrap() - 24.175).abs() < 0.001);
+        assert_eq!(totals.reserve_min, 30.0);
+        assert_eq!(route.navlog_problem, None);
+
+        // Zu starker Wind: kein Navlog, aber der Grund.
+        let storm = PlanningInput {
+            true_airspeed_kt: Some(60.0),
+            wind_speed_kt: Some(70.0),
+            wind_from_deg: Some(250.0),
+            ..planning.clone()
+        };
+        let route = app.set_planning(storm, unix).unwrap();
+        assert_eq!(route.navlog, None);
+        assert!(route.navlog_problem.unwrap().contains("Seitenwind"));
+        // Unbrauchbare Eingaben werden abgelehnt.
+        let bad = PlanningInput {
+            fuel_flow_lph: Some(0.0),
+            ..planning.clone()
+        };
+        assert!(app.set_planning(bad, unix).is_err());
+        app.set_planning(planning, unix).unwrap();
+
+        // Ein Ort auf der Karte neben dem Funkfeuer Klasdorf rastet ein.
+        let route = app
+            .route_insert(
+                1,
+                WaypointInput::Near {
+                    lat: 52.0215,
+                    lon: 13.566,
+                    radius_m: 1000.0,
+                },
+            )
+            .unwrap();
+        let names: Vec<&str> = route.waypoints.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, ["EDAZ", "KLF", "EDDC"]);
+        assert_eq!(route.waypoints[1].kind, "navaid");
+        assert_eq!(route.legs.len(), 2);
+        assert!(route.legs[1].elapsed_s.unwrap() > route.legs[0].elapsed_s.unwrap());
+        // Treffer für das Gummiband.
+        assert_eq!(
+            app.route_hit(52.01917, 13.56333, 500.0).unwrap(),
+            Some(RouteHitView::Waypoint { index: 1 })
+        );
+        assert_eq!(app.route_hit(53.5, 10.0, 500.0).unwrap(), None);
+
+        // Ersetzen, verschieben, umkehren, entfernen.
+        let route = app
+            .route_replace(
+                1,
+                WaypointInput::Position {
+                    lat: 51.9,
+                    lon: 13.3,
+                },
+            )
+            .unwrap();
+        assert_eq!(route.waypoints[1].kind, "position");
+        assert_eq!(route.waypoints[1].key, None);
+        let route = app.route_move(0, 2).unwrap();
+        assert_eq!(route.waypoints[2].name, "EDAZ");
+        let route = app.route_reverse().unwrap();
+        assert_eq!(route.waypoints[0].name, "EDAZ");
+        let route = app.route_remove(1).unwrap();
+        assert_eq!(route.waypoints.len(), 2);
+        assert!(app.route_remove(7).is_err());
+        assert!(app.route_set_target(0).is_err());
+        assert_eq!(app.route_set_target(1).unwrap().target, Some(1));
+
+        // Sichern und wiederherstellen.
+        let snapshot = app.route_snapshot().unwrap();
+        assert_eq!(app.route_clear().unwrap().waypoints.len(), 0);
+        assert_eq!(app.route_snapshot(), None);
+        let restored = app.route_restore(snapshot).unwrap();
+        assert_eq!(restored.waypoints.len(), 2);
+        assert!(restored.notices.is_empty());
+        assert!(app.route_restore("kaputt".to_owned()).is_err());
+
+        // Flugplatzinfos.
+        let field = app.airport(schoenhagen.clone()).unwrap();
+        assert_eq!(field.icao.as_deref(), Some("EDAZ"));
+        assert_eq!(field.kind, "Flugplatz mit IFR-Verfahren");
+        assert!((field.elevation_m.unwrap() - 41.0).abs() < 1e-9);
+        assert!((field.elevation_ft.unwrap() - 134.5).abs() < 0.1);
+        assert_eq!(field.runways.len(), 2);
+        let runway = &field.runways[0];
+        assert_eq!(runway.designator, "07");
+        assert_eq!(runway.heading_true_deg, Some(72.0));
+        assert_eq!(
+            (runway.length_m, runway.width_m),
+            (Some(1510.0), Some(23.0))
+        );
+        assert_eq!(
+            (runway.surface.as_str(), runway.status.as_str()),
+            ("Asphalt", "")
+        );
+        assert_eq!(field.frequencies[0].frequency, "131.155 MHz");
+        assert_eq!(field.frequencies[0].kind, "Info");
+        assert!(field.frequencies[0].primary);
+        assert_eq!(field.origin, "openAIP, Stand 28.11.2026");
+        assert_eq!(field.key, schoenhagen);
+
+        // Eine Bezeichnung, die es nicht gibt, ist ein Fehler in Klartext.
+        let mut unknown = schoenhagen.clone();
+        unknown.record_id = "gibt-es-nicht".to_owned();
+        assert!(app.airport(unknown).is_err());
+        let mut wrong_kind = schoenhagen;
+        wrong_kind.kind = "wolke".to_owned();
+        assert!(app.airport(wrong_kind.clone()).is_err());
+        assert!(
+            app.route_append(WaypointInput::Record { key: wrong_kind })
+                .is_err()
+        );
+        assert!(
+            app.route_append(WaypointInput::Position {
+                lat: 95.0,
+                lon: 0.0
+            })
+            .is_err()
+        );
+    }
+
+    /// FLT-002 und FLT-005 durch die Brücke: die nächsten Flugplätze, mit
+    /// zwei Aufrufen Direct-To zum nächsten, die Führung im Takt der Anzeige
+    /// und der Weg zurück zur geplanten Route.
+    #[test]
+    fn flt_002_direct_to_through_the_bridge() {
+        let app = app_over_germany();
+        let unix = 1_795_948_432.0;
+        // Ohne Position gibt es weder die Liste noch ein Direct-To.
+        assert!(app.nearest_airports(0.5, unix).is_err());
+        assert!(
+            app.direct_to(
+                WaypointInput::Position {
+                    lat: 52.0,
+                    lon: 13.0
+                },
+                0.5,
+                unix
+            )
+            .is_err()
+        );
+        assert_eq!(app.frame(0.5, unix).unwrap().route, None);
+
+        // Eine geplante Route, dann unterwegs westlich von Schönhagen.
+        for code in ["EDAZ", "EDDC"] {
+            let key = app.search(code.to_owned(), None, None, 0.0, unix).unwrap()[0]
+                .key
+                .clone();
+            app.route_append(WaypointInput::Record { key }).unwrap();
+        }
+        let mut here = fix(1.0);
+        here.lat = 52.2;
+        here.lon = 13.0;
+        app.report_position(here).unwrap();
+
+        // Tipp 1: die Liste. Tipp 2: der erste Eintrag.
+        let nearest = app.nearest_airports(1.2, unix + 1.2).unwrap();
+        assert_eq!(nearest.len(), 15);
+        let first = &nearest[0];
+        assert_eq!(first.icao.as_deref(), Some("EDAZ"));
+        assert!(
+            (first.distance_nm - 5.9).abs() < 0.1,
+            "{}",
+            first.distance_nm
+        );
+        assert!((first.bearing_true_deg - 87.5).abs() < 1.0);
+        let turned = first.bearing_true_deg - first.bearing_magnetic_deg.unwrap();
+        assert!((2.0..6.5).contains(&turned));
+        // 5,9 NM bei 99,9 kt: rund 3,5 Minuten.
+        assert!((first.time_s.unwrap() - 212.0).abs() < 5.0);
+        assert_eq!(first.longest_runway_m, Some(1510.0));
+        assert_eq!(first.longest_runway_surface.as_deref(), Some("Asphalt"));
+        assert_eq!(first.primary_frequency.as_deref(), Some("131.155 MHz"));
+        assert!(
+            nearest
+                .windows(2)
+                .all(|pair| pair[0].distance_nm <= pair[1].distance_nm)
+        );
+
+        let route = app
+            .direct_to(
+                WaypointInput::Record {
+                    key: first.key.clone(),
+                },
+                1.2,
+                unix + 1.2,
+            )
+            .unwrap();
+        assert!(route.direct_to && route.can_resume);
+        let names: Vec<&str> = route.waypoints.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, ["Position", "EDAZ"]);
+        assert_eq!(route.waypoints[0].kind, "ownship");
+
+        // Die Führung steht im Takt der Anzeige.
+        let frame = app.frame(1.5, unix + 1.5).unwrap();
+        let guidance = frame.route.unwrap();
+        assert!(guidance.direct_to && guidance.can_resume && guidance.target_is_last);
+        assert_eq!(guidance.target_name, "EDAZ");
+        assert!((guidance.distance_nm.unwrap() - 5.9).abs() < 0.1);
+        assert!(guidance.bearing_magnetic_deg.is_some());
+        assert!(guidance.time_s.is_some());
+        assert_eq!(guidance.remaining_distance_nm, guidance.distance_nm);
+        assert!(frame.overlay_geojson.contains("route-waypoint"));
+
+        // Position verloren: keine Führung mehr, das Ziel bleibt genannt.
+        let lost = app.frame(4.0, unix + 4.0).unwrap().route.unwrap();
+        assert_eq!(lost.target_name, "EDAZ");
+        assert_eq!((lost.distance_nm, lost.time_s), (None, None));
+
+        // Zurück zur geplanten Route.
+        let route = app.route_resume().unwrap();
+        assert!(!route.direct_to && !route.can_resume);
+        assert_eq!(route.waypoints.len(), 2);
+        assert_eq!(route.waypoints[1].name, "EDDC");
+        assert!(app.route_resume().is_err());
+    }
+
+    /// PLN-002: Ohne Navigationsdaten sagt jede Aktion des Planens, woran es
+    /// liegt, statt nichts zu tun.
+    #[test]
+    fn pln_002_no_planning_without_navdata() {
+        let app = app("planen-ohne-daten");
+        let unix = 1_795_948_432.0;
+        let here = WaypointInput::Position {
+            lat: 52.0,
+            lon: 13.0,
+        };
+        for result in [
+            app.route_append(here.clone()).map(|_| ()),
+            app.search("EDAZ".to_owned(), None, None, 0.0, unix)
+                .map(|_| ()),
+            app.route_restore(r#"{"format":1,"waypoints":[]}"#.to_owned())
+                .map(|_| ()),
+        ] {
+            assert_eq!(
+                result,
+                Err(AppError::Failed(
+                    "keine Navigationsdaten geladen".to_owned()
+                ))
+            );
+        }
+        // Der leere Stand und das Leeren gehen immer.
+        assert_eq!(app.route().unwrap().waypoints.len(), 0);
+        assert_eq!(app.route_clear().unwrap().legs.len(), 0);
+        assert_eq!(app.route_snapshot(), None);
+        assert_eq!(app.frame(0.0, unix).unwrap().route, None);
     }
 }

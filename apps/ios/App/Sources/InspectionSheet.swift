@@ -11,11 +11,53 @@ struct IdentifiedInspection: Identifiable {
 /// „Was ist hier“: Lufträume mit Grenzen, Flugplätze, Weg von der eigenen
 /// Position und Gelände am angetippten Ort.
 struct InspectionSheet: View {
+    let model: AppModel
     let inspection: InspectionView
+
+    /// Wohin Direct-To und „Zur Route“ führen: zum benannten Punkt unter dem
+    /// Finger, sonst zum angetippten Ort.
+    private var target: WaypointInput {
+        if let point = inspection.point { return .record(key: point.key) }
+        return .position(lat: inspection.lat, lon: inspection.lon)
+    }
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    if let point = inspection.point {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(point.title)
+                                .font(.headline)
+                            Text(point.subtitle)
+                                .font(.subheadline)
+                            Text(point.origin)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    HStack(spacing: 12) {
+                        Button {
+                            if model.directTo(target) { model.clearInspection() }
+                        } label: {
+                            Label("Direct-To", systemImage: "arrow.up.right")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button {
+                            model.appendWaypoint(target)
+                            model.clearInspection()
+                        } label: {
+                            Label("Zur Route", systemImage: "plus")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .font(.headline)
+                } header: {
+                    Text(inspection.point == nil ? "Dieser Ort" : "Punkt")
+                }
+
                 if let way = inspection.fromOwnship {
                     Section("Von der eigenen Position") {
                         LabeledContent("Entfernung", value: "\(decimal(way.distanceNm, 1)) NM")
@@ -29,14 +71,17 @@ struct InspectionSheet: View {
                 if !inspection.airports.isEmpty {
                     Section("Flugplatz") {
                         ForEach(inspection.airports, id: \.self) { airport in
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text([airport.icao, airport.name].compactMap { $0 }.joined(separator: "  "))
-                                    .font(.headline)
-                                Text(airportLine(airport))
-                                    .font(.subheadline)
-                                Text(airport.origin)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            // Pisten und Frequenzen stehen eine Ebene tiefer.
+                            NavigationLink(value: airport.key) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text([airport.icao, airport.name].compactMap { $0 }.joined(separator: "  "))
+                                        .font(.headline)
+                                    Text(airportLine(airport))
+                                        .font(.subheadline)
+                                    Text(airport.origin)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
@@ -82,6 +127,9 @@ struct InspectionSheet: View {
             }
             .navigationTitle(coordinates)
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: PointKeyView.self) { key in
+                AirportLoader(model: model, key: key) { model.clearInspection() }
+            }
         }
     }
 

@@ -15,14 +15,18 @@ pub mod mapstyle;
 pub mod moving_map;
 pub mod packages;
 pub mod plan;
+pub mod points;
 pub mod sim;
 pub mod state;
 pub mod time;
 
-pub use command::{Command, CoreError, Outcome, PlanRoute, WaypointRef};
+pub use command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 pub use library::{InstalledPackage, Library, PackageId, PackageKind};
 pub use moving_map::{DisplayState, InspectMap, Inspection, Orientation, Theme};
-pub use plan::RoutePlan;
+pub use plan::{
+    NavlogState, PlannedWaypoint, Planning, RouteHit, RoutePlan, RouteStatus, WaypointKind,
+};
+pub use points::{NamedPoint, NearbyAirport, PointIndex, PointKey, PointKind, SearchHit};
 pub use state::{Core, DataStatus, NAVDATA_FILE};
 pub use time::Clock;
 
