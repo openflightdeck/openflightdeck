@@ -38,6 +38,14 @@ Die Datei gehört nie ins Repository (`*.key` steht in `.gitignore`) und nie in 
 cargo run --release -p ofd-pipeline -- public-key --key-file pipeline.key
 ```
 
+Der echte Schlüssel der Pipeline liegt außerhalb des Repositorys in `~/.config/openflightdeck/pipeline.key`. Sein öffentlicher Teil steht in `crates/ofd-core/src/packages.rs`; nur Pakete mit dieser Signatur nimmt die App an. Wie ein Schlüssel abgelöst wird, steht in `docs/decisions/0004-pakete-schluessel-und-ablage.md`.
+
+Ob die App ein Paket annimmt, zeigt:
+
+```
+cargo run --release -p ofd-core --example verify_package -- <paketordner>...
+```
+
 ## Karte
 
 Die Karte besteht aus getrennten PMTiles-Dateien. Alle entstehen außerhalb des Repositorys.
@@ -61,7 +69,7 @@ pipeline/karte/luftfahrtlayer.sh <layer-ordner> <ziel.pmtiles>
 
 Der erste Schritt schreibt je Objektart eine Datei mit einem GeoJSON-Objekt je Zeile: `airspaces`, `airports`, `navaids`, `obstacles`, `reporting_points`. Jedes Objekt trägt Kennung, Quelle und Datenstand. Luftraumflächen folgen der Grenze, gegen die der Kern rechnet. Der zweite Schritt baut daraus mit tippecanoe die Kacheln, Zoom 3 bis 12, ohne ein Objekt wegzulassen.
 
-Noch offen: Geländeschummerung als Kacheln, Schriften für Beschriftungen und das Style-JSON.
+Geländeschummerung als Kacheln, Schriften für Beschriftungen und das Style-JSON entstehen mit der Karte in der App (M5, MAP-006).
 
 ## Gelände
 
@@ -101,6 +109,33 @@ cargo run --release -p ofd-pipeline -- seal --spec <beschreibung.json> --dir <or
 
 Im Ordner entstehen `manifest.json` und `manifest.sig`. Ein Ordner, der schon ein Manifest enthält, wird nicht angefasst.
 
+Der Luftfahrtlayer ist ein eigenes, viertes Paket mit derselben Version wie die Navigationsdaten, aus denen er gebaut ist.
+
+## Veröffentlichen
+
+Die Pakete liegen als Releases auf GitHub, ein Release je Paket und Version mit dem Tag `<art>-<region>-<version>`:
+
+```
+gh release create navdata-de-2026-11-28.1 --prerelease --title "Navigationsdaten DE 2026-11-28.1" \
+  --notes-file <text mit Quelle und Lizenz> \
+  <paket>/manifest.json <paket>/manifest.sig <paket>/navdata.sqlite
+```
+
+GitHub nimmt je Datei weniger als 2 GiB an. Eine größere Datei wird vorher geteilt:
+
+```
+cargo run --release -p ofd-pipeline -- split --file <paket>/germany.pmtiles --out <ablageordner>
+```
+
+Im Ablageordner entstehen `germany.pmtiles.teil-000`, `-001` und so weiter zu je 1 GiB und die Liste `germany.pmtiles.teile.json` mit Größe und Prüfsumme jedes Teils. Hochgeladen werden Manifest, Signatur, Liste und Teile. Das Manifest nennt weiter die ganze Datei; nach dem Laden setzt man sie wieder zusammen und prüft das Paket wie jedes andere:
+
+```
+cargo run --release -p ofd-pipeline -- join --list <ordner>/germany.pmtiles.teile.json --out <ordner>/germany.pmtiles
+cargo run --release -p ofd-core --example verify_package -- <ordner>
+```
+
+Nach jedem Hochladen: das Release in einen leeren Ordner laden und mit `verify_package` prüfen.
+
 ## Daten
 
-Fertige Pakete liegen außerhalb des Repositorys. Lizenz und Namensnennung im Manifest sind Pflichtangaben ohne Vorgabewert, damit dort nur steht, was mit der Quelle geklärt ist. Für openAIP ist es geklärt, siehe `docs/decisions/0003-openaip-nutzung.md`; ein fester Stand des Exports liegt als Testdaten in `fixtures/openaip/`.
+Fertige Pakete liegen außerhalb des Repositorys, veröffentlicht unter <https://github.com/openflightdeck/openflightdeck/releases>. Lizenz und Namensnennung im Manifest sind Pflichtangaben ohne Vorgabewert, damit dort nur steht, was mit der Quelle geklärt ist. Für openAIP ist es geklärt, siehe `docs/decisions/0003-openaip-nutzung.md`; ein fester Stand des Exports liegt als Testdaten in `fixtures/openaip/`.

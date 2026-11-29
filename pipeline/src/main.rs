@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use ofd_navdata::{CalendarDate, NavStore};
+use ofd_navdata::{CalendarDate, DEFAULT_PART_BYTES, NavStore, join_parts, split_file};
 use ofd_pipeline::layers::write_layers;
 use ofd_pipeline::seal::seal_package;
 use ofd_pipeline::terrain::{TerrainConfig, build_terrain};
@@ -23,6 +23,8 @@ Befehle:
   layers       Aus einer Datenbank die Luftfahrtlayer für die Karte schreiben
   terrain      Aus den Kacheln eines Höhenmodells die Geländedatei rechnen
   seal         Dateien in einem Ordner zu einem signierten Paket machen
+  split        Eine große Datei für die Ablage in Teile schneiden
+  join         Teile wieder zur Datei zusammensetzen und prüfen
 
 Optionen für build (alle nötig, wenn nicht anders vermerkt):
   --input <ordner>        Ordner mit den Exportdateien
@@ -60,6 +62,15 @@ Optionen für seal:
   --dir <ordner>          Ordner mit den Dateien; dort entstehen Manifest und Signatur
   --key-file <datei>      Geheimer Schlüssel, 64 Hex-Zeichen
 
+Optionen für split:
+  --file <datei>          Datei, die geteilt wird; sie bleibt unverändert
+  --out <ordner>          Ordner für die Teile und die Teileliste
+  --part-bytes <zahl>     Größe eines Teils in Byte, sonst 1 GiB
+
+Optionen für join:
+  --list <datei>          Teileliste (<datei>.teile.json) im Ordner der Teile
+  --out <datei>           Zieldatei, darf noch nicht existieren
+
 Schlüssel anlegen:  openssl rand -hex 32 > pipeline.key
 Die Schlüsseldatei gehört nie ins Repository.
 
@@ -75,6 +86,8 @@ fn main() -> ExitCode {
         "layers" => layers(&rest),
         "terrain" => terrain(&rest),
         "seal" => seal(&rest),
+        "split" => split(&rest),
+        "join" => join(&rest),
         "" | "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(ExitCode::SUCCESS)
@@ -271,5 +284,55 @@ fn seal(args: &[String]) -> Result<ExitCode, PipelineError> {
         directory.display()
     );
     println!("Öffentlicher Schlüssel: {}", public_key_hex(&key));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn split(args: &[String]) -> Result<ExitCode, PipelineError> {
+    let mut options = options(args)?;
+    let file = PathBuf::from(required(&mut options, "file")?);
+    let out = PathBuf::from(required(&mut options, "out")?);
+    let part_bytes = match options.remove("part-bytes") {
+        Some(text) => text
+            .parse()
+            .map_err(|_| PipelineError::Usage(format!("--part-bytes: „{text}“ ist keine Zahl")))?,
+        None => DEFAULT_PART_BYTES,
+    };
+    no_leftovers(&options)?;
+
+    let list = split_file(&file, &out, part_bytes)?;
+    println!(
+        "{} ({} Byte) in {} Teile geschnitten: {}",
+        list.file,
+        list.bytes,
+        list.parts.len(),
+        out.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn join(args: &[String]) -> Result<ExitCode, PipelineError> {
+    let mut options = options(args)?;
+    let list_file = PathBuf::from(required(&mut options, "list")?);
+    let out = PathBuf::from(required(&mut options, "out")?);
+    no_leftovers(&options)?;
+
+    let usage =
+        || PipelineError::Usage(format!("--list: „{}“ ist keine Datei", list_file.display()));
+    let list_name = list_file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(usage)?;
+    let directory = match list_file.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let list = join_parts(&directory, list_name, &out)?;
+    println!(
+        "{} Teile zu {} ({} Byte) zusammengesetzt, Prüfsummen stimmen: {}",
+        list.parts.len(),
+        list.file,
+        list.bytes,
+        out.display()
+    );
     Ok(ExitCode::SUCCESS)
 }

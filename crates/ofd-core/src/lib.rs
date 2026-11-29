@@ -3,6 +3,7 @@
 //! Jede Nutzeraktion ist ein Command mit ID, Parametern und Test. SwiftUI,
 //! CLI und ein späterer MCP-Kanal rufen dieselben Commands auf.
 
+pub mod packages;
 pub mod spike;
 
 /// Version des Kerns, wie sie in der App und im CLI angezeigt wird.

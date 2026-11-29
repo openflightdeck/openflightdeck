@@ -91,11 +91,23 @@ GLO-30 Public, frei nutzbar mit dem Pflichtvermerk: „© DLR e.V. 2010-2014 and
 
 ## Pakete
 
-Karte und Gelände lokal mit `ofd-pipeline seal` und einem Wegwerfschlüssel signiert und wieder geöffnet: die Basiskarte (3,1 GB) in 2,4 Sekunden einschließlich Gegenprüfung. Navigationsdaten, Karte und Gelände sind drei getrennte Pakete.
+Karte und Gelände lokal mit `ofd-pipeline seal` und einem Wegwerfschlüssel signiert und wieder geöffnet: die Basiskarte (3,1 GB) in 2,4 Sekunden einschließlich Gegenprüfung. Navigationsdaten, Karte und Gelände sind getrennte Pakete.
+
+Am 29.11.2026 mit dem echten Schlüssel gebaut und auf GitHub veröffentlicht (Festlegungen in [decisions/0004](decisions/0004-pakete-schluessel-und-ablage.md)):
+
+| Release | Inhalt | Größe |
+| --- | --- | --- |
+| `navdata-de-2026-11-28.1` | `navdata.sqlite` aus dem openAIP-Export vom 28.11.2026 | 4,4 MB |
+| `luftfahrtlayer-de-2026-11-28.1` | `luftfahrt.pmtiles`, gebaut aus diesem Navigationsdatenpaket | 12,5 MB |
+| `gelaende-de-2026-11-29.1` | `gelaende.ofdterr` | 95 MB |
+| `karte-de-2026-11-28.1` | `germany.pmtiles` in drei Teilen mit Teileliste | 3,1 GB |
+
+Teilen der Basiskarte in drei Teile: 2,2 Sekunden. Navigationsdaten, Luftfahrtlayer und Gelände wurden nach dem Hochladen in einen leeren Ordner geladen und mit `verify_package` gegen den Schlüssel der App geprüft: alle drei angenommen. Ein Paket mit dem früheren Wegwerfschlüssel lehnt dieselbe Prüfung ab.
 
 ## Offen
 
-- Geländeschummerung als Kacheln für die Karte; das Höhenmodell dafür liegt jetzt vor.
-- Ein echter Signaturschlüssel und ein Ort für die Pakete.
+Nichts mehr für M3. Mit der Karte in der App (M5, MAP-006) kommen:
+
+- Geländeschummerung als Kacheln; das Höhenmodell dafür liegt vor.
 - Schriften für Beschriftungen und das Style-JSON; ohne beides zeigt MapLibre die Kacheln nicht als fertige Karte.
 - Sichtprüfung auf dem iPad.
