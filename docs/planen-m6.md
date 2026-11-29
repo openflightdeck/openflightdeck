@@ -67,9 +67,12 @@ Mit den veröffentlichten Paketen vom 28.11.2026.
 
 Die App läuft auf Renes iPad mit den veröffentlichten Paketen. Seine Meldung nach der Probe: „funktioniert alles einwandfrei“. Für später vorgemerkt hat er zwei Wünsche zur Bedienung beim Planen: Ein Tipp auf einen Luftraum in der Liste soll ihn auf der Karte aufleuchten lassen, und ein Tipp auf einen Wegpunkt soll auf der Karte dorthin springen.
 
+## Neue Pakete (29.11.2026)
+
+Die Pakete vom 28.11.2026 kannten den Flugplatz eines Meldepunkts noch nicht (Schema 1); „EDDB“ fand damit nur den Flughafen. Seit dem 29.11.2026 liegen `navdata-de-2026-11-28.2` (Schema 2) und `luftfahrtlayer-de-2026-11-28.2` auf GitHub, aus demselben Export von openAIP gebaut, wieder geladen und mit `verify_package` geprüft. Im Simulator bot der Bildschirm „Daten“ beide als Aktualisierung an (16,9 MB). Danach findet „eddb“ den Flughafen und seine beiden Meldepunkte, jeden mit seinem Flugplatz, und die geplante Route stand nach dem Wechsel der Daten unverändert da. Solange erst eines der beiden Pakete geladen ist, steht auf der Karte der Hinweis, dass Luftfahrtlayer und Navigationsdaten verschiedene Stände haben.
+
 ## Was noch offen ist
 
-- **Neues Navigationsdatenpaket.** Die veröffentlichten Pakete vom 28.11.2026 kennen den Flugplatz eines Meldepunkts noch nicht (Schema 1). Die App liest sie weiter; die Suche zeigt die Meldepunkte dann aber ohne Flugplatz, und „EDDB“ findet nur den Flughafen, nicht seine Meldepunkte. Mit einem neu gebauten Paket (Schema 2) ist das behoben. Navigationsdaten und Luftfahrtlayer müssen dabei dieselbe Version tragen. Veröffentlichen ist Sache eines Maintainers.
 - **Platzrunden** haben weiter keine Quelle (APT-001). Die Flugplatzinfos sagen das ausdrücklich und verweisen auf AIP und Sichtanflugkarte. openAIP nennt je Piste nur, auf welcher Seite die Platzrunde liegt; das ist noch nicht im Modell.
 - **Kein Mensch** hat Pisten und Frequenzen gegen das Luftfahrthandbuch gehalten. Der Test vergleicht mit dem rohen Export von openAIP, nicht mit der AIP.
 - **Flughöhe.** Die Lufträume entlang der Route sind weiter alle, deren seitliche Grenze die Route kreuzt. Der Abgleich mit einer Flughöhe kommt mit dem Vertikalprofil (M7).

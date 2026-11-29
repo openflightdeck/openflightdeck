@@ -6,7 +6,7 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Umfang Phase 1 erweitert (28.11.2026):** Die Planungsfunktionen aus Phase 2 gehören jetzt zum MVP: NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Leistungsprofile, Höhenwind, VFR-Flugplan, eigene Checklisten, mehrere Etappen und Logbuch. Neue Meilensteine M9 bis M11, die Beta ist jetzt M12. Der Web-Planer wandert nach Phase 4, Phase 2 sind nur noch weitere Länder und Android. Die Grafik `OpenFlightDeck - Roadmap.png` zeigt noch den alten Stand.
 
-## M6 Planen und Navlog (in `main` seit dem 29.11.2026, neues Datenpaket offen)
+## M6 Planen und Navlog (in `main` seit dem 29.11.2026, Pakete in Schema 2 veröffentlicht)
 
 Abnahmekriterium: Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-To, Nearest. Gebaut, im Simulator und von Rene auf dem iPad Air 4 geprüft; Bilder und Ergebnisse stehen in [planen-m6.md](planen-m6.md). Rene hat den Merge von Pull Request 13 am 29.11.2026 freigegeben.
 
@@ -21,7 +21,7 @@ Abnahmekriterium: Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-T
 | Meldepunkte kennen ihren Flugplatz; Datenbank in Schema 2, Schema 1 bleibt lesbar | erledigt (NAV-015) |
 | Programm `ofd`: `plan` mit Navlog, `search`, `nearest`, `airport` | erledigt |
 | iPad-App: Spalte „Planen“, Schaltfläche „Nearest“, Flugplatzinfos, Aktionen in „Was ist hier“ | gebaut, läuft im Simulator |
-| Neues Navigationsdatenpaket in Schema 2 (und Luftfahrtlayer mit derselben Version) | offen: bauen und veröffentlichen braucht Renes Freigabe. Bis dahin zeigt die Suche Meldepunkte ohne Flugplatz |
+| Neues Navigationsdatenpaket in Schema 2 (und Luftfahrtlayer mit derselben Version) | erledigt am 29.11.2026 (von Rene freigegeben): `navdata-de-2026-11-28.2` und `luftfahrtlayer-de-2026-11-28.2` aus demselben openAIP-Export gebaut, signiert, veröffentlicht, wieder geladen und geprüft. Im Simulator über „Daten“ aktualisiert: Die Suche nennt zu jedem Meldepunkt den Flugplatz, und die Route blieb beim Wechsel der Daten stehen |
 | Probe auf dem iPad: Suche, Route, Navlog, Gummiband, Nearest, Flugplatzinfos | erledigt am 29.11.2026: „funktioniert alles einwandfrei“ (Meldung von Rene) |
 
 Was M6 bewusst noch nicht hat: Abgleich der Lufträume mit einer Flughöhe und Vertikalprofil (M7), Flugzeugprofile mit Steig- und Sinkflug (M9), Wind je Höhe und Leg (M11), mehrere Etappen (M11). Die Track-Aufzeichnung (FLT-003) stand in `parity.md` unter M5 bis M6; laut Fahrplan gehört sie zu M12 und steht jetzt dort.
@@ -141,8 +141,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 1. M5 abnehmen: Es fehlt nur noch Renes Blick auf die Lufträume gegen die ICAO-Karte (zusammen mit GEO-004, sobald die Papierkarten da sind).
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-3. M6 abschließen: neues Navigationsdatenpaket (Schema 2) mit dem Luftfahrtlayer in derselben Version bauen und veröffentlichen; dafür fehlt Renes Freigabe.
-4. M7, Warnungen und Profil.
+3. M7, Warnungen und Profil.
 
 Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).
 
