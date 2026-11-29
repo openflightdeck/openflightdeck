@@ -6,9 +6,9 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Umfang Phase 1 erweitert (28.11.2026):** Die Planungsfunktionen aus Phase 2 gehören jetzt zum MVP: NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Leistungsprofile, Höhenwind, VFR-Flugplan, eigene Checklisten, mehrere Etappen und Logbuch. Neue Meilensteine M9 bis M11, die Beta ist jetzt M12. Der Web-Planer wandert nach Phase 4, Phase 2 sind nur noch weitere Länder und Android. Die Grafik `OpenFlightDeck - Roadmap.png` zeigt noch den alten Stand.
 
-## M5 Moving Map (in Arbeit seit dem 29.11.2026)
+## M5 Moving Map (in `main` seit dem 29.11.2026, Blick auf die Lufträume offen)
 
-Abnahmekriterium: iPad-App mit Karte, eigener Position, Track-up, „Was ist hier“, Tag- und Nachttheme. Die App läuft im Simulator mit den veröffentlichten Paketen; Bilder und Messwerte stehen in [karte-m5.md](karte-m5.md). Auf dem iPad war sie noch nicht.
+Abnahmekriterium: iPad-App mit Karte, eigener Position, Track-up, „Was ist hier“, Tag- und Nachttheme. Die App läuft im Simulator und auf Renes iPad Air 4 mit den veröffentlichten Paketen; Bilder und Ergebnisse stehen in [karte-m5.md](karte-m5.md). Rene hat den Merge von Pull Request 11 am 29.11.2026 freigegeben. Abgenommen ist M5, wenn er die Darstellung der Lufträume gegen die ICAO-Karte gehalten hat.
 
 | Punkt | Stand |
 | --- | --- |
@@ -119,7 +119,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 ## Nächste Schritte
 
-1. M5 abschließen: Pull Request 11 mergen, sobald Rene es sagt. Danach fehlt für die Abnahme nur noch Renes Blick auf die Lufträume gegen die ICAO-Karte (zusammen mit GEO-004, sobald die Papierkarten da sind).
+1. M5 abnehmen: Es fehlt nur noch Renes Blick auf die Lufträume gegen die ICAO-Karte (zusammen mit GEO-004, sobald die Papierkarten da sind).
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
 3. M6, Planen und Navlog.
 
