@@ -555,6 +555,7 @@ dependencies = [
  "ofd-geo",
  "ofd-navdata",
  "ofd-units",
+ "serde_json",
 ]
 
 [[package]]

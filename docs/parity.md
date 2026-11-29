@@ -52,6 +52,8 @@ Wo die Nachweise stehen: `crates/ofd-units/tests/units.rs`, `crates/ofd-geo/test
 | NAV-005 | Räumliche Abfrage | „Was ist hier“ über R*Tree liefert alle Lufträume an einem Punkt in unter 5 ms | erledigt (Test mit 1000 erfundenen Lufträumen; mit den 764 echten für DE lokal nachgemessen: im Mittel 0,07 ms, langsamste Abfrage 0,16 ms) | – |
 | NAV-006 | Signiertes Paket | Manifest mit Version, Quellen, Datenstand und Prüfsummen; ungültige Signatur wird abgelehnt | erledigt | – |
 | NAV-007 | Paketbau | Aus Exportdateien entsteht ein signiertes Paket nur, wenn kein Mangel blockiert; der Mängelbericht liegt in jedem Fall vor; ein vorhandenes Paket wird nie überschrieben | erledigt (Test mit erfundenen Exportdateien; lokal auch mit dem echten Export für DE gebaut und geöffnet) | – |
+| NAV-008 | Luftfahrtlayer | Jedes Objekt einer Datenbank steht mit Kennung, Quelle und Datenstand in den Layer-Dateien für den Kachelbau; Luftraumflächen sind geschlossen und folgen der gerechneten Grenze | erledigt (lokal aus den echten Daten für DE Kacheln gebaut: alle 32 389 Objekte bei Zoom 12 vorhanden) | – |
+| NAV-009 | Basiskarte | Ein Skript baut aus dem OpenStreetMap-Auszug für DE eine PMTiles-Datei mit Zoom 0 bis 14; Quellen und Pflicht zur Namensnennung sind festgehalten | erledigt (Nachweis: Bauprotokoll vom 29.11.2026 in karte-m3.md) | – |
 
 Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die Beispieldaten in `crates/ofd-navdata/tests/data/` sind erfunden und haben nur die Form der openAIP-Schnittstelle. Den Lauf mit einem echten Export macht `cargo run --release -p ofd-navdata --example openaip_check`; die Exportdateien liegen nicht im Repository.
 
