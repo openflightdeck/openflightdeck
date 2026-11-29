@@ -4,4 +4,4 @@ Alle Dateien hier sind **selbst geschrieben und erfunden**. Sie haben die Form d
 
 Die Dateien enthalten absichtlich auch kaputte Datensätze (offenes Polygon, Loch, verkehrte Grenzen, fehlende Felder), an denen der Import seine Mängelmeldungen zeigen muss.
 
-Echte Daten kommen erst ins Repository, wenn die Nutzung mit der Quelle geklärt ist.
+Ein fester Stand echter Daten liegt getrennt davon in `fixtures/openaip/`, unter eigener Lizenz.

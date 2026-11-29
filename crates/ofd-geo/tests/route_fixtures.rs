@@ -126,3 +126,47 @@ fn geo_004_fixtures_are_not_marked_verified_by_default() {
     let fixture = json(fixture!("route-airspace.json"));
     assert_eq!(fixture["human_verified"], false);
 }
+
+/// GEO-004: 20 Fälle mit echten Lufträumen und Flugplätzen in Deutschland
+/// (openAIP, Stand 28.11.2026) liefern Eintritts- und Austrittspunkte auf
+/// 50 m genau gegenüber der unabhängigen Rechnung.
+///
+/// Ob die Lufträume selbst stimmen, prüft ein Mensch gegen die ICAO-Karte;
+/// der Stand dieser Prüfung steht in der Fixture-Datei.
+#[test]
+fn geo_004_real_airspaces_in_germany() {
+    let fixture = json(fixture!("route-airspace-de.json"));
+    assert_eq!(fixture["id"], "GEO-004");
+    let cases = fixture["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 20);
+
+    let mut worst: f64 = 0.0;
+    let mut kinds = std::collections::BTreeSet::new();
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        kinds.insert(case["airspace"]["kind"].as_str().unwrap());
+        let ring = boundary(&case["boundary"]);
+        let route: Vec<_> = case["route"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(latlon)
+            .collect();
+        let actual: Vec<Traversal> = ring.traversals(&route).unwrap();
+        let expected = case["traversals"].as_array().unwrap();
+        assert!(
+            !expected.is_empty(),
+            "{name}: Route kreuzt den Luftraum nicht"
+        );
+        assert_eq!(actual.len(), expected.len(), "{name}: Zahl der Abschnitte");
+        for (got, want) in actual.iter().zip(expected) {
+            worst = worst.max(compare(name, "Eintritt", &got.entry, &want["entry"]));
+            worst = worst.max(compare(name, "Austritt", &got.exit, &want["exit"]));
+        }
+    }
+    // Kontrollzonen, RMZ, TMZ, Beschränkungsgebiete und Nahverkehrsbereiche.
+    assert_eq!(kinds.len(), 5, "{kinds:?}");
+    // Vielecke ohne Bögen: Hier bleibt nur der Unterschied zwischen Kugel und
+    // Ellipsoid, also Zentimeter.
+    assert!(worst <= 0.5, "größte Abweichung {worst:.3} m");
+}

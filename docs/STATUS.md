@@ -8,12 +8,12 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 ## M3 Datenpipeline Deutschland (in Arbeit)
 
-Abnahmekriterium: Paket mit Navdaten und Karte für DE, Prüfungen grün, signiert ausgeliefert. Der Rust-Teil in `ofd-navdata` steht; ein echtes Paket gibt es erst, wenn die Nutzung der Daten geklärt ist.
+Abnahmekriterium: Paket mit Navdaten und Karte für DE, Prüfungen grün, signiert ausgeliefert. Der Bau steht und läuft lokal mit echten Daten; die Nutzung der openAIP-Daten ist geklärt. Zum Ausliefern fehlen ein echter Signaturschlüssel und ein Ort für die Pakete.
 
 | Punkt | Stand |
 | --- | --- |
 | Gemeinsames Datenmodell mit Quelle, Kennung und Datenstand je Datensatz | erledigt |
-| openAIP-Import (Lufträume, Flugplätze, Navaids, Hindernisse, Meldepunkte) | grün mit erfundenen Beispieldaten; der öffentliche Export für DE vom 28.11.2026 geht lokal ohne Mangel durch. **Freigabe der Nutzung offen** (NAV-001) |
+| openAIP-Import (Lufträume, Flugplätze, Navaids, Hindernisse, Meldepunkte) | erledigt (NAV-001): Der echte Export für DE vom 28.11.2026 liegt als Testdaten im Repo und geht ohne Mangel durch. Nutzung mit openAIP geklärt, siehe [decisions/0003](decisions/0003-openaip-nutzung.md) |
 | open-flightmaps-Import (Meldepunkte, Platzrunden) | offen (NAV-002), Lizenztext steht aus |
 | Konfliktprotokoll zwischen zwei Quellen | erledigt (NAV-003) |
 | Datenprüfungen, die die Veröffentlichung stoppen | erledigt (NAV-004) |
@@ -26,7 +26,7 @@ Abnahmekriterium: Paket mit Navdaten und Karte für DE, Prüfungen grün, signie
 | Karte, Gelände und Navigationsdaten als getrennte signierte Pakete | erledigt (NAV-011), von Rene am 29.11.2026 so entschieden |
 | Geländeschummerung als Kacheln, Schriften für Beschriftungen, Style-JSON | offen |
 | Geländedatei aus Copernicus DEM als Quelle für `ofd_geo::TerrainModel` | erledigt (NAV-010), lokal für DE gerechnet: 95 MB, Zellen von 3 Bogensekunden |
-| 20 echte Fälle für GEO-004, gegen die ICAO-Karte geprüft | offen, braucht echte Luftraumdaten |
+| 20 echte Fälle für GEO-004, gegen die ICAO-Karte geprüft | Fälle gebaut und gerechnet (`fixtures/geo/route-airspace-de.json`), Test grün; **Prüfung gegen die ICAO-Karte durch Rene offen**, Prüfbogen: <https://claude.ai/artifact/S4v5Yi1mVu7LmB3n52B98y> |
 
 ## M2 Einheiten und Geometrie (in `main` seit 28.11.2026, GEO-004 noch offen)
 
@@ -38,7 +38,7 @@ Abnahmekriterium: `ofd-units` und `ofd-geo` mit Tests; Schnitt Route–Luftraum 
 | `ofd-geo`: Distanz, Peilung, Zielpunkt auf WGS84 | erledigt, GEO-001 grün gegen GeographicLib |
 | `ofd-geo`: Missweisung aus WMM2025 | erledigt, GEO-002 grün gegen die 100 amtlichen Prüfwerte und den NOAA-Rechner |
 | `ofd-geo`: seitliche Grenze mit Kreisbögen, Höhengrenzen GND/AGL/AMSL/FL/UNL, Punkt in Luftraum | erledigt, GEO-003 grün |
-| `ofd-geo`: Schnitt Route–Luftraum | Rechnung erledigt, 20 erfundene Fälle grün; **20 gegen die ICAO-Karte geprüfte Fälle offen** (GEO-004) |
+| `ofd-geo`: Schnitt Route–Luftraum | Rechnung erledigt, 20 erfundene und 20 echte Fälle grün; **Prüfung der echten Fälle gegen die ICAO-Karte offen** (GEO-004) |
 | `ofd-geo`: Vertikalprofil mit Gelände-Schnittstelle | erledigt, GEO-005 grün mit erfundenen Daten |
 | `cargo xtask ci` führt jetzt auch die Beispiele in Doku-Kommentaren aus | erledigt |
 | Festlegungen in `docs/decisions/0002-luftraumgeometrie.md` | mit Pull Request 1 übernommen |
@@ -71,13 +71,13 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 | `cargo xtask ci` (fmt, clippy, Tests, Schichten und Lizenzen) | erledigt, grün in CI |
 | GitHub Actions: xtask ci, cargo-deny, DCO-Prüfung | erledigt, grün |
 | Domains openflightdeck.com, .org, .app | offen (Rene) |
-| openAIP: API-Schlüssel und schriftliche Freigabe | offen (Rene) |
+| openAIP: schriftliche Freigabe | erledigt, Antwort von openAIP am 29.11.2026 festgehalten in [decisions/0003](decisions/0003-openaip-nutzung.md). Ein API-Schlüssel ist vorerst nicht nötig: Die Pipeline arbeitet mit den täglichen Exportdateien |
 | open flightmaps: Lizenztext | offen (Rene) |
 
 ## Nächste Schritte
 
-1. Antworten von openAIP und open flightmaps abwarten (Anfragen sind laut Rene verschickt). Erst danach kommen echte Daten ins Repository oder in ein Paket. Lokal prüfen geht schon: Export von <https://www.openaip.net/data/exports?country=DE> laden und `openaip_check` laufen lassen (siehe Kopf von `crates/ofd-navdata/examples/openaip_check.rs`).
-2. Was M3 noch fehlt: ein echter Signaturschlüssel, ein Ort für die Pakete (einfacher Dateispeicher, z.B. GitHub Releases, kein eigener Server) und die Freigabe von openAIP. Für die Karte in der App (M5) außerdem Geländeschummerung als Kacheln, Schriften und Style-JSON.
+1. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
+2. Was M3 noch fehlt: ein echter Signaturschlüssel und ein Ort für die Pakete (einfacher Dateispeicher, z.B. GitHub Releases, kein eigener Server; die Basiskarte ist mit 3,1 GB größer als die dort erlaubten 2 GB je Datei). Für die Karte in der App (M5) außerdem Geländeschummerung als Kacheln, Schriften und Style-JSON.
 3. Entscheiden, wo der Signaturschlüssel der Pipeline liegt und wie er abgelöst wird; Hosting für die Pakete auswählen.
 4. Branch-Schutz für `main` einrichten (CI und DCO als Pflicht-Checks, Review für `ofd-units`, `ofd-geo`, `ofd-alerts` per CODEOWNERS).
 5. Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
@@ -86,9 +86,10 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 - Schroffe Alpengipfel sind im Höhenmodell von Copernicus zu niedrig (Großglockner 140 m, Watzmann 54 m, Zugspitze 12 m; Mittelgebirge stimmen auf wenige Meter). Für Geländewarnungen im Hochgebirge braucht es einen Sicherheitszuschlag oder eine zweite Quelle (M7). Messwerte in [karte-m3.md](karte-m3.md).
 - openAIP führt mehrere Hubschrauberlandeplätze mit einer Platzhalter-Höhe von 35 m. Ein Abgleich von Platzhöhe und Gelände wäre eine sinnvolle weitere Datenprüfung.
-- Karte, Höhenmodell und Geländedatei liegen auf Renes Mac in `~/Code/openflightdeck-daten` (rund 12 GB), außerhalb des Repositorys. Die Luftfahrtlayer dort stammen aus dem echten openAIP-Export und dürfen erst verteilt werden, wenn openAIP die Nutzung bestätigt hat.
+- Karte, Höhenmodell und Geländedatei liegen auf Renes Mac in `~/Code/openflightdeck-daten` (rund 12 GB), außerhalb des Repositorys. Die Luftfahrtlayer dort stammen aus dem echten openAIP-Export; weitergeben darf man sie nur mit Namensnennung und unter CC BY-NC 4.0.
 - Die Zoomstufen, ab denen Luftfahrtobjekte erscheinen, sind eine erste Setzung in `pipeline/src/layers.rs`. Die Symbolik-Spezifikation legt sie später fest.
 - `rust-version` im Workspace ist von 1.85 auf 1.89 gestiegen: Erst `rusqlite` ab 0.41 bringt ein SQLite ohne die Lücke RUSTSEC-2026-0459 mit, und das verlangt Rust 1.89.
+- Aus der Antwort von openAIP folgt für später: Die App soll openAIP sichtbar als Quelle nennen (Credits und Datenstand auf der Karte). Gewünscht ist außerdem ein Link vom Datensatz zum Eintrag bei openAIP; die Kennung dafür ist im Modell, der Link ist noch nicht gebaut. Ein Abruf über die API müsste die Antwort 429 behandeln.
 - Was der Lauf mit dem echten Export für DE vom 28.11.2026 gezeigt hat: Kein Luftraum hat Löcher oder mehrere Teilflächen, die höchste Obergrenze ist FL660, „unbegrenzt“ kommt nicht vor. Rund vier von fünf Hindernissen haben keine Höhenangabe (meist Windkraftanlagen aus OpenStreetMap); sie bleiben mit unbekannter Höhe im Bestand. Acht Lufträume sind befristet.
 - Betriebszeiten von Lufträumen je Wochentag (`hoursOfOperation`) sind noch nicht im Modell. Ein Luftraum gilt innerhalb seiner Befristung als durchgehend aktiv; das ist die vorsichtige Seite, zeigt aber mehr an als nötig.
 - Das Konfliktprotokoll vergleicht nur. Welche Quelle für welche Objektart gilt, muss für die Pipeline noch ausdrücklich festgelegt werden.
