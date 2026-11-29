@@ -21,8 +21,8 @@ Abnahmekriterium: iPad-App mit Karte, eigener Position, Track-up, „Was ist hie
 | Geländeschummerung: `ofd-pipeline relief` rechnet Höhenkacheln (Terrarium, PMTiles) aus Copernicus DEM | erledigt: 107 MB für DE, als fünftes Paket `schummerung-de-2026-11-29.1` am 29.11.2026 veröffentlicht (von Rene freigegeben), wieder geladen und geprüft |
 | Schriften für die Beschriftung | erledigt: Noto Sans (SIL Open Font License) liegt in `apps/ios/App/Resources/Schriften`, von Rene am 29.11.2026 freigegeben; Herkunft und Lizenz stehen dort |
 | iPad-App `apps/ios`: Karte, Datenleiste, Hinweise, „Was ist hier“, Bildschirm „Daten“ mit Quellen | gebaut, läuft im Simulator; die Spike-App aus M1 ist ersetzt |
-| iOS-Build in der CI, nur bei Änderungen an App, `ofd-ffi` oder `ofd-core` | Job steht in `.github/workflows/ios.yml` (MAP-008), erster Lauf mit dem Pull Request |
-| Probe auf dem iPad: Flugmodus, Empfänger im Stand und in Bewegung, Bedienung | offen, braucht das iPad am Mac |
+| iOS-Build in der CI, nur bei Änderungen an App, `ofd-ffi` oder `ofd-core` | erledigt (MAP-008): Job in `.github/workflows/ios.yml`, auf GitHub grün in dreieinhalb Minuten statt der befürchteten zehn bis fünfzehn. Pflicht-Check ist er nicht, weil er nicht bei jedem Pull Request läuft |
+| Probe auf dem iPad: Flugmodus, Empfänger im Stand und in Bewegung, Bedienung | offen: Die App ist seit dem 29.11.2026 auf Renes iPad installiert (Release-Build, persönliches Team, Bundle-ID `org.openflightdeck.app.rb`, läuft sieben Tage); geprüft ist dort noch nichts |
 | Blick eines Menschen auf die Darstellung der Lufträume gegen die ICAO-Karte | offen |
 
 Was M5 bewusst noch nicht hat: Suche, Route auf der Karte, Direct-To und Nearest (M6), Warnungen (M7), Pisten und Frequenzen in der Auskunft zum Flugplatz (APT-001, M6), Hintergrundortung bei gesperrtem Bildschirm (kommt mit den Warnungen, M7). Navaids, Meldepunkte und Hindernisse sind auf der Karte, aber noch nicht in „Was ist hier“.
