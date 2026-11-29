@@ -1,17 +1,22 @@
 //! Zustand des Kerns: die geladenen Daten, die eigene Position, die
 //! Einstellungen der Karte und die aktuelle Route.
 
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use ofd_flight::{PositionFix, PositionTracker, RouteTracker};
+use ofd_alerts::{AlertMonitor, AlertSettings, Observation, lookahead_line, sample_corridor};
+use ofd_flight::{PositionFix, PositionTracker, RouteError, RouteTracker};
 use ofd_geo::LatLon;
 use ofd_navdata::{
-    CalendarDate, FileCheck, Manifest, NavStore, PackageError, PackageSource, TerrainStore,
-    open_package,
+    Airspace, CalendarDate, FileCheck, Manifest, NavStore, PackageError, PackageSource,
+    TerrainStore, open_package,
 };
-use ofd_units::{Distance, TrueCourse};
+use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
 
+use crate::alerting::{AlertDisplay, AlertMonitoring, Contact, contact_for, describe};
 use crate::command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES};
 use crate::mapstyle::{StyleInputs, map_style};
@@ -22,9 +27,15 @@ use crate::moving_map::{
     inspected_airspaces, magnetic_variation, overlay_geojson, position_display, reliable_track,
 };
 use crate::packages::trusted_package_keys;
-use crate::plan::{PlanContext, PlannedWaypoint, Planning, RoutePlan, RouteState, RouteStatus};
+use crate::plan::{
+    PlanContext, PlannedWaypoint, Planning, RoutePlan, RouteState, RouteStatus, altitude_plan,
+};
 use crate::points::{PointIndex, landable};
-use crate::sim::SimulatedFlight;
+use crate::profile::{
+    self, DEFAULT_REACH_NM, Profile, ProfileKind, ProfileParts, ProfileRequest, ProfileWaypoint,
+    REACH_NM, TerrainSource,
+};
+use crate::sim::{PathPoint, SimulatedFlight};
 use crate::time::Clock;
 
 /// Datei mit den Navigationsdaten in einem Paket.
@@ -35,6 +46,19 @@ pub const MAX_SEARCH_HITS: usize = 30;
 
 /// So viele Plätze nennt die Liste der nächsten Flugplätze.
 pub const NEAREST_AIRPORTS: usize = 15;
+
+/// Kürzester Abstand zwischen zwei Rechnungen der Luftraumwarnungen.
+/// Empfänger liefern einen Fix je Sekunde; kommt mehr (Simulation, später
+/// externe Empfänger), wird nicht bei jedem Fix neu gerechnet.
+pub const ALERT_INTERVAL: Duration = Duration::from_millis(900);
+
+/// Höhe des simulierten Flugs entlang der Route in Fuß, wenn keine Flughöhe
+/// geplant ist.
+pub const SIMULATION_ALTITUDE_FT: f64 = 2500.0;
+
+/// Geschwindigkeit des simulierten Flugs entlang der Route in Knoten, wenn
+/// keine Reisegeschwindigkeit angegeben ist.
+pub const SIMULATION_SPEED_KT: f64 = 100.0;
 
 /// Welche Daten geladen sind. Gehört zu jeder Ausgabe, die Daten zeigt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,8 +133,24 @@ pub struct Core {
     /// Die geplante Route, die hinter einem Direct-To wartet.
     suspended: Option<TrackedRoute>,
     planning: Option<Planning>,
+    /// Die geplante Reiseflughöhe.
+    planned_altitude: Option<AltitudeAmsl>,
+    /// Das QNH, wenn der Pilot eines gesetzt hat.
+    qnh: Option<Qnh>,
     position: PositionTracker,
     simulation: Option<SimulatedFlight>,
+    /// Die Luftraumwarnungen.
+    alerts: AlertMonitor,
+    /// Zeitpunkt des Fixes, mit dem die Warnungen zuletzt gerechnet wurden.
+    alerts_at: Option<Duration>,
+    /// Ob die Lufträume voraus beim letzten Fix nicht lesbar waren.
+    alerts_failed: bool,
+    /// Wen der Pilot vor einem Luftraum rufen kann, nach der Kennung des
+    /// Luftraums; gesucht, sobald zum ersten Mal vor ihm gewarnt wird.
+    contacts: HashMap<String, Option<Contact>>,
+    /// Die letzte Uhr, die die App genannt hat. Ein Fix kennt nur seinen
+    /// Zeitpunkt auf der monotonen Uhr; die Uhrzeit dazu folgt hieraus.
+    last_clock: Cell<Option<Clock>>,
     /// Der letzte verlässliche Kurs über Grund; bei Kurs oben zeigt die
     /// Karte dorthin, auch wenn gerade kein Kurs vorliegt.
     last_track: TrueCourse,
@@ -169,8 +209,15 @@ impl Core {
             route: TrackedRoute::default(),
             suspended: None,
             planning: None,
+            planned_altitude: None,
+            qnh: None,
             position: PositionTracker::new(),
             simulation: None,
+            alerts: AlertMonitor::default(),
+            alerts_at: None,
+            alerts_failed: false,
+            contacts: HashMap::new(),
+            last_clock: Cell::new(None),
             last_track: TrueCourse::NORTH,
             orientation: Orientation::default(),
             follow: true,
@@ -272,6 +319,11 @@ impl Core {
             self.nav = None;
             self.route = TrackedRoute::default();
             self.suspended = None;
+            // Warnungen und Frequenzen gehören zu den alten Daten.
+            self.alerts.reset();
+            self.alerts_at = None;
+            self.alerts_failed = false;
+            self.contacts.clear();
             if let Some(package) = navdata {
                 match NavStore::open(&package.directory.join(NAVDATA_FILE)) {
                     Ok(store) => {
@@ -313,6 +365,9 @@ impl Core {
                     Err(err) => self.load_problems.push(unusable(package, &err)),
                 }
             }
+            // Mit neuem Gelände stehen Abstand und Grenzen über Grund der
+            // Route neu da. Scheitert das, bleibt die Route, wie sie war.
+            let _ = self.replan();
         }
         self.library = library;
     }
@@ -352,22 +407,20 @@ impl Core {
                     return Ok(Outcome::Ignored);
                 }
                 // Ein Fix der einen Quelle darf nie als Position der anderen
-                // weitergelten.
+                // weitergelten, und eine Warnung der einen nicht für die
+                // andere.
                 self.position = PositionTracker::new();
+                self.alerts.reset();
+                self.alerts_at = None;
                 self.simulation = if on {
-                    let flight = SimulatedFlight::around_schoenhagen(time).map_err(|err| {
-                        CoreError::Simulation {
-                            detail: err.to_string(),
-                        }
-                    })?;
-                    Some(flight)
+                    Some(self.simulated_flight(time)?)
                 } else {
                     None
                 };
                 Ok(Outcome::Done)
             }
             Command::AdvanceSimulation { time } => {
-                let Some(flight) = self.simulation else {
+                let Some(flight) = &self.simulation else {
                     return Ok(Outcome::Ignored);
                 };
                 let fix = flight.fix_at(time).map_err(|err| CoreError::Simulation {
@@ -389,6 +442,7 @@ impl Core {
                 Ok(Outcome::Done)
             }
             Command::InspectMap(parameters) => {
+                self.last_clock.set(Some(parameters.clock));
                 let points = self.points()?;
                 let inspection = self.inspect(&parameters, &points)?;
                 self.inspected = Some(parameters.position);
@@ -462,7 +516,57 @@ impl Core {
                     data: nav.data.clone(),
                 })
             }
+            Command::SetPlannedAltitude(altitude) => {
+                self.planned_altitude = altitude;
+                self.replan()?;
+                Ok(Outcome::Route(Box::new(self.route_status())))
+            }
+            Command::SetQnh(qnh) => {
+                self.qnh = qnh;
+                self.replan()?;
+                Ok(Outcome::Route(Box::new(self.route_status())))
+            }
+            Command::SetAlertSettings(settings) => {
+                self.alerts.set_settings(settings);
+                Ok(Outcome::Done)
+            }
+            Command::AcknowledgeAlerts { airspace } => {
+                let airspace = airspace
+                    .as_ref()
+                    .map(|(source, record_id)| (*source, record_id.as_str()));
+                Ok(Outcome::Acknowledged(self.alerts.acknowledge(airspace)))
+            }
+            Command::DescribeProfile(request) => {
+                self.last_clock.set(Some(request.clock));
+                Ok(Outcome::Profile(Box::new(self.profile(&request)?)))
+            }
         }
+    }
+
+    /// Der simulierte Flug: entlang der geplanten Route in der geplanten
+    /// Höhe, ohne Route der Kreis um Schönhagen (SIM-001).
+    fn simulated_flight(&self, started: Duration) -> Result<SimulatedFlight, CoreError> {
+        let failed = |err: &dyn std::fmt::Display| CoreError::Simulation {
+            detail: err.to_string(),
+        };
+        let Some(plan) = &self.route.state.plan else {
+            return SimulatedFlight::around_schoenhagen(started).map_err(|err| failed(&err));
+        };
+        let altitude = match self.planned_altitude {
+            Some(altitude) => altitude,
+            None => AltitudeAmsl::from_ft(SIMULATION_ALTITUDE_FT).map_err(|err| failed(&err))?,
+        };
+        let speed = match self.planning {
+            Some(planning) => planning.performance.true_airspeed,
+            None => Speed::from_kt(SIMULATION_SPEED_KT).map_err(|err| failed(&err))?,
+        };
+        let points = plan
+            .route
+            .positions()
+            .into_iter()
+            .map(|position| PathPoint { position, altitude })
+            .collect();
+        SimulatedFlight::along(points, speed, started).map_err(|err| failed(&err))
     }
 
     /// Die benannten Punkte der geladenen Daten; beim ersten Aufruf werden
@@ -502,6 +606,9 @@ impl Core {
             points: &points,
             data: &nav.data,
             planning: self.planning.as_ref(),
+            terrain: self.terrain.as_ref().map(|terrain| &terrain.store),
+            altitude: self.planned_altitude,
+            qnh: self.qnh,
         };
         work(&context, self)
     }
@@ -666,6 +773,7 @@ impl Core {
             can_resume: self.suspended.is_some(),
             target: state.plan.as_ref().map(|_| self.route.tracker.target()),
             notices: state.notices.clone(),
+            qnh: self.qnh,
         }
     }
 
@@ -695,7 +803,268 @@ impl Core {
                 let _ = self.route.tracker.update(&plan.route, fix.position);
             }
         }
+        self.watch_airspace(&fix);
         Ok(())
+    }
+
+    /// Rechnet die Luftraumwarnungen mit einem Fix neu: Linie der
+    /// Vorausschau legen, Lufträume daran aus den Daten holen, an den
+    /// Monitor geben. Das läuft mit jedem Fix, auch wenn die Oberfläche
+    /// nichts zeichnet, etwa bei gesperrtem Bildschirm (ALR-009).
+    fn watch_airspace(&mut self, fix: &PositionFix) {
+        if self
+            .alerts_at
+            .is_some_and(|last| fix.time >= last && fix.time - last < ALERT_INTERVAL)
+        {
+            return;
+        }
+        let Some(nav) = self.nav.as_ref() else {
+            return;
+        };
+        self.alerts_at = Some(fix.time);
+        let utc = self
+            .last_clock
+            .get()
+            .and_then(|clock| clock.at(fix.time).ok())
+            .map(|clock| clock.utc);
+        let observation = Observation {
+            time: fix.time,
+            position: fix.position,
+            track: fix.track,
+            ground_speed: fix.ground_speed,
+            altitude: fix.gnss_altitude,
+            qnh: self.qnh,
+            utc,
+        };
+        let crossings = lookahead_line(&observation, self.alerts.settings())
+            .map_err(|err| err.to_string())
+            .and_then(|line| match line {
+                Some(line) => nav
+                    .store
+                    .airspaces_along(&line)
+                    .map_err(|err| err.to_string()),
+                None => Ok(Vec::new()),
+            });
+        let crossings = match crossings {
+            Ok(crossings) => crossings,
+            Err(_) => {
+                // Lieber keine Warnung als eine, auf die kein Verlass ist;
+                // die Anzeige sagt, dass nicht überwacht wird.
+                self.alerts_failed = true;
+                self.alerts.reset();
+                return;
+            }
+        };
+        self.alerts_failed = false;
+        let terrain = self.terrain.as_ref();
+        let ground = |position: LatLon| {
+            terrain.and_then(|terrain| terrain.store.elevation_at(position).ok().flatten())
+        };
+        self.alerts.update(&observation, &crossings, &ground);
+
+        // Wen rufen: einmal je Luftraum suchen, sobald vor ihm gewarnt wird.
+        let unknown: Vec<Arc<Airspace>> = self
+            .alerts
+            .alerts(fix.time)
+            .into_iter()
+            .map(|alert| alert.airspace)
+            .filter(|airspace| !self.contacts.contains_key(&airspace.origin.record_id))
+            .collect();
+        if !unknown.is_empty()
+            && let Ok(points) = self.points()
+        {
+            for airspace in unknown {
+                self.contacts.insert(
+                    airspace.origin.record_id.clone(),
+                    contact_for(&airspace, &points),
+                );
+            }
+        }
+    }
+
+    /// Die Warnungen für die Anzeige zum Zeitpunkt `clock`.
+    fn alert_display(
+        &self,
+        has_position: bool,
+        clock: &Clock,
+    ) -> (Vec<AlertDisplay>, AlertMonitoring) {
+        if self.nav.is_none() {
+            return (Vec::new(), AlertMonitoring::NoData);
+        }
+        if self.alerts_failed {
+            return (Vec::new(), AlertMonitoring::NoData);
+        }
+        if !has_position {
+            return (Vec::new(), AlertMonitoring::NoPosition);
+        }
+        let monitoring = AlertMonitoring::of(self.alerts.monitoring(clock.monotonic));
+        let alerts = self
+            .alerts
+            .alerts(clock.monotonic)
+            .into_iter()
+            .map(|alert| {
+                let contact = self
+                    .contacts
+                    .get(&alert.airspace.origin.record_id)
+                    .cloned()
+                    .flatten();
+                describe(alert, contact)
+            })
+            .collect();
+        (alerts, monitoring)
+    }
+
+    /// Die Schwellen der Luftraumwarnungen.
+    #[must_use]
+    pub fn alert_settings(&self) -> &AlertSettings {
+        self.alerts.settings()
+    }
+
+    /// Das QNH, wenn der Pilot eines gesetzt hat.
+    #[must_use]
+    pub fn qnh(&self) -> Option<Qnh> {
+        self.qnh
+    }
+
+    /// Die geplante Reiseflughöhe.
+    #[must_use]
+    pub fn planned_altitude(&self) -> Option<AltitudeAmsl> {
+        self.planned_altitude
+    }
+
+    /// `profile.describe`: das Vertikalprofil entlang der Route oder, im
+    /// Flug, voraus.
+    fn profile(&mut self, request: &ProfileRequest) -> Result<Profile, CoreError> {
+        let geo = |err: ofd_geo::GeoError| CoreError::Route(RouteError::Geo(err));
+        let nav = self.nav.as_ref().ok_or(CoreError::NoNavdata)?;
+        let terrain = self.terrain.as_ref().map(|terrain| &terrain.store);
+        let terrain_source = terrain.map(|store| TerrainSource {
+            name: store.source().to_owned(),
+            as_of: store.as_of(),
+        });
+        // Im Flug: mit gültiger Position und verlässlichem Kurs.
+        let flying = self
+            .ownship(&request.clock)
+            .and_then(|ownship| ownship.track.map(|track| (ownship, track)));
+        let state = &self.route.state;
+        let plan = state.plan.as_ref();
+
+        let (ownship, track) = match (flying, plan) {
+            (Some(flying), _) if !(request.whole_route && plan.is_some()) => flying,
+            (_, Some(plan)) => {
+                // Die ganze Route, mit dem, was der Plan schon gerechnet hat.
+                let length = plan.route.total_distance();
+                let waypoints = plan
+                    .route
+                    .legs()
+                    .iter()
+                    .map(|leg| leg.start_distance)
+                    .chain(std::iter::once(length))
+                    .zip(&plan.waypoints)
+                    .map(|(distance, waypoint)| ProfileWaypoint {
+                        name: waypoint.name.clone(),
+                        distance,
+                    })
+                    .collect();
+                return Ok(profile::build(ProfileParts {
+                    kind: ProfileKind::Route,
+                    length,
+                    samples: plan
+                        .terrain
+                        .as_ref()
+                        .map(|terrain| terrain.samples.as_slice()),
+                    crossings: &plan.airspaces,
+                    planned: plan.altitudes.as_deref(),
+                    waypoints,
+                    own_altitude: None,
+                    cruise: plan.cruise,
+                    altitude_plan: plan
+                        .cruise
+                        .map(|cruise| altitude_plan(cruise, &plan.waypoints, length, terrain)),
+                    terrain_source,
+                    qnh: self.qnh,
+                    utc: request.clock.utc,
+                    columns: request.columns,
+                    data: nav.data.clone(),
+                }));
+            }
+            (_, None) => return Err(CoreError::NoProfile),
+        };
+
+        let reach_nm = if request.reach.as_nm().is_finite() && request.reach.as_nm() > 0.0 {
+            request.reach.as_nm()
+        } else {
+            DEFAULT_REACH_NM
+        };
+        let reach_m = Distance::from_nm(reach_nm.clamp(*REACH_NM.start(), *REACH_NM.end()))
+            .map_err(|err| geo(err.into()))?
+            .as_m();
+        let mut path = vec![ownship.position];
+        let mut waypoints = Vec::new();
+        let kind = match plan {
+            Some(_) => {
+                // Von der eigenen Position zum nächsten Wegpunkt und weiter
+                // auf der Route, bis die Reichweite erreicht ist.
+                let last = state.waypoints.len().saturating_sub(1);
+                let target = self.route.tracker.target().clamp(1, last.max(1));
+                let mut flown_m = 0.0;
+                let mut from = ownship.position;
+                for waypoint in state.waypoints.iter().skip(target) {
+                    let line = ofd_geo::inverse(from, waypoint.position).map_err(geo)?;
+                    let leg_m = line.distance.as_m();
+                    if leg_m < 1.0 {
+                        continue;
+                    }
+                    if flown_m + leg_m > reach_m {
+                        let rest =
+                            Distance::from_m(reach_m - flown_m).map_err(|err| geo(err.into()))?;
+                        path.push(ofd_geo::direct(from, line.initial_course, rest).map_err(geo)?);
+                        break;
+                    }
+                    flown_m += leg_m;
+                    path.push(waypoint.position);
+                    waypoints.push(ProfileWaypoint {
+                        name: waypoint.name.clone(),
+                        distance: Distance::from_m(flown_m).map_err(|err| geo(err.into()))?,
+                    });
+                    from = waypoint.position;
+                }
+                ProfileKind::RouteAhead
+            }
+            None => ProfileKind::TrackAhead,
+        };
+        if path.len() < 2 {
+            // Ohne Route oder schon am letzten Wegpunkt: geradeaus.
+            let reach = Distance::from_m(reach_m).map_err(|err| geo(err.into()))?;
+            path.push(ofd_geo::direct(ownship.position, track, reach).map_err(geo)?);
+        }
+        let mut length_m = 0.0;
+        for pair in path.windows(2) {
+            if let [from, to] = pair {
+                length_m += ofd_geo::distance(*from, *to).map_err(geo)?.as_m();
+            }
+        }
+        let crossings = nav.store.airspaces_along(&path)?;
+        let samples = terrain.and_then(|store| {
+            let model = |position: LatLon| store.elevation_at(position).ok().flatten();
+            sample_corridor(&path, &model).ok()
+        });
+        Ok(profile::build(ProfileParts {
+            kind,
+            length: Distance::from_m(length_m).map_err(|err| geo(err.into()))?,
+            samples: samples.as_deref(),
+            crossings: &crossings,
+            planned: None,
+            waypoints,
+            own_altitude: ownship.gnss_altitude,
+            cruise: self.planned_altitude,
+            altitude_plan: None,
+            terrain_source,
+            qnh: self.qnh,
+            utc: request.clock.utc,
+            columns: request.columns,
+            data: nav.data.clone(),
+        }))
     }
 
     fn inspect(
@@ -752,6 +1121,7 @@ impl Core {
     /// Der Stand, den die Karte zum Zeitpunkt `clock` zeigt.
     #[must_use]
     pub fn display(&self, clock: Clock) -> DisplayState {
+        self.last_clock.set(Some(clock));
         let position = position_display(
             &self.position.state(clock.monotonic),
             &clock,
@@ -764,6 +1134,7 @@ impl Core {
         let mut data = DataSummary::of(&self.library, clock.utc.date());
         data.notices.extend(self.load_problems.iter().cloned());
         let route = self.route_display(position.ownship.as_ref(), &clock);
+        let (alerts, alert_monitoring) = self.alert_display(position.ownship.is_some(), &clock);
         DisplayState {
             overlay_geojson: overlay_geojson(
                 position.ownship.as_ref(),
@@ -774,7 +1145,12 @@ impl Core {
                     lines: &self.route.state.lines,
                     target: route.as_ref().map(|route| route.target),
                 },
+                &alerts,
             ),
+            alerts,
+            alert_monitoring,
+            alert_sounds: self.alerts.sounds(),
+            qnh: self.qnh,
             route,
             last_known: position.last_known,
             ownship: position.ownship,

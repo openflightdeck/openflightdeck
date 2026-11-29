@@ -257,7 +257,9 @@ fn map_006_style_only_reads_what_the_tiles_contain() {
                             "simulated",
                             "name",
                             "active",
-                            "passed"
+                            "passed",
+                            "level",
+                            "acknowledged"
                         ]
                         .contains(&field.as_str()),
                         "{id}: Feld {field}"
@@ -528,11 +530,14 @@ fn map_006_missing_packages_remove_only_their_layers() {
     nothing.aero_layer = None;
     nothing.relief = None;
     let style = map_style(&nothing);
-    // Auch ohne jedes Paket bleiben die Route, die Marken und das Flugzeug.
+    // Auch ohne jedes Paket bleiben die Grenzen der Lufträume, vor denen
+    // gewarnt wird, die Route, die Marken und das Flugzeug.
     assert_eq!(
         ids(&style),
         [
             "land",
+            "warnung-luftraum-rand",
+            "warnung-luftraum",
             "route-rand",
             "route",
             "gummiband",

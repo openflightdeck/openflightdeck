@@ -35,6 +35,20 @@ impl Clock {
         })
     }
 
+    /// Dieselbe Uhr zu einem anderen Zeitpunkt auf der monotonen Uhr: Die
+    /// Uhrzeit läuft um denselben Abstand weiter oder zurück. So bekommt ein
+    /// Fix, der nur seinen Zeitpunkt auf der monotonen Uhr kennt, eine
+    /// Uhrzeit.
+    pub fn at(&self, monotonic: Duration) -> Result<Self, CoreError> {
+        let unix = days_from_civil(self.utc.date()) as f64 * SECONDS_PER_DAY
+            + f64::from(self.utc.seconds_of_day());
+        let shifted = unix + monotonic.as_secs_f64() - self.monotonic.as_secs_f64();
+        Ok(Self {
+            monotonic,
+            utc: utc_from_unix(shifted.floor())?,
+        })
+    }
+
     /// Das Datum als Dezimaljahr, für die Missweisung.
     pub fn decimal_year(&self) -> Result<DecimalYear, CoreError> {
         let date = self.utc.date();
@@ -161,6 +175,21 @@ mod tests {
                 Err(CoreError::InvalidTime)
             );
         }
+    }
+
+    /// ALR-006: Aus einer Uhr und einem anderen Zeitpunkt auf der monotonen
+    /// Uhr wird die Uhrzeit zu diesem Zeitpunkt, auch über Mitternacht und
+    /// rückwärts.
+    #[test]
+    fn alr_006_clock_carries_over_to_another_instant() {
+        let clock = Clock::from_seconds(100.0, 1_798_761_590.0).unwrap();
+        assert_eq!(clock.utc, UtcTime::parse("2026-12-31T23:59:50Z").unwrap());
+        let later = clock.at(std::time::Duration::from_secs(115)).unwrap();
+        assert_eq!(later.monotonic, std::time::Duration::from_secs(115));
+        assert_eq!(later.utc, UtcTime::parse("2027-01-01T00:00:05Z").unwrap());
+        let earlier = clock.at(std::time::Duration::from_secs(40)).unwrap();
+        assert_eq!(earlier.utc, UtcTime::parse("2026-12-31T23:58:50Z").unwrap());
+        assert_eq!(clock.at(clock.monotonic).unwrap(), clock);
     }
 
     /// MAP-005: Das Alter der Daten in Tagen stimmt über Monats-, Jahres-

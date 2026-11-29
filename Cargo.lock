@@ -537,9 +537,12 @@ dependencies = [
 name = "ofd-alerts"
 version = "0.0.0"
 dependencies = [
- "ofd-flight",
+ "flate2",
  "ofd-geo",
+ "ofd-navdata",
  "ofd-units",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

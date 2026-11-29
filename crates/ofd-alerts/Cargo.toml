@@ -16,4 +16,11 @@ workspace = true
 [dependencies]
 ofd-units.workspace = true
 ofd-geo.workspace = true
-ofd-flight.workspace = true
+# Art, Klasse und Befristung eines Luftraums entscheiden, ob und wie er warnt.
+ofd-navdata.workspace = true
+
+[dev-dependencies]
+# Die Testdaten von openAIP und die simulierten Flüge liegen im Repository.
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

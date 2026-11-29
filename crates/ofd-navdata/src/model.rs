@@ -165,6 +165,12 @@ impl UtcTime {
     pub fn date(self) -> CalendarDate {
         self.date
     }
+
+    /// Sekunden seit Mitternacht UTC an diesem Tag.
+    #[must_use]
+    pub fn seconds_of_day(self) -> u32 {
+        u32::from(self.hour) * 3600 + u32::from(self.minute) * 60 + u32::from(self.second)
+    }
 }
 
 impl fmt::Display for UtcTime {

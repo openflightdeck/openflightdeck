@@ -9,14 +9,16 @@ use std::time::Duration;
 
 use std::sync::Arc;
 
+use ofd_alerts::AlertSettings;
 use ofd_flight::{Performance, PositionError, PositionFix, RouteError, Wind};
 use ofd_geo::LatLon;
-use ofd_navdata::{Airport, NavdataError, PackageError};
-use ofd_units::Distance;
+use ofd_navdata::{Airport, NavdataError, PackageError, Source};
+use ofd_units::{AltitudeAmsl, Distance, Qnh};
 
 use crate::moving_map::{InspectMap, Inspection, Orientation, Theme};
 use crate::plan::{RouteHit, RoutePlan, RouteStatus};
 use crate::points::{NearbyAirport, PointKey, SearchHit};
+use crate::profile::{Profile, ProfileRequest};
 use crate::state::DataStatus;
 use crate::time::Clock;
 
@@ -105,6 +107,26 @@ pub enum Command {
     /// Alles, was die Daten über einen Flugplatz sagen: Pisten, Frequenzen,
     /// Höhe.
     DescribeAirport(WaypointRef),
+    /// Legt die geplante Reiseflughöhe fest. Mit ihr trennt der Planer die
+    /// Lufträume, die in dieser Höhe durchflogen werden, von denen darüber
+    /// und darunter, und nennt den Abstand zum Gelände. `None` nimmt sie
+    /// zurück.
+    SetPlannedAltitude(Option<AltitudeAmsl>),
+    /// Setzt das QNH für den Vergleich mit Grenzen als Flugfläche, beim
+    /// Planen wie in den Warnungen. `None` nimmt es zurück; dann wird für
+    /// Flugflächen mit dem ganzen Bereich üblicher Werte gerechnet.
+    SetQnh(Option<Qnh>),
+    /// Setzt die Schwellen der Luftraumwarnungen.
+    SetAlertSettings(AlertSettings),
+    /// Quittiert die Warnung vor einem Luftraum oder, ohne Angabe, alle
+    /// gezeigten Warnungen.
+    AcknowledgeAlerts {
+        /// Herkunft des Luftraums: Quelle und Kennung des Datensatzes.
+        airspace: Option<(Source, String)>,
+    },
+    /// Das Vertikalprofil: Gelände, Lufträume und Flughöhe entlang der
+    /// Route oder, im Flug, voraus.
+    DescribeProfile(ProfileRequest),
 }
 
 /// Ein Schritt beim Bearbeiten der Route.
@@ -188,7 +210,7 @@ impl RouteEdit {
 impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] stehen an dessen Stelle.
-    pub const IDS: [&'static str; 29] = [
+    pub const IDS: [&'static str; 34] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -218,6 +240,11 @@ impl Command {
         "search",
         "airports.nearest",
         "airport.describe",
+        "plan.altitude",
+        "altimeter.qnh",
+        "alerts.settings",
+        "alerts.acknowledge",
+        "profile.describe",
     ];
 
     /// Feste Kennung des Commands, z.B. für Protokolle und den MCP-Kanal.
@@ -243,6 +270,11 @@ impl Command {
             Self::Search { .. } => "search",
             Self::NearestAirports { .. } => "airports.nearest",
             Self::DescribeAirport(_) => "airport.describe",
+            Self::SetPlannedAltitude(_) => "plan.altitude",
+            Self::SetQnh(_) => "altimeter.qnh",
+            Self::SetAlertSettings(_) => "alerts.settings",
+            Self::AcknowledgeAlerts { .. } => "alerts.acknowledge",
+            Self::DescribeProfile(_) => "profile.describe",
         }
     }
 }
@@ -341,6 +373,11 @@ pub enum Outcome {
         /// Aus welchen Daten er stammt.
         data: DataStatus,
     },
+    /// Antwort auf [`Command::AcknowledgeAlerts`]: wie viele Warnungen
+    /// dadurch quittiert wurden.
+    Acknowledged(usize),
+    /// Antwort auf [`Command::DescribeProfile`].
+    Profile(Box<Profile>),
 }
 
 /// Fehler des Kerns.
@@ -429,6 +466,9 @@ pub enum CoreError {
         /// Was nicht stimmt.
         detail: String,
     },
+    /// Für ein Vertikalprofil fehlt die Linie: Es gibt keine Route, und das
+    /// Flugzeug hat keine Position oder steht.
+    NoProfile,
 }
 
 impl fmt::Display for CoreError {
@@ -481,6 +521,10 @@ impl fmt::Display for CoreError {
             Self::Snapshot { detail } => {
                 write!(f, "gesicherte Route nicht lesbar: {detail}")
             }
+            Self::NoProfile => write!(
+                f,
+                "kein Profil: Es gibt keine Route, und das Flugzeug fliegt nicht"
+            ),
         }
     }
 }
@@ -515,12 +559,14 @@ impl From<PositionError> for CoreError {
 mod tests {
     use std::time::Duration;
 
+    use ofd_alerts::AlertSettings;
     use ofd_flight::PositionFix;
     use ofd_geo::LatLon;
     use ofd_units::Distance;
 
     use super::{Command, CoreError, PlanRoute, RouteEdit, WaypointRef};
     use crate::moving_map::{InspectMap, Orientation, Theme};
+    use crate::profile::ProfileRequest;
     use crate::time::Clock;
 
     /// CLI-002: Jeder Command hat eine feste, eindeutige Kennung.
@@ -599,6 +645,16 @@ mod tests {
             },
             Command::NearestAirports { from: None, clock },
             Command::DescribeAirport(here),
+            Command::SetPlannedAltitude(None),
+            Command::SetQnh(None),
+            Command::SetAlertSettings(AlertSettings::default()),
+            Command::AcknowledgeAlerts { airspace: None },
+            Command::DescribeProfile(ProfileRequest {
+                clock,
+                columns: 100,
+                reach: Distance::from_nm(30.0).unwrap(),
+                whole_route: false,
+            }),
         ];
         let ids: Vec<&str> = commands.iter().map(Command::id).collect();
         assert_eq!(ids, Command::IDS);

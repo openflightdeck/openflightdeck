@@ -105,11 +105,22 @@ Wo die Nachweise für M5 stehen: `crates/ofd-flight/src/position.rs`, `crates/of
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
-| ALR-001 | Luftraum-Vorausschau | Zeit bis Eintritt aus Track und Groundspeed, auf 5 s genau gegenüber Simulation | offen | – |
-| ALR-002 | Drei Stufen | Hinweis, Vorsicht, Warnung mit konfigurierbaren Schwellen; Warnung mit Ton | offen | – |
-| ALR-003 | Entprellung | Kein Flackern zwischen Stufen bei Flug entlang einer Grenze | offen | – |
-| ALR-004 | Kein Fehlalarm | Simulierte Flüge aus `fixtures/` lösen keine falsche Warnung aus | offen | nein |
-| ALR-005 | Quittieren | Eine Warnung wird mit einem Tipp quittiert und kommt erst bei neuem Luftraum wieder | offen | – |
+| ALR-001 | Luftraum-Vorausschau | Zeit bis Eintritt aus Track und Groundspeed, auf 5 s genau gegenüber Simulation | in Arbeit | – |
+| ALR-002 | Drei Stufen | Hinweis, Vorsicht, Warnung mit konfigurierbaren Schwellen; Warnung mit Ton | in Arbeit | – |
+| ALR-003 | Entprellung | Kein Flackern zwischen Stufen bei Flug entlang einer Grenze | in Arbeit | – |
+| ALR-004 | Kein Fehlalarm | Simulierte Flüge aus `fixtures/` lösen keine falsche Warnung aus | in Arbeit | nein |
+| ALR-005 | Quittieren | Eine Warnung wird mit einem Tipp quittiert und kommt erst bei neuem Luftraum wieder | in Arbeit | – |
+| ALR-006 | Welche Lufträume warnen | Jede Art und Klasse von Luftraum hat eine festgelegte höchste Stufe; großräumige Gebiete und Lufträume der Klassen E bis G ohne besondere Art warnen nicht; ein Luftraum außerhalb seiner Befristung warnt nicht | in Arbeit | – |
+| ALR-007 | Höhe in der Warnung | Rot wird eine Warnung nur, wenn die Höhe nach allen Angaben im Luftraum liegt; knapp darüber oder darunter, ohne Höhe, ohne QNH bei Flugflächen und ohne Gelände bei Grenzen über Grund bleibt es bei Vorsicht, und die Warnung nennt, was fehlt. Weit darüber oder darunter gibt es keine Warnung | in Arbeit | – |
+| ALR-008 | Überwachung sichtbar | Ohne gültige Position, im Stand und ohne Navigationsdaten gibt es keine Warnungen, und die Anzeige sagt, dass nicht überwacht wird; Lufträume, in denen das Flugzeug beim Losrollen steht, gelten als bekannt | in Arbeit | – |
+| ALR-009 | Warnungen bei gesperrtem Bildschirm | Ortung und Warnton laufen weiter, wenn der Bildschirm gesperrt ist oder eine andere App vorn liegt | in Arbeit | – |
+| ALR-010 | Wen rufen | Die Warnung vor einer Kontrollzone oder RMZ nennt die Frequenz des Flugplatzes darin, mit Herkunft | in Arbeit | nein |
+| PRF-001 | Vertikalprofil mit echtem Gelände | Entlang der Route zeigt das Profil das höchste Gelände in einem Streifen um die Linie aus der Geländedatei, die Lufträume mit ihren Grenzen auf AMSL und die geplante Flughöhe; Quelle und Datenstand des Geländes stehen dabei | in Arbeit | nein |
+| PRF-002 | Profil im Flug | Im Flug beginnt das Profil an der eigenen Position mit der eigenen Höhe und führt entlang der Route, ohne Route entlang des Kurses über Grund | in Arbeit | – |
+| PRF-003 | Abstand zum Gelände | Der geringste Abstand der geplanten Flughöhe zum Gelände wird mit Ort genannt; ein Zuschlag für zu niedrige Gipfel im Höhenmodell geht ein; unter dem Mindestabstand gibt es einen Hinweis | in Arbeit | nein |
+| PLN-005 | Planer filtert nach Flughöhe | Mit geplanter Flughöhe (und QNH für Flugflächen) trennt der Planer Lufträume, die in dieser Höhe durchflogen werden, von denen darüber und darunter; im Steig- und Sinkflug und wo sich die Höhe nicht vergleichen lässt, bleibt ein Luftraum als möglich stehen | in Arbeit | nein |
+| SIM-001 | Simulation fliegt die Route | Mit eingeschalteter Simulation fliegt die App die geplante Route in der geplanten Höhe ab; ohne Route bleibt es beim Kreis um Schönhagen | in Arbeit | – |
+| CLI-006 | Flüge nachspielen | `ofd replay` spielt einen simulierten Flug aus `fixtures/` durch die Commands des Kerns und gibt jede Warnung mit Zeitpunkt aus | in Arbeit | – |
 
 ## M8 Wetter und Verkehr
 
