@@ -26,6 +26,7 @@ mod checks;
 mod conflicts;
 mod error;
 mod issue;
+pub mod map_layers;
 mod model;
 pub mod ofmx;
 pub mod openaip;
@@ -44,12 +45,13 @@ pub use model::{
     Origin, RadioFrequency, ReportingPoint, Runway, RunwayStatus, Source, Surface, UtcTime,
 };
 pub use package::{
-    MANIFEST_FILE, Manifest, PACKAGE_FORMAT, PackageError, PackageFile, PackageSource,
-    SIGNATURE_FILE, open_package, public_key, sign_package,
+    FileCheck, MANIFEST_FILE, Manifest, PACKAGE_FORMAT, PackageError, PackageFile, PackageSource,
+    SIGNATURE_FILE, open_package, open_package_with, public_key, read_signed_manifest,
+    sign_package,
 };
 pub use parts::{
     DEFAULT_PART_BYTES, PART_LIST_FORMAT, PART_LIST_SUFFIX, Part, PartList, join_parts,
-    read_part_list, split_file,
+    join_parts_removing, read_part_list, split_file,
 };
 pub use store::{AirspaceCrossing, NavStore, SCHEMA_VERSION};
 pub use terrain::{TerrainBuilder, TerrainStore, TerrainTile};

@@ -30,19 +30,12 @@ use serde_json::{Value, json};
 
 use crate::{PipelineError, io_error};
 
-/// Name des Layers und der Datei für Lufträume.
-pub const AIRSPACES: &str = "airspaces";
-/// Name des Layers und der Datei für Flugplätze.
-pub const AIRPORTS: &str = "airports";
-/// Name des Layers und der Datei für Funknavigationsanlagen.
-pub const NAVAIDS: &str = "navaids";
-/// Name des Layers und der Datei für Hindernisse.
-pub const OBSTACLES: &str = "obstacles";
-/// Name des Layers und der Datei für Meldepunkte.
-pub const REPORTING_POINTS: &str = "reporting_points";
+pub use ofd_navdata::map_layers::{AIRPORTS, AIRSPACES, NAVAIDS, OBSTACLES, REPORTING_POINTS};
 
-/// Alle Layer in der Reihenfolge, in der sie geschrieben werden.
-pub const LAYER_NAMES: [&str; 5] = [AIRSPACES, AIRPORTS, NAVAIDS, OBSTACLES, REPORTING_POINTS];
+/// Alle Layer in der Reihenfolge, in der sie geschrieben werden. Die Namen
+/// stehen in `ofd_navdata::map_layers`, weil der Kartenstil der App dieselben
+/// benutzt.
+pub const LAYER_NAMES: [&str; 5] = ofd_navdata::map_layers::ALL;
 
 /// Dateiendung der Layer-Dateien: ein GeoJSON-Objekt je Zeile.
 pub const LAYER_EXTENSION: &str = "geojsonl";

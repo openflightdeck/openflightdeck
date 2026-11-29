@@ -17,8 +17,9 @@ use std::path::{Path, PathBuf};
 use ed25519_dalek::{Signer, SigningKey};
 use ofd_geo::LatLon;
 use ofd_navdata::{
-    CalendarDate, MANIFEST_FILE, Manifest, NavData, NavStore, PACKAGE_FORMAT, PackageError,
-    PackageSource, SIGNATURE_FILE, open_package, openaip, public_key, sign_package,
+    CalendarDate, FileCheck, MANIFEST_FILE, Manifest, NavData, NavStore, PACKAGE_FORMAT,
+    PackageError, PackageSource, SIGNATURE_FILE, open_package, open_package_with, openaip,
+    public_key, read_signed_manifest, sign_package,
 };
 
 /// Eine Änderung an einem Manifest, bevor es neu signiert wird.
@@ -517,4 +518,81 @@ fn nav_006_known_key_and_messages() {
         assert!(!error.to_string().is_empty());
         let _: &dyn std::error::Error = &error;
     }
+}
+
+/// MAP-007: Das signierte Manifest lässt sich lesen, bevor die Dateien da
+/// sind. Die App erfährt so aus geprüfter Quelle, was sie laden muss.
+#[test]
+fn map_007_signed_manifest_is_readable_before_the_files() {
+    let (directory, manifest) = signed_package("map-007-manifest-zuerst");
+    fs::remove_file(directory.join("navdata.sqlite")).unwrap();
+    assert_eq!(
+        read_signed_manifest(&directory, &trusted()).unwrap(),
+        manifest
+    );
+    assert!(matches!(
+        open_package(&directory, &trusted()),
+        Err(PackageError::Io { .. })
+    ));
+    assert_eq!(
+        read_signed_manifest(&directory, &[public_key(&FOREIGN_KEY)]),
+        Err(PackageError::SignatureInvalid)
+    );
+    assert_eq!(
+        read_signed_manifest(&directory, &[]),
+        Err(PackageError::NoTrustedKey)
+    );
+}
+
+/// MAP-007: Die schnelle Prüfung beim Start rechnet die Prüfsumme nur für
+/// kleine Dateien. Eine falsche Größe fällt immer auf, eine veränderte kleine
+/// Datei auch; eine veränderte große Datei findet erst die volle Prüfung.
+#[test]
+fn map_007_quick_check_always_checks_sizes() {
+    let (directory, manifest) = signed_package("map-007-schnelle-pruefung");
+    let small = directory.join("karte/basis.txt");
+    let small_bytes = fs::metadata(&small).unwrap().len();
+    let quick = FileCheck::Quick {
+        full_up_to: small_bytes,
+    };
+    assert_eq!(
+        open_package_with(&directory, &trusted(), quick).unwrap(),
+        manifest
+    );
+
+    // Große Datei gleicher Größe, anderer Inhalt.
+    let large = directory.join("navdata.sqlite");
+    let mut bytes = fs::read(&large).unwrap();
+    assert!(bytes.len() as u64 > small_bytes);
+    bytes[100] ^= 0x01;
+    fs::write(&large, &bytes).unwrap();
+    assert!(open_package_with(&directory, &trusted(), quick).is_ok());
+    assert_eq!(
+        open_package_with(&directory, &trusted(), FileCheck::Full),
+        Err(PackageError::ChecksumMismatch {
+            path: "navdata.sqlite".to_owned()
+        })
+    );
+
+    // Große Datei mit anderer Größe.
+    bytes.push(0);
+    fs::write(&large, &bytes).unwrap();
+    assert!(matches!(
+        open_package_with(&directory, &trusted(), quick),
+        Err(PackageError::SizeMismatch { .. })
+    ));
+    bytes.pop();
+    bytes[100] ^= 0x01;
+    fs::write(&large, &bytes).unwrap();
+
+    // Kleine Datei gleicher Größe, anderer Inhalt.
+    let mut text = fs::read(&small).unwrap();
+    text[0] ^= 0x01;
+    fs::write(&small, text).unwrap();
+    assert_eq!(
+        open_package_with(&directory, &trusted(), quick),
+        Err(PackageError::ChecksumMismatch {
+            path: "karte/basis.txt".to_owned()
+        })
+    );
 }

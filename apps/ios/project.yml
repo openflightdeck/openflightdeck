@@ -1,5 +1,5 @@
-# XcodeGen-Projekt für den Spike M1. Erzeugen mit: cd apps/ios && xcodegen
-name: OFDSpike
+# XcodeGen-Projekt der iPad-App. Erzeugen mit: cd apps/ios && xcodegen
+name: OpenFlightDeck
 options:
   bundleIdPrefix: org.openflightdeck
   deploymentTarget:
@@ -11,14 +11,15 @@ packages:
   OFDCore:
     path: OFDCore
 targets:
-  OFDSpike:
+  OpenFlightDeck:
     type: application
     platform: iOS
     sources:
-      - Spike/Sources
-      # Als Gruppe, nicht als Ordner-Referenz: Ein Ordner „Resources“ in der
-      # Wurzel des App-Bundles macht das Bundle für iOS ungültig.
-      - path: Spike/Resources
+      - App/Sources
+      # Der Ordner mit den Schriften der Karte kommt als Ganzes ins Bündel;
+      # der Kartenstil sucht die Dateien unter Schriften/<Schrift>/<Bereich>.pbf.
+      - path: App/Resources/Schriften
+        type: folder
         buildPhase: resources
     configFiles:
       Debug: Signing.xcconfig
@@ -36,6 +37,9 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_CFBundleDisplayName: OFD Spike
+        INFOPLIST_KEY_CFBundleDisplayName: OpenFlightDeck
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "OpenFlightDeck zeigt die eigene Position auf der Karte."
+        # Die Karte braucht den ganzen Bildschirm, kein geteiltes Fenster.
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
         MARKETING_VERSION: "0.0.1"
         CURRENT_PROJECT_VERSION: "1"

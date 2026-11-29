@@ -18,7 +18,7 @@ M3 verlangt ein signiert ausgeliefertes Paket. Der Bau stand, es fehlten ein ech
 ### Ablage
 
 - Pakete liegen als Releases im Repository `openflightdeck/openflightdeck` auf GitHub. Ein Release je Paket und Version, mit dem Tag `<art>-<region>-<version>`, zum Beispiel `navdata-de-2026-11-28.1`. Die Version ist der Datenstand mit laufender Nummer.
-- Vier Pakete für Deutschland: `navdata` (SQLite), `luftfahrtlayer` (PMTiles, aus den Navigationsdaten gleichen Stands), `karte` (Basiskarte) und `gelaende` (Geländedatei). Der Luftfahrtlayer ist ein eigenes Paket, weil er mit den Navigationsdaten wechselt und nicht mit der 3 GB großen Basiskarte.
+- Fünf Pakete für Deutschland: `navdata` (SQLite), `luftfahrtlayer` (PMTiles, aus den Navigationsdaten gleichen Stands), `karte` (Basiskarte), `gelaende` (Geländedatei) und seit dem 29.11.2026 `schummerung` (Höhenkacheln, aus denen die Karte die Geländeschummerung zeichnet). Der Luftfahrtlayer ist ein eigenes Paket, weil er mit den Navigationsdaten wechselt und nicht mit der 3 GB großen Basiskarte.
 - Solange die App nicht für die Navigation freigegeben ist, sind die Releases als Vorabversion markiert und tragen den Hinweis „nicht für die Navigation“.
 - Jedes Release nennt Quelle und Lizenz seiner Daten. Für openAIP gilt CC BY-NC 4.0 (siehe [0003](0003-openaip-nutzung.md)): Die Pakete werden nicht verkauft.
 

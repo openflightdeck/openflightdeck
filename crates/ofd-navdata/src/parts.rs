@@ -291,6 +291,113 @@ pub fn join_parts(
     }
 }
 
+/// Wie [`join_parts`], entfernt aber jedes Teil, sobald es in `target` steht.
+/// So braucht eine Datei von mehreren Gigabyte auf dem Gerät nicht doppelt
+/// Platz.
+///
+/// Damit dabei kein gutes Teil verloren geht, werden zuerst alle Teile gegen
+/// die Liste geprüft. Fehlt eines oder stimmt eines nicht, bleibt alles
+/// liegen bis auf das beschädigte Teil; es wird entfernt, damit es neu
+/// geladen wird, und der Fehler nennt es. `target` entsteht erst, wenn alle
+/// Teile stimmen.
+pub fn join_parts_removing(
+    directory: &Path,
+    list_name: &str,
+    target: &Path,
+) -> Result<PartList, PackageError> {
+    let list = read_part_list(directory, list_name)?;
+    let mut buffer = vec![0_u8; 1 << 20];
+    for part in &list.parts {
+        let path = directory.join(&part.name);
+        let checked = check_part(&path, part, &mut buffer);
+        if matches!(
+            checked,
+            Err(PackageError::SizeMismatch { .. } | PackageError::ChecksumMismatch { .. })
+        ) {
+            let _ = std::fs::remove_file(&path);
+        }
+        checked?;
+    }
+
+    let mut output = create_new(target)?;
+    let result = move_parts(directory, &list, &mut output, target, &mut buffer);
+    drop(output);
+    match result {
+        Ok(()) => Ok(list),
+        Err(err) => {
+            let _ = std::fs::remove_file(target);
+            Err(err)
+        }
+    }
+}
+
+/// Prüft ein Teil gegen Größe und Prüfsumme aus der Liste.
+fn check_part(path: &Path, part: &Part, buffer: &mut [u8]) -> Result<(), PackageError> {
+    let mut input = File::open(path).map_err(|err| io_error(path, &err))?;
+    let mut hasher = Sha256::new();
+    let mut bytes: u64 = 0;
+    loop {
+        let read = input.read(buffer).map_err(|err| io_error(path, &err))?;
+        if read == 0 {
+            break;
+        }
+        let chunk = buffer.get(..read).unwrap_or_default();
+        bytes = bytes.saturating_add(chunk.len() as u64);
+        if bytes > part.bytes {
+            break;
+        }
+        hasher.update(chunk);
+    }
+    if bytes != part.bytes {
+        return Err(PackageError::SizeMismatch {
+            path: part.name.clone(),
+            expected: part.bytes,
+            found: bytes,
+        });
+    }
+    if hex(&hasher.finalize()) != part.sha256 {
+        return Err(PackageError::ChecksumMismatch {
+            path: part.name.clone(),
+        });
+    }
+    Ok(())
+}
+
+/// Hängt die schon geprüften Teile an `output` an und entfernt jedes danach.
+fn move_parts(
+    directory: &Path,
+    list: &PartList,
+    output: &mut File,
+    target: &Path,
+    buffer: &mut [u8],
+) -> Result<(), PackageError> {
+    let mut whole = Sha256::new();
+    for part in &list.parts {
+        let path = directory.join(&part.name);
+        let mut input = File::open(&path).map_err(|err| io_error(&path, &err))?;
+        loop {
+            let read = input.read(buffer).map_err(|err| io_error(&path, &err))?;
+            if read == 0 {
+                break;
+            }
+            let chunk = buffer.get(..read).unwrap_or_default();
+            whole.update(chunk);
+            output
+                .write_all(chunk)
+                .map_err(|err| io_error(target, &err))?;
+        }
+        drop(input);
+        output.flush().map_err(|err| io_error(target, &err))?;
+        std::fs::remove_file(&path).map_err(|err| io_error(&path, &err))?;
+    }
+    if hex(&whole.finalize()) != list.sha256 {
+        return Err(PackageError::ChecksumMismatch {
+            path: list.file.clone(),
+        });
+    }
+    Ok(())
+}
+
 fn copy_parts(
     directory: &Path,
     list: &PartList,

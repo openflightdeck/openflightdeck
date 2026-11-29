@@ -8,15 +8,23 @@
 //! jedes Ergebnis nennt mit [`DataStatus`], aus welchen Daten es stammt.
 
 pub mod command;
+pub mod install;
 pub mod labels;
+pub mod library;
+pub mod mapstyle;
+pub mod moving_map;
 pub mod packages;
 pub mod plan;
-pub mod spike;
+pub mod sim;
 pub mod state;
+pub mod time;
 
 pub use command::{Command, CoreError, Outcome, PlanRoute, WaypointRef};
+pub use library::{InstalledPackage, Library, PackageId, PackageKind};
+pub use moving_map::{DisplayState, InspectMap, Inspection, Orientation, Theme};
 pub use plan::RoutePlan;
 pub use state::{Core, DataStatus, NAVDATA_FILE};
+pub use time::Clock;
 
 /// Version des Kerns, wie sie in der App und im CLI angezeigt wird.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

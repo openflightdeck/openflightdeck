@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use ofd_core::labels::{airspace_class, airspace_kind};
+use ofd_core::labels::{airspace_class, airspace_kind, airspace_notes};
 use ofd_core::{DataStatus, RoutePlan};
 use ofd_geo::{Traversal, VerticalLimit};
 use ofd_navdata::{AirspaceCrossing, CalendarDate};
@@ -135,28 +135,7 @@ fn airspace_lines(text: &mut String, crossing: &AirspaceCrossing) {
     );
     let _ = writeln!(text, "    in der Route: {}", sections.join("; "));
 
-    let mut notes = Vec::new();
-    if let Some(minimum) = airspace.lower_minimum {
-        notes.push(format!("Untergrenze mindestens {}", limit(minimum)));
-    }
-    if let Some(maximum) = airspace.upper_maximum {
-        notes.push(format!("Obergrenze höchstens {}", limit(maximum)));
-    }
-    if airspace.activation.by_notam {
-        notes.push("aktiv nach NOTAM".to_owned());
-    }
-    if airspace.activation.on_request {
-        notes.push("aktiv auf Anfrage".to_owned());
-    }
-    if airspace.activation.on_demand {
-        notes.push("aktiv bei Bedarf".to_owned());
-    }
-    if let Some(from) = airspace.active_from {
-        notes.push(format!("gültig ab {from}"));
-    }
-    if let Some(until) = airspace.active_until {
-        notes.push(format!("gültig bis {until}"));
-    }
+    let notes = airspace_notes(airspace);
     if !notes.is_empty() {
         let _ = writeln!(text, "    {}", notes.join(", "));
     }

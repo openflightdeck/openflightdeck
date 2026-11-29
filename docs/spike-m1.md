@@ -59,3 +59,7 @@ Als flüssig gilt: Tick-Rate innerhalb 5 % des Sollwerts, Jitter p95 unter 10 ms
 - **Einschränkungen:** Der Simulator nutzt die GPU und CPU des Macs; ein echtes iPad kann langsamer sein. Das Overlay-Update misst nur den Main-Thread-Anteil, das Parsen des GeoJSON in MapLibre läuft danach im Hintergrund und steckt indirekt in den fps. Die Testkarte ist synthetisch und hat keine Beschriftungen.
 
 **Ergebnis:** Die Architektur (Kern liefert pro Tick einen kompakten Zustand plus wenige KB GeoJSON, MapLibre liest die Karte direkt aus PMTiles) trägt. Auf dem iPad Air 4 sind alle Kriterien erfüllt: Tick-Rate exakt, Jitter p95 bei 0,1 ms, Rust-Aufruf plus Overlay-Update p95 unter 1,8 ms, Karte mit 56 bis 60 fps bei Track-up. **M1 ist damit abgenommen (28.11.2026).**
+
+## Nachtrag vom 29.11.2026
+
+Mit M5 ist die Spike-App durch die eigentliche App ersetzt (`apps/ios`). Der Messaufbau von damals (`ofd_core::spike`, `ofd spike-bench`, `cargo xtask spike-tiles`, die Swift-Dateien unter `apps/ios/Spike`) ist aus dem Repository entfernt und steht in der Versionsgeschichte bis einschließlich Pull Request 10. Die Messwerte oben bleiben der Nachweis für SPIKE-001 und SPIKE-002.

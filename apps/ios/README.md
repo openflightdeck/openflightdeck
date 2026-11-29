@@ -1,10 +1,23 @@
 # iOS
 
-Derzeit nur der Spike für M1 (`OFDSpike`): eine iPad-App, die eine lokale PMTiles-Datei mit MapLibre Native anzeigt und ein Overlay aus dem Rust-Kern mit 10, 20 oder 60 Hz aktualisiert. Messplan und Ergebnisse stehen in [docs/spike-m1.md](../../docs/spike-m1.md).
+Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5). Die App zeichnet und liest Sensoren. Was fliegerisch stimmen muss, rechnet der Rust-Kern; er kommt als Swift Package `OFDCore` in die App.
+
+| Datei | Aufgabe |
+| --- | --- |
+| `App/Sources/AppModel.swift` | Reicht jede Aktion als Command an den Kern und holt zehnmal je Sekunde den Stand ab |
+| `App/Sources/MapView.swift` | MapLibre mit dem Kartenstil aus dem Kern, Kamera, Tipp auf die Karte |
+| `App/Sources/MapIcons.swift` | Zeichnet die Bilder, die der Kartenstil erwartet (Flugzeug, Flugplätze, Funkfeuer, Meldepunkte, Hindernisse) |
+| `App/Sources/LocationSource.swift` | Fixe des eingebauten Empfängers an den Kern |
+| `App/Sources/ContentView.swift` | Datenleiste, Hinweise, Schaltflächen und die Zeile mit Quelle und Stand der Daten |
+| `App/Sources/InspectionSheet.swift` | Die Auskunft „Was ist hier“ |
+| `App/Sources/DataScreen.swift`, `PackageDownloads.swift` | Pakete auf dem Gerät mit Quellen, Pakete von der Ablage laden |
+| `App/Resources/Schriften/` | Schriften der Karte |
+
+Die Karte selbst steckt nicht in der App. Sie kommt aus signierten Datenpaketen, die die App von den Releases auf GitHub lädt und unter `Library/Pakete` ablegt: Basiskarte, Luftfahrtlayer, Navigationsdaten, Gelände und Geländeschummerung.
 
 ## Bauen
 
-Voraussetzungen: macOS mit Apple Silicon, Xcode, XcodeGen (`brew install xcodegen`), tippecanoe (`brew install tippecanoe`) und die Rust-Targets für iOS:
+Voraussetzungen: macOS mit Apple Silicon, Xcode, XcodeGen (`brew install xcodegen`) und die Rust-Ziele für iOS:
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
@@ -17,37 +30,45 @@ cargo xtask ios
 ```
 
 ```bash
-cargo xtask spike-tiles
+cd apps/ios && xcodegen && open OpenFlightDeck.xcodeproj
 ```
+
+`cargo xtask ios` baut `ofd-ffi` für Gerät und Simulator und legt das XCFramework samt Swift-Bindings in `OFDCore/` ab; mit `--simulator` nur für den Simulator. Beides und das Xcode-Projekt sind nicht eingecheckt und nach Änderungen an `ofd-ffi` oder `project.yml` neu zu erzeugen.
+
+Für den Simulator lässt sich die App ohne Apple-Developer-Konto ad hoc signiert bauen:
 
 ```bash
-cd apps/ios && xcodegen && open OFDSpike.xcodeproj
+xcodebuild -project apps/ios/OpenFlightDeck.xcodeproj -scheme OpenFlightDeck -sdk iphonesimulator -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath apps/ios/build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build
 ```
 
-`cargo xtask ios` baut `ofd-ffi` für Gerät und Simulator und legt das XCFramework samt Swift-Bindings in `OFDCore/` ab. `cargo xtask spike-tiles` erzeugt eine synthetische Testkarte (Gitter und Ringe um Schönhagen, keine echten Daten) nach `Spike/Resources/spike.pmtiles`. Alle drei Ergebnisse sind nicht eingecheckt und nach Änderungen neu zu erzeugen.
+Denselben Bau macht die CI (`.github/workflows/ios.yml`), aber nur, wenn sich die App, `ofd-ffi` oder `ofd-core` ändern.
 
-Ohne Apple-Developer-Konto lässt sich die App für den Simulator ad hoc signiert bauen und installieren:
+## Ausprobieren ohne zu fliegen
 
-```bash
-xcodebuild -project apps/ios/OFDSpike.xcodeproj -scheme OFDSpike -sdk iphonesimulator -configuration Release -derivedDataPath apps/ios/build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build
-```
-
-Die Messwerte erscheinen in der App und alle 2 s im Log (`log stream --predicate 'subsystem == "org.openflightdeck.spike"'`).
+- **Simulation:** Im Bildschirm „Daten“ lässt sich ein Kreisflug um Schönhagen (EDAZ) einschalten. Die Datenleiste zeigt dann „SIMULATION“; Fixe des Empfängers zählen währenddessen nicht.
+- **Startargumente** für Bildschirmfotos und Tests: `-ofdSimulation YES`, `-ofdNight YES`, `-ofdNorthUp YES`.
+- **Mitlesen, was der Empfänger liefert:** `xcrun devicectl device process launch --console --terminate-existing --device <UDID> -- <Bundle-ID> -ofdLogFixes YES` schreibt jeden Fix mit Abstand, Alter und Genauigkeit auf die Konsole. Das iPad muss dafür entsperrt sein.
+- **Position im Simulator:** `xcrun simctl location <gerät> set 52.2036,13.1586` setzt eine Position, `xcrun simctl location <gerät> clear` nimmt sie wieder weg. So lässt sich der Hinweis „Keine Position“ prüfen.
 
 ## Auf ein echtes iPad bringen
 
 Einmalig:
 
-1. **Lizenzvereinbarung bestätigen:** Der Kontoinhaber des Apple-Developer-Teams meldet sich auf developer.apple.com an und stimmt der aktuellen Program License Agreement zu. Solange das fehlt, bricht die Signierung mit „PLA Update available“ ab.
-2. **Team eintragen:** `apps/ios/Local.xcconfig` anlegen (wird nicht eingecheckt) mit `DEVELOPMENT_TEAM = <Team-ID>`. Ist die Bundle-ID `org.openflightdeck.spike` im Team schon vergeben, zusätzlich `OFD_BUNDLE_ID = <eigene ID>`.
-3. **Entwicklermodus am iPad:** iPad per Kabel an den Mac, „Diesem Computer vertrauen“ bestätigen. Dann am iPad unter Einstellungen › Datenschutz & Sicherheit › Entwicklermodus einschalten und neu starten.
+1. **Team eintragen:** `apps/ios/Local.xcconfig` anlegen (wird nicht eingecheckt) mit `DEVELOPMENT_TEAM = <Team-ID>`. Ist die Bundle-ID `org.openflightdeck.app` im Team schon vergeben, zusätzlich `OFD_BUNDLE_ID = <eigene ID>`. Mit einem kostenlosen persönlichen Team läuft die App sieben Tage und muss dann neu installiert werden.
+2. **Entwicklermodus am iPad:** iPad per Kabel an den Mac, „Diesem Computer vertrauen“ bestätigen. Dann am iPad unter Einstellungen › Datenschutz & Sicherheit › Entwicklermodus einschalten und neu starten.
 
-Bauen und starten:
+Bauen und installieren:
 
 ```bash
-cargo xtask ios && cargo xtask spike-tiles && cd apps/ios && xcodegen && open OFDSpike.xcodeproj
+cargo xtask ios && cd apps/ios && xcodegen
 ```
 
-In Xcode oben das iPad als Ziel wählen, Schema `OFDSpike`, Product › Scheme › Edit Scheme › Run › Build Configuration auf **Release** stellen und ▶︎ drücken. Xcode registriert das iPad beim ersten Mal im Team und legt das Profil automatisch an.
+```bash
+xcodebuild -project apps/ios/OpenFlightDeck.xcodeproj -scheme OpenFlightDeck -configuration Release -destination 'generic/platform=iOS' -derivedDataPath apps/ios/build -allowProvisioningUpdates build
+```
 
-Messen: App etwa 30 s je Rate laufen lassen (10, 20, 60 Hz, Track-up an) und die eingeblendeten Werte abfotografieren oder in Xcode unter Debug › Console die Logzeilen `rate=…` kopieren.
+```bash
+xcrun devicectl device install app --device <UDID> apps/ios/build/Build/Products/Release-iphoneos/OpenFlightDeck.app
+```
+
+Beim ersten Start fragt die App nach der Ortung und zeigt den Bildschirm „Daten“. „Alle fehlenden laden“ holt die Pakete (rund 3,4 GB, am besten im WLAN).

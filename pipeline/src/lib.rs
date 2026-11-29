@@ -14,14 +14,18 @@
 //!
 //! Weitere Jobs: die Luftfahrtlayer für die Karte aus einer Datenbank
 //! schreiben ([`layers`]), ein Höhenmodell in die Geländedatei der App
-//! umrechnen ([`terrain`]) und beliebige Dateien zu einem signierten Paket
-//! machen ([`seal`]).
+//! umrechnen ([`terrain`]), aus demselben Höhenmodell die Höhenkacheln für
+//! die Geländeschummerung rechnen ([`relief`]) und beliebige Dateien zu
+//! einem signierten Paket machen ([`seal`]).
 //!
 //! Dieses Programm läuft nur in der Pipeline. Der geheime Signaturschlüssel
 //! kommt aus einer Datei, die nie im Repository liegt.
 
 pub mod compare;
 pub mod layers;
+pub mod pmtiles;
+pub mod png;
+pub mod relief;
 pub mod seal;
 pub mod terrain;
 

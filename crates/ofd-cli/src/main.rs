@@ -10,10 +10,8 @@ mod render;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Instant;
 
 use ofd_core::packages::parse_public_key;
-use ofd_core::spike::SimulatedFlight;
 use ofd_core::{Command, Core, Outcome, PlanRoute, WaypointRef};
 
 const HELP: &str = "Befehle:
@@ -23,8 +21,6 @@ const HELP: &str = "Befehle:
         Dezimalgrad (52.2036,13.1586; Süd und West negativ).
   data --data <paketordner>
         Zeigen, welche Daten das Paket enthält: Quellen, Datenstand, Lizenz.
-  spike-bench
-        Kosten eines Overlay-Frames im Kern messen (Spike M1).
 
 Optionen:
   --data <paketordner>   Navigationsdatenpaket mit navdata.sqlite, manifest.json
@@ -57,10 +53,6 @@ fn main() -> ExitCode {
             ))),
             None => Ok(Command::DescribeData),
         }),
-        "spike-bench" => {
-            spike_bench();
-            Ok(())
-        }
         "" | "help" | "--help" | "-h" => {
             println!("ofd {}\n\n{HELP}", ofd_core::VERSION);
             Ok(())
@@ -128,37 +120,13 @@ fn with_core(
     match outcome {
         Outcome::Data(status) => print!("{}", render::data(&status)),
         Outcome::RoutePlanned(plan) => print!("{}", render::route_plan(&plan)),
+        // Das CLI baut bisher nur die beiden Commands oben; die übrigen
+        // gehören zur Karte der App.
+        Outcome::Done | Outcome::Ignored | Outcome::Inspected(_) => {
+            return Err(Failure::Failed(
+                "dieser Befehl hat im CLI keine Ausgabe".to_owned(),
+            ));
+        }
     }
     Ok(())
-}
-
-/// Misst, wie lange der Kern für einen Overlay-Frame braucht, ohne FFI.
-fn spike_bench() {
-    const FRAMES: u32 = 20_000;
-    let mut flight = SimulatedFlight::new(52.2036, 13.1586, 5000.0, 100.0);
-    // Aufwärmen, bis der Track voll ist.
-    for i in 0..400 {
-        flight.frame_at(f64::from(i) * 0.1);
-    }
-    let mut samples = Vec::with_capacity(FRAMES as usize);
-    let mut bytes = 0;
-    for i in 0..FRAMES {
-        let start = Instant::now();
-        let frame = flight.frame_at(40.0 + f64::from(i) * 0.1);
-        samples.push(start.elapsed().as_secs_f64() * 1000.0);
-        bytes = frame.geojson.len();
-    }
-    samples.sort_by(f64::total_cmp);
-    let mean = samples.iter().sum::<f64>() / f64::from(FRAMES);
-    let pick = |p: f64| {
-        let idx = ((samples.len().saturating_sub(1)) as f64 * p) as usize;
-        samples.get(idx).copied().unwrap_or(0.0)
-    };
-    println!(
-        "{FRAMES} Frames: Ø {mean:.4} ms, p95 {:.4} ms, p99 {:.4} ms, max {:.4} ms, GeoJSON {:.1} KB",
-        pick(0.95),
-        pick(0.99),
-        pick(1.0),
-        bytes as f64 / 1024.0
-    );
 }

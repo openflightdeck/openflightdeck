@@ -1,0 +1,609 @@
+//! Was die Karte im Flug zeigt: eigene Position, Ausrichtung, Datenstand
+//! und die Auskunft „Was ist hier“.
+//!
+//! Die Oberfläche fragt diesen Stand in festem Takt ab und zeichnet ihn. Sie
+//! entscheidet nichts selbst: ob die Position noch gilt, wohin die Karte
+//! zeigt und was an einem Ort liegt, steht hier.
+
+use std::fmt;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ofd_flight::{LossReason, PositionFix, PositionState};
+use ofd_geo::{LatLon, MagneticModel, VerticalLimit};
+use ofd_navdata::{Airport, Airspace, AirspaceKind, CalendarDate, PackageSource};
+use ofd_units::{AltitudeAmsl, Distance, MagneticCourse, Speed, TrueCourse};
+use serde_json::json;
+
+use crate::library::{Library, PackageKind};
+use crate::state::DataStatus;
+use crate::time::{Clock, days_between, german_date};
+
+/// Wie die Karte ausgerichtet ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Orientation {
+    /// Der Kurs über Grund zeigt nach oben.
+    #[default]
+    TrackUp,
+    /// Norden ist oben.
+    NorthUp,
+}
+
+/// Farbschema der Anzeige.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Theme {
+    /// Helle Karte für den Tag.
+    #[default]
+    Day,
+    /// Dunkle Karte für die Nacht.
+    Night,
+}
+
+/// Unter dieser Geschwindigkeit gilt der Kurs über Grund als unzuverlässig:
+/// Die Karte dreht sich dann nicht mit, und die Position wird nicht
+/// hochgerechnet.
+pub const MIN_TRACK_SPEED_KT: f64 = 5.0;
+
+/// Ab dieser Unsicherheit weist die Anzeige auf eine ungenaue Position hin.
+pub const POOR_ACCURACY_M: f64 = 100.0;
+
+/// Älter als so viele Tage gelten Navigationsdaten und Luftfahrtlayer als
+/// veraltet: ein AIRAC-Zyklus.
+pub const OUTDATED_AFTER_DAYS: i64 = 28;
+
+/// So lange zeigt die Karte nach dem Verlust der Position noch eine Marke am
+/// Ort des letzten Fixes. Danach sagt der Ort nichts mehr darüber, wo das
+/// Flugzeug ist.
+pub const LAST_KNOWN_MAX_AGE: Duration = Duration::from_secs(300);
+
+/// Größter Umkreis, in dem „Was ist hier“ Flugplätze sucht.
+pub const MAX_INSPECT_RADIUS_M: f64 = 20_000.0;
+/// Kleinster Umkreis, in dem „Was ist hier“ Flugplätze sucht.
+pub const MIN_INSPECT_RADIUS_M: f64 = 200.0;
+/// Mehr Flugplätze nennt „Was ist hier“ nicht.
+pub const MAX_INSPECT_AIRPORTS: usize = 5;
+
+/// Die eigene Position, wie die Karte sie zeigt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ownship {
+    /// Ort des Symbols. Zwischen zwei Fixen wird er mit Kurs und
+    /// Geschwindigkeit des letzten Fixes hochgerechnet, damit sich die Karte
+    /// gleichmäßig bewegt.
+    pub position: LatLon,
+    /// Kurs über Grund, wenn der Empfänger ihn nennt und das Flugzeug sich
+    /// schnell genug bewegt.
+    pub track: Option<TrueCourse>,
+    /// Derselbe Kurs missweisend, wenn sich die Missweisung bestimmen lässt.
+    pub magnetic_track: Option<MagneticCourse>,
+    /// Geschwindigkeit über Grund.
+    pub ground_speed: Option<Speed>,
+    /// Höhe aus dem Satellitenempfänger; keine barometrische Höhe.
+    pub gnss_altitude: Option<AltitudeAmsl>,
+    /// Waagerechte Unsicherheit laut Empfänger.
+    pub accuracy: Distance,
+    /// Ob die Unsicherheit über [`POOR_ACCURACY_M`] liegt.
+    pub poor_accuracy: bool,
+    /// Alter des letzten Fixes.
+    pub fix_age: Duration,
+    /// Ob die Position aus der Simulation stammt und nicht vom Empfänger.
+    pub simulated: bool,
+}
+
+/// Warum die Karte keine eigene Position zeigt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PositionNotice {
+    /// Seit dem Start kam noch kein Fix.
+    Waiting,
+    /// Seit zu langer Zeit kam kein Fix mehr.
+    Lost,
+    /// Der Empfänger kann keine Position liefern, etwa weil die Ortung nicht
+    /// erlaubt ist.
+    Unavailable,
+}
+
+impl fmt::Display for PositionNotice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Waiting => "Warte auf Position",
+            Self::Lost => "Keine Position",
+            Self::Unavailable => "Keine Position: Ortung nicht verfügbar",
+        })
+    }
+}
+
+/// Ein Paket in der Übersicht des Datenstands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataLine {
+    /// Art des Pakets.
+    pub kind: PackageKind,
+    /// Region in Großbuchstaben, z.B. `DE`.
+    pub region: String,
+    /// Version des Pakets.
+    pub version: String,
+    /// Quellen mit Datenstand, Lizenz und Namensnennung.
+    pub sources: Vec<PackageSource>,
+    /// Ältester Datenstand unter den Quellen.
+    pub as_of: Option<CalendarDate>,
+    /// Alter dieses Datenstands in Tagen.
+    pub age_days: Option<i64>,
+    /// Ob das Paket als veraltet gilt. Nur Navigationsdaten und
+    /// Luftfahrtlayer können veralten.
+    pub outdated: bool,
+    /// Ob jede Datei des Pakets in dieser Sitzung mit Prüfsumme geprüft ist.
+    pub fully_checked: bool,
+}
+
+/// Ein Hinweis zu den Daten, der auf der Karte stehen muss.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DataNotice {
+    /// Ein Paket, ohne das die Karte nicht vollständig ist, fehlt.
+    Missing(PackageKind),
+    /// Navigationsdaten und Luftfahrtlayer haben verschiedene Stände. Was
+    /// die Karte zeichnet, ist dann nicht das, womit der Kern rechnet.
+    LayerMismatch {
+        /// Version der Navigationsdaten.
+        navdata: String,
+        /// Version des Luftfahrtlayers.
+        layer: String,
+    },
+    /// Ein Paket ist älter als [`OUTDATED_AFTER_DAYS`].
+    Outdated {
+        /// Art des Pakets.
+        kind: PackageKind,
+        /// Alter in Tagen.
+        age_days: i64,
+    },
+    /// Ein Ordner in der Ablage besteht die Paketprüfung nicht und wird
+    /// nicht benutzt.
+    Rejected {
+        /// Name des Ordners.
+        name: String,
+        /// Der Grund in Klartext.
+        reason: String,
+    },
+}
+
+impl fmt::Display for DataNotice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing(kind) => write!(f, "{kind} nicht geladen"),
+            Self::LayerMismatch { navdata, layer } => write!(
+                f,
+                "Luftfahrtlayer ({layer}) und Navigationsdaten ({navdata}) haben verschiedene Stände"
+            ),
+            Self::Outdated { kind, age_days } => {
+                write!(f, "{kind} sind {age_days} Tage alt")
+            }
+            Self::Rejected { name, reason } => {
+                write!(f, "Paket {name} wird nicht benutzt: {reason}")
+            }
+        }
+    }
+}
+
+/// Datenstand aller Pakete, die die Karte benutzt.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DataSummary {
+    /// Die benutzten Pakete, eines je Art.
+    pub packages: Vec<DataLine>,
+    /// Hinweise, die sichtbar sein müssen.
+    pub notices: Vec<DataNotice>,
+}
+
+/// Pakete, ohne die die Karte nicht vollständig ist.
+const NEEDED_FOR_MAP: [PackageKind; 3] = [
+    PackageKind::BaseMap,
+    PackageKind::AeroLayer,
+    PackageKind::Navdata,
+];
+
+impl DataSummary {
+    /// Stellt den Datenstand der Ablage zum Tag `today` zusammen.
+    #[must_use]
+    pub fn of(library: &Library, today: CalendarDate) -> Self {
+        let mut packages = Vec::new();
+        let mut notices = Vec::new();
+        for kind in PackageKind::ALL {
+            let Some(package) = library.current(kind) else {
+                if NEEDED_FOR_MAP.contains(&kind) {
+                    notices.push(DataNotice::Missing(kind));
+                }
+                continue;
+            };
+            let as_of = package.manifest.oldest_data();
+            let age_days = as_of.map(|as_of| days_between(as_of, today));
+            let can_expire = matches!(kind, PackageKind::Navdata | PackageKind::AeroLayer);
+            let outdated = can_expire && age_days.is_some_and(|days| days > OUTDATED_AFTER_DAYS);
+            if let (true, Some(age_days)) = (outdated, age_days) {
+                notices.push(DataNotice::Outdated { kind, age_days });
+            }
+            packages.push(DataLine {
+                kind,
+                region: package.manifest.region.clone(),
+                version: package.id.version.clone(),
+                sources: package.manifest.sources.clone(),
+                as_of,
+                age_days,
+                outdated,
+                fully_checked: package.fully_checked,
+            });
+        }
+        if let (Some(navdata), Some(layer)) = (
+            library.current(PackageKind::Navdata),
+            library.current(PackageKind::AeroLayer),
+        ) && (navdata.id.version != layer.id.version || navdata.id.region != layer.id.region)
+        {
+            notices.push(DataNotice::LayerMismatch {
+                navdata: navdata.id.version.clone(),
+                layer: layer.id.version.clone(),
+            });
+        }
+        for rejected in library.rejected() {
+            notices.push(DataNotice::Rejected {
+                name: rejected.name.clone(),
+                reason: rejected.reason.to_string(),
+            });
+        }
+        Self { packages, notices }
+    }
+
+    /// Die Zeile, die dauerhaft auf der Karte steht: Quelle und Stand der
+    /// Luftfahrtdaten.
+    #[must_use]
+    pub fn map_label(&self) -> String {
+        let line = self
+            .packages
+            .iter()
+            .find(|line| line.kind == PackageKind::Navdata)
+            .or_else(|| {
+                self.packages
+                    .iter()
+                    .find(|line| line.kind == PackageKind::AeroLayer)
+            });
+        let Some(line) = line else {
+            return "Keine Luftfahrtdaten geladen".to_owned();
+        };
+        let names: Vec<&str> = line.sources.iter().map(|s| s.name.as_str()).collect();
+        let mut text = format!("Luftfahrtdaten: {}", names.join(", "));
+        if let Some(as_of) = line.as_of {
+            text.push_str(&format!(", Stand {}", german_date(as_of)));
+        }
+        match line.age_days {
+            Some(0) => text.push_str(" (von heute)"),
+            Some(1) => text.push_str(" (1 Tag alt)"),
+            Some(days) if days > 1 => text.push_str(&format!(" ({days} Tage alt)")),
+            _ => {}
+        }
+        text
+    }
+
+    /// Die Namensnennungen, die dauerhaft auf der Karte stehen, ohne
+    /// Wiederholungen. Kurze Vermerke der Quelle stehen wörtlich da, lange
+    /// mit dem Namen der Quelle; der volle Wortlaut gehört in die Credits.
+    #[must_use]
+    pub fn map_credits(&self) -> Vec<String> {
+        let mut credits: Vec<String> = Vec::new();
+        for line in &self.packages {
+            for source in &line.sources {
+                let short = source.attribution.trim();
+                let credit = if short.starts_with('©') && short.chars().count() <= 40 {
+                    short.to_owned()
+                } else {
+                    source.name.clone()
+                };
+                if !credits.contains(&credit) {
+                    credits.push(credit);
+                }
+            }
+        }
+        credits
+    }
+}
+
+/// Der Stand, den die Oberfläche in jedem Takt zeichnet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DisplayState {
+    /// Die eigene Position. `None` heißt: kein Flugzeugsymbol.
+    pub ownship: Option<Ownship>,
+    /// Hinweis, warum es keine Position gibt. Genau dann gesetzt, wenn
+    /// `ownship` fehlt.
+    pub position_notice: Option<PositionNotice>,
+    /// Alter des letzten Fixes, wenn die Position verloren ist und es je
+    /// einen Fix gab. Die Anzeige nennt es im Hinweis, damit der Pilot
+    /// sieht, ob der Empfänger selten oder gar nicht mehr liefert.
+    pub last_fix_age: Option<Duration>,
+    /// Ort des letzten Fixes, solange die Position verloren und der Fix
+    /// jünger als [`LAST_KNOWN_MAX_AGE`] ist. Die Karte zeigt dort eine
+    /// Marke, die sich vom Flugzeugsymbol deutlich unterscheidet: Sie sagt,
+    /// wo das Flugzeug zuletzt war, nicht wo es ist.
+    pub last_known: Option<LatLon>,
+    /// Ausrichtung der Karte.
+    pub orientation: Orientation,
+    /// Richtung, die auf der Karte oben ist. Bei Norden oben immer Nord; bei
+    /// Kurs oben der letzte verlässliche Kurs über Grund.
+    pub map_bearing: TrueCourse,
+    /// Ob die Karte der eigenen Position folgt.
+    pub follow: bool,
+    /// Farbschema.
+    pub theme: Theme,
+    /// Ob die Simulation läuft.
+    pub simulating: bool,
+    /// Datenstand und Hinweise zu den Daten.
+    pub data: DataSummary,
+    /// Der Ort der letzten Auskunft „Was ist hier“, solange sie offen ist.
+    pub inspected: Option<LatLon>,
+    /// GeoJSON für die Karte: das Flugzeugsymbol, die Marke der letzten
+    /// bekannten Position und die Marke am Ort der Auskunft. Ohne gültige
+    /// Position enthält es kein Flugzeugsymbol.
+    pub overlay_geojson: String,
+}
+
+/// Was die Karte über die eigene Position zeigt.
+pub(crate) struct PositionDisplay {
+    pub ownship: Option<Ownship>,
+    pub notice: Option<PositionNotice>,
+    pub last_fix_age: Option<Duration>,
+    pub last_known: Option<LatLon>,
+}
+
+/// Leitet aus dem Stand der Position ab, was die Karte zeigt.
+pub(crate) fn position_display(
+    state: &PositionState,
+    clock: &Clock,
+    simulated: bool,
+) -> PositionDisplay {
+    match state {
+        PositionState::Waiting => PositionDisplay {
+            ownship: None,
+            notice: Some(PositionNotice::Waiting),
+            last_fix_age: None,
+            last_known: None,
+        },
+        PositionState::Lost { reason, last } => {
+            let last_fix_age = last.map(|fix| clock.monotonic.saturating_sub(fix.time));
+            PositionDisplay {
+                ownship: None,
+                notice: Some(match reason {
+                    LossReason::Timeout => PositionNotice::Lost,
+                    LossReason::ReceiverUnavailable => PositionNotice::Unavailable,
+                }),
+                last_fix_age,
+                last_known: last
+                    .filter(|_| last_fix_age.is_some_and(|age| age < LAST_KNOWN_MAX_AGE))
+                    .map(|fix| fix.position),
+            }
+        }
+        PositionState::Valid { fix, age } => PositionDisplay {
+            ownship: Some(ownship(fix, *age, clock, simulated)),
+            notice: None,
+            last_fix_age: None,
+            last_known: None,
+        },
+    }
+}
+
+/// Kurs über Grund, wenn er verlässlich ist: vom Empfänger genannt und bei
+/// einer Geschwindigkeit ab [`MIN_TRACK_SPEED_KT`].
+pub(crate) fn reliable_track(fix: &PositionFix) -> Option<(TrueCourse, Speed)> {
+    let (track, speed) = (fix.track?, fix.ground_speed?);
+    (speed.as_kt() >= MIN_TRACK_SPEED_KT).then_some((track, speed))
+}
+
+fn ownship(fix: &PositionFix, age: Duration, clock: &Clock, simulated: bool) -> Ownship {
+    let moving = reliable_track(fix);
+    // Zwischen zwei Fixen weiterrechnen; gelingt das nicht, bleibt der Ort
+    // des Fixes stehen.
+    let position = moving
+        .filter(|_| !age.is_zero())
+        .and_then(|(track, speed)| {
+            ofd_geo::direct(fix.position, track, speed.distance_in(age)).ok()
+        })
+        .unwrap_or(fix.position);
+    let track = moving.map(|(track, _)| track);
+    let magnetic_track = track.and_then(|track| {
+        magnetic_variation(position, fix.gnss_altitude, clock)
+            .map(|variation| track.to_magnetic(variation))
+    });
+    Ownship {
+        position,
+        track,
+        magnetic_track,
+        ground_speed: fix.ground_speed,
+        gnss_altitude: fix.gnss_altitude,
+        accuracy: fix.horizontal_accuracy,
+        poor_accuracy: fix.horizontal_accuracy.as_m() > POOR_ACCURACY_M,
+        fix_age: age,
+        simulated,
+    }
+}
+
+/// Missweisung am Ort, wenn das Magnetfeldmodell für das Datum gilt.
+pub(crate) fn magnetic_variation(
+    position: LatLon,
+    altitude: Option<AltitudeAmsl>,
+    clock: &Clock,
+) -> Option<ofd_units::MagneticVariation> {
+    let date = clock.decimal_year().ok()?;
+    MagneticModel::wmm2025()
+        .ok()?
+        .variation(position, altitude.unwrap_or(AltitudeAmsl::SEA_LEVEL), date)
+        .ok()
+}
+
+/// GeoJSON mit Flugzeugsymbol, Marke der letzten bekannten Position und
+/// Marke der Auskunft.
+pub(crate) fn overlay_geojson(
+    ownship: Option<&Ownship>,
+    last_known: Option<LatLon>,
+    inspected: Option<LatLon>,
+) -> String {
+    let point = |position: LatLon| json!({ "type": "Point", "coordinates": [position.lon(), position.lat()] });
+    let mut features = Vec::new();
+    if let Some(ownship) = ownship {
+        features.push(json!({
+            "type": "Feature",
+            "geometry": point(ownship.position),
+            "properties": {
+                "kind": "ownship",
+                "has_track": ownship.track.is_some(),
+                "track": ownship.track.map_or(0.0, TrueCourse::as_degrees),
+                "simulated": ownship.simulated,
+            },
+        }));
+    }
+    if let Some(position) = last_known {
+        features.push(json!({
+            "type": "Feature",
+            "geometry": point(position),
+            "properties": { "kind": "last-known" },
+        }));
+    }
+    if let Some(position) = inspected {
+        features.push(json!({
+            "type": "Feature",
+            "geometry": point(position),
+            "properties": { "kind": "inspected" },
+        }));
+    }
+    json!({ "type": "FeatureCollection", "features": features }).to_string()
+}
+
+/// Parameter von „Was ist hier“.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InspectMap {
+    /// Der angetippte Ort.
+    pub position: LatLon,
+    /// Umkreis, in dem ein Flugplatz noch als „hier“ gilt. Die Oberfläche
+    /// leitet ihn aus der Größe eines Fingers beim aktuellen Maßstab ab; der
+    /// Kern hält ihn zwischen [`MIN_INSPECT_RADIUS_M`] und
+    /// [`MAX_INSPECT_RADIUS_M`].
+    pub radius: Distance,
+    /// Jetzt.
+    pub clock: Clock,
+}
+
+/// Ein Luftraum in der Auskunft.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InspectedAirspace {
+    /// Der Luftraum mit Grenzen und Herkunft.
+    pub airspace: Arc<Airspace>,
+    /// Ob er jetzt gilt. `false` bei einem befristeten Luftraum außerhalb
+    /// seiner Befristung; angezeigt wird er trotzdem.
+    pub valid_now: bool,
+    /// Ob es ein großräumiges Gebiet ist (FIR, UIR, FIS- oder ACC-Sektor),
+    /// das die Anzeige hinter die übrigen stellt.
+    pub wide_area: bool,
+}
+
+/// Weg von der eigenen Position zum angetippten Ort.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FromOwnship {
+    /// Entfernung.
+    pub distance: Distance,
+    /// Rechtweisende Peilung.
+    pub bearing: TrueCourse,
+    /// Missweisende Peilung, wenn sich die Missweisung bestimmen lässt.
+    pub magnetic_bearing: Option<MagneticCourse>,
+    /// Flugzeit bei der aktuellen Geschwindigkeit über Grund auf geradem
+    /// Weg. Fehlt im Stand und ohne Geschwindigkeit.
+    pub time: Option<Duration>,
+}
+
+/// Geländehöhe am angetippten Ort.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InspectedTerrain {
+    /// Höchste Höhe der Quelle in der Rasterzelle des Ortes.
+    pub elevation: AltitudeAmsl,
+    /// Name der Quelle.
+    pub source: String,
+    /// Datenstand der Quelle.
+    pub as_of: CalendarDate,
+}
+
+/// Antwort auf „Was ist hier“.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inspection {
+    /// Der angetippte Ort.
+    pub position: LatLon,
+    /// Alle Lufträume, in deren seitlicher Grenze der Ort liegt, ohne
+    /// Rücksicht auf die Höhe: zuerst die mit der niedrigsten Untergrenze,
+    /// großräumige Gebiete am Ende.
+    pub airspaces: Vec<InspectedAirspace>,
+    /// Flugplätze im Umkreis, der nächste zuerst, mit Entfernung vom Ort.
+    pub airports: Vec<(Airport, Distance)>,
+    /// Weg von der eigenen Position, wenn sie gilt.
+    pub from_ownship: Option<FromOwnship>,
+    /// Geländehöhe, wenn ein Geländepaket geladen ist und den Ort abdeckt.
+    pub terrain: Option<InspectedTerrain>,
+    /// Aus welchen Navigationsdaten die Auskunft stammt.
+    pub data: DataStatus,
+}
+
+/// Ungefähre Höhe einer Grenze in Fuß, nur zum Ordnen der Liste. Flugflächen
+/// zählen mit ihrer Druckhöhe, Höhen über Grund wie Höhen über dem Meer; für
+/// einen Vergleich mit einer Flughöhe taugt das nicht.
+fn sort_height(limit: VerticalLimit) -> f64 {
+    match limit {
+        VerticalLimit::Ground => f64::NEG_INFINITY,
+        VerticalLimit::Agl(height) => height.as_ft(),
+        VerticalLimit::Amsl(altitude) => altitude.as_ft(),
+        VerticalLimit::FlightLevel(level) => level.as_pressure_altitude_ft(),
+        VerticalLimit::Unlimited => f64::INFINITY,
+    }
+}
+
+/// Ordnet die Lufträume einer Auskunft und kennzeichnet sie.
+pub(crate) fn inspected_airspaces(
+    found: Vec<Arc<Airspace>>,
+    clock: &Clock,
+) -> Vec<InspectedAirspace> {
+    let mut airspaces: Vec<InspectedAirspace> = found
+        .into_iter()
+        .map(|airspace| InspectedAirspace {
+            valid_now: airspace.is_valid_at(clock.utc),
+            wide_area: matches!(
+                airspace.kind,
+                AirspaceKind::Fir
+                    | AirspaceKind::Uir
+                    | AirspaceKind::FisSector
+                    | AirspaceKind::AccSector
+            ),
+            airspace,
+        })
+        .collect();
+    airspaces.sort_by(|a, b| {
+        let key = |entry: &InspectedAirspace| {
+            let vertical = entry.airspace.shape.vertical();
+            (sort_height(vertical.lower()), sort_height(vertical.upper()))
+        };
+        let (a_lower, a_upper) = key(a);
+        let (b_lower, b_upper) = key(b);
+        a.wide_area
+            .cmp(&b.wide_area)
+            .then(a_lower.total_cmp(&b_lower))
+            .then(a_upper.total_cmp(&b_upper))
+            .then_with(|| a.airspace.name.cmp(&b.airspace.name))
+    });
+    airspaces
+}
+
+/// Weg von der eigenen Position zu `target`.
+pub(crate) fn from_ownship(
+    ownship: &Ownship,
+    target: LatLon,
+    clock: &Clock,
+) -> Option<FromOwnship> {
+    let line = ofd_geo::inverse(ownship.position, target).ok()?;
+    let magnetic_bearing = magnetic_variation(ownship.position, ownship.gnss_altitude, clock)
+        .map(|variation| line.initial_course.to_magnetic(variation));
+    let time = ownship
+        .ground_speed
+        .filter(|speed| speed.as_kt() >= MIN_TRACK_SPEED_KT)
+        .and_then(|speed| speed.time_for(line.distance).ok());
+    Some(FromOwnship {
+        distance: line.distance,
+        bearing: line.initial_course,
+        magnetic_bearing,
+        time,
+    })
+}

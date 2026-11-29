@@ -82,7 +82,15 @@ const LAYERS: &[Layer] = &[
     Layer {
         name: "ofd-ffi",
         license: MPL,
-        allowed: &["ofd-core", "ofd-units"],
+        // Die Brücke übersetzt zwischen den Typen des Kerns und einfachen
+        // Zahlen; dafür braucht sie die Typen selbst.
+        allowed: &[
+            "ofd-core",
+            "ofd-units",
+            "ofd-geo",
+            "ofd-flight",
+            "ofd-navdata",
+        ],
     },
     Layer {
         name: "ofd-cli",
@@ -118,8 +126,7 @@ fn main() -> ExitCode {
         "lint" => lint(),
         "test" => test(),
         "layers" => layers(),
-        "ios" => ios::build(),
-        "spike-tiles" => ios::spike_tiles(),
+        "ios" => ios::build(env::args().nth(2).as_deref() == Some("--simulator")),
         _ => {
             print_help();
             return if task.is_empty() || task == "help" {
@@ -148,8 +155,8 @@ Aufgaben:
   lint     clippy mit Warnungen als Fehler
   test     alle Tests im Workspace
   layers   Abhängigkeiten und Lizenzen der Crates prüfen
-  ios      ofd-ffi für iOS bauen: XCFramework und Swift-Bindings (nur macOS)
-  spike-tiles  synthetische PMTiles-Testkarte für den Spike erzeugen (tippecanoe)"
+  ios      ofd-ffi für iOS bauen: XCFramework und Swift-Bindings (nur macOS);
+           mit --simulator nur für den Simulator"
     );
 }
 
