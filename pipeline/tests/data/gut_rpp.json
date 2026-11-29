@@ -1,0 +1,14 @@
+[
+ {
+  "_id": "bau-rpp-1",
+  "name": "SIERRA",
+  "compulsory": true,
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    9.1,
+    51.0
+   ]
+  }
+ }
+]

@@ -1,0 +1,132 @@
+[
+ {
+  "_id": "bau-asp-1",
+  "name": "BAU CTR EINS",
+  "type": 4,
+  "icaoClass": 3,
+  "geometry": {
+   "type": "Polygon",
+   "coordinates": [
+    [
+     [
+      9.0,
+      51.0
+     ],
+     [
+      9.2,
+      51.0
+     ],
+     [
+      9.2,
+      51.1
+     ],
+     [
+      9.0,
+      51.1
+     ],
+     [
+      9.0,
+      51.0
+     ]
+    ]
+   ]
+  },
+  "lowerLimit": {
+   "value": 0,
+   "unit": 1,
+   "referenceDatum": 0
+  },
+  "upperLimit": {
+   "value": 2500,
+   "unit": 1,
+   "referenceDatum": 1
+  }
+ },
+ {
+  "_id": "bau-asp-2",
+  "name": "BAU TMZ ZWEI",
+  "type": 5,
+  "icaoClass": 4,
+  "geometry": {
+   "type": "Polygon",
+   "coordinates": [
+    [
+     [
+      9.1,
+      51.05
+     ],
+     [
+      9.4,
+      51.05
+     ],
+     [
+      9.4,
+      51.25
+     ],
+     [
+      9.1,
+      51.25
+     ],
+     [
+      9.1,
+      51.05
+     ]
+    ]
+   ]
+  },
+  "lowerLimit": {
+   "value": 1000,
+   "unit": 1,
+   "referenceDatum": 0
+  },
+  "upperLimit": {
+   "value": 100,
+   "unit": 6,
+   "referenceDatum": 2
+  },
+  "activeUntil": "2027-12-31T23:59:00.000Z"
+ },
+ {
+  "_id": "bau-asp-3",
+  "name": "BAU OFFEN",
+  "type": 4,
+  "icaoClass": 3,
+  "geometry": {
+   "type": "Polygon",
+   "coordinates": [
+    [
+     [
+      9.0,
+      51.0
+     ],
+     [
+      9.2,
+      51.0
+     ],
+     [
+      9.2,
+      51.1
+     ],
+     [
+      9.0,
+      51.1
+     ],
+     [
+      9.01,
+      51.0
+     ]
+    ]
+   ]
+  },
+  "lowerLimit": {
+   "value": 0,
+   "unit": 1,
+   "referenceDatum": 0
+  },
+  "upperLimit": {
+   "value": 2500,
+   "unit": 1,
+   "referenceDatum": 1
+  }
+ }
+]

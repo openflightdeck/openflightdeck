@@ -1,0 +1,41 @@
+[
+ {
+  "_id": "bau-obs-1",
+  "name": "Obstacle",
+  "type": 3,
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    9.15,
+    51.07
+   ]
+  },
+  "elevation": {
+   "value": 250,
+   "unit": 0,
+   "referenceDatum": 1
+  },
+  "height": {
+   "value": 140,
+   "unit": 0,
+   "referenceDatum": 0
+  }
+ },
+ {
+  "_id": "bau-obs-2",
+  "name": "Obstacle",
+  "type": 0,
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    9.16,
+    51.08
+   ]
+  },
+  "elevation": {
+   "value": 255,
+   "unit": 0,
+   "referenceDatum": 1
+  }
+ }
+]

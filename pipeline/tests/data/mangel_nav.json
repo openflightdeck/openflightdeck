@@ -1,0 +1,25 @@
+[
+ {
+  "_id": "bau-nav-1",
+  "name": "BAUSTADT",
+  "identifier": "BAU",
+  "type": 4,
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    9.3,
+    51.2
+   ]
+  },
+  "elevation": {
+   "value": 300,
+   "unit": 0,
+   "referenceDatum": 1
+  },
+  "frequency": {
+   "value": "113.200",
+   "unit": 2
+  },
+  "channel": "79X"
+ }
+]

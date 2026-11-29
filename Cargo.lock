@@ -549,6 +549,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofd-pipeline"
+version = "0.0.0"
+dependencies = [
+ "ofd-geo",
+ "ofd-navdata",
+ "ofd-units",
+]
+
+[[package]]
 name = "ofd-traffic"
 version = "0.0.0"
 dependencies = [
