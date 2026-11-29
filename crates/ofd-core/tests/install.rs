@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use ofd_core::install::{
     Asset, CATALOG_URL, DOWNLOAD_PREFIX, Download, InstallStep, Release, install, next_step,
-    parse_catalog,
+    parse_catalog, staged_bytes,
 };
 use ofd_core::{CoreError, Library, PackageId, PackageKind};
 use ofd_navdata::{
@@ -253,6 +253,51 @@ fn map_007_split_package_is_loaded_joined_and_checked() {
     assert_eq!(files, ["germany.pmtiles", "manifest.json", "manifest.sig"]);
     assert!(!test.staging.exists());
     assert_eq!(test.installed(), ["karte-de-2026-11-28.1"]);
+}
+
+/// MAP-007: Der Fortschritt eines Downloads zählt, was schon vollständig im
+/// Arbeitsordner liegt. Er beginnt bei null, wächst mit jeder Datei um ihre
+/// Größe und endet genau bei der Größe des Pakets, nie darüber. Früher
+/// rechnete die App selbst und zeigte bei der Basiskarte nach dem ersten
+/// Schritt einen vollen Balken und am Ende mehr als die Paketgröße.
+#[test]
+fn map_007_progress_counts_what_is_staged_and_never_exceeds_the_total() {
+    let test = setup(
+        "map-007-fortschritt",
+        "karte-de-2026-11-28.1",
+        "germany.pmtiles",
+        2500,
+        Some(1000),
+        &TEST_KEY,
+    );
+    let total = test.release.total_bytes();
+    assert_eq!(staged_bytes(&test.release, &test.staging), 0);
+
+    let mut seen = vec![0];
+    loop {
+        let InstallStep::Download(downloads) = test.step().unwrap() else {
+            break;
+        };
+        for download in &downloads {
+            let before = staged_bytes(&test.release, &test.staging);
+            test.fetch(download);
+            let after = staged_bytes(&test.release, &test.staging);
+            assert_eq!(after, before + download.bytes, "{}", download.file_name);
+            assert!(after <= total);
+            seen.push(after);
+        }
+    }
+    // Nach Manifest und Signatur ist der Balken noch fast leer.
+    assert!(seen[2] < total / 4, "{seen:?}");
+    assert_eq!(*seen.last().unwrap(), total);
+
+    // Ein angefangenes Teil zählt nicht, ein fremdes auch nicht.
+    let part = test.staging.join("germany.pmtiles.teil-001");
+    std::fs::write(&part, vec![0_u8; 400]).unwrap();
+    std::fs::write(test.staging.join("fremd.bin"), vec![0_u8; 5000]).unwrap();
+    assert_eq!(staged_bytes(&test.release, &test.staging), total - 1000);
+    // Ohne Arbeitsordner ist nichts geladen.
+    assert_eq!(staged_bytes(&test.release, &test.staging.join("fehlt")), 0);
 }
 
 /// MAP-007: Ein Paket mit ungeteilter Datei kommt in zwei Schritten.

@@ -47,6 +47,8 @@ struct DataScreen: View {
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.borderedProminent)
+                        // Solange etwas lädt, gibt es nichts weiter anzustoßen.
+                        .disabled(downloads.isBusy)
                     }
                 } header: {
                     Text("Auf der Ablage")
@@ -146,8 +148,10 @@ private struct AvailableRow: View {
                 case .waiting:
                     Text("Wartet").font(.caption)
                 case .loading:
-                    ProgressView(value: Double(progress.receivedBytes), total: Double(max(progress.totalBytes, 1)))
-                    Text("\(bytes(UInt64(max(progress.receivedBytes, 0)))) von \(bytes(UInt64(max(progress.totalBytes, 0))))")
+                    let total = max(progress.totalBytes, 1)
+                    let received = min(max(progress.receivedBytes, 0), total)
+                    ProgressView(value: Double(received), total: Double(total))
+                    Text("\(received * 100 / total) % · \(bytes(UInt64(received))) von \(bytes(UInt64(total)))")
                         .font(.caption)
                         .monospacedDigit()
                 case .installing:

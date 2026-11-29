@@ -264,6 +264,23 @@ fn consistent_part_list(
     Ok(list)
 }
 
+/// Wie viele Byte von `release` schon vollständig im Arbeitsordner `staging`
+/// liegen: die Summe aller Dateien der Ablage, die dort mit ihrer vollen
+/// Größe vorhanden sind. Zusammen mit [`Release::total_bytes`] ergibt das
+/// den Fortschritt eines Downloads, auch nach einer Unterbrechung. Der Wert
+/// liegt nie über `total_bytes`.
+#[must_use]
+pub fn staged_bytes(release: &Release, staging: &Path) -> u64 {
+    release
+        .assets
+        .iter()
+        .filter(|asset| {
+            std::fs::metadata(staging.join(&asset.name))
+                .is_ok_and(|metadata| metadata.is_file() && metadata.len() == asset.bytes)
+        })
+        .fold(0_u64, |sum, asset| sum.saturating_add(asset.bytes))
+}
+
 /// Sagt, welche Dateien von `release` im Arbeitsordner `staging` noch
 /// fehlen. Der Ordner wird angelegt, wenn es ihn nicht gibt.
 ///

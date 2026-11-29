@@ -65,7 +65,13 @@ final class PackageDownloads {
         available.filter { $0.state != .installed }
     }
 
-    var isBusy: Bool { worker != nil }
+    /// Ob gerade ein Paket geladen wird, wartet oder eingerichtet wird.
+    var isBusy: Bool {
+        progress.values.contains { state in
+            if case .failed = state.phase { return false }
+            return true
+        }
+    }
 
     /// Reiht ein Paket zum Laden ein. Pakete werden nacheinander geladen.
     func install(_ package: AvailablePackageView) {
@@ -98,29 +104,32 @@ final class PackageDownloads {
         progress[name] = Progress(totalBytes: total, phase: .loading)
         do {
             try Self.requireSpace(for: total)
-            var finished: Int64 = 0
             while true {
-                // Der Kern sagt, was im Arbeitsordner noch fehlt. Erst nach
-                // geprüfter Signatur nennt er die großen Dateien.
+                // Der Kern sagt, was im Arbeitsordner noch fehlt und wie viel
+                // schon da ist. Erst nach geprüfter Signatur nennt er die
+                // großen Dateien.
                 let step = try core.nextInstallStep(name: name)
+                var staged = Int64(step.stagedBytes)
+                let packageBytes = Int64(step.totalBytes)
+                progress[name] = Progress(receivedBytes: staged, totalBytes: packageBytes, phase: .loading)
                 if step.ready { break }
-                // Was schon im Arbeitsordner liegt, zählt als geladen.
-                let pending = step.downloads.reduce(Int64(0)) { $0 + Int64($1.bytes) }
-                finished = max(finished, total - pending)
                 for file in step.downloads {
                     guard let url = URL(string: file.url) else { throw DownloadError.address }
-                    let base = finished
+                    let base = staged
                     try await downloader.download(
                         from: url,
                         to: URL(fileURLWithPath: file.targetPath),
                         expectedBytes: Int64(file.bytes)
                     ) { [weak self] received in
                         Task { @MainActor in
-                            self?.progress[name]?.receivedBytes = base + received
+                            // Der Balken läuft nur vorwärts und nie über die
+                            // Größe des Pakets hinaus.
+                            guard let self, let current = self.progress[name]?.receivedBytes else { return }
+                            self.progress[name]?.receivedBytes = min(max(current, base + received), packageBytes)
                         }
                     }
-                    finished += Int64(file.bytes)
-                    progress[name]?.receivedBytes = finished
+                    staged += Int64(file.bytes)
+                    progress[name]?.receivedBytes = min(staged, packageBytes)
                 }
             }
             progress[name]?.phase = .installing

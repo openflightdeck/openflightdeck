@@ -440,6 +440,12 @@ pub struct InstallStepView {
     pub downloads: Vec<DownloadView>,
     /// Ob alles da ist und das Paket eingerichtet werden kann.
     pub ready: bool,
+    /// So viele Byte des Pakets liegen schon vollständig im Arbeitsordner.
+    /// Für die Fortschrittsanzeige: dazu kommt, was von der gerade
+    /// laufenden Datei angekommen ist.
+    pub staged_bytes: u64,
+    /// Größe des ganzen Pakets auf der Ablage in Byte.
+    pub total_bytes: u64,
 }
 
 /// Die Brücke zwischen App und Kern.
@@ -677,10 +683,15 @@ impl FlightDeck {
         let release = self.release(&name)?;
         let staging = self.staging_dir.join(&name);
         let keys = self.core().trusted_keys().to_vec();
-        match install::next_step(&release, &staging, &keys)? {
+        let step = install::next_step(&release, &staging, &keys)?;
+        let staged_bytes = install::staged_bytes(&release, &staging);
+        let total_bytes = release.total_bytes();
+        match step {
             InstallStep::Ready => Ok(InstallStepView {
                 downloads: Vec::new(),
                 ready: true,
+                staged_bytes,
+                total_bytes,
             }),
             InstallStep::Download(downloads) => Ok(InstallStepView {
                 downloads: downloads
@@ -695,6 +706,8 @@ impl FlightDeck {
                     })
                     .collect(),
                 ready: false,
+                staged_bytes,
+                total_bytes,
             }),
         }
     }
@@ -854,6 +867,7 @@ mod tests {
                 .ends_with("arbeit/navdata-de-2026-11-28.1/manifest.json")
         );
         assert_eq!(step.downloads[0].bytes, 457);
+        assert_eq!((step.staged_bytes, step.total_bytes), (0, 586));
         assert!(app.next_install_step("karte-de-1".to_owned()).is_err());
         assert!(app.install_package("kein paket".to_owned()).is_err());
         assert!(app.read_catalog(b"kein json".to_vec()).is_err());
