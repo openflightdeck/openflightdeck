@@ -9,7 +9,8 @@ cargo run --release -p ofd-pipeline -- build \
   --input <ordner mit de_asp.json, de_apt.json, de_nav.json, de_obs.json, de_rpp.json> \
   --prefix de --as-of 2026-11-28 \
   --region DE --version 2026-11-28.1 \
-  --source openAIP --license "<wie mit der Quelle geklärt>" --attribution "<wie die Quelle sie verlangt>" \
+  --source openAIP --license "CC BY-NC 4.0" \
+  --attribution "Daten: openAIP (https://www.openaip.net), CC BY-NC 4.0" \
   --out <ausgabeordner> --key-file <schlüsseldatei>
 ```
 
@@ -102,4 +103,4 @@ Im Ordner entstehen `manifest.json` und `manifest.sig`. Ein Ordner, der schon ei
 
 ## Daten
 
-Exportdateien und fertige Pakete liegen außerhalb des Repositorys. Ein Paket aus echten Daten wird erst verteilt, wenn die Nutzung mit der Quelle geklärt ist; Lizenz und Namensnennung im Manifest sind deshalb Pflichtangaben ohne Vorgabewert.
+Fertige Pakete liegen außerhalb des Repositorys. Lizenz und Namensnennung im Manifest sind Pflichtangaben ohne Vorgabewert, damit dort nur steht, was mit der Quelle geklärt ist. Für openAIP ist es geklärt, siehe `docs/decisions/0003-openaip-nutzung.md`; ein fester Stand des Exports liegt als Testdaten in `fixtures/openaip/`.

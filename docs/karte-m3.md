@@ -44,7 +44,7 @@ Gebaut mit `ofd-pipeline layers` und `pipeline/karte/luftfahrtlayer.sh` aus eine
 | Vollständigkeit bei Zoom 12 | alle 32 389 Objekte vorhanden, je Layer gezählt über die Kennung |
 | Zoom 5 | 576 Lufträume (ohne Segelflugsektoren und Luftsportgebiete), 64 Flugplätze |
 
-Diese Datei enthält Daten von openAIP und wird nicht verteilt, bevor die Nutzung geklärt ist.
+Diese Datei enthält Daten von openAIP. Die Nutzung ist seit dem 29.11.2026 geklärt (CC BY-NC 4.0 mit sichtbarer Namensnennung, siehe [decisions/0003](decisions/0003-openaip-nutzung.md)).
 
 ## Gelände
 

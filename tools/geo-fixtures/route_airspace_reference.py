@@ -255,150 +255,155 @@ def expected(boundary, route):
     return out, offset_m
 
 
-# ---------------------------------------------------------------------------
-# Die 20 Fälle
-# ---------------------------------------------------------------------------
+def main():
+    # ---------------------------------------------------------------------------
+    # Die 20 Fälle
+    # ---------------------------------------------------------------------------
 
 
-def points(*ps):
-    return {"elements": [{"point": list(p)} for p in ps]}
+    def points(*ps):
+        return {"elements": [{"point": list(p)} for p in ps]}
 
 
-def arc(center, start, end, direction):
-    return {"arc": {"center": list(center), "start": list(start), "end": list(end), "direction": direction}}
+    def arc(center, start, end, direction):
+        return {"arc": {"center": list(center), "start": list(start), "end": list(end), "direction": direction}}
 
 
-def point(p):
-    return {"point": list(p)}
+    def point(p):
+        return {"point": list(p)}
 
 
-def rectangle(center, axis_azi, half_length_nm, half_width_nm):
-    """Rechteck um `center`, Längsachse in Richtung `axis_azi`. Ecken im Uhrzeigersinn."""
-    ends = [offset(center, axis_azi, half_length_nm), offset(center, axis_azi + 180, half_length_nm)]
-    return [
-        offset(ends[0], axis_azi - 90, half_width_nm),
-        offset(ends[0], axis_azi + 90, half_width_nm),
-        offset(ends[1], axis_azi + 90, half_width_nm),
-        offset(ends[1], axis_azi - 90, half_width_nm),
-    ]
+    def rectangle(center, axis_azi, half_length_nm, half_width_nm):
+        """Rechteck um `center`, Längsachse in Richtung `axis_azi`. Ecken im Uhrzeigersinn."""
+        ends = [offset(center, axis_azi, half_length_nm), offset(center, axis_azi + 180, half_length_nm)]
+        return [
+            offset(ends[0], axis_azi - 90, half_width_nm),
+            offset(ends[0], axis_azi + 90, half_width_nm),
+            offset(ends[1], axis_azi + 90, half_width_nm),
+            offset(ends[1], axis_azi - 90, half_width_nm),
+        ]
 
 
-cases = []
+    cases = []
 
 
-def case(name, note, boundary, route):
-    route = [list(rounded(p)) for p in route]
-    cases.append({"name": name, "note": note, "boundary": boundary, "route": route})
+    def case(name, note, boundary, route):
+        route = [list(rounded(p)) for p in route]
+        cases.append({"name": name, "note": note, "boundary": boundary, "route": route})
 
 
-# Bezugspunkte (frei gewählt, keine Flugplätze).
-A = (52.40, 13.50)  # südlich von Berlin
-B = (50.00, 8.60)  # Rhein-Main
-C = (48.35, 11.80)  # nördlich von München
-D = (53.60, 10.00)  # Hamburg
-E = (51.10, 13.80)  # Dresden
-F = (49.20, 7.10)  # Saarland
-H = (51.30, 9.50)  # Mitte Deutschlands
+    # Bezugspunkte (frei gewählt, keine Flugplätze).
+    A = (52.40, 13.50)  # südlich von Berlin
+    B = (50.00, 8.60)  # Rhein-Main
+    C = (48.35, 11.80)  # nördlich von München
+    D = (53.60, 10.00)  # Hamburg
+    E = (51.10, 13.80)  # Dresden
+    F = (49.20, 7.10)  # Saarland
+    H = (51.30, 9.50)  # Mitte Deutschlands
 
-rect_a = rectangle(A, 90, 6, 3.5)
-case("01 Rechteck, gerade durch", "Kontrollzonen-Form, Route in Längsrichtung mitten hindurch",
-     points(*rect_a), [offset(A, 270, 15), offset(A, 90, 15)])
-case("02 Rechteck, Ecke angeschnitten", "Route schneidet schräg eine Ecke ab",
-     points(*rect_a), [offset(rect_a[0], 300, 6), offset(rect_a[0], 150, 5)])
-case("03 Rechteck, Start innen", "Route beginnt im Luftraum und verlässt ihn nach Norden",
-     points(*rect_a), [offset(A, 200, 1), offset(A, 10, 12)])
-case("04 Rechteck, Ziel innen", "Route kommt von Süden und endet im Luftraum",
-     points(*rect_a), [offset(A, 170, 14), offset(A, 60, 2)])
-case("05 Rechteck, ganz innen", "Route beginnt und endet im Luftraum",
-     points(*rect_a), [offset(A, 250, 4), offset(A, 80, 5)])
-case("06 Rechteck, knapp vorbei", "Route läuft 0,3 NM nördlich parallel zur Grenze vorbei",
-     points(*rect_a), [offset(offset(A, 0, 3.8), 270, 12), offset(offset(A, 0, 3.8), 90, 12)])
+    rect_a = rectangle(A, 90, 6, 3.5)
+    case("01 Rechteck, gerade durch", "Kontrollzonen-Form, Route in Längsrichtung mitten hindurch",
+         points(*rect_a), [offset(A, 270, 15), offset(A, 90, 15)])
+    case("02 Rechteck, Ecke angeschnitten", "Route schneidet schräg eine Ecke ab",
+         points(*rect_a), [offset(rect_a[0], 300, 6), offset(rect_a[0], 150, 5)])
+    case("03 Rechteck, Start innen", "Route beginnt im Luftraum und verlässt ihn nach Norden",
+         points(*rect_a), [offset(A, 200, 1), offset(A, 10, 12)])
+    case("04 Rechteck, Ziel innen", "Route kommt von Süden und endet im Luftraum",
+         points(*rect_a), [offset(A, 170, 14), offset(A, 60, 2)])
+    case("05 Rechteck, ganz innen", "Route beginnt und endet im Luftraum",
+         points(*rect_a), [offset(A, 250, 4), offset(A, 80, 5)])
+    case("06 Rechteck, knapp vorbei", "Route läuft 0,3 NM nördlich parallel zur Grenze vorbei",
+         points(*rect_a), [offset(offset(A, 0, 3.8), 270, 12), offset(offset(A, 0, 3.8), 90, 12)])
 
-case("07 Kreis, durch die Mitte", "Kreis mit 5 NM Radius, Route durch den Mittelpunkt",
-     {"circle": {"center": list(B), "radius_m": 5 * NM}}, [offset(B, 225, 12), offset(B, 45, 12)])
-case("08 Kreis, kurze Sehne", "Route 4,5 NM vom Mittelpunkt entfernt, flacher Schnitt",
-     {"circle": {"center": list(B), "radius_m": 5 * NM}},
-     [offset(offset(B, 0, 4.5), 270, 10), offset(offset(B, 0, 4.5), 90, 10)])
-case("09 Kreis, knapp vorbei", "Kreis mit 2 km Radius, Route 200 m am Rand vorbei",
-     {"circle": {"center": list(B), "radius_m": 2000.0}},
-     [offset(offset(B, 90, 2200 / NM), 180, 5), offset(offset(B, 90, 2200 / NM), 0, 5)])
-case("10 Kreis, Kurve innen", "Zwei Legs, der Wegpunkt liegt im Kreis",
-     {"circle": {"center": list(C), "radius_m": 10 * NM}},
-     [offset(C, 200, 18), offset(C, 320, 3), offset(C, 80, 20)])
+    case("07 Kreis, durch die Mitte", "Kreis mit 5 NM Radius, Route durch den Mittelpunkt",
+         {"circle": {"center": list(B), "radius_m": 5 * NM}}, [offset(B, 225, 12), offset(B, 45, 12)])
+    case("08 Kreis, kurze Sehne", "Route 4,5 NM vom Mittelpunkt entfernt, flacher Schnitt",
+         {"circle": {"center": list(B), "radius_m": 5 * NM}},
+         [offset(offset(B, 0, 4.5), 270, 10), offset(offset(B, 0, 4.5), 90, 10)])
+    case("09 Kreis, knapp vorbei", "Kreis mit 2 km Radius, Route 200 m am Rand vorbei",
+         {"circle": {"center": list(B), "radius_m": 2000.0}},
+         [offset(offset(B, 90, 2200 / NM), 180, 5), offset(offset(B, 90, 2200 / NM), 0, 5)])
+    case("10 Kreis, Kurve innen", "Zwei Legs, der Wegpunkt liegt im Kreis",
+         {"circle": {"center": list(C), "radius_m": 10 * NM}},
+         [offset(C, 200, 18), offset(C, 320, 3), offset(C, 80, 20)])
 
-# Rechteck mit runden Enden: zwei Halbkreise im Uhrzeigersinn, Längsachse 70°.
-end1, end2 = offset(D, 70, 5), offset(D, 250, 5)
-stadium = {"elements": [
-    arc(end1, offset(end1, 340, 3), offset(end1, 160, 3), "cw"),
-    arc(end2, offset(end2, 160, 3), offset(end2, 340, 3), "cw"),
-]}
-case("11 Runde Enden, längs", "Rechteck mit Halbkreisen an beiden Enden, Route entlang der Längsachse",
-     stadium, [offset(D, 250, 14), offset(D, 70, 14)])
-case("12 Runde Enden, quer", "dieselbe Form, Route quer durch ein rundes Ende",
-     stadium, [offset(end1, 340, 8), offset(offset(end1, 70, 1.5), 160, 8)])
+    # Rechteck mit runden Enden: zwei Halbkreise im Uhrzeigersinn, Längsachse 70°.
+    end1, end2 = offset(D, 70, 5), offset(D, 250, 5)
+    stadium = {"elements": [
+        arc(end1, offset(end1, 340, 3), offset(end1, 160, 3), "cw"),
+        arc(end2, offset(end2, 160, 3), offset(end2, 340, 3), "cw"),
+    ]}
+    case("11 Runde Enden, längs", "Rechteck mit Halbkreisen an beiden Enden, Route entlang der Längsachse",
+         stadium, [offset(D, 250, 14), offset(D, 70, 14)])
+    case("12 Runde Enden, quer", "dieselbe Form, Route quer durch ein rundes Ende",
+         stadium, [offset(end1, 340, 8), offset(offset(end1, 70, 1.5), 160, 8)])
 
-# Sektor: Spitze im Mittelpunkt, Bogen von 30° bis 120° mit 8 NM.
-sector = {"elements": [point(E), arc(E, offset(E, 30, 8), offset(E, 120, 8), "cw")]}
-case("13 Sektor, Bogen und Kante", "Tortenstück, Route kreuzt den Bogen und eine gerade Kante",
-     sector, [offset(E, 60, 14), offset(E, 170, 6)])
-case("14 Sektor, über die Spitze", "Route läuft 0,2 NM an der Spitze vorbei durch den Sektor",
-     sector, [offset(offset(E, 75, 0.2), 345, 8), offset(offset(E, 75, 0.2), 165, 8)])
+    # Sektor: Spitze im Mittelpunkt, Bogen von 30° bis 120° mit 8 NM.
+    sector = {"elements": [point(E), arc(E, offset(E, 30, 8), offset(E, 120, 8), "cw")]}
+    case("13 Sektor, Bogen und Kante", "Tortenstück, Route kreuzt den Bogen und eine gerade Kante",
+         sector, [offset(E, 60, 14), offset(E, 170, 6)])
+    case("14 Sektor, über die Spitze", "Route läuft 0,2 NM an der Spitze vorbei durch den Sektor",
+         sector, [offset(offset(E, 75, 0.2), 345, 8), offset(offset(E, 75, 0.2), 165, 8)])
 
-# Rechteck mit ausgeschnittenem Halbkreis (Bogen gegen den Uhrzeigersinn).
-rect_f = rectangle(F, 0, 8, 5)
-bite_center = offset(F, 90, 5)
-notched = {"elements": [
-    point(rect_f[0]),
-    point(rect_f[1]),
-    arc(bite_center, offset(bite_center, 0, 3), offset(bite_center, 180, 3), "ccw"),
-    point(rect_f[2]),
-    point(rect_f[3]),
-]}
-case("15 Ausschnitt, zwei Abschnitte", "Rechteck mit halbrundem Ausschnitt, Route durchquert den Ausschnitt",
-     notched, [offset(offset(F, 90, 4), 0, 14), offset(offset(F, 90, 4), 180, 14)])
-case("16 Ausschnitt, am Bogen entlang", "Route quer durch das Rechteck, berührt den Ausschnitt nicht",
-     notched, [offset(offset(F, 0, 5), 270, 12), offset(offset(F, 0, 5), 90, 12)])
+    # Rechteck mit ausgeschnittenem Halbkreis (Bogen gegen den Uhrzeigersinn).
+    rect_f = rectangle(F, 0, 8, 5)
+    bite_center = offset(F, 90, 5)
+    notched = {"elements": [
+        point(rect_f[0]),
+        point(rect_f[1]),
+        arc(bite_center, offset(bite_center, 0, 3), offset(bite_center, 180, 3), "ccw"),
+        point(rect_f[2]),
+        point(rect_f[3]),
+    ]}
+    case("15 Ausschnitt, zwei Abschnitte", "Rechteck mit halbrundem Ausschnitt, Route durchquert den Ausschnitt",
+         notched, [offset(offset(F, 90, 4), 0, 14), offset(offset(F, 90, 4), 180, 14)])
+    case("16 Ausschnitt, am Bogen entlang", "Route quer durch das Rechteck, berührt den Ausschnitt nicht",
+         notched, [offset(offset(F, 0, 5), 270, 12), offset(offset(F, 0, 5), 90, 12)])
 
-# L-förmiges Vieleck (einspringende Ecke).
-o = offset(H, 225, 8)
-ell = [o, offset(o, 0, 12), offset(offset(o, 0, 12), 90, 4), offset(offset(o, 0, 4), 90, 4),
-       offset(offset(o, 0, 4), 90, 12), offset(o, 90, 12)]
-case("17 L-Form, beide Schenkel", "Route kreuzt beide Schenkel und dazwischen freien Raum",
-     points(*ell), [offset(offset(o, 0, 14), 90, 1), offset(offset(o, 90, 14), 0, 1)])
-case("18 L-Form, drei Legs", "Route startet innen, fliegt hinaus, wieder hinein und endet innen",
-     points(*ell), [offset(offset(o, 0, 2), 90, 2), offset(offset(o, 0, 9), 90, 9),
-                    offset(offset(o, 0, 9), 90, 2), offset(offset(o, 0, 2), 90, 9)])
+    # L-förmiges Vieleck (einspringende Ecke).
+    o = offset(H, 225, 8)
+    ell = [o, offset(o, 0, 12), offset(offset(o, 0, 12), 90, 4), offset(offset(o, 0, 4), 90, 4),
+           offset(offset(o, 0, 4), 90, 12), offset(o, 90, 12)]
+    case("17 L-Form, beide Schenkel", "Route kreuzt beide Schenkel und dazwischen freien Raum",
+         points(*ell), [offset(offset(o, 0, 14), 90, 1), offset(offset(o, 90, 14), 0, 1)])
+    case("18 L-Form, drei Legs", "Route startet innen, fliegt hinaus, wieder hinein und endet innen",
+         points(*ell), [offset(offset(o, 0, 2), 90, 2), offset(offset(o, 0, 9), 90, 9),
+                        offset(offset(o, 0, 9), 90, 2), offset(offset(o, 0, 2), 90, 9)])
 
-# Großes Vieleck mit langen Kanten und ein langes Leg quer durch Deutschland.
-big = [(51.9, 8.2), (52.1, 10.9), (50.6, 11.3), (50.4, 8.6)]
-case("19 Großes Vieleck, langes Leg", "Kanten bis 190 km, Route 560 km von Nord nach Süd",
-     points(*big), [(53.9, 9.9), (48.9, 9.6)])
-case("20 Großes Vieleck, schräg", "Route 470 km von Südwest nach Nordost, flacher Schnitt mit der Nordkante",
-     points(*big), [(49.5, 7.0), (52.6, 11.6)])
+    # Großes Vieleck mit langen Kanten und ein langes Leg quer durch Deutschland.
+    big = [(51.9, 8.2), (52.1, 10.9), (50.6, 11.3), (50.4, 8.6)]
+    case("19 Großes Vieleck, langes Leg", "Kanten bis 190 km, Route 560 km von Nord nach Süd",
+         points(*big), [(53.9, 9.9), (48.9, 9.6)])
+    case("20 Großes Vieleck, schräg", "Route 470 km von Südwest nach Nordost, flacher Schnitt mit der Nordkante",
+         points(*big), [(49.5, 7.0), (52.6, 11.6)])
 
-assert len(cases) == 20
+    assert len(cases) == 20
 
-for c in cases:
-    traversals, length = expected(c["boundary"], [tuple(p) for p in c["route"]])
-    c["route_length_m"] = length
-    c["traversals"] = traversals
-    print(f"{c['name']}: {len(traversals)} Abschnitte", file=sys.stderr)
+    for c in cases:
+        traversals, length = expected(c["boundary"], [tuple(p) for p in c["route"]])
+        c["route_length_m"] = length
+        c["traversals"] = traversals
+        print(f"{c['name']}: {len(traversals)} Abschnitte", file=sys.stderr)
 
-json.dump(
-    {
-        "id": "GEO-004",
-        "description": "Schnitt Route–Luftraum: erwartete Ein- und Austrittspunkte",
-        "source": (
-            "Erfundene Geometrien; erwartete Punkte unabhängig vom Rust-Kern gerechnet mit "
-            f"GeographicLib (Python-Paket geographiclib {geographiclib.__version__})"
-        ),
-        "generated_by": "tools/geo-fixtures/route_airspace_reference.py",
-        "generated_on": "2026-11-28",
-        "human_verified": False,
-        "cases": cases,
-    },
-    sys.stdout,
-    ensure_ascii=False,
-    indent=1,
-)
-print()
+    json.dump(
+        {
+            "id": "GEO-004",
+            "description": "Schnitt Route–Luftraum: erwartete Ein- und Austrittspunkte",
+            "source": (
+                "Erfundene Geometrien; erwartete Punkte unabhängig vom Rust-Kern gerechnet mit "
+                f"GeographicLib (Python-Paket geographiclib {geographiclib.__version__})"
+            ),
+            "generated_by": "tools/geo-fixtures/route_airspace_reference.py",
+            "generated_on": "2026-11-28",
+            "human_verified": False,
+            "cases": cases,
+        },
+        sys.stdout,
+        ensure_ascii=False,
+        indent=1,
+    )
+    print()
+
+
+if __name__ == "__main__":
+    main()

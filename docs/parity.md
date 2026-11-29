@@ -36,7 +36,7 @@ Jede Funktion des MVP steht hier mit einem prüfbaren Akzeptanzkriterium und ein
 | GEO-001 | Großkreisdistanz und Peilung | Ergebnis stimmt mit GeographicLib auf 1 m bzw. 0,01° überein | erledigt | – |
 | GEO-002 | Missweisung | WMM-Wert für Deutschland weicht höchstens 0,1° vom NOAA-Rechner ab | erledigt | – |
 | GEO-003 | Punkt in Luftraum | Lateral und vertikal korrekt, inklusive Kreisbögen und Grenzen „GND“ und „FL“ | erledigt | – |
-| GEO-004 | Schnitt Route–Luftraum | 20 geprüfte Fixture-Fälle liefern Eintritts- und Austrittspunkte auf 50 m genau | in Arbeit: Test grün mit 20 erfundenen, unabhängig nachgerechneten Fällen (größte Abweichung 2,1 m); 20 gegen die ICAO-Karte geprüfte Fälle fehlen noch | nein |
+| GEO-004 | Schnitt Route–Luftraum | 20 geprüfte Fixture-Fälle liefern Eintritts- und Austrittspunkte auf 50 m genau | in Arbeit: Test grün mit 20 Fällen aus echten Lufträumen und Flugplätzen in DE (größte Abweichung unter 0,5 m) und 20 erfundenen Fällen mit Kreisbögen (2,1 m). Offen ist nur die Prüfung der 20 echten Fälle gegen die ICAO-Karte durch einen Menschen | nein |
 | GEO-005 | Vertikalprofil entlang Track | Lufträume und Gelände entlang einer Route mit korrekten Unter- und Obergrenzen | erledigt (erfundene Lufträume und erfundenes Gelände) | nein |
 
 Wo die Nachweise stehen: `crates/ofd-units/tests/units.rs`, `crates/ofd-geo/tests/` und `fixtures/geo/` (Herkunft jeder Datei in `fixtures/README.md`). Die Festlegungen hinter GEO-003 bis GEO-005 stehen in [decisions/0002-luftraumgeometrie.md](decisions/0002-luftraumgeometrie.md).
@@ -45,11 +45,11 @@ Wo die Nachweise stehen: `crates/ofd-units/tests/units.rs`, `crates/ofd-geo/test
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
-| NAV-001 | openAIP-Import | Lufträume, Flugplätze, Navaids und Hindernisse für DE ins gemeinsame Modell, mit Quelle und Gültigkeit | in Arbeit: Import fertig, Test grün mit erfundenen Beispieldaten. Der öffentliche Export für DE vom 28.11.2026 geht lokal ohne Mangel durch (764 Lufträume, 1369 Flugplätze, 86 Navaids, 29 834 Hindernisse, 336 Meldepunkte). Offen: Nachweis mit echten Daten in CI und die Freigabe der Nutzung durch openAIP | – |
+| NAV-001 | openAIP-Import | Lufträume, Flugplätze, Navaids und Hindernisse für DE ins gemeinsame Modell, mit Quelle und Gültigkeit | erledigt (Test mit dem echten Export für DE vom 28.11.2026: 764 Lufträume, 1369 Flugplätze, 86 Navaids, 29 834 Hindernisse, 336 Meldepunkte, kein Mangel) | – |
 | NAV-002 | open-flightmaps-Import | Meldepunkte und Platzrunden ins gemeinsame Modell | offen | – |
 | NAV-003 | Quellenkonflikte | Widersprüche zwischen Quellen landen im Protokoll und werden nicht stillschweigend aufgelöst | erledigt (mit erfundenen Beständen; die zweite echte Quelle kommt mit NAV-002) | – |
 | NAV-004 | Datenprüfungen | Offene Polygone, unplausible Höhen und Duplikate stoppen die Veröffentlichung | erledigt | – |
-| NAV-005 | Räumliche Abfrage | „Was ist hier“ über R*Tree liefert alle Lufträume an einem Punkt in unter 5 ms | erledigt (Test mit 1000 erfundenen Lufträumen; mit den 764 echten für DE lokal nachgemessen: im Mittel 0,07 ms, langsamste Abfrage 0,16 ms) | – |
+| NAV-005 | Räumliche Abfrage | „Was ist hier“ über R*Tree liefert alle Lufträume an einem Punkt in unter 5 ms | erledigt (Tests mit 1000 erfundenen und mit den 764 echten Lufträumen für DE; gemessen im Mittel 0,07 ms) | – |
 | NAV-006 | Signiertes Paket | Manifest mit Version, Quellen, Datenstand und Prüfsummen; ungültige Signatur wird abgelehnt | erledigt | – |
 | NAV-007 | Paketbau | Aus Exportdateien entsteht ein signiertes Paket nur, wenn kein Mangel blockiert; der Mängelbericht liegt in jedem Fall vor; ein vorhandenes Paket wird nie überschrieben | erledigt (Test mit erfundenen Exportdateien; lokal auch mit dem echten Export für DE gebaut und geöffnet) | – |
 | NAV-008 | Luftfahrtlayer | Jedes Objekt einer Datenbank steht mit Kennung, Quelle und Datenstand in den Layer-Dateien für den Kachelbau; Luftraumflächen sind geschlossen und folgen der gerechneten Grenze | erledigt (lokal aus den echten Daten für DE Kacheln gebaut: alle 32 389 Objekte bei Zoom 12 vorhanden) | – |
@@ -57,7 +57,7 @@ Wo die Nachweise stehen: `crates/ofd-units/tests/units.rs`, `crates/ofd-geo/test
 | NAV-010 | Geländehöhe | Die Geländedatei liefert an jedem Punkt ihrer Abdeckung die höchste Höhe der Quelle in der Rasterzelle, außerhalb keine Angabe; Quelle und Datenstand sind abrufbar; das Vertikalprofil rechnet damit | erledigt (lokal für DE aus Copernicus DEM gerechnet und gegen Gipfel und Platzhöhen verglichen, siehe karte-m3.md) | – |
 | NAV-011 | Pakete für Karte und Gelände | Beliebige Dateien werden mit mehreren Quellen zu einem signierten Paket; Karte, Gelände und Navigationsdaten sind getrennte Pakete | erledigt | – |
 
-Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die Beispieldaten in `crates/ofd-navdata/tests/data/` sind erfunden und haben nur die Form der openAIP-Schnittstelle. Den Lauf mit einem echten Export macht `cargo run --release -p ofd-navdata --example openaip_check`; die Exportdateien liegen nicht im Repository.
+Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die Beispieldaten in `crates/ofd-navdata/tests/data/` sind erfunden und haben nur die Form der openAIP-Schnittstelle; sie enthalten absichtlich kaputte Datensätze. Der echte Export für DE vom 28.11.2026 liegt als Testdaten in `fixtures/openaip/` (CC BY-NC 4.0, Nutzung geklärt in [decisions/0003-openaip-nutzung.md](decisions/0003-openaip-nutzung.md)). Einen neueren Export prüft `cargo run --release -p ofd-navdata --example openaip_check`.
 
 ## M4 Headless-Planer
 
