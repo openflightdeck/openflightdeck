@@ -2,7 +2,7 @@
 
 Stand: 29.11.2026
 
-Nachweis für NAV-008 (Luftfahrtlayer) und NAV-009 (Basiskarte) in [parity.md](parity.md). Gebaut auf einem Mac mit 10 Kernen und 24 GB Arbeitsspeicher. Alle Dateien liegen außerhalb des Repositorys.
+Nachweis für NAV-008 (Luftfahrtlayer), NAV-009 (Basiskarte), NAV-010 (Geländehöhe) und NAV-011 (Pakete für Karte und Gelände) in [parity.md](parity.md). Gebaut auf einem Mac mit 10 Kernen und 24 GB Arbeitsspeicher. Alle Dateien liegen außerhalb des Repositorys.
 
 ## Basiskarte
 
@@ -46,8 +46,56 @@ Gebaut mit `ofd-pipeline layers` und `pipeline/karte/luftfahrtlayer.sh` aus eine
 
 Diese Datei enthält Daten von openAIP und wird nicht verteilt, bevor die Nutzung geklärt ist.
 
+## Gelände
+
+Geladen mit `pipeline/karte/hoehenmodell.sh`, umgerechnet mit `ofd-pipeline terrain`, geprüft mit `cargo run --release -p ofd-pipeline --example terrain_check`.
+
+| Punkt | Wert |
+| --- | --- |
+| Quelle | Copernicus DEM GLO-30 (Oberflächenmodell, Höhen über dem Geoid EGM2008), öffentlicher Speicher bei AWS |
+| Geladen | 94 Kacheln von 47° bis 56° Nord und 5° bis 16° Ost, 2,97 GB; jede Datei gegen die Größe beim Anbieter geprüft |
+| Nur Meer, ohne Kachel | 5 Gradfelder in der Nordsee |
+| Umrechnung | 61 Sekunden |
+| Ergebnis | `gelaende.ofdterr`, 95 MB, Zellen von 3 Bogensekunden, je Zelle die höchste Höhe der Quelle |
+| Höhenbereich | −286 m (vermutlich ein Tagebau, nicht nachgesehen) bis 3675 m (in den Alpen südöstlich von Deutschland) |
+| Abfrage | 1369 verstreute Punkte in 0,46 s, im Mittel 0,33 ms je Punkt |
+
+### Vergleich mit bekannten Höhen
+
+| Gipfel | Geländedatei | veröffentlicht | Unterschied |
+| --- | --- | --- | --- |
+| Brocken | 1142 m | 1141 m | +1 m |
+| Feldberg im Schwarzwald | 1495 m | 1493 m | +2 m |
+| Kahler Asten | 846 m | 842 m | +4 m |
+| Wasserkuppe | 955 m | 950 m | +5 m |
+| Großer Arber | 1451 m | 1456 m | −5 m |
+| Fichtelberg | 1221 m | 1215 m | +6 m |
+| Zugspitze | 2950 m | 2962 m | −12 m |
+| Watzmann | 2659 m | 2713 m | −54 m |
+| Großglockner (Österreich) | 3658 m | 3798 m | −140 m |
+
+Verglichen ist jeweils die höchste Zelle im Umkreis von rund 500 m um die ungefähre Lage des Gipfels.
+
+**Schroffe Gipfel sind in der Quelle zu niedrig.** Die Rohwerte von Copernicus zeigen am Großglockner höchstens 3657 m; die Umrechnung hat daran nichts geändert. Runde Mittelgebirgsgipfel stimmen auf wenige Meter, scharfe Grate und Spitzen in den Alpen nicht. Die Zusage „eher zu hoch als zu niedrig“ gilt für die Umrechnung auf das gröbere Raster, nicht für Fehler der Quelle. Für Warnungen vor Gelände (M7) heißt das: Im Hochgebirge braucht es einen Sicherheitszuschlag oder eine zweite Quelle.
+
+Gegen die Platzhöhen der 1369 Flugplätze aus dem openAIP-Export liegt die Geländedatei in der Mitte 3 m höher; neun von zehn Plätzen liegen zwischen −6 m und +15 m. Das passt zu einem Oberflächenmodell, das je Zelle den höchsten Wert nimmt. Die großen Ausreißer sind keine Fehler des Geländes:
+
+- Hubschrauberlandeplätze auf Plattformen in der Nordsee (bis −62 m): Das Deck liegt über dem Meer.
+- Mehrere Hubschrauberlandeplätze stehen bei openAIP mit einer Platzhöhe von 35 m, die offensichtlich ein Platzhalter ist, z.B. Saarbrücken (Gelände 302 m).
+
+Ein Abgleich von Platzhöhe und Gelände wäre eine sinnvolle weitere Datenprüfung.
+
+### Lizenz
+
+GLO-30 Public, frei nutzbar mit dem Pflichtvermerk: „© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved“. Der Vermerk gehört in den Credits-Bildschirm (APP-001).
+
+## Pakete
+
+Karte und Gelände lokal mit `ofd-pipeline seal` und einem Wegwerfschlüssel signiert und wieder geöffnet: die Basiskarte (3,1 GB) in 2,4 Sekunden einschließlich Gegenprüfung. Navigationsdaten, Karte und Gelände sind drei getrennte Pakete.
+
 ## Offen
 
-- Geländeschummerung aus einem Höhenmodell.
+- Geländeschummerung als Kacheln für die Karte; das Höhenmodell dafür liegt jetzt vor.
+- Ein echter Signaturschlüssel und ein Ort für die Pakete.
 - Schriften für Beschriftungen und das Style-JSON; ohne beides zeigt MapLibre die Kacheln nicht als fertige Karte.
 - Sichtprüfung auf dem iPad.

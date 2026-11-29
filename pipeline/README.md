@@ -60,7 +60,45 @@ pipeline/karte/luftfahrtlayer.sh <layer-ordner> <ziel.pmtiles>
 
 Der erste Schritt schreibt je Objektart eine Datei mit einem GeoJSON-Objekt je Zeile: `airspaces`, `airports`, `navaids`, `obstacles`, `reporting_points`. Jedes Objekt trägt Kennung, Quelle und Datenstand. Luftraumflächen folgen der Grenze, gegen die der Kern rechnet. Der zweite Schritt baut daraus mit tippecanoe die Kacheln, Zoom 3 bis 12, ohne ein Objekt wegzulassen.
 
-Noch offen: Geländeschummerung, Schriften für Beschriftungen und das Style-JSON.
+Noch offen: Geländeschummerung als Kacheln, Schriften für Beschriftungen und das Style-JSON.
+
+## Gelände
+
+```
+pipeline/karte/hoehenmodell.sh <höhenordner>
+cargo run --release -p ofd-pipeline -- terrain \
+  --input <höhenordner> --south 47 --west 5 --rows 9 --cols 11 \
+  --source "Copernicus DEM GLO-30" --as-of <JJJJ-MM-TT> \
+  --out <ziel>/gelaende.ofdterr
+```
+
+Das Skript lädt Copernicus DEM GLO-30 für Deutschland (94 Dateien, rund 3 GB) und schreibt `meer.txt` mit den Kacheln, die es bei der Quelle nicht gibt, weil sie nur Meer enthalten. Der zweite Schritt rechnet die Kacheln in die Geländedatei der App um: Raster in 3 Bogensekunden, je Zelle die höchste Höhe der Quelle, aufgerundet auf ganze Meter. Eine fehlende Kachel, die nicht in `meer.txt` steht, bricht die Umrechnung ab.
+
+Das Höhenmodell ist ein Oberflächenmodell (Wald und Gebäude zählen mit) und muss in der App mit seinem Pflichtvermerk genannt werden; der Wortlaut steht im Skript.
+
+## Pakete für Karte und Gelände
+
+Karte, Gelände und Navigationsdaten sind getrennte Pakete, jedes mit eigener Version und eigener Signatur. Für Karte und Gelände beschreibt eine kleine JSON-Datei, was ins Paket gehört:
+
+```json
+{
+  "region": "DE",
+  "version": "2026-11-29.1",
+  "sources": [
+    { "name": "OpenStreetMap", "as_of": "2026-11-28",
+      "license": "ODbL 1.0", "attribution": "© OpenStreetMap-Mitwirkende" },
+    { "name": "OpenMapTiles", "as_of": "2026-03-28",
+      "license": "CC BY 4.0", "attribution": "© OpenMapTiles" }
+  ],
+  "files": ["germany.pmtiles"]
+}
+```
+
+```
+cargo run --release -p ofd-pipeline -- seal --spec <beschreibung.json> --dir <ordner> --key-file pipeline.key
+```
+
+Im Ordner entstehen `manifest.json` und `manifest.sig`. Ein Ordner, der schon ein Manifest enthält, wird nicht angefasst.
 
 ## Daten
 

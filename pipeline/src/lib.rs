@@ -12,13 +12,17 @@
 //! 6. Das Paket so öffnen, wie die App es tun wird. Erst wenn das gelingt,
 //!    bekommt der Ordner seinen endgültigen Namen.
 //!
-//! Der zweite Job schreibt aus einer Datenbank die Luftfahrtlayer für die
-//! Karte, siehe [`layers`].
+//! Weitere Jobs: die Luftfahrtlayer für die Karte aus einer Datenbank
+//! schreiben ([`layers`]), ein Höhenmodell in die Geländedatei der App
+//! umrechnen ([`terrain`]) und beliebige Dateien zu einem signierten Paket
+//! machen ([`seal`]).
 //!
 //! Dieses Programm läuft nur in der Pipeline. Der geheime Signaturschlüssel
 //! kommt aus einer Datei, die nie im Repository liegt.
 
 pub mod layers;
+pub mod seal;
+pub mod terrain;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
