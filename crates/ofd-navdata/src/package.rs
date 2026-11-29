@@ -95,6 +95,12 @@ pub enum PackageError {
         /// Der Name im Manifest.
         path: String,
     },
+    /// Die Liste der Teile einer geteilten Datei ist nicht lesbar oder in
+    /// sich nicht stimmig.
+    PartListMalformed {
+        /// Was nicht stimmt.
+        detail: String,
+    },
 }
 
 impl fmt::Display for PackageError {
@@ -119,6 +125,7 @@ impl fmt::Display for PackageError {
                 found,
             } => write!(f, "{path}: {found} Byte statt {expected}"),
             Self::ChecksumMismatch { path } => write!(f, "{path}: Prüfsumme stimmt nicht"),
+            Self::PartListMalformed { detail } => write!(f, "Teileliste nicht lesbar: {detail}"),
         }
     }
 }
@@ -452,7 +459,7 @@ fn safe_path(directory: &Path, name: &str) -> Result<PathBuf, PackageError> {
     Ok(directory.join(relative))
 }
 
-fn io_error(path: &Path, err: &std::io::Error) -> PackageError {
+pub(crate) fn io_error(path: &Path, err: &std::io::Error) -> PackageError {
     PackageError::Io {
         path: path.to_owned(),
         detail: err.to_string(),
@@ -464,7 +471,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), PackageError> {
 }
 
 /// Liest eine kleine Datei ganz, aber höchstens [`MAX_MANIFEST_BYTES`].
-fn read_limited(path: &Path) -> Result<Vec<u8>, PackageError> {
+pub(crate) fn read_limited(path: &Path) -> Result<Vec<u8>, PackageError> {
     let file = File::open(path).map_err(|err| io_error(path, &err))?;
     let mut bytes = Vec::new();
     file.take(MAX_MANIFEST_BYTES + 1)
@@ -496,7 +503,7 @@ fn digest_file(path: &Path) -> Result<(u64, String), PackageError> {
     Ok((total, hex(&hasher.finalize())))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut text = String::with_capacity(bytes.len() * 2);
     for byte in bytes {

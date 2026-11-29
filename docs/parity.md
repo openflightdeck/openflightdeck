@@ -50,12 +50,13 @@ Wo die Nachweise stehen: `crates/ofd-units/tests/units.rs`, `crates/ofd-geo/test
 | NAV-003 | Quellenkonflikte | Widersprüche zwischen Quellen landen im Protokoll und werden nicht stillschweigend aufgelöst | erledigt (mit erfundenen Beständen; die zweite echte Quelle kommt mit NAV-002) | – |
 | NAV-004 | Datenprüfungen | Offene Polygone, unplausible Höhen und Duplikate stoppen die Veröffentlichung | erledigt | – |
 | NAV-005 | Räumliche Abfrage | „Was ist hier“ über R*Tree liefert alle Lufträume an einem Punkt in unter 5 ms | erledigt (Tests mit 1000 erfundenen und mit den 764 echten Lufträumen für DE; gemessen im Mittel 0,07 ms) | – |
-| NAV-006 | Signiertes Paket | Manifest mit Version, Quellen, Datenstand und Prüfsummen; ungültige Signatur wird abgelehnt | erledigt | – |
+| NAV-006 | Signiertes Paket | Manifest mit Version, Quellen, Datenstand und Prüfsummen; ungültige Signatur wird abgelehnt | erledigt (der öffentliche Schlüssel der Pipeline steht in `ofd_core::packages`; ein fremd signiertes Paket lehnt die App ab) | – |
 | NAV-007 | Paketbau | Aus Exportdateien entsteht ein signiertes Paket nur, wenn kein Mangel blockiert; der Mängelbericht liegt in jedem Fall vor; ein vorhandenes Paket wird nie überschrieben | erledigt (Test mit erfundenen Exportdateien; lokal auch mit dem echten Export für DE gebaut und geöffnet) | – |
 | NAV-008 | Luftfahrtlayer | Jedes Objekt einer Datenbank steht mit Kennung, Quelle und Datenstand in den Layer-Dateien für den Kachelbau; Luftraumflächen sind geschlossen und folgen der gerechneten Grenze | erledigt (lokal aus den echten Daten für DE Kacheln gebaut: alle 32 389 Objekte bei Zoom 12 vorhanden) | – |
 | NAV-009 | Basiskarte | Ein Skript baut aus dem OpenStreetMap-Auszug für DE eine PMTiles-Datei mit Zoom 0 bis 14; Quellen und Pflicht zur Namensnennung sind festgehalten | erledigt (Nachweis: Bauprotokoll vom 29.11.2026 in karte-m3.md) | – |
 | NAV-010 | Geländehöhe | Die Geländedatei liefert an jedem Punkt ihrer Abdeckung die höchste Höhe der Quelle in der Rasterzelle, außerhalb keine Angabe; Quelle und Datenstand sind abrufbar; das Vertikalprofil rechnet damit | erledigt (lokal für DE aus Copernicus DEM gerechnet und gegen Gipfel und Platzhöhen verglichen, siehe karte-m3.md) | – |
-| NAV-011 | Pakete für Karte und Gelände | Beliebige Dateien werden mit mehreren Quellen zu einem signierten Paket; Karte, Gelände und Navigationsdaten sind getrennte Pakete | erledigt | – |
+| NAV-011 | Pakete für Karte und Gelände | Beliebige Dateien werden mit mehreren Quellen zu einem signierten Paket; Karte, Gelände und Navigationsdaten sind getrennte Pakete | erledigt (die vier Pakete für DE vom 29.11.2026 sind mit dem echten Schlüssel signiert, auf GitHub veröffentlicht, wieder geladen und geprüft) | – |
+| NAV-012 | Große Dateien in Teilen | Eine Datei über der Grenze der Ablage wird in Teile mit Liste geschnitten und Byte für Byte wieder zusammengesetzt; ein beschädigtes, fehlendes oder vertauschtes Teil wird benannt und es bleibt keine falsche Datei liegen; die zusammengesetzte Datei besteht die Paketprüfung | erledigt (Basiskarte für DE, 3,1 GB, in drei Teilen veröffentlicht) | – |
 
 Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die Beispieldaten in `crates/ofd-navdata/tests/data/` sind erfunden und haben nur die Form der openAIP-Schnittstelle; sie enthalten absichtlich kaputte Datensätze. Der echte Export für DE vom 28.11.2026 liegt als Testdaten in `fixtures/openaip/` (CC BY-NC 4.0, Nutzung geklärt in [decisions/0003-openaip-nutzung.md](decisions/0003-openaip-nutzung.md)). Einen neueren Export prüft `cargo run --release -p ofd-navdata --example openaip_check`.
 
@@ -75,6 +76,8 @@ Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die 
 | MAP-003 | Was ist hier | Tipp auf die Karte zeigt Lufträume mit Grenzen, Flugplatz, Distanz, Peilung, Zeit | offen | – |
 | MAP-004 | Positionsverlust | Flugzeugsymbol verschwindet und Banner erscheint innerhalb von 2 s | offen | – |
 | MAP-005 | Datenalter sichtbar | Datenstand und Quelle sind auf der Karte immer sichtbar | offen | – |
+| MAP-006 | Kartenstil | Basiskarte, Luftfahrtlayer und Geländeschummerung erscheinen mit lokalen Schriften und einem Style-JSON als fertige, beschriftete Karte ohne Netzverbindung | offen | nein |
+| MAP-007 | Pakete laden | Die App lädt ein Paket von der Ablage, setzt geteilte Dateien zusammen, prüft Signatur und Prüfsummen und benutzt es erst danach; ein abgebrochener Download hinterlässt kein halbes Paket | offen | – |
 | FLT-001 | Navlog | Kurs, Zeit und Kraftstoff je Leg mit Wind, gegen Handrechnung auf 1° und 1 min | offen | – |
 | FLT-002 | Direct-To und Nearest | Großer Button, Direct-To zum nächsten Flugplatz in höchstens zwei Tipps | offen | – |
 | FLT-003 | Track-Aufzeichnung | Aufzeichnung im Hintergrund, GPX-Export, der sich in gängigen Viewern öffnet | offen | – |
@@ -135,3 +138,4 @@ Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die 
 | APP-002 | Disclaimer | Beim ersten Start sichtbar, muss bestätigt werden | offen | – |
 | APP-003 | Themes | Tag, Nacht und Farbsehschwäche-Theme gegen Golden-Screenshots | offen | – |
 | APP-004 | Testflüge | 20 dokumentierte Testflüge ohne Absturz und ohne falsche Luftraumwarnung | offen | nein |
+| APP-005 | Datenpakete im Takt | Ein Lauf ohne Mensch holt den aktuellen Export, baut und prüft die Pakete und veröffentlicht sie signiert; ein blockierender Mangel stoppt die Veröffentlichung und wird gemeldet | offen | – |
