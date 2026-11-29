@@ -63,10 +63,13 @@ Mit den veröffentlichten Paketen vom 28.11.2026.
 
 - **Flugplatzinfos:** Art, Platzhöhe, Pisten mit Länge, Breite, Belag und Richtung, Frequenzen mit Rufnamen. Erreichbar aus der Route, aus der Suche, aus der Liste der nächsten Plätze und aus „Was ist hier“.
 
+## Auf dem iPad Air 4 geprüft (29.11.2026)
+
+Die App läuft auf Renes iPad mit den veröffentlichten Paketen. Seine Meldung nach der Probe: „funktioniert alles einwandfrei“. Für später vorgemerkt hat er zwei Wünsche zur Bedienung beim Planen: Ein Tipp auf einen Luftraum in der Liste soll ihn auf der Karte aufleuchten lassen, und ein Tipp auf einen Wegpunkt soll auf der Karte dorthin springen.
+
 ## Was noch offen ist
 
 - **Neues Navigationsdatenpaket.** Die veröffentlichten Pakete vom 28.11.2026 kennen den Flugplatz eines Meldepunkts noch nicht (Schema 1). Die App liest sie weiter; die Suche zeigt die Meldepunkte dann aber ohne Flugplatz, und „EDDB“ findet nur den Flughafen, nicht seine Meldepunkte. Mit einem neu gebauten Paket (Schema 2) ist das behoben. Navigationsdaten und Luftfahrtlayer müssen dabei dieselbe Version tragen. Veröffentlichen ist Sache eines Maintainers.
-- **Probe auf dem iPad.** Im Simulator gibt es keinen echten Empfänger und keine Finger. Auf dem iPad Air 4 zu prüfen: Ziehen am Gummiband mit dem Finger, Tippen der Zahlen mit der Bildschirmtastatur, die Größe der Zeilen in der Liste der nächsten Plätze, Direct-To mit echter Position.
 - **Platzrunden** haben weiter keine Quelle (APT-001). Die Flugplatzinfos sagen das ausdrücklich und verweisen auf AIP und Sichtanflugkarte. openAIP nennt je Piste nur, auf welcher Seite die Platzrunde liegt; das ist noch nicht im Modell.
 - **Kein Mensch** hat Pisten und Frequenzen gegen das Luftfahrthandbuch gehalten. Der Test vergleicht mit dem rohen Export von openAIP, nicht mit der AIP.
 - **Flughöhe.** Die Lufträume entlang der Route sind weiter alle, deren seitliche Grenze die Route kreuzt. Der Abgleich mit einer Flughöhe kommt mit dem Vertikalprofil (M7).

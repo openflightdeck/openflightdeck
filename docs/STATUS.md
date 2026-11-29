@@ -6,9 +6,9 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Umfang Phase 1 erweitert (28.11.2026):** Die Planungsfunktionen aus Phase 2 gehören jetzt zum MVP: NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Leistungsprofile, Höhenwind, VFR-Flugplan, eigene Checklisten, mehrere Etappen und Logbuch. Neue Meilensteine M9 bis M11, die Beta ist jetzt M12. Der Web-Planer wandert nach Phase 4, Phase 2 sind nur noch weitere Länder und Android. Die Grafik `OpenFlightDeck - Roadmap.png` zeigt noch den alten Stand.
 
-## M6 Planen und Navlog (gebaut am 29.11.2026, Pull Request offen, Probe auf dem iPad offen)
+## M6 Planen und Navlog (gebaut am 29.11.2026, auf dem iPad geprüft, Pull Request offen)
 
-Abnahmekriterium: Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-To, Nearest. Gebaut und im Simulator geprüft; Bilder und Ergebnisse stehen in [planen-m6.md](planen-m6.md).
+Abnahmekriterium: Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-To, Nearest. Gebaut, im Simulator und von Rene auf dem iPad Air 4 geprüft; Bilder und Ergebnisse stehen in [planen-m6.md](planen-m6.md).
 
 | Punkt | Stand |
 | --- | --- |
@@ -22,7 +22,7 @@ Abnahmekriterium: Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-T
 | Programm `ofd`: `plan` mit Navlog, `search`, `nearest`, `airport` | erledigt |
 | iPad-App: Spalte „Planen“, Schaltfläche „Nearest“, Flugplatzinfos, Aktionen in „Was ist hier“ | gebaut, läuft im Simulator |
 | Neues Navigationsdatenpaket in Schema 2 (und Luftfahrtlayer mit derselben Version) | offen: bauen und veröffentlichen braucht Renes Freigabe. Bis dahin zeigt die Suche Meldepunkte ohne Flugplatz |
-| Probe auf dem iPad: Gummiband mit dem Finger, Zahlen tippen, Direct-To mit echter Position | offen |
+| Probe auf dem iPad: Suche, Route, Navlog, Gummiband, Nearest, Flugplatzinfos | erledigt am 29.11.2026: „funktioniert alles einwandfrei“ (Meldung von Rene) |
 
 Was M6 bewusst noch nicht hat: Abgleich der Lufträume mit einer Flughöhe und Vertikalprofil (M7), Flugzeugprofile mit Steig- und Sinkflug (M9), Wind je Höhe und Leg (M11), mehrere Etappen (M11). Die Track-Aufzeichnung (FLT-003) stand in `parity.md` unter M5 bis M6; laut Fahrplan gehört sie zu M12 und steht jetzt dort.
 
@@ -161,6 +161,7 @@ Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App e
 - Betriebszeiten von Lufträumen je Wochentag (`hoursOfOperation`) sind noch nicht im Modell. Ein Luftraum gilt innerhalb seiner Befristung als durchgehend aktiv; das ist die vorsichtige Seite, zeigt aber mehr an als nötig.
 - Die Meldepunkte von openAIP und open flightmaps widersprechen sich häufig: Von 238 gemeinsamen Punkten liegen 142 mehr als 100 m auseinander, 6 mehr als 1 km, einer 7,4 km; bei 6 ist strittig, ob sie Pflicht sind. In die Pakete geht openAIP ([decisions/0005](decisions/0005-open-flightmaps.md)). Welche Angabe stimmt, klärt nur ein Abgleich mit dem Luftfahrthandbuch (AIP VFR); bis dahin sind Meldepunkte in der App mit Vorsicht zu lesen. Das Protokoll des Vergleichs liegt auf Renes Mac in `~/Code/openflightdeck-daten/ofm/2612/meldepunkte-vergleich.txt`.
 - Vorgemerkt für später, erst nach einer Antwort von open flightmaps (Rene, 29.11.2026): deren 249 Naturschutzgebiete als Lufträume, Rollwege und Vorfelder je Flugplatz und die fertige VFR-Karte 1:500 000. Im MVP bleibt openAIP die einzige Quelle der Pakete.
+- Ideen von Rene für die Bedienung beim Planen (29.11.2026), bewusst für später: Ein Tipp auf einen Luftraum in der Liste lässt ihn auf der Karte aufleuchten, ein Tipp auf einen Wegpunkt springt auf der Karte dorthin. In der ersten Phase gehen Funktionen vor; die Bedienung wird danach verfeinert.
 - Für Platzrunden gibt es noch keine Quelle (APT-001): Weder openAIP noch der Export von open flightmaps für DE enthält sie. openAIP nennt je Piste, auf welcher Seite die Platzrunde liegt (`turnDirection`), dazu verfügbare Start- und Landestrecken; beides ist noch nicht im Modell.
 - Meldepunkte tragen seit M6 ihren Flugplatz (NAV-015). Das Kürzel, das open flightmaps zusätzlich kennt (etwa „N2“), ist nicht im Modell; openAIP hat es nicht.
 - Die Datenbank der Navigationsdaten hat seit M6 Schema 2. Die App liest weiter Schema 1; eine ältere Fassung der App lehnt ein Paket in Schema 2 ab. Wer ein neues Paket veröffentlicht, muss deshalb zuerst die neue App verteilt haben.
