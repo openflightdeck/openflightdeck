@@ -6,7 +6,7 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Umfang Phase 1 erweitert (28.11.2026):** Die Planungsfunktionen aus Phase 2 gehören jetzt zum MVP: NOTAMs, aktive Sperrgebiete, Masse und Schwerpunkt, Leistungsprofile, Höhenwind, VFR-Flugplan, eigene Checklisten, mehrere Etappen und Logbuch. Neue Meilensteine M9 bis M11, die Beta ist jetzt M12. Der Web-Planer wandert nach Phase 4, Phase 2 sind nur noch weitere Länder und Android. Die Grafik `OpenFlightDeck - Roadmap.png` zeigt noch den alten Stand.
 
-## M3 Datenpipeline Deutschland (Abnahmekriterium erfüllt am 29.11.2026, offen nur open flightmaps)
+## M3 Datenpipeline Deutschland (abgeschlossen am 29.11.2026)
 
 Abnahmekriterium: Paket mit Navdaten und Karte für DE, Prüfungen grün, signiert ausgeliefert. Erfüllt: Vier Pakete für DE (Navigationsdaten, Luftfahrtlayer, Basiskarte, Gelände) sind mit dem echten Schlüssel signiert und als Releases auf GitHub veröffentlicht, siehe [decisions/0004](decisions/0004-pakete-schluessel-und-ablage.md) und <https://github.com/openflightdeck/openflightdeck/releases>.
 
@@ -14,8 +14,8 @@ Abnahmekriterium: Paket mit Navdaten und Karte für DE, Prüfungen grün, signie
 | --- | --- |
 | Gemeinsames Datenmodell mit Quelle, Kennung und Datenstand je Datensatz | erledigt |
 | openAIP-Import (Lufträume, Flugplätze, Navaids, Hindernisse, Meldepunkte) | erledigt (NAV-001): Der echte Export für DE vom 28.11.2026 liegt als Testdaten im Repo und geht ohne Mangel durch. Nutzung mit openAIP geklärt, siehe [decisions/0003](decisions/0003-openaip-nutzung.md) |
-| open-flightmaps-Import (Meldepunkte, Platzrunden) | offen (NAV-002). Rene hat am 29.11.2026 entschieden: Wir gehen davon aus, dass die Nutzung erlaubt ist; eine Antwort von open flightmaps steht noch aus |
-| Konfliktprotokoll zwischen zwei Quellen | erledigt (NAV-003) |
+| open-flightmaps-Import (Meldepunkte) | erledigt (NAV-002): 376 echte Meldepunkte für DE gehen ohne Mangel durch. open flightmaps dient als Gegenprobe zu openAIP, nicht als Quelle der Pakete; Nutzung unter einer Annahme, siehe [decisions/0005](decisions/0005-open-flightmaps.md). Platzrunden enthält der Export für DE nicht |
+| Konfliktprotokoll zwischen zwei Quellen | erledigt (NAV-003), jetzt mit zwei echten Quellen: `ofd-pipeline compare` schreibt das Protokoll |
 | Datenprüfungen, die die Veröffentlichung stoppen | erledigt (NAV-004) |
 | SQLite mit R*Tree, „Was ist hier“ und Flugplätze im Umkreis | erledigt (NAV-005) |
 | Signiertes Paket: Manifest, Ed25519-Signatur, SHA-256 je Datei | erledigt (NAV-006) |
@@ -57,9 +57,9 @@ Abnahmekriterium: iPad zeigt eine lokale PMTiles-Karte mit Overlay aus Rust bei 
 | Spike-App `apps/ios` baut für Simulator und Gerät | erledigt |
 | Messung im Simulator (10, 20, 60 Hz) | erledigt, flüssig, siehe spike-m1.md |
 | Messung auf einem echten iPad (iPad Air 4) | erledigt, flüssig: p95 unter 1,8 ms, 56 bis 60 fps |
-| macOS-Job in CI für den iOS-Build | offen, als Nächstes dran |
+| macOS-Job in CI für den iOS-Build | nach M5 verschoben (MAP-008), von Rene am 29.11.2026 so entschieden: Der Job würde jeden Durchlauf von rund einer Minute auf geschätzt zehn bis fünfzehn verlängern und lohnt erst, wenn die eigentliche App entsteht. Bis dahin wird die App bei Bedarf lokal gebaut |
 
-## M0 Fundament (abgeschlossen bis auf den Lizenztext von open flightmaps)
+## M0 Fundament (abgeschlossen)
 
 Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Domains und GitHub-Organisation gesichert; openAIP-Freigabe angefragt.
 
@@ -75,14 +75,12 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 | Domains openflightdeck.com, .org, .app | erledigt, von Rene registriert (Meldung vom 29.11.2026) |
 | Branch-Schutz für `main` | erledigt am 29.11.2026: Änderungen nur per Pull Request, Pflicht-Checks `cargo xtask ci`, `cargo deny` und `DCO Sign-off`, gilt auch für Admins, keine Force-Pushes. Ein erzwungenes Review für `ofd-units`, `ofd-geo` und `ofd-alerts` geht erst mit einem zweiten Konto, weil GitHub keine Freigabe des eigenen Pull Requests zulässt; bis dahin ist Renes Freigabe vor dem Merge das Review |
 | openAIP: schriftliche Freigabe | erledigt, Antwort von openAIP am 29.11.2026 festgehalten in [decisions/0003](decisions/0003-openaip-nutzung.md). Ein API-Schlüssel ist vorerst nicht nötig: Die Pipeline arbeitet mit den täglichen Exportdateien |
-| open flightmaps: Lizenztext | Anfrage ohne Antwort; Rene hat am 29.11.2026 entschieden, von einer Erlaubnis auszugehen. Wird mit NAV-002 festgehalten |
+| open flightmaps: Lizenztext | Anfrage ohne Antwort; Rene hat am 29.11.2026 entschieden, von einer Erlaubnis auszugehen. Festgehalten in [decisions/0005](decisions/0005-open-flightmaps.md) samt dem, was über die Lizenz bekannt ist |
 
 ## Nächste Schritte
 
 1. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-2. NAV-002: open flightmaps einlesen (Meldepunkte, Platzrunden) und die Annahme zur Lizenz in einer Entscheidung festhalten.
-3. macOS-Job in CI für den iOS-Build (letzter offener Punkt aus M1).
-4. Danach M4, der Headless-Planer.
+2. M4, der Headless-Planer.
 
 Bei Rene liegen: den Signaturschlüssel im Passwortmanager sichern (`~/.config/openflightdeck/pipeline.key`), und das Program License Agreement im Firmen-Developer-Konto bestätigen, damit Builds aufs iPad nicht nur 7 Tage laufen (bis dahin persönliches Team in `apps/ios/Local.xcconfig`).
 
@@ -97,7 +95,9 @@ Bei Rene liegen: den Signaturschlüssel im Passwortmanager sichern (`~/.config/o
 - Aus der Antwort von openAIP folgt für später: Die App soll openAIP sichtbar als Quelle nennen (Credits und Datenstand auf der Karte). Gewünscht ist außerdem ein Link vom Datensatz zum Eintrag bei openAIP; die Kennung dafür ist im Modell, der Link ist noch nicht gebaut. Ein Abruf über die API müsste die Antwort 429 behandeln.
 - Was der Lauf mit dem echten Export für DE vom 28.11.2026 gezeigt hat: Kein Luftraum hat Löcher oder mehrere Teilflächen, die höchste Obergrenze ist FL660, „unbegrenzt“ kommt nicht vor. Rund vier von fünf Hindernissen haben keine Höhenangabe (meist Windkraftanlagen aus OpenStreetMap); sie bleiben mit unbekannter Höhe im Bestand. Acht Lufträume sind befristet.
 - Betriebszeiten von Lufträumen je Wochentag (`hoursOfOperation`) sind noch nicht im Modell. Ein Luftraum gilt innerhalb seiner Befristung als durchgehend aktiv; das ist die vorsichtige Seite, zeigt aber mehr an als nötig.
-- Das Konfliktprotokoll vergleicht nur. Welche Quelle für welche Objektart gilt, muss für die Pipeline noch ausdrücklich festgelegt werden.
+- Die Meldepunkte von openAIP und open flightmaps widersprechen sich häufig: Von 238 gemeinsamen Punkten liegen 142 mehr als 100 m auseinander, 6 mehr als 1 km, einer 7,4 km; bei 6 ist strittig, ob sie Pflicht sind. In die Pakete geht openAIP ([decisions/0005](decisions/0005-open-flightmaps.md)). Welche Angabe stimmt, klärt nur ein Abgleich mit dem Luftfahrthandbuch (AIP VFR); bis dahin sind Meldepunkte in der App mit Vorsicht zu lesen. Das Protokoll des Vergleichs liegt auf Renes Mac in `~/Code/openflightdeck-daten/ofm/2612/meldepunkte-vergleich.txt`.
+- Für Platzrunden gibt es noch keine Quelle (APT-001): Weder openAIP noch der Export von open flightmaps für DE enthält sie.
+- Meldepunkte tragen im Modell nur Name, Pflicht und Lage. Beide Quellen kennen zusätzlich den zugehörigen Flugplatz, open flightmaps auch das Kürzel (etwa „N2“); für Suche und Anzeige wird das gebraucht (M5).
 - GEO-004 ist erst abgeschlossen, wenn die 20 Fälle mit echten Lufträumen von einem Menschen gegen die ICAO-Karte geprüft sind.
 - `ofd-core::spike` rechnet noch mit nackten `f64`; das Modul wird ersetzt, sobald `ofd-flight` und `ofd-alerts` existieren.
 - Höhen aus dem GNSS sind keine barometrischen Höhen. `ofd-geo` vergleicht, was es bekommt; die Korrektur gehört in `ofd-flight` oder `ofd-alerts` (M7).

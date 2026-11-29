@@ -24,6 +24,17 @@ Was passiert:
 
 Ein vorhandener Ausgabeordner wird nie überschrieben.
 
+## Zwei Quellen vergleichen
+
+```
+cargo run --release -p ofd-pipeline -- compare \
+  --openaip <ordner>/de_rpp.json --openaip-as-of 2026-11-28 \
+  --ofmx <ordner>/ofmx_ed.ofmx --ofmx-as-of 2026-11-29 \
+  --out <protokoll.txt>
+```
+
+Liest die Meldepunkte von openAIP und aus dem OFMX-Export von open flightmaps und schreibt jeden Unterschied ins Protokoll: abweichende Lage, strittige Pflicht, Punkte, die nur eine Quelle kennt. Aufgelöst wird nichts; in die Pakete geht openAIP (`docs/decisions/0005-open-flightmaps.md`). Ein vorhandenes Protokoll wird nicht überschrieben.
+
 ## Schlüssel
 
 Der geheime Schlüssel ist eine Datei mit 64 Hex-Zeichen:

@@ -46,8 +46,8 @@ Wo die Nachweise stehen: `crates/ofd-units/tests/units.rs`, `crates/ofd-geo/test
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
 | NAV-001 | openAIP-Import | Lufträume, Flugplätze, Navaids und Hindernisse für DE ins gemeinsame Modell, mit Quelle und Gültigkeit | erledigt (Test mit dem echten Export für DE vom 28.11.2026: 764 Lufträume, 1369 Flugplätze, 86 Navaids, 29 834 Hindernisse, 336 Meldepunkte, kein Mangel) | – |
-| NAV-002 | open-flightmaps-Import | Meldepunkte und Platzrunden ins gemeinsame Modell | offen | – |
-| NAV-003 | Quellenkonflikte | Widersprüche zwischen Quellen landen im Protokoll und werden nicht stillschweigend aufgelöst | erledigt (mit erfundenen Beständen; die zweite echte Quelle kommt mit NAV-002) | – |
+| NAV-002 | open-flightmaps-Import | Meldepunkte aus dem OFMX-Export ins gemeinsame Modell, mit Quelle, Kennung und Datenstand; was sich nicht sicher abbilden lässt, steht im Bericht | erledigt (Test mit den 376 echten Meldepunkten für DE, AIRAC 2612, kein Mangel). Platzrunden enthält der Export für DE nicht; das Kriterium nannte sie bis zum 29.11.2026 mit, die Frage nach ihrer Quelle steht jetzt bei APT-001 | – |
+| NAV-003 | Quellenkonflikte | Widersprüche zwischen Quellen landen im Protokoll und werden nicht stillschweigend aufgelöst | erledigt (mit erfundenen Beständen und mit den echten Meldepunkten von openAIP und open flightmaps: 246 Einträge; `ofd-pipeline compare` schreibt das Protokoll) | – |
 | NAV-004 | Datenprüfungen | Offene Polygone, unplausible Höhen und Duplikate stoppen die Veröffentlichung | erledigt | – |
 | NAV-005 | Räumliche Abfrage | „Was ist hier“ über R*Tree liefert alle Lufträume an einem Punkt in unter 5 ms | erledigt (Tests mit 1000 erfundenen und mit den 764 echten Lufträumen für DE; gemessen im Mittel 0,07 ms) | – |
 | NAV-006 | Signiertes Paket | Manifest mit Version, Quellen, Datenstand und Prüfsummen; ungültige Signatur wird abgelehnt | erledigt (der öffentliche Schlüssel der Pipeline steht in `ofd_core::packages`; ein fremd signiertes Paket lehnt die App ab) | – |
@@ -58,7 +58,7 @@ Wo die Nachweise stehen: `crates/ofd-units/tests/units.rs`, `crates/ofd-geo/test
 | NAV-011 | Pakete für Karte und Gelände | Beliebige Dateien werden mit mehreren Quellen zu einem signierten Paket; Karte, Gelände und Navigationsdaten sind getrennte Pakete | erledigt (die vier Pakete für DE vom 29.11.2026 sind mit dem echten Schlüssel signiert, auf GitHub veröffentlicht, wieder geladen und geprüft) | – |
 | NAV-012 | Große Dateien in Teilen | Eine Datei über der Grenze der Ablage wird in Teile mit Liste geschnitten und Byte für Byte wieder zusammengesetzt; ein beschädigtes, fehlendes oder vertauschtes Teil wird benannt und es bleibt keine falsche Datei liegen; die zusammengesetzte Datei besteht die Paketprüfung | erledigt (Basiskarte für DE, 3,1 GB, in drei Teilen veröffentlicht) | – |
 
-Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die Beispieldaten in `crates/ofd-navdata/tests/data/` sind erfunden und haben nur die Form der openAIP-Schnittstelle; sie enthalten absichtlich kaputte Datensätze. Der echte Export für DE vom 28.11.2026 liegt als Testdaten in `fixtures/openaip/` (CC BY-NC 4.0, Nutzung geklärt in [decisions/0003-openaip-nutzung.md](decisions/0003-openaip-nutzung.md)). Einen neueren Export prüft `cargo run --release -p ofd-navdata --example openaip_check`.
+Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die Meldepunkte von open flightmaps für DE liegen als Testdaten in `fixtures/ofm/` (Nutzung unter einer Annahme, siehe [decisions/0005-open-flightmaps.md](decisions/0005-open-flightmaps.md)). Die Beispieldaten in `crates/ofd-navdata/tests/data/` sind erfunden und haben nur die Form der openAIP-Schnittstelle; sie enthalten absichtlich kaputte Datensätze. Der echte Export für DE vom 28.11.2026 liegt als Testdaten in `fixtures/openaip/` (CC BY-NC 4.0, Nutzung geklärt in [decisions/0003-openaip-nutzung.md](decisions/0003-openaip-nutzung.md)). Einen neueren Export prüft `cargo run --release -p ofd-navdata --example openaip_check`.
 
 ## M4 Headless-Planer
 
@@ -78,10 +78,11 @@ Wo die Nachweise stehen: `crates/ofd-navdata/tests/` und `pipeline/tests/`. Die 
 | MAP-005 | Datenalter sichtbar | Datenstand und Quelle sind auf der Karte immer sichtbar | offen | – |
 | MAP-006 | Kartenstil | Basiskarte, Luftfahrtlayer und Geländeschummerung erscheinen mit lokalen Schriften und einem Style-JSON als fertige, beschriftete Karte ohne Netzverbindung | offen | nein |
 | MAP-007 | Pakete laden | Die App lädt ein Paket von der Ablage, setzt geteilte Dateien zusammen, prüft Signatur und Prüfsummen und benutzt es erst danach; ein abgebrochener Download hinterlässt kein halbes Paket | offen | – |
+| MAP-008 | iOS-Build in der CI | Ein Job auf macOS baut die App für den Simulator, aber nur, wenn sich App, `ofd-ffi` oder `ofd-core` ändern, damit andere Durchläufe schnell bleiben | offen | – |
 | FLT-001 | Navlog | Kurs, Zeit und Kraftstoff je Leg mit Wind, gegen Handrechnung auf 1° und 1 min | offen | – |
 | FLT-002 | Direct-To und Nearest | Großer Button, Direct-To zum nächsten Flugplatz in höchstens zwei Tipps | offen | – |
 | FLT-003 | Track-Aufzeichnung | Aufzeichnung im Hintergrund, GPX-Export, der sich in gängigen Viewern öffnet | offen | – |
-| APT-001 | Flugplatzinfos | Pisten, Frequenzen, Höhe und Platzrunde, wo vorhanden | offen | – |
+| APT-001 | Flugplatzinfos | Pisten, Frequenzen, Höhe und Platzrunde, wo vorhanden | offen. Für Platzrunden gibt es noch keine Quelle: Weder openAIP noch der Export von open flightmaps für DE enthält sie | – |
 
 ## M7 Warnungen und Profil
 

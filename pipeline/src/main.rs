@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use ofd_navdata::{CalendarDate, DEFAULT_PART_BYTES, NavStore, join_parts, split_file};
+use ofd_pipeline::compare::{CompareConfig, compare_reporting_points};
 use ofd_pipeline::layers::write_layers;
 use ofd_pipeline::seal::seal_package;
 use ofd_pipeline::terrain::{TerrainConfig, build_terrain};
@@ -25,6 +26,7 @@ Befehle:
   seal         Dateien in einem Ordner zu einem signierten Paket machen
   split        Eine große Datei für die Ablage in Teile schneiden
   join         Teile wieder zur Datei zusammensetzen und prüfen
+  compare      Meldepunkte von openAIP und open flightmaps vergleichen
 
 Optionen für build (alle nötig, wenn nicht anders vermerkt):
   --input <ordner>        Ordner mit den Exportdateien
@@ -71,6 +73,13 @@ Optionen für join:
   --list <datei>          Teileliste (<datei>.teile.json) im Ordner der Teile
   --out <datei>           Zieldatei, darf noch nicht existieren
 
+Optionen für compare:
+  --openaip <datei>              Meldepunkte von openAIP, z.B. de_rpp.json
+  --openaip-as-of <JJJJ-MM-TT>   Tag, an dem diese Datei geholt wurde
+  --ofmx <datei>                 OFMX-Export von open flightmaps
+  --ofmx-as-of <JJJJ-MM-TT>      Tag, an dem diese Datei geholt wurde
+  --out <datei>                  Protokoll, darf noch nicht existieren
+
 Schlüssel anlegen:  openssl rand -hex 32 > pipeline.key
 Die Schlüsseldatei gehört nie ins Repository.
 
@@ -88,6 +97,7 @@ fn main() -> ExitCode {
         "seal" => seal(&rest),
         "split" => split(&rest),
         "join" => join(&rest),
+        "compare" => compare(&rest),
         "" | "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(ExitCode::SUCCESS)
@@ -333,6 +343,31 @@ fn join(args: &[String]) -> Result<ExitCode, PipelineError> {
         list.file,
         list.bytes,
         out.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn compare(args: &[String]) -> Result<ExitCode, PipelineError> {
+    let mut options = options(args)?;
+    let config = CompareConfig {
+        openaip_file: PathBuf::from(required(&mut options, "openaip")?),
+        openaip_as_of: CalendarDate::parse(&required(&mut options, "openaip-as-of")?)?,
+        ofmx_file: PathBuf::from(required(&mut options, "ofmx")?),
+        ofmx_as_of: CalendarDate::parse(&required(&mut options, "ofmx-as-of")?)?,
+        output: PathBuf::from(required(&mut options, "out")?),
+    };
+    no_leftovers(&options)?;
+
+    let report = compare_reporting_points(&config)?;
+    println!(
+        "{} Meldepunkte bei openAIP, {} bei open flightmaps",
+        report.openaip_points, report.ofmx_points
+    );
+    println!(
+        "{} Unterschiede, {} Mängel beim Einlesen; Protokoll: {}",
+        report.conflicts.len(),
+        report.issues.len(),
+        config.output.display()
     );
     Ok(ExitCode::SUCCESS)
 }

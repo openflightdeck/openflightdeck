@@ -27,6 +27,7 @@ mod conflicts;
 mod error;
 mod issue;
 mod model;
+pub mod ofmx;
 pub mod openaip;
 mod package;
 mod parts;

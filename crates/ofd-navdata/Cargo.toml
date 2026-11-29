@@ -27,3 +27,5 @@ ed25519-dalek = "3"
 sha2 = "0.11"
 # Kompression der Geländedatei (Deflate, reines Rust über miniz_oxide).
 flate2 = "1"
+# XML lesen für den OFMX-Export von open flightmaps. Reines Rust, lehnt DTDs ab.
+roxmltree = "0.21"

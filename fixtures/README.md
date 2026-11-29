@@ -41,3 +41,7 @@ Die beiden letzten Skripte laufen rund drei und rund acht Minuten.
 ## openaip/
 
 Der öffentliche Export von openAIP für Deutschland als fester Stand für Tests. Für diese Dateien gilt CC BY-NC 4.0, nicht die Lizenz des Codes; Einzelheiten in `openaip/README.md`.
+
+## ofm/
+
+Die Meldepunkte aus dem OFMX-Export von open flightmaps für Deutschland als fester Stand für Tests. Für diese Datei gilt die Lizenz von open flightmaps, nicht die des Codes; Einzelheiten in `ofm/README.md`.
