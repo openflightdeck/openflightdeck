@@ -8,6 +8,29 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Bereiche nach Flugphase (29.11.2026):** Rene hat entschieden, die App in drei Bereiche zu gliedern: Planen, Fliegen, Nach dem Flug. Jeder zeigt nur, was in dieser Phase gebraucht wird; nach Fliegen wechselt die App beim Losrollen von selbst, heraus nur per Tipp. Gebaut wird das als neuer Meilenstein M7b direkt nach M7 und vor M8. Die Regeln stehen im Implementierungsplan unter „iPad-App“, die Zeilen PHASE-001 bis PHASE-009 in `parity.md`. Der Vorschlag mit Skizzen: <https://claude.ai/artifact/1pVei4y6XVEHLYPnPhc7ni>. Gebaut ist davon noch nichts.
 
+## M7 Warnungen und Profil (gebaut am 29.11.2026, Pull Request offen, Probe auf dem iPad offen)
+
+Abnahmekriterium: Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; Simulatorflüge ohne Fehlalarm. Gebaut und im Simulator geprüft; Bilder und Ergebnisse stehen in [warnungen-m7.md](warnungen-m7.md), die Festlegungen in [decisions/0006](decisions/0006-luftraumwarnungen.md). `ofd-alerts` ist neu und gehört zu den Crates mit Review-Pflicht: Der Pull Request wartet auf Renes Durchsicht.
+
+| Punkt | Stand |
+| --- | --- |
+| Vorausschau, drei Stufen, Haltezeit, Quittieren (`ofd-alerts`) | erledigt (ALR-001, ALR-002, ALR-003, ALR-005) |
+| Welche Lufträume warnen und bis zu welcher Stufe | erledigt (ALR-006): 343 bis Warnung, 146 bis Vorsicht, 96 bis Hinweis, 179 nie; nur nach NOTAM aktive höchstens Vorsicht |
+| Höhe gegen Höhengrenzen: Rot nur, wenn die Höhe sicher im Luftraum liegt; ohne Höhe, QNH oder Gelände höchstens Vorsicht mit Grund | erledigt (ALR-007) |
+| Zwölf simulierte Flüge durch echte Lufträume gegen eine unabhängige Rechnung | erledigt (ALR-004): keine falsche und keine fehlende Warnung in 9042 Sekunden |
+| Warnungen laufen mit jedem Fix, auch ohne Anzeige; Hintergrundortung und Ton in der App | im Kern erledigt, im Simulator mit App im Hintergrund geprüft; **Probe auf dem iPad mit gesperrtem Bildschirm offen** (ALR-009) |
+| Frequenzen der Lufträume aus openAIP im Datenmodell, Datenbank in Schema 3 | erledigt (PHASE-007, aus M7b vorgezogen): 361 Frequenzen an 349 Lufträumen; Schema 1 und 2 bleiben lesbar |
+| Frequenz zur Warnung, in „Was ist hier“ und in der Liste der Route | erledigt (ALR-010): die Frequenz am Luftraum, sonst vor Kontrollzonen der Turm des Flugplatzes darin; 403 Lufträume mit Angabe |
+| Neues Navigationsdatenpaket in Schema 3 (und Luftfahrtlayer mit derselben Version) | lokal gebaut, signiert und im Simulator geprüft: `navdata-de-2026-11-28.3`, `luftfahrtlayer-de-2026-11-28.3`; **Veröffentlichung wartet auf Renes Freigabe** |
+| Geplante Flughöhe und QNH: Der Planer ordnet die Lufträume danach | erledigt (PLN-005), im Programm `ofd` und in der Spalte „Planen“ |
+| Vertikalprofil mit echtem Gelände, am Boden die Route, im Flug voraus | erledigt (PRF-001, PRF-002), im Simulator mit dem veröffentlichten Geländepaket gezeichnet |
+| Abstand zum Gelände mit Zuschlag für zu niedrige Gipfel im Höhenmodell | erledigt (PRF-003), gegen Großglockner, Watzmann und Zugspitze nachgerechnet |
+| Simulation fliegt die geplante Route; `ofd replay` spielt Flüge nach | erledigt (SIM-001, CLI-006) |
+| iPad-App: Warnbanner in drei Farben, Quittieren mit einem Tipp, Ton, Grenze des Luftraums auf der Karte, Profil unten, Flughöhe und QNH beim Planen, Schwellen in „Daten“ | gebaut, läuft im Simulator |
+| Probe auf dem iPad: Ton, gesperrter Bildschirm, Höhe des echten Empfängers | offen |
+
+Was M7 bewusst nicht hat: Betriebszeiten und NOTAM-Aktivierung von Lufträumen (M10), barometrische Höhe (frühestens M8), Steig- und Sinkflug aus dem Flugzeugprofil (M9), Hindernisse im Profil, eine Geländewarnung im Flug, Sprachausgabe. Die Bedienung ist auf das Nötige beschränkt; die Gliederung in Bereiche kommt mit M7b.
+
 ## M6 Planen und Navlog (in `main` seit dem 29.11.2026, Pakete in Schema 2 veröffentlicht)
 
 Abnahmekriterium: Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-To, Nearest. Gebaut, im Simulator und von Rene auf dem iPad Air 4 geprüft; Bilder und Ergebnisse stehen in [planen-m6.md](planen-m6.md). Rene hat den Merge von Pull Request 13 am 29.11.2026 freigegeben.
@@ -143,7 +166,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 1. M5 abnehmen: Es fehlt nur noch Renes Blick auf die Lufträume gegen die ICAO-Karte (zusammen mit GEO-004, sobald die Papierkarten da sind).
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-3. M7, Warnungen und Profil.
+3. M7 abschließen: Rene sieht den Pull Request durch (neue Crate `ofd-alerts`, Festlegungen in decisions/0006) und gibt den Merge frei; Probe auf dem iPad (Ton, gesperrter Bildschirm).
 4. M7b, Bereiche nach Flugphase: erst beginnen, wenn M7 in `main` ist, weil M7 denselben Bildschirm umbaut und die Zeile „Nächste Zone“ die Vorausschau aus M7 braucht.
 
 Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).
@@ -152,7 +175,13 @@ Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App e
 
 ## Offene Punkte
 
-- Schroffe Alpengipfel sind im Höhenmodell von Copernicus zu niedrig (Großglockner 140 m, Watzmann 54 m, Zugspitze 12 m; Mittelgebirge stimmen auf wenige Meter). Für Geländewarnungen im Hochgebirge braucht es einen Sicherheitszuschlag oder eine zweite Quelle (M7). Messwerte in [karte-m3.md](karte-m3.md).
+- Schroffe Alpengipfel sind im Höhenmodell von Copernicus zu niedrig (Großglockner 140 m, Watzmann 54 m, Zugspitze 12 m; Mittelgebirge stimmen auf wenige Meter). Seit M7 schlägt der Kern beim Abstand zum Gelände 30 % des Höhenunterschieds im Umkreis auf, höchstens 200 m; damit liegt das Gelände an den drei Gipfeln über dem wahren Wert, am Großglockner aber nur um 30 m. Drei Gipfel sind wenig; eine zweite Quelle für das Hochgebirge bleibt ein Thema. Messwerte in [karte-m3.md](karte-m3.md) und [warnungen-m7.md](warnungen-m7.md).
+- Die Warnungen vergleichen die Höhe aus dem Satellitenempfänger mit Grenzen, die nach dem Höhenmesser geflogen werden. Rot wird es nur, wenn die Höhe im Luftraum liegt; 200 ft darüber und darunter gilt Vorsicht. Wie weit beide Höhen im Flug auseinanderliegen, zeigen erst die Testflüge; eine barometrische Quelle (Gerät oder Verkehrsempfänger) wäre der nächste Schritt.
+- Lufträume, die nur nach NOTAM, auf Anfrage oder bei Bedarf aktiv sind, warnen höchstens mit Vorsicht (31 Beschränkungsgebiete in DE). Ob sie aktiv sind, weiß der Kern erst mit M10.
+- Über Schönhagen liegt in den Daten von openAIP das Beschränkungsgebiet ED-R12A (GND bis 3500 ft, „MON-FRI+“). Die Simulation ohne Route kreist darin; es steht dann als quittierte Zeile da. Ob das Gebiet so besteht, gehört zum Blick auf die ICAO-Karte.
+- Hindernisse fehlen im Vertikalprofil und im Abstand zum Gelände; beides sagt das ausdrücklich. Vier von fünf Hindernissen im Bestand haben keine Höhenangabe.
+- Eine Geländewarnung im Flug gibt es nicht; sie steht nicht im Umfang des MVP. Das Profil zeigt im Flug das Gelände voraus und nennt den geringsten Abstand. Ob sie dazukommen soll, ist eine Frage an Rene.
+- Die App fragt seit M7 beim ersten Start, ob sie Mitteilungen senden darf (für die Warnung bei gesperrtem Bildschirm), und meldet Hintergrundortung an. Für den App Store braucht beides später eine Begründung.
 - openAIP führt mehrere Hubschrauberlandeplätze mit einer Platzhalter-Höhe von 35 m. Ein Abgleich von Platzhöhe und Gelände wäre eine sinnvolle weitere Datenprüfung.
 - Karte, Höhenmodell, Geländedatei und die fertigen Pakete (`pakete/`) liegen auf Renes Mac in `~/Code/openflightdeck-daten` (rund 15 GB), außerhalb des Repositorys. Die Luftfahrtlayer dort stammen aus dem echten openAIP-Export; weitergeben darf man sie nur mit Namensnennung und unter CC BY-NC 4.0.
 - Die Paket-Releases liegen im selben Repository wie der Code und sind als Vorabversion markiert. Kommen später App-Releases dazu, lohnt ein Blick, ob die Daten in ein eigenes Repository umziehen.
@@ -163,12 +192,12 @@ Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App e
 - Betriebszeiten von Lufträumen je Wochentag (`hoursOfOperation`) sind noch nicht im Modell. Ein Luftraum gilt innerhalb seiner Befristung als durchgehend aktiv; das ist die vorsichtige Seite, zeigt aber mehr an als nötig.
 - Die Meldepunkte von openAIP und open flightmaps widersprechen sich häufig: Von 238 gemeinsamen Punkten liegen 142 mehr als 100 m auseinander, 6 mehr als 1 km, einer 7,4 km; bei 6 ist strittig, ob sie Pflicht sind. In die Pakete geht openAIP ([decisions/0005](decisions/0005-open-flightmaps.md)). Welche Angabe stimmt, klärt nur ein Abgleich mit dem Luftfahrthandbuch (AIP VFR); bis dahin sind Meldepunkte in der App mit Vorsicht zu lesen. Das Protokoll des Vergleichs liegt auf Renes Mac in `~/Code/openflightdeck-daten/ofm/2612/meldepunkte-vergleich.txt`.
 - Vorgemerkt für später, erst nach einer Antwort von open flightmaps (Rene, 29.11.2026): deren 249 Naturschutzgebiete als Lufträume, Rollwege und Vorfelder je Flugplatz und die fertige VFR-Karte 1:500 000. Im MVP bleibt openAIP die einzige Quelle der Pakete.
-- Lufträume tragen im Datenmodell keine Frequenz: `Airspace` in `ofd-navdata` hat kein Feld dafür, der Import liest Frequenzen nur bei Flugplätzen und Funkfeuern. Der Export von openAIP für DE vom 28.11.2026 nennt bei 349 von 764 Lufträumen eine Frequenz mit Rufnamen: bei allen 55 TMZ, allen 31 RMZ, allen 13 FIS-Sektoren und 59 von 158 TMA, aber nur bei 4 von 63 CTR. Für den Hinweis „wen rufen“ vor einer Zone (PHASE-007, PHASE-008) braucht es das Feld, ein neues Schema und ein neues Paket; bei CTR zusätzlich eine Regel, die den Turm des Flugplatzes zuordnet, ohne zu raten.
+- Lufträume tragen seit M7 ihre Frequenzen aus openAIP im Datenmodell (PHASE-007, auf Renes Wunsch vorgezogen): 361 Frequenzen an 349 der 764 Lufträume für DE, bei allen 55 TMZ, allen 31 RMZ, allen 13 FIS-Sektoren und 59 von 158 TMA, aber nur bei 4 von 63 CTR. Bei den übrigen Kontrollzonen nimmt die Warnung den Turm des Flugplatzes darin, nach der Regel in `ofd_core::alerting::contact_for`. Wofür eine Frequenz am Luftraum dient, sagt die Quelle nicht; bei 84 fehlt der Rufname. Gegen das Luftfahrthandbuch hat die Angaben noch niemand gehalten.
 - Ideen von Rene für die Bedienung beim Planen (29.11.2026), bewusst für später: Ein Tipp auf einen Luftraum in der Liste lässt ihn auf der Karte aufleuchten, ein Tipp auf einen Wegpunkt springt auf der Karte dorthin. In der ersten Phase gehen Funktionen vor; die Bedienung wird danach verfeinert.
 - Anflug- und Platzrundenkarten (Wunsch von Rene, 29.11.2026: Die Karte des Platzes öffnet sich, wenn man ihn antippt oder sich dem Ziel nähert). Stand der Quelle, nachgelesen am 29.11.2026: Die DFS stellt die AIP VFR ohne Zugangsbeschränkung online (<https://aip.dfs.de/basicVFR/>, zum Ansehen im Browser). Die Nutzungsbedingungen des AIS-Portals (<https://ais.dfs.de/pilotservice/service/information/disclaimer/disclaimer.jsp>, Stand 1.8.2023) schützen das Kartenmaterial urheberrechtlich und erlauben ohne schriftliche Zustimmung der DFS weder gewerbliche Nutzung noch automatisierten Abruf, Vervielfältigung oder die Verwendung auf fremden Seiten. Einbauen dürfen wir die Karten also nur mit einer schriftlichen Erlaubnis der DFS. Ohne Erlaubnis bliebe höchstens ein Verweis, der die Seite der DFS im Browser öffnet; ob es dafür feste Adressen je Flugplatz gibt, ist nicht geprüft. Woher SkyDemon seine Karten für Deutschland hat, steht auf deren Seiten nicht; genannt sind nur „Luftfahrthandbücher und andere amtliche Quellen“.
 - Für Platzrunden gibt es noch keine Quelle (APT-001): Weder openAIP noch der Export von open flightmaps für DE enthält sie. openAIP nennt je Piste, auf welcher Seite die Platzrunde liegt (`turnDirection`), dazu verfügbare Start- und Landestrecken; beides ist noch nicht im Modell.
 - Meldepunkte tragen seit M6 ihren Flugplatz (NAV-015). Das Kürzel, das open flightmaps zusätzlich kennt (etwa „N2“), ist nicht im Modell; openAIP hat es nicht.
-- Die Datenbank der Navigationsdaten hat seit M6 Schema 2. Die App liest weiter Schema 1; eine ältere Fassung der App lehnt ein Paket in Schema 2 ab. Wer ein neues Paket veröffentlicht, muss deshalb zuerst die neue App verteilt haben.
+- Die Datenbank der Navigationsdaten hat seit M7 Schema 3 (Frequenzen am Luftraum), seit M6 Schema 2. Die App liest weiter Schema 1 und 2; eine ältere Fassung der App lehnt ein Paket in Schema 3 ab. Wer ein neues Paket veröffentlicht, muss deshalb zuerst die neue App verteilt haben. Die veröffentlichten Pakete `…-2026-11-28.2` sind Schema 2: Mit ihnen läuft M7, aber ohne die Frequenzen am Luftraum.
 - Die Liste der nächsten Flugplätze lässt geschlossene Plätze, Hubschrauberlandeplätze und Wasserflugplätze weg. Ob UL-Gelände und Segelfluggelände für jedes Flugzeug dazugehören sollen, hängt vom Flugzeugprofil ab (M9).
 - Das Navlog rechnet mit einem Wind und einer Geschwindigkeit für die ganze Route und ohne Steig- und Sinkflug. Die Deviation des Kompasses ist nicht eingerechnet.
 - Beim Direct-To zu einem Wegpunkt der Route geht es dahinter auf der Route weiter; die ursprüngliche Route wartet dahinter und kommt mit „Zur Route“ zurück. Gesichert wird über einen Neustart nur die geplante Route, nicht das Direct-To.
@@ -180,7 +209,7 @@ Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App e
 - Die Karte zeichnet FIS-Sektoren, ACC-Sektoren und die UIR nicht; in „Was ist hier“ stehen sie. Die Liste steht in `ofd_core::mapstyle::AIRSPACES_NOT_DRAWN`. Jede andere Art von Luftraum wird gezeichnet, unbekannte in einer eigenen Auffanggruppe.
 - Die Höhenkacheln der Schummerung tragen die mittlere Höhe je Bildpunkt und sind nur zum Zeichnen da. Höhen für Abfragen kommen aus der Geländedatei (höchste Höhe je Zelle).
 - Die Liste der Releases holt die App ohne Anmeldung von der GitHub-API; die erlaubt je Adresse 60 Abrufe in der Stunde. Für eine Beta mit vielen Nutzern hinter derselben Adresse braucht es eine eigene kleine Listendatei (vor M12).
-- Höhen aus dem GNSS sind keine barometrischen Höhen. `ofd-geo` vergleicht, was es bekommt; die Korrektur gehört in `ofd-flight` oder `ofd-alerts` (M7).
+- Höhen aus dem GNSS sind keine barometrischen Höhen. `ofd-geo` vergleicht, was es bekommt; `ofd-alerts` fängt den Unterschied seit M7 mit einem senkrechten Abstand ab, korrigiert ihn aber nicht.
 - WMM2025 gilt bis Ende 2029. Danach liefert `ofd-geo` einen Fehler statt einer veralteten Missweisung, bis WMM2030 eingebettet ist.
 - `ofd-ffi` hat eigene Lints mit `unsafe_code = "deny"` und erlaubt unsafe nur für den von UniFFI erzeugten Code (begründet in `lib.rs`).
 - Die Schriften der Karte decken Latein mit Umlauten, erweitertes Latein und Satzzeichen ab. Namen in anderen Schriften (etwa Kyrillisch) blieben leer; für Deutschland und die Nachbarländer mit lateinischer Schrift reicht das.

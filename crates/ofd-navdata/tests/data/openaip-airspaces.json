@@ -97,7 +97,21 @@
    "onDemand": false,
    "onRequest": false,
    "byNotam": false,
-   "activeUntil": "2027-12-31T23:59:00.000Z"
+   "activeUntil": "2027-12-31T23:59:00.000Z",
+   "frequencies": [
+    {
+     "value": "125.875",
+     "unit": 2,
+     "name": " TEST RADAR ",
+     "primary": true
+    },
+    {
+     "value": "132.650",
+     "unit": 2,
+     "name": "",
+     "primary": false
+    }
+   ]
   },
   {
    "_id": "test-asp-03",
@@ -146,7 +160,21 @@
    "onRequest": false,
    "byNotam": true,
    "activeFrom": "2026-06-15T02:00:00.000Z",
-   "activeUntil": "2026-12-31T17:00:00.000Z"
+   "activeUntil": "2026-12-31T17:00:00.000Z",
+   "frequencies": [
+    {
+     "value": "keine Zahl",
+     "unit": 2,
+     "name": "KAPUTT",
+     "primary": true
+    },
+    {
+     "value": "130.655",
+     "unit": 2,
+     "name": "TEST RADIO",
+     "primary": false
+    }
+   ]
   },
   {
    "_id": "test-asp-04",

@@ -43,6 +43,15 @@ pub const SOURCE_RELIEF: &str = "relief";
 /// Quelle für Flugzeugsymbol und Marke; die Oberfläche setzt ihr GeoJSON in
 /// jedem Takt.
 pub const SOURCE_OVERLAY: &str = "overlay";
+
+/// Farbe einer Warnung der höchsten Stufe auf der Karte. Kräftiges Rot ist
+/// den Warnungen vorbehalten; die gewöhnliche Zeichnung der Lufträume ist
+/// entsättigt.
+pub const ALERT_WARNING: &str = "#e0001a";
+/// Farbe der Stufe Vorsicht auf der Karte.
+pub const ALERT_CAUTION: &str = "#f59a00";
+/// Farbe eines Hinweises auf der Karte.
+pub const ALERT_NOTICE: &str = "#2f6fd0";
 /// Quelle für die Linie, die die App zeichnet, während der Pilot am
 /// Gummiband der Route zieht. Der Kern lässt sie leer.
 pub const SOURCE_DRAFT: &str = "entwurf";
@@ -1163,6 +1172,28 @@ fn overlay_layers(l: &mut Layers) {
     // hinter dem Flugzeug liegen, treten zurück.
     let is = |kind: &str| json!(["==", ["get", "kind"], kind]);
     let round = json!({ "line-cap": "round", "line-join": "round" });
+    // Die Grenze eines Luftraums, vor dem gewarnt wird: kräftig in der Farbe
+    // der Stufe über der gewöhnlichen, entsättigten Zeichnung. Quittierte
+    // Warnungen treten zurück.
+    l.push(json!({
+        "id": "warnung-luftraum-rand", "type": "line", "source": SOURCE_OVERLAY,
+        "filter": is("alert-airspace"), "layout": round,
+        "paint": { "line-color": p.halo, "line-width": 9, "line-opacity": 0.7 },
+    }));
+    l.push(json!({
+        "id": "warnung-luftraum", "type": "line", "source": SOURCE_OVERLAY,
+        "filter": is("alert-airspace"), "layout": round,
+        "paint": {
+            "line-color": [
+                "match", ["get", "level"],
+                "warning", ALERT_WARNING,
+                "caution", ALERT_CAUTION,
+                ALERT_NOTICE,
+            ],
+            "line-width": ["match", ["get", "level"], "warning", 6, "caution", 5, 3.5],
+            "line-opacity": ["case", ["==", ["get", "acknowledged"], true], 0.45, 1.0],
+        },
+    }));
     l.push(json!({
         "id": "route-rand", "type": "line", "source": SOURCE_OVERLAY,
         "filter": is("route"), "layout": round,

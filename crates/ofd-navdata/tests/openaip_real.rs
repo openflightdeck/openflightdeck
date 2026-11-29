@@ -263,6 +263,76 @@ fn nav_005_germany_what_is_here() {
     );
 }
 
+/// PHASE-007: Der Import übernimmt die Frequenzen der Lufträume aus dem
+/// echten Export: 349 von 764 Lufträumen tragen eine, zusammen 361; alle TMZ,
+/// RMZ und FIS-Sektoren, aber nur vier Kontrollzonen. Durch die Datenbank
+/// kommen sie unverändert zurück.
+#[test]
+fn phase_007_germany_airspace_frequencies() {
+    let (data, _) = germany();
+    let with = |kind: Option<AirspaceKind>| {
+        data.airspaces
+            .iter()
+            .filter(|airspace| kind.is_none_or(|kind| airspace.kind == kind))
+            .filter(|airspace| !airspace.frequencies.is_empty())
+            .count()
+    };
+    let all = |kind: AirspaceKind| {
+        data.airspaces
+            .iter()
+            .filter(|airspace| airspace.kind == kind)
+            .count()
+    };
+    assert_eq!(with(None), 349);
+    let total: usize = data.airspaces.iter().map(|a| a.frequencies.len()).sum();
+    assert_eq!(total, 361);
+    assert_eq!(
+        (with(Some(AirspaceKind::Tmz)), all(AirspaceKind::Tmz)),
+        (55, 55)
+    );
+    assert_eq!(
+        (with(Some(AirspaceKind::Rmz)), all(AirspaceKind::Rmz)),
+        (31, 31)
+    );
+    assert_eq!(
+        (
+            with(Some(AirspaceKind::FisSector)),
+            all(AirspaceKind::FisSector)
+        ),
+        (13, 13)
+    );
+    assert_eq!(
+        (with(Some(AirspaceKind::Tma)), all(AirspaceKind::Tma)),
+        (59, 158)
+    );
+    assert_eq!(
+        (with(Some(AirspaceKind::Ctr)), all(AirspaceKind::Ctr)),
+        (4, 63)
+    );
+
+    let named = |name: &str| {
+        data.airspaces
+            .iter()
+            .find(|airspace| airspace.name == name && !airspace.frequencies.is_empty())
+            .unwrap_or_else(|| panic!("{name} ohne Frequenz"))
+    };
+    let tmz = named("TMZ-EDDC");
+    assert_eq!(tmz.frequencies.len(), 1);
+    assert_eq!(tmz.frequencies[0].name, "MUENCHEN RADAR");
+    assert_eq!(tmz.frequencies[0].frequency.as_khz(), 125_875);
+    assert!(tmz.frequencies[0].primary);
+    let fis = named("FIS LANGEN");
+    assert_eq!(fis.frequencies[0].name, "LANGEN INFORMATION");
+    assert_eq!(fis.frequencies[0].frequency.as_khz(), 132_650);
+    let rmz = named("RMZ EDAZ");
+    assert_eq!(rmz.frequencies[0].name, "SCHOENHAGEN INFORMATION");
+    assert_eq!(rmz.frequencies[0].frequency.as_khz(), 131_155);
+
+    let store = NavStore::in_memory(data).unwrap();
+    let loaded = store.load_all().unwrap();
+    assert_eq!(loaded.airspaces, data.airspaces);
+}
+
 /// NAV-013: Die Abfrage „Lufträume entlang der Route“ findet genau die
 /// Lufträume, die auch der direkte Schnitt der Route mit jedem einzelnen der
 /// 764 Lufträume findet. Die Vorauswahl über den Index verliert keinen, auch
@@ -325,6 +395,18 @@ fn nav_013_airspaces_along_route_match_brute_force() {
         }
         expected_ids.sort_unstable();
         assert_eq!(found_ids, expected_ids);
+
+        // Mit einer Auswahl kommen genau die gewählten, unverändert und in
+        // derselben Reihenfolge.
+        let only_zones =
+            |airspace: &ofd_navdata::Airspace| airspace.kind == ofd_navdata::AirspaceKind::Ctr;
+        let chosen = store.airspaces_along_where(route, &only_zones).unwrap();
+        let filtered: Vec<_> = found
+            .iter()
+            .filter(|crossing| only_zones(&crossing.airspace))
+            .cloned()
+            .collect();
+        assert_eq!(chosen, filtered);
 
         // Geordnet nach dem ersten Eintritt.
         let entries: Vec<f64> = found

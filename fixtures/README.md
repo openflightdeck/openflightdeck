@@ -72,3 +72,20 @@ Erzeugt von `tools/flight-fixtures/navlog_reference.py`. Das Skript rechnet auf 
 ```
 .venv/bin/python tools/flight-fixtures/navlog_reference.py > fixtures/flight/navlog-de.json
 ```
+
+## alerts/
+
+| Datei | Test-ID | Inhalt | Quelle | Mensch |
+| --- | --- | --- | --- | --- |
+| `flights-de.json` | ALR-001, ALR-004 | Zwölf simulierte Flüge durch echte Lufträume in Deutschland; zu jedem je Sekunde, vor welchem Luftraum in welcher Stufe gewarnt werden muss, und die Zeit bis zum seitlichen Eintritt | Lufträume von openAIP (CC BY-NC 4.0, Stand 28.11.2026); Flüge erfunden; Warnungen unabhängig vom Kern gerechnet | **offen** |
+
+Erzeugt von `tools/alert-fixtures/flights_reference.py`. Das Skript rechnet auf einem anderen Weg als der Kern: Das Flugzeug fliegt mit GeographicLib von Punkt zu Punkt; Schnitt und Lage sind ebene Geometrie in einer Projektion um die Mitte des Flugs (der Kern rechnet mit Vektoren auf der Kugel); welche Lufträume warnen, steht dort noch einmal als Tabelle über die Kennzahlen von openAIP. Haltezeit, Quittieren und Ton stehen nicht in der Datei; das sind Regeln der Anzeige, und der Test lässt dafür eine Haltezeit lang Nachlauf zu.
+
+Ob eine Warnung zur richtigen Zeit kommt, ist damit gerechnet. Ob die Grenze eines Luftraums in den Daten stimmt, zeigt erst der Vergleich mit der ICAO-Karte.
+
+```
+.venv/bin/python tools/alert-fixtures/flights_reference.py > fixtures/alerts/flights-de.json
+```
+
+Der Aufruf läuft wenige Sekunden. Dieselbe Datei spielt `ofd replay --data <paket> fixtures/alerts/flights-de.json` durch den Kern.
+

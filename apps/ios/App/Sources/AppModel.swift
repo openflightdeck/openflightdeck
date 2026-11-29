@@ -21,6 +21,13 @@ struct Hud: Equatable {
     var dataNotices: [String] = []
     /// Die Führung zum nächsten Wegpunkt, sobald es eine Route gibt.
     var guidance: GuidanceHud?
+    /// Die Luftraumwarnungen, wie der Kern sie ordnet.
+    var alerts: [AlertView] = []
+    /// Hinweis, dass die Lufträume nicht überwacht werden, wenn das nicht
+    /// schon aus der fehlenden Position folgt.
+    var alertNotice: String?
+    /// Das gesetzte QNH für die Datenleiste.
+    var qnh = "–"
 }
 
 /// Der nächste Wegpunkt in der Datenleiste. Ohne gültige Position stehen
@@ -47,6 +54,18 @@ struct PlanningSettings: Equatable, Codable {
     var windSpeedKt: Double?
     var fuelFlowLph: Double?
     var reserveMin: Double = 30
+    /// Geplante Reiseflughöhe in Fuß über dem Meer.
+    var altitudeFt: Double?
+}
+
+/// Die Schwellen der Luftraumwarnungen, wie der Pilot sie eingestellt hat.
+struct AlertPreferences: Equatable, Codable {
+    var noticeS: Double = 180
+    var cautionS: Double = 120
+    var warningS: Double = 60
+    var verticalMarginFt: Double = 200
+    /// Ob bei einer Warnung ein Ton ertönt.
+    var sound = true
 }
 
 /// Verbindet Oberfläche und Kern: reicht Aktionen als Commands weiter und
@@ -72,6 +91,19 @@ final class AppModel {
     var nearest: NearestList?
     /// Die Auskunft zu einem Flugplatz, solange sie offen ist.
     var airport: AirportDetailView?
+    /// Ob das Vertikalprofil unter der Karte steht.
+    var showsProfile = false {
+        didSet { if showsProfile { refreshProfile() } }
+    }
+    /// Das Profil, wie der Kern es zuletzt gerechnet hat.
+    private(set) var profile: ProfileView?
+    /// Warum es gerade kein Profil gibt.
+    private(set) var profileProblem: String?
+    /// Das QNH in Hektopascal. Es gilt nur für diese Sitzung: Ein QNH von
+    /// gestern wäre schlechter als keines.
+    private(set) var qnhHpa: Double?
+    /// Die Schwellen der Warnungen.
+    private(set) var alertPreferences = AlertPreferences()
 
     @ObservationIgnored let core: FlightDeck?
     @ObservationIgnored let downloads: PackageDownloads
@@ -83,6 +115,10 @@ final class AppModel {
     @ObservationIgnored var onShowRoute: (([RouteWaypointView]) -> Void)?
     @ObservationIgnored private let location = LocationSource()
     @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private let sound = AlertSound()
+    /// Wie viele Warntöne der Kern bisher gezählt hat.
+    @ObservationIgnored private var heardSounds: UInt64 = 0
+    @ObservationIgnored private var ticks = 0
 
     /// Takt der Anzeige in Hertz. Der Kern meldet den Verlust der Position
     /// 1,8 s nach dem letzten Fix; mit diesem Takt steht der Hinweis nach
@@ -129,6 +165,7 @@ final class AppModel {
             // Ein abgelehnter Fix ändert nichts; der Kern zeigt dann weiter
             // den letzten gültigen oder meldet den Verlust.
             try? self?.core?.reportPosition(fix: fix)
+            self?.watchInBackground()
         }
         location.onUnavailable = { [weak self] time in
             try? self?.core?.reportPositionUnavailable(monotonicS: time)
@@ -139,11 +176,15 @@ final class AppModel {
         UIApplication.shared.isIdleTimerDisabled = true
 
         let arguments = UserDefaults.standard
-        if arguments.bool(forKey: "ofdSimulation") { setSimulation(true) }
+        sound.prepare()
+        restoreAlertPreferences()
         if arguments.bool(forKey: "ofdNight") { setNight(true) }
         if arguments.bool(forKey: "ofdNorthUp") { try? core.setTrackUp(trackUp: false) }
         restorePlanning()
+        // Nach der Route, damit die Simulation sie abfliegt.
+        if arguments.bool(forKey: "ofdSimulation") { setSimulation(true) }
         if arguments.bool(forKey: "ofdPlan") { showsPlan = true }
+        if arguments.bool(forKey: "ofdProfile") { showsProfile = true }
 
         let link = CADisplayLink(target: DisplayLinkTarget { [weak self] in self?.tick() },
                                  selector: #selector(DisplayLinkTarget.fire))
@@ -178,8 +219,35 @@ final class AppModel {
             onFrame?(frame)
             let next = Self.hud(from: frame)
             if next != hud { hud = next }
+            ring(frame)
+            ticks += 1
+            // Das Profil einmal je Sekunde: Im Flug wandert es mit.
+            if showsProfile, ticks % Self.ticksPerSecond == 0 { refreshProfile() }
         } catch {
             message = error.localizedDescription
+        }
+    }
+
+    /// Spielt den Warnton, wenn der Kern seit dem letzten Mal einen gezählt
+    /// hat.
+    private func ring(_ frame: Frame) {
+        guard frame.alertSounds != heardSounds else { return }
+        let first = frame.alertSounds > heardSounds
+        heardSounds = frame.alertSounds
+        guard first, alertPreferences.sound else { return }
+        sound.play()
+        if UIApplication.shared.applicationState != .active, let alert = frame.alerts.first {
+            sound.notify(title: "\(alert.level.label): \(alert.title)", body: alert.headline)
+        }
+    }
+
+    /// Bei gesperrtem Bildschirm läuft der Anzeigetakt nicht. Die Fixe
+    /// kommen weiter, und der Kern rechnet die Warnungen mit jedem Fix; hier
+    /// wird nachgesehen, ob ein Ton fällig ist (ALR-009).
+    private func watchInBackground() {
+        guard UIApplication.shared.applicationState != .active, let core else { return }
+        if let frame = try? core.frame(monotonicS: CACurrentMediaTime(), unixS: Date().timeIntervalSince1970) {
+            ring(frame)
         }
     }
 
@@ -219,6 +287,17 @@ final class AppModel {
         hud.dataLabel = frame.dataLabel
         hud.dataCredits = frame.dataCredits.joined(separator: " · ")
         hud.dataNotices = frame.dataNotices
+        hud.alerts = frame.alerts
+        if let notice = frame.alertNotice {
+            if let position = hud.positionNotice {
+                // Ohne Position gibt es keine Warnungen; ein Banner sagt
+                // beides.
+                hud.positionNotice = position + " · keine Luftraumwarnung"
+            } else {
+                hud.alertNotice = notice
+            }
+        }
+        hud.qnh = frame.qnhHpa.map { String(format: "%.0f", $0) } ?? "–"
         if let route = frame.route {
             var guidance = GuidanceHud(target: route.targetName)
             guidance.directTo = route.directTo
@@ -273,6 +352,98 @@ final class AppModel {
         run { try $0.setSimulation(on: on, monotonicS: CACurrentMediaTime()) }
     }
 
+    // MARK: Warnungen
+
+    /// Quittiert eine Warnung.
+    func acknowledge(_ alert: AlertView) {
+        run { _ = try $0.acknowledgeAlert(source: alert.source, recordId: alert.recordId) }
+    }
+
+    private static let alertKey = "ofdAlerts"
+
+    private func restoreAlertPreferences() {
+        if let data = UserDefaults.standard.data(forKey: Self.alertKey),
+           let saved = try? JSONDecoder().decode(AlertPreferences.self, from: data) {
+            alertPreferences = saved
+        }
+        applyAlertPreferences()
+    }
+
+    /// Gibt die Schwellen an den Kern. Lehnt er sie ab, gelten seine
+    /// bisherigen weiter, und die Anzeige zeigt wieder diese.
+    @discardableResult
+    private func applyAlertPreferences() -> Bool {
+        guard let core else { return false }
+        let wanted = AlertSettingsView(
+            noticeS: alertPreferences.noticeS,
+            cautionS: alertPreferences.cautionS,
+            warningS: alertPreferences.warningS,
+            verticalMarginFt: alertPreferences.verticalMarginFt
+        )
+        do {
+            try core.setAlertSettings(settings: wanted)
+            return true
+        } catch {
+            let current = core.alertSettings()
+            alertPreferences.noticeS = current.noticeS
+            alertPreferences.cautionS = current.cautionS
+            alertPreferences.warningS = current.warningS
+            alertPreferences.verticalMarginFt = current.verticalMarginFt
+            return false
+        }
+    }
+
+    /// Neue Schwellen: an den Kern geben und merken.
+    func setAlertPreferences(_ preferences: AlertPreferences) {
+        guard preferences != alertPreferences else { return }
+        alertPreferences = preferences
+        applyAlertPreferences()
+        if let data = try? JSONEncoder().encode(alertPreferences) {
+            UserDefaults.standard.set(data, forKey: Self.alertKey)
+        }
+    }
+
+    /// Spielt den Warnton zur Probe.
+    func testSound() {
+        sound.play()
+    }
+
+    /// Setzt das QNH für Warnungen, Planer und Profil.
+    func setQnh(_ hpa: Double?) {
+        guard hpa != qnhHpa, let core else { return }
+        do {
+            route = try core.setQnh(qnhHpa: hpa)
+            qnhHpa = hpa
+            refreshProfile()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    // MARK: Profil
+
+    /// Wie weit das Profil im Flug vorausreicht, in Seemeilen.
+    static let profileReachNm = 30.0
+
+    /// Holt das Profil neu: entlang der ganzen Route, solange geplant wird
+    /// oder das Flugzeug steht, im Flug voraus.
+    func refreshProfile() {
+        guard showsProfile, let core else { return }
+        do {
+            profile = try core.profile(
+                monotonicS: CACurrentMediaTime(),
+                unixS: Date().timeIntervalSince1970,
+                columns: 240,
+                reachNm: Self.profileReachNm,
+                wholeRoute: showsPlan
+            )
+            profileProblem = nil
+        } catch {
+            profile = nil
+            profileProblem = "Für ein Profil braucht es eine Route oder ein Flugzeug in Bewegung."
+        }
+    }
+
     /// „Was ist hier“ für einen Ort; `radiusM` ist der Umkreis eines Fingers
     /// beim aktuellen Maßstab.
     func inspect(latitude: Double, longitude: Double, radiusM: Double) {
@@ -305,6 +476,7 @@ final class AppModel {
                 route = current
             }
         }
+        refreshProfile()
     }
 
     // MARK: Planen
@@ -345,6 +517,10 @@ final class AppModel {
         if let updated = try? core.setPlanning(input: input, unixS: Date().timeIntervalSince1970) {
             route = updated
         }
+        if let updated = try? core.setPlannedAltitude(altitudeFt: planning.altitudeFt) {
+            route = updated
+        }
+        refreshProfile()
     }
 
     /// Neue Angaben für das Navlog: merken und die Route neu rechnen lassen.
@@ -370,6 +546,7 @@ final class AppModel {
             } else if route?.directTo != true {
                 UserDefaults.standard.removeObject(forKey: Self.routeKey)
             }
+            refreshProfile()
             return true
         } catch {
             message = error.localizedDescription

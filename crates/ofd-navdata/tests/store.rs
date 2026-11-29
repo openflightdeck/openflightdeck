@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 use ofd_geo::{LatLon, VerticalBounds, VerticalLimit, direct, distance};
 use ofd_navdata::{
     Activation, Airport, AirportKind, Airspace, AirspaceClass, AirspaceKind, AirspaceShape,
-    CalendarDate, FrequencyKind, NavData, NavStore, NavaidKind, NavdataError,
-    OLDEST_READABLE_SCHEMA, ObstacleKind, Origin, RunwayStatus, SCHEMA_VERSION, Source, Surface,
-    UtcTime, openaip,
+    CalendarDate, Frequency, FrequencyKind, NavData, NavStore, NavaidKind, NavdataError,
+    OLDEST_READABLE_SCHEMA, ObstacleKind, Origin, RadioFrequency, RunwayStatus, SCHEMA_VERSION,
+    Source, Surface, UtcTime, openaip,
 };
 use ofd_units::{AltitudeAmsl, Distance, FlightLevel, HeightAgl, TrueCourse};
 
@@ -116,6 +116,22 @@ fn star(
         active_until: id
             .is_multiple_of(17)
             .then(|| UtcTime::parse("2028-12-31T17:00:00Z").unwrap()),
+        // Jeder dritte mit einer Frequenz, jeder sechste mit zweien.
+        frequencies: (0..usize::from(id.is_multiple_of(3)) + usize::from(id.is_multiple_of(6)))
+            .map(|index| Frequency {
+                frequency: RadioFrequency::from_khz(
+                    118_000.0 + ((id % 700) * 25 + index * 5) as f64,
+                )
+                .unwrap(),
+                kind: FrequencyKind::Other,
+                name: if index == 0 {
+                    format!("TEST {id} RADAR")
+                } else {
+                    String::new()
+                },
+                primary: index == 0,
+            })
+            .collect(),
         origin: Origin {
             source: if id.is_multiple_of(4) {
                 Source::OpenFlightmaps
@@ -222,7 +238,7 @@ fn nav_015_reporting_points_keep_their_airports() {
 /// Meldepunkte.
 #[test]
 fn nav_015_schema_version_1_stays_readable() {
-    assert_eq!((OLDEST_READABLE_SCHEMA, SCHEMA_VERSION), (1, 2));
+    assert_eq!((OLDEST_READABLE_SCHEMA, SCHEMA_VERSION), (1, 3));
     let data = sample_data();
     let path = temp_file("nav-015-schema-1.sqlite");
     NavStore::create(&path, &data).unwrap();
@@ -231,6 +247,7 @@ fn nav_015_schema_version_1_stays_readable() {
     downgrade
         .execute_batch(
             "DROP TABLE reporting_point_airport; \
+             DROP TABLE airspace_frequency; \
              UPDATE meta SET value = '1' WHERE key = 'schema_version';",
         )
         .unwrap();
@@ -250,12 +267,16 @@ fn nav_015_schema_version_1_stays_readable() {
     for point in &mut expected.reporting_points {
         point.airports.clear();
     }
+    // Frequenzen am Luftraum gibt es erst seit Version 3.
+    for airspace in &mut expected.airspaces {
+        airspace.frequencies.clear();
+    }
     assert_eq!(loaded, expected);
     assert_eq!(store.airspaces_at(ll(52.25, 10.1)).unwrap().len(), 1);
     drop(store);
 
     // Version 0 und alles über der eigenen Version wird weiter abgelehnt.
-    for version in ["0", "3", "zwei", ""] {
+    for version in ["0", "4", "zwei", ""] {
         let tamper = rusqlite::Connection::open(&path).unwrap();
         tamper
             .execute(
@@ -414,6 +435,7 @@ fn nav_005_index_covers_boundary_and_geodesic_bulge() {
         activation: Activation::default(),
         active_from: None,
         active_until: None,
+        frequencies: Vec::new(),
         origin: Origin {
             source: Source::OpenAip,
             record_id: "breit".to_owned(),
@@ -548,6 +570,66 @@ fn nav_005_file_is_written_once_and_opened_read_only() {
     assert_eq!(near[0].0.runways[0].status, RunwayStatus::Active);
     drop(store);
     std::fs::remove_file(&path).unwrap();
+}
+
+/// PHASE-007: Frequenzen und Rufnamen eines Luftraums gehen durch die
+/// Datenbank, in ihrer Reihenfolge und mit der Kennzeichnung der
+/// Hauptfrequenz. Eine Datenbank in Schema-Version 2, wie sie in den Paketen
+/// vom 29.11.2026 liegt, bleibt lesbar; ihren Lufträumen fehlen nur die
+/// Frequenzen.
+#[test]
+fn phase_007_airspace_frequencies_through_the_database() {
+    let data = sample_data();
+    let with: Vec<_> = data
+        .airspaces
+        .iter()
+        .filter(|airspace| !airspace.frequencies.is_empty())
+        .collect();
+    assert!(
+        with.len() >= 2,
+        "die Beispieldaten brauchen Lufträume mit Frequenz"
+    );
+    assert!(with.iter().any(|airspace| airspace.frequencies.len() == 2));
+    assert!(data.airspaces.iter().any(|a| a.frequencies.is_empty()));
+
+    let path = temp_file("phase-007-frequenzen.sqlite");
+    NavStore::create(&path, &data).unwrap();
+    let store = NavStore::open(&path).unwrap();
+    assert_eq!(store.schema_version(), 3);
+    let loaded = store.load_all().unwrap();
+    assert_eq!(loaded.airspaces, data.airspaces);
+    // Auch die Abfragen liefern die Frequenzen mit.
+    let sample = with[0];
+    let inside = sample.shape.corners()[0];
+    let found = store.airspaces_at(inside).unwrap();
+    let same = found
+        .iter()
+        .find(|airspace| airspace.origin == sample.origin)
+        .unwrap();
+    assert_eq!(same.frequencies, sample.frequencies);
+    assert!(same.frequencies[0].primary);
+    assert!(same.frequencies[0].name.ends_with("RADAR"));
+    drop(store);
+
+    // Zurück auf den Stand von Version 2: Die Tabelle gab es dort nicht.
+    let downgrade = rusqlite::Connection::open(&path).unwrap();
+    downgrade
+        .execute_batch(
+            "DROP TABLE airspace_frequency; \
+             UPDATE meta SET value = '2' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+    drop(downgrade);
+    let store = NavStore::open(&path).unwrap();
+    assert_eq!(store.schema_version(), 2);
+    let loaded = store.load_all().unwrap();
+    assert!(loaded.airspaces.iter().all(|a| a.frequencies.is_empty()));
+    let mut expected = data.clone();
+    for airspace in &mut expected.airspaces {
+        airspace.frequencies.clear();
+    }
+    // Alles andere, auch die Flugplätze der Meldepunkte, steht da.
+    assert_eq!(loaded, expected);
 }
 
 /// NAV-005: Fremde Dateien, andere Schema-Versionen und beschädigte Einträge

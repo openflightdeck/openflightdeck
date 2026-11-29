@@ -56,10 +56,16 @@ struct DataScreen: View {
                     Text("Die Pakete liegen als Releases auf github.com. Die Basiskarte ist rund 3 GB groß; am besten im WLAN laden und die App dabei offen lassen.")
                 }
 
-                Section("Position") {
-                    Toggle("Simulation: Kreisflug um Schönhagen", isOn: $simulation)
+                Section {
+                    Toggle("Simulation", isOn: $simulation)
                         .onChange(of: simulation) { _, on in model.setSimulation(on) }
+                } header: {
+                    Text("Position")
+                } footer: {
+                    Text("Die Simulation fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen. Fixe des Empfängers zählen währenddessen nicht. So lassen sich Warnungen und Profil am Boden ausprobieren.")
                 }
+
+                AlertSettingsSection(model: model)
 
                 Section("Über") {
                     LabeledContent("Kern", value: coreVersion())
@@ -184,5 +190,51 @@ private struct AvailableRow: View {
     private func isFailed(_ progress: PackageDownloads.Progress) -> Bool {
         if case .failed = progress.phase { return true }
         return false
+    }
+}
+
+/// Die Schwellen der Luftraumwarnungen (ALR-002). Der Kern prüft sie; was er
+/// ablehnt, springt auf den letzten gültigen Wert zurück.
+private struct AlertSettingsSection: View {
+    let model: AppModel
+
+    var body: some View {
+        let preferences = model.alertPreferences
+        Section {
+            threshold("Hinweis", preferences.noticeS) { $0.noticeS = $1 }
+            threshold("Vorsicht", preferences.cautionS) { $0.cautionS = $1 }
+            threshold("Warnung mit Ton", preferences.warningS) { $0.warningS = $1 }
+            Stepper(value: binding(preferences.verticalMarginFt) { $0.verticalMarginFt = $1 }, in: 0...1000, step: 100) {
+                LabeledContent("Knapp darüber oder darunter", value: "\(Int(preferences.verticalMarginFt)) ft")
+            }
+            Toggle("Warnton", isOn: binding(preferences.sound) { $0.sound = $1 })
+            Button("Ton probieren") { model.testSound() }
+        } header: {
+            Text("Luftraumwarnungen")
+        } footer: {
+            Text("Die Zeiten gelten bis zum seitlichen Eintritt auf dem jetzigen Kurs über Grund. Rot wird eine Warnung nur, wenn die Höhe aus dem Satellitenempfänger im Luftraum liegt; knapp darüber oder darunter bleibt es bei Vorsicht. Die Höhe aus dem Empfänger weicht vom Höhenmesser ab: Die Warnung ersetzt weder Karte noch Höhenmesser. Lufträume gelten innerhalb ihrer Befristung immer als aktiv.")
+        }
+    }
+
+    private func threshold(_ label: String, _ seconds: Double, _ set: @escaping (inout AlertPreferences, Double) -> Void) -> some View {
+        Stepper(value: binding(seconds, set), in: 15...600, step: 15) {
+            LabeledContent(label, value: time(seconds))
+        }
+    }
+
+    private func time(_ seconds: Double) -> String {
+        let whole = Int(seconds)
+        return whole % 60 == 0 ? "\(whole / 60) min vorher" : String(format: "%d:%02d min vorher", whole / 60, whole % 60)
+    }
+
+    private func binding<Value>(_ value: Value, _ set: @escaping (inout AlertPreferences, Value) -> Void) -> Binding<Value> {
+        Binding(
+            get: { value },
+            set: { new in
+                var changed = model.alertPreferences
+                set(&changed, new)
+                model.setAlertPreferences(changed)
+            }
+        )
     }
 }

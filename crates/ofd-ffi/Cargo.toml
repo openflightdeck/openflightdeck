@@ -37,6 +37,7 @@ ofd-units.workspace = true
 ofd-geo.workspace = true
 ofd-flight.workspace = true
 ofd-navdata.workspace = true
+ofd-alerts.workspace = true
 uniffi = "0.32"
 
 [dev-dependencies]

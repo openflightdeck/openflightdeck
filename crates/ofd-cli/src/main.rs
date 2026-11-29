@@ -14,9 +14,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ofd_core::packages::parse_public_key;
 use ofd_core::plan::DEFAULT_RESERVE;
+use ofd_core::sim::{PathPoint, SimulatedFlight};
 use ofd_core::{Clock, Command, Core, Outcome, PlanRoute, WaypointRef};
 use ofd_flight::{FuelFlow, Performance, Wind};
-use ofd_units::{Speed, TrueCourse};
+use ofd_geo::LatLon;
+use ofd_units::{AltitudeAmsl, Qnh, Speed, TrueCourse};
 
 const HELP: &str = "Befehle:
   plan --data <paketordner> [Navlog] <wegpunkt> <wegpunkt> [<wegpunkt> ...]
@@ -29,6 +31,17 @@ const HELP: &str = "Befehle:
           --burn <l/h>          Verbrauch im Reiseflug
           --reserve <min>       Reserve in Minuten (sonst 30)
           --date <JJJJ-MM-TT>   Datum für die Missweisung (sonst heute)
+        Mit --altitude trennt der Planer die Lufträume, die in dieser Höhe
+        durchflogen werden, von denen darüber und darunter:
+          --altitude <ft>       geplante Reiseflughöhe in Fuß über dem Meer
+          --qnh <hPa>           QNH für Grenzen als Flugfläche
+          --terrain <paket>     Geländepaket: Abstand zum Gelände und Grenzen
+                                über Grund
+  replay --data <paketordner> [--terrain <paket>] [--flight <nummer>] <datei>
+        Simulierte Flüge aus einer Datei wie fixtures/alerts/flights-de.json
+        durch den Kern spielen und jede Luftraumwarnung mit Zeitpunkt
+        ausgeben. Ohne --flight alle Flüge der Datei, sonst den mit dieser
+        Nummer (ab 1).
   search --data <paketordner> <text>
         Flugplätze, Funkfeuer und Meldepunkte über Kennung oder Namen suchen.
   nearest --data <paketordner> <breite,länge>
@@ -66,9 +79,11 @@ fn main() -> ExitCode {
             if let Some(planning) = planning(arguments)? {
                 commands.push(planning);
             }
+            commands.extend(altitude(arguments)?);
             commands.push(Command::PlanRoute(PlanRoute { waypoints }));
             Ok(commands)
         }),
+        "replay" => replay(&rest),
         "search" => with_core(&rest, &[], |arguments| {
             if arguments.positional.is_empty() {
                 return Err(Failure::Usage("search braucht einen Suchtext".to_owned()));
@@ -144,7 +159,15 @@ enum Failure {
 }
 
 /// Optionen, die nur `plan` kennt.
-const PLAN_OPTIONS: [&str; 5] = ["--tas", "--wind", "--burn", "--reserve", "--date"];
+const PLAN_OPTIONS: [&str; 7] = [
+    "--tas",
+    "--wind",
+    "--burn",
+    "--reserve",
+    "--date",
+    "--altitude",
+    "--qnh",
+];
 
 /// Die Argumente eines Befehls nach den gemeinsamen Optionen.
 struct Arguments {
@@ -256,16 +279,53 @@ fn planning(arguments: &Arguments) -> Result<Option<Command>, Failure> {
     }))
 }
 
+/// Baut aus `--altitude` und `--qnh` die Commands `altimeter.qnh` und
+/// `plan.altitude`.
+fn altitude(arguments: &Arguments) -> Result<Vec<Command>, Failure> {
+    let unusable = |err: &dyn std::fmt::Display| Failure::Usage(err.to_string());
+    let Some(feet) = arguments.number("--altitude", 0.0, 60_000.0)? else {
+        if arguments.option("--qnh").is_some() {
+            return Err(Failure::Usage("--qnh braucht --altitude".to_owned()));
+        }
+        return Ok(Vec::new());
+    };
+    let mut commands = Vec::new();
+    if let Some(hpa) = arguments.number("--qnh", Qnh::MIN_HPA, Qnh::MAX_HPA)? {
+        commands.push(Command::SetQnh(Some(
+            Qnh::from_hpa(hpa).map_err(|err| unusable(&err))?,
+        )));
+    }
+    commands.push(Command::SetPlannedAltitude(Some(
+        AltitudeAmsl::from_ft(feet).map_err(|err| unusable(&err))?,
+    )));
+    Ok(commands)
+}
+
+/// Die Pakete, mit denen ein Befehl arbeitet.
+struct Packages {
+    data: PathBuf,
+    terrain: Option<PathBuf>,
+    also_trusted: Vec<[u8; 32]>,
+}
+
+impl Packages {
+    /// Öffnet die Pakete. Benutzt werden sie nur, wenn Signatur und
+    /// Prüfsummen stimmen.
+    fn open(&self) -> Result<Core, Failure> {
+        let failed = |err: ofd_core::CoreError| Failure::Failed(err.to_string());
+        let mut core = Core::open_trusting(&self.data, &self.also_trusted).map_err(failed)?;
+        if let Some(terrain) = &self.terrain {
+            core.open_terrain(terrain).map_err(failed)?;
+        }
+        Ok(core)
+    }
+}
+
 /// Liest die gemeinsamen Optionen und die in `known` genannten Optionen des
-/// Befehls, öffnet das Paket, lässt `build` aus den Argumenten die Commands
-/// bauen, führt sie der Reihe nach aus und gibt das Ergebnis des letzten
-/// aus.
-fn with_core(
-    args: &[String],
-    known: &[&str],
-    build: impl FnOnce(&Arguments) -> Result<Vec<Command>, Failure>,
-) -> Result<(), Failure> {
+/// Befehls.
+fn parse(args: &[String], known: &[&str]) -> Result<(Packages, Arguments), Failure> {
     let mut data = None;
+    let mut terrain = None;
     let mut also_trusted = Vec::new();
     let mut arguments = Arguments {
         positional: Vec::new(),
@@ -280,6 +340,7 @@ fn with_core(
         };
         match arg.as_str() {
             "--data" => data = Some(PathBuf::from(value("--data")?)),
+            "--terrain" => terrain = Some(PathBuf::from(value("--terrain")?)),
             "--also-trust" => {
                 let key = parse_public_key(&value("--also-trust")?).map_err(|_| {
                     Failure::Usage("--also-trust erwartet 64 Hex-Zeichen".to_owned())
@@ -298,10 +359,29 @@ fn with_core(
         }
     }
     let data = data.ok_or_else(|| Failure::Usage("--data fehlt".to_owned()))?;
-    let commands = build(&arguments)?;
+    Ok((
+        Packages {
+            data,
+            terrain,
+            also_trusted,
+        },
+        arguments,
+    ))
+}
 
+/// Öffnet die Pakete, lässt `build` aus den Argumenten die Commands bauen,
+/// führt sie der Reihe nach aus und gibt das Ergebnis des letzten aus.
+fn with_core(
+    args: &[String],
+    known: &[&str],
+    build: impl FnOnce(&Arguments) -> Result<Vec<Command>, Failure>,
+) -> Result<(), Failure> {
+    let (packages, arguments) = parse(args, known)?;
+    // Erst der Aufruf, dann die Pakete: Ein falscher Aufruf ist ein falscher
+    // Aufruf, auch wenn das Paket fehlt.
+    let commands = build(&arguments)?;
+    let mut core = packages.open()?;
     let failed = |err: ofd_core::CoreError| Failure::Failed(err.to_string());
-    let mut core = Core::open_trusting(&data, &also_trusted).map_err(failed)?;
     let mut outcome = None;
     for command in commands {
         outcome = Some(core.execute(command).map_err(failed)?);
@@ -324,7 +404,9 @@ fn with_core(
             | Outcome::Ignored
             | Outcome::Inspected(_)
             | Outcome::Route(_)
-            | Outcome::RouteHit(_),
+            | Outcome::RouteHit(_)
+            | Outcome::Acknowledged(_)
+            | Outcome::Profile(_),
         )
         | None => {
             return Err(Failure::Failed(
@@ -333,4 +415,106 @@ fn with_core(
         }
     }
     Ok(())
+}
+
+/// `replay`: spielt simulierte Flüge durch die Commands des Kerns und gibt
+/// jede Änderung der Luftraumwarnungen aus (CLI-006).
+fn replay(args: &[String]) -> Result<(), Failure> {
+    let (packages, arguments) = parse(args, &["--flight"])?;
+    let [file] = arguments.positional.as_slice() else {
+        return Err(Failure::Usage(
+            "replay braucht genau eine Datei mit Flügen".to_owned(),
+        ));
+    };
+    let flight_number = arguments.number("--flight", 1.0, 10_000.0)?;
+    let mut core = packages.open()?;
+    let unreadable = |detail: String| Failure::Failed(format!("{file}: {detail}"));
+    let text = std::fs::read_to_string(file).map_err(|err| unreadable(err.to_string()))?;
+    let json: serde_json::Value =
+        serde_json::from_str(&text).map_err(|err| unreadable(err.to_string()))?;
+    let flights = json
+        .get("flights")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| unreadable("keine Liste „flights“".to_owned()))?;
+    let chosen: Vec<&serde_json::Value> = match flight_number {
+        // Der Wert ist eine kleine positive Zahl.
+        Some(number) => vec![
+            flights
+                .get(number as usize - 1)
+                .ok_or_else(|| Failure::Usage(format!("die Datei hat {} Flüge", flights.len())))?,
+        ],
+        None => flights.iter().collect(),
+    };
+
+    let failed = |err: &dyn std::fmt::Display| Failure::Failed(err.to_string());
+    let mut started = Duration::ZERO;
+    for flight in chosen {
+        let field = |value: &serde_json::Value, name: &str| {
+            value
+                .get(name)
+                .and_then(serde_json::Value::as_f64)
+                .ok_or_else(|| unreadable(format!("„{name}“ fehlt oder ist keine Zahl")))
+        };
+        let mut points = Vec::new();
+        let listed = flight.get("points").and_then(serde_json::Value::as_array);
+        for point in listed.map_or(&[][..], Vec::as_slice) {
+            points.push(PathPoint {
+                position: LatLon::new(field(point, "lat")?, field(point, "lon")?)
+                    .map_err(|err| unreadable(err.to_string()))?,
+                altitude: AltitudeAmsl::from_ft(field(point, "altitude_ft")?)
+                    .map_err(|err| unreadable(err.to_string()))?,
+            });
+        }
+        let speed = Speed::from_kt(field(flight, "ground_speed_kt")?)
+            .map_err(|err| unreadable(err.to_string()))?;
+        let qnh = match flight.get("qnh_hpa").and_then(serde_json::Value::as_f64) {
+            Some(hpa) => Some(Qnh::from_hpa(hpa).map_err(|err| unreadable(err.to_string()))?),
+            None => None,
+        };
+        let path = SimulatedFlight::along(points, speed, started)
+            .map_err(|err| unreadable(err.to_string()))?;
+        let duration = path.duration().unwrap_or(Duration::ZERO);
+
+        core.execute(Command::SetQnh(qnh))
+            .map_err(|err| failed(&err))?;
+        let name = flight
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("Flug ohne Namen");
+        print!("{}", render::replay_header(name, speed, qnh, duration));
+        let sounds_before = core.display(clock_at(started)?).alert_sounds;
+        let mut shown = Vec::new();
+        let mut second = 0;
+        while Duration::from_secs(second) < duration {
+            let time = started + Duration::from_secs(second);
+            let fix = path.fix_at(time).map_err(|err| failed(&err))?;
+            core.execute(Command::ReportPosition(fix))
+                .map_err(|err| failed(&err))?;
+            let state = core.display(clock_at(time)?);
+            print!("{}", render::replay_changes(second, &shown, &state.alerts));
+            shown = state.alerts;
+            second += 1;
+        }
+        let sounds = core.display(clock_at(started + duration)?).alert_sounds - sounds_before;
+        println!(
+            "  Ende nach {}, Warntöne: {sounds}\n",
+            render::clock_time(second)
+        );
+        // Der nächste Flug beginnt deutlich später, damit keine Warnung und
+        // keine Quittung des vorigen nachwirkt.
+        started += duration + Duration::from_secs(3600);
+    }
+    match core.data() {
+        Some(data) => print!("{}", render::data(data)),
+        None => return Err(Failure::Failed("keine Navigationsdaten geladen".to_owned())),
+    }
+    Ok(())
+}
+
+/// Die Uhr zum Zeitpunkt `monotonic` eines nachgespielten Flugs. Die Uhrzeit
+/// ist die des Rechners beim Aufruf; befristete Lufträume gelten wie heute.
+fn clock_at(monotonic: Duration) -> Result<Clock, Failure> {
+    now()?
+        .at(monotonic)
+        .map_err(|err| Failure::Failed(err.to_string()))
 }

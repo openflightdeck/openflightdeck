@@ -20,20 +20,22 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use ofd_alerts::{AlertLevel, AlertSettings, PlannedFit};
+use ofd_core::alerting::{airspace_title, planned_text};
 use ofd_core::install::{self, InstallStep, Release};
 use ofd_core::library::compare_versions;
 use ofd_core::moving_map::{DataLine, InspectedAirspace};
 use ofd_core::time::german_date;
 use ofd_core::{
-    Clock, Command, Core, CoreError, DataStatus, DisplayState, InspectMap, Inspection, Library,
-    NamedPoint, NavlogState, NearbyAirport, Orientation, Outcome, PackageId, PlannedWaypoint,
-    PointKey, PointKind, RouteEdit, RouteHit, RouteStatus, SearchHit, Theme, WaypointKind,
-    WaypointRef, labels,
+    AlertDisplay, Clock, Command, Core, CoreError, DataStatus, DisplayState, InspectMap,
+    Inspection, Library, NamedPoint, NavlogState, NearbyAirport, Orientation, Outcome, PackageId,
+    PlannedWaypoint, PointKey, PointKind, Profile, ProfileKind, ProfileRequest, RouteEdit,
+    RouteHit, RoutePlan, RouteStatus, SearchHit, Theme, WaypointKind, WaypointRef, labels,
 };
 use ofd_flight::{FuelFlow, Performance, PositionFix, Wind};
 use ofd_geo::LatLon;
 use ofd_navdata::{Airport, AirspaceCrossing, FileCheck, Origin, Source};
-use ofd_units::{AltitudeAmsl, Distance, Speed, TrueCourse};
+use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
 
 uniffi::setup_scaffolding!();
 
@@ -157,6 +159,93 @@ pub struct Frame {
     pub data_notices: Vec<String>,
     /// Die Route im Flug, sobald sie mindestens zwei Wegpunkte hat.
     pub route: Option<RouteFrameView>,
+    /// Die Luftraumwarnungen: nicht quittierte zuerst, die höchste Stufe und
+    /// der früheste Eintritt vorn.
+    pub alerts: Vec<AlertView>,
+    /// Hinweis, dass die Lufträume voraus gerade nicht überwacht werden und
+    /// warum. Fehlt, solange überwacht wird, und im Stand.
+    pub alert_notice: Option<String>,
+    /// Zählt, wie oft bisher ein Warnton fällig wurde. Die App spielt einen
+    /// Ton, wenn sich der Wert ändert.
+    pub alert_sounds: u64,
+    /// Das QNH in Hektopascal, wenn der Pilot eines gesetzt hat.
+    pub qnh_hpa: Option<f64>,
+}
+
+/// Stufe einer Luftraumwarnung.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AlertLevelView {
+    /// Hinweis.
+    Notice,
+    /// Vorsicht (Amber).
+    Caution,
+    /// Warnung (Rot, mit Ton).
+    Warning,
+}
+
+impl From<AlertLevel> for AlertLevelView {
+    fn from(level: AlertLevel) -> Self {
+        match level {
+            AlertLevel::Notice => Self::Notice,
+            AlertLevel::Caution => Self::Caution,
+            AlertLevel::Warning => Self::Warning,
+        }
+    }
+}
+
+/// Eine Luftraumwarnung in der Anzeige.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AlertView {
+    /// Kürzel der Quelle des Luftraums; zusammen mit `record_id` die
+    /// Kennung, mit der die Warnung quittiert wird.
+    pub source: String,
+    /// Kennung des Luftraums in der Quelle.
+    pub record_id: String,
+    /// Die Stufe.
+    pub level: AlertLevelView,
+    /// Ob der Pilot die Warnung in dieser Stufe quittiert hat. Sie bleibt
+    /// sichtbar, tritt aber zurück.
+    pub acknowledged: bool,
+    /// Bezeichnung des Luftraums, z.B. `CTR LEIPZIG`.
+    pub title: String,
+    /// Was gerade gilt, z.B. `Einflug in 0:45 · 1,2 NM`.
+    pub headline: String,
+    /// Klasse und Grenzen wie veröffentlicht.
+    pub detail: String,
+    /// Was zur Höhe zu sagen ist und was für einen sicheren Vergleich fehlt.
+    pub notes: Vec<String>,
+    /// Wen der Pilot rufen kann, z.B. `LEIPZIG TOWER SOUTH 121,105`, wenn die
+    /// Daten es hergeben.
+    pub contact: Option<String>,
+    /// Quelle und Datenstand des Luftraums.
+    pub origin: String,
+}
+
+impl From<&AlertDisplay> for AlertView {
+    fn from(display: &AlertDisplay) -> Self {
+        let origin = &display.alert.airspace.origin;
+        Self {
+            source: origin.source.code().to_owned(),
+            record_id: origin.record_id.clone(),
+            level: display.alert.level.into(),
+            acknowledged: display.alert.acknowledged,
+            title: display.title.clone(),
+            headline: display.headline.clone(),
+            detail: display.detail.clone(),
+            notes: display.notes.clone(),
+            contact: display.contact.as_ref().map(|contact| {
+                // Manche Frequenzen stehen in der Quelle ohne Rufnamen.
+                format!(
+                    "{} {}",
+                    contact.callsign,
+                    format!("{:.3}", contact.frequency.as_mhz()).replace('.', ",")
+                )
+                .trim()
+                .to_owned()
+            }),
+            origin: origin_text(origin),
+        }
+    }
 }
 
 /// Die Route in der Anzeige im Flug: der nächste Wegpunkt und die Führung
@@ -212,6 +301,13 @@ impl From<DisplayState> for Frame {
             data_label: state.data.map_label(),
             data_credits: state.data.map_credits(),
             data_notices: state.data.notices.iter().map(ToString::to_string).collect(),
+            alerts: state.alerts.iter().map(Into::into).collect(),
+            alert_notice: state
+                .alert_monitoring
+                .needs_notice()
+                .then(|| state.alert_monitoring.to_string()),
+            alert_sounds: state.alert_sounds,
+            qnh_hpa: state.qnh.map(Qnh::as_hpa),
             route: state.route.map(|route| {
                 let guidance = route.guidance;
                 RouteFrameView {
@@ -250,6 +346,9 @@ pub struct AirspaceView {
     pub upper: String,
     /// Zusätze: Aktivierung, Befristung, Zusätze zu den Grenzen.
     pub notes: Vec<String>,
+    /// Frequenzen, die die Quelle am Luftraum nennt, mit Rufnamen, z.B.
+    /// `LANGEN INFORMATION 132,650`; die Hauptfrequenz vorn.
+    pub frequencies: Vec<String>,
     /// Ob der Luftraum jetzt gilt; `false` außerhalb einer Befristung.
     pub valid_now: bool,
     /// Ob es ein großräumiges Gebiet ist, das die Anzeige ans Ende stellt.
@@ -269,6 +368,7 @@ impl From<&InspectedAirspace> for AirspaceView {
             lower: vertical.lower().to_string(),
             upper: vertical.upper().to_string(),
             notes: labels::airspace_notes(airspace),
+            frequencies: labels::airspace_frequencies(airspace),
             valid_now: entry.valid_now,
             wide_area: entry.wide_area,
             origin: format!(
@@ -651,12 +751,91 @@ pub struct RouteAirspaceView {
     pub upper: String,
     /// Zusätze: Aktivierung, Befristung, Zusätze zu den Grenzen.
     pub notes: Vec<String>,
+    /// Frequenzen, die die Quelle am Luftraum nennt, mit Rufnamen; die
+    /// Hauptfrequenz vorn.
+    pub frequencies: Vec<String>,
     /// Ob es ein großräumiges Gebiet ist, das die Anzeige ans Ende stellt.
     pub wide_area: bool,
     /// Die Abschnitte der Route im Luftraum, in Flugrichtung.
     pub sections: Vec<RouteSectionView>,
     /// Quelle und Datenstand.
     pub origin: String,
+    /// Wie die geplante Flughöhe zum Luftraum liegt; fehlt ohne geplante
+    /// Flughöhe.
+    pub altitude: Option<AltitudeFitView>,
+    /// Dasselbe in Worten, mit Abstand und dem, was für eine sichere Antwort
+    /// fehlt.
+    pub altitude_text: Option<String>,
+    /// Die höchste Stufe, die eine Warnung vor diesem Luftraum erreichen
+    /// kann; fehlt, wenn er nie warnt.
+    pub alert_level: Option<AlertLevelView>,
+}
+
+/// Wie die geplante Flughöhe zu einem Luftraum entlang der Route liegt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AltitudeFitView {
+    /// Die Reiseflughöhe liegt im Luftraum.
+    Cruise,
+    /// Nur im Steig- oder Sinkflug möglich.
+    ClimbOrDescent,
+    /// Lässt sich nicht sicher sagen (QNH oder Gelände fehlt).
+    Uncertain,
+    /// Der Luftraum liegt über der Flughöhe.
+    Below,
+    /// Der Luftraum liegt unter dem ganzen Flug.
+    Above,
+}
+
+impl From<PlannedFit> for AltitudeFitView {
+    fn from(fit: PlannedFit) -> Self {
+        match fit {
+            PlannedFit::Cruise => Self::Cruise,
+            PlannedFit::ClimbOrDescent => Self::ClimbOrDescent,
+            PlannedFit::Uncertain => Self::Uncertain,
+            PlannedFit::Below { .. } => Self::Below,
+            PlannedFit::Above { .. } => Self::Above,
+        }
+    }
+}
+
+/// Was der Plan über das Gelände entlang der Route sagt.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RouteTerrainView {
+    /// Quelle und Datenstand der Geländedaten.
+    pub source: String,
+    /// Höchstes Gelände im Streifen um die Route in Fuß über dem Meer; fehlt,
+    /// wenn die Geländedatei die Route nirgends abdeckt.
+    pub highest_ft: Option<f64>,
+    /// Wo es liegt, in Seemeilen ab dem ersten Wegpunkt.
+    pub highest_at_nm: Option<f64>,
+    /// Geringster Abstand der geplanten Flughöhe zum Gelände samt Zuschlag in
+    /// Fuß; fehlt ohne geplante Flughöhe.
+    pub clearance_ft: Option<f64>,
+    /// Wo er liegt, in Seemeilen ab dem ersten Wegpunkt.
+    pub clearance_at_nm: Option<f64>,
+    /// Ob der Abstand unter der Mindesthöhe über Grund liegt.
+    pub below_minimum: bool,
+    /// Länge der Route ohne Geländedaten in Seemeilen.
+    pub without_data_nm: f64,
+}
+
+fn route_terrain(plan: &RoutePlan) -> Option<RouteTerrainView> {
+    let terrain = plan.terrain.as_ref()?;
+    let highest = terrain
+        .samples
+        .iter()
+        .filter_map(|sample| sample.highest.map(|top| (top, sample.distance)))
+        .max_by(|a, b| a.0.as_ft().total_cmp(&b.0.as_ft()));
+    let clearance = terrain.clearance.as_ref();
+    Some(RouteTerrainView {
+        source: format!("{}, Stand {}", terrain.source, german_date(terrain.as_of)),
+        highest_ft: highest.map(|(top, _)| top.as_ft()),
+        highest_at_nm: highest.map(|(_, distance)| distance.as_nm()),
+        clearance_ft: clearance.map(|clearance| clearance.clearance.as_ft()),
+        clearance_at_nm: clearance.map(|clearance| clearance.at.distance.as_nm()),
+        below_minimum: clearance.is_some_and(|clearance| clearance.below_minimum),
+        without_data_nm: clearance.map_or(0.0, |clearance| clearance.without_data.as_nm()),
+    })
 }
 
 impl From<&AirspaceCrossing> for RouteAirspaceView {
@@ -670,6 +849,7 @@ impl From<&AirspaceCrossing> for RouteAirspaceView {
             lower: vertical.lower().to_string(),
             upper: vertical.upper().to_string(),
             notes: labels::airspace_notes(airspace),
+            frequencies: labels::airspace_frequencies(airspace),
             wide_area: labels::is_wide_area(airspace.kind),
             sections: crossing
                 .traversals
@@ -687,6 +867,9 @@ impl From<&AirspaceCrossing> for RouteAirspaceView {
                 })
                 .collect(),
             origin: origin_text(&airspace.origin),
+            altitude: None,
+            altitude_text: None,
+            alert_level: ofd_alerts::highest_level(airspace).map(Into::into),
         }
     }
 }
@@ -718,6 +901,13 @@ pub struct RouteView {
     pub notices: Vec<String>,
     /// Aus welchen Daten die Route gerechnet ist; fehlt ohne Legs.
     pub data: Option<String>,
+    /// Die geplante Reiseflughöhe in Fuß über dem Meer, wenn die Lufträume
+    /// danach beurteilt sind.
+    pub cruise_ft: Option<f64>,
+    /// Das QNH in Hektopascal, wenn eines gesetzt ist.
+    pub qnh_hpa: Option<f64>,
+    /// Das Gelände entlang der Route, wenn ein Geländepaket geladen ist.
+    pub terrain: Option<RouteTerrainView>,
 }
 
 impl From<RouteStatus> for RouteView {
@@ -769,13 +959,261 @@ impl From<RouteStatus> for RouteView {
                 NavlogState::NotRequested | NavlogState::Computed(_) => None,
             }),
             airspaces: plan.map_or_else(Vec::new, |plan| {
-                plan.airspaces.iter().map(Into::into).collect()
+                plan.airspaces
+                    .iter()
+                    .enumerate()
+                    .map(|(index, crossing)| {
+                        let mut view = RouteAirspaceView::from(crossing);
+                        let planned = plan
+                            .altitudes
+                            .as_ref()
+                            .and_then(|altitudes| altitudes.get(index));
+                        view.altitude = planned.map(|planned| planned.fit.into());
+                        view.altitude_text = planned.map(planned_text);
+                        view
+                    })
+                    .collect()
             }),
             direct_to: status.direct_to,
             can_resume: status.can_resume,
             target: status.target.and_then(|target| u32::try_from(target).ok()),
+            cruise_ft: plan.and_then(|plan| plan.cruise).map(AltitudeAmsl::as_ft),
+            qnh_hpa: status.qnh.map(Qnh::as_hpa),
+            terrain: plan.and_then(route_terrain),
             notices: status.notices,
             data: plan.map(|plan| data_text(&plan.data)),
+        }
+    }
+}
+
+/// Die Schwellen der Luftraumwarnungen.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct AlertSettingsView {
+    /// Sekunden vor dem Eintritt, ab denen ein Hinweis erscheint.
+    pub notice_s: f64,
+    /// Sekunden vor dem Eintritt, ab denen Vorsicht gilt.
+    pub caution_s: f64,
+    /// Sekunden vor dem Eintritt, ab denen gewarnt wird.
+    pub warning_s: f64,
+    /// Senkrechter Abstand zu einer Grenze in Fuß, der noch als knapp gilt.
+    pub vertical_margin_ft: f64,
+}
+
+impl From<&AlertSettings> for AlertSettingsView {
+    fn from(settings: &AlertSettings) -> Self {
+        Self {
+            notice_s: settings.notice().as_secs_f64(),
+            caution_s: settings.caution().as_secs_f64(),
+            warning_s: settings.warning().as_secs_f64(),
+            vertical_margin_ft: settings.vertical_margin().as_ft(),
+        }
+    }
+}
+
+/// Entlang welcher Linie das Profil gezeichnet ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ProfileKindView {
+    /// Die ganze Route.
+    Route,
+    /// Von der eigenen Position entlang der Route.
+    RouteAhead,
+    /// Von der eigenen Position entlang des Kurses über Grund.
+    TrackAhead,
+}
+
+/// Eine Spalte des Geländes im Profil.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct ProfileColumnView {
+    /// Anfang in Seemeilen ab dem Beginn des Profils.
+    pub from_nm: f64,
+    /// Ende in Seemeilen.
+    pub to_nm: f64,
+    /// Höchstes Gelände in Fuß über dem Meer; fehlt ohne Geländedaten.
+    pub terrain_ft: Option<f64>,
+    /// Dasselbe mit dem Zuschlag für zu niedrige Gipfel im Höhenmodell.
+    pub safe_ft: Option<f64>,
+}
+
+/// Ein Stück eines Luftraums im Profil.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct ProfileBoxView {
+    /// Anfang in Seemeilen ab dem Beginn des Profils.
+    pub from_nm: f64,
+    /// Ende in Seemeilen.
+    pub to_nm: f64,
+    /// Untergrenze in Fuß über dem Meer; fehlt bei „ab dem Boden“.
+    pub lower_ft: Option<f64>,
+    /// Obergrenze in Fuß über dem Meer; fehlt bei „unbegrenzt“.
+    pub upper_ft: Option<f64>,
+}
+
+/// Ein Luftraum im Profil.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ProfileAirspaceView {
+    /// Bezeichnung wie in den Warnungen.
+    pub title: String,
+    /// Die höchste Stufe, die eine Warnung vor ihm erreichen kann.
+    pub level: AlertLevelView,
+    /// Grenzen wie veröffentlicht, z.B. `GND bis 2500 ft AMSL`.
+    pub limits: String,
+    /// Seine Flächen im Profil.
+    pub boxes: Vec<ProfileBoxView>,
+    /// Wie die geplante Flughöhe zu ihm liegt; nur beim Profil der ganzen
+    /// Route mit geplanter Flughöhe.
+    pub altitude: Option<AltitudeFitView>,
+}
+
+/// Ein Wegpunkt im Profil.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ProfileWaypointView {
+    /// Bezeichnung.
+    pub name: String,
+    /// Strecke ab dem Beginn des Profils in Seemeilen.
+    pub distance_nm: f64,
+}
+
+/// Ein Punkt der Linie der tiefsten möglichen Höhe.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct ProfilePointView {
+    /// Strecke ab dem Beginn des Profils in Seemeilen.
+    pub distance_nm: f64,
+    /// Höhe in Fuß über dem Meer.
+    pub altitude_ft: f64,
+}
+
+/// Das Vertikalprofil.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ProfileView {
+    /// Entlang welcher Linie.
+    pub kind: ProfileKindView,
+    /// Länge der Linie in Seemeilen.
+    pub length_nm: f64,
+    /// Das Gelände in gleich breiten Spalten; leer ohne Geländepaket.
+    pub terrain: Vec<ProfileColumnView>,
+    /// Die Lufträume, vor denen gewarnt werden kann.
+    pub airspaces: Vec<ProfileAirspaceView>,
+    /// Die Wegpunkte auf der Linie.
+    pub waypoints: Vec<ProfileWaypointView>,
+    /// Die eigene Höhe aus dem Satellitenempfänger in Fuß über dem Meer, bei
+    /// einem Profil im Flug.
+    pub own_altitude_ft: Option<f64>,
+    /// Die geplante Reiseflughöhe in Fuß über dem Meer.
+    pub cruise_ft: Option<f64>,
+    /// Die tiefste Höhe, in der das Flugzeug entlang der Route sein kann.
+    pub lowest: Vec<ProfilePointView>,
+    /// Geringster Abstand zum Gelände samt Zuschlag in Fuß: im Flug von der
+    /// eigenen Höhe aus, sonst von der geplanten Flughöhe.
+    pub clearance_ft: Option<f64>,
+    /// Wo er liegt, in Seemeilen ab dem Beginn des Profils.
+    pub clearance_at_nm: Option<f64>,
+    /// Ob er unter der Mindesthöhe über Grund liegt.
+    pub below_minimum: bool,
+    /// Quelle und Datenstand der Geländedaten.
+    pub terrain_source: Option<String>,
+    /// Was zum Profil gesagt werden muss: angenommenes QNH, fehlende
+    /// Geländedaten, fehlende Hindernisse.
+    pub notes: Vec<String>,
+    /// Höhe in Fuß, bis zu der die Anzeige sinnvoll zeichnet.
+    pub top_ft: f64,
+    /// Aus welchen Navigationsdaten die Lufträume stammen.
+    pub data: String,
+}
+
+impl From<Profile> for ProfileView {
+    fn from(profile: Profile) -> Self {
+        let feet = |altitude: Option<AltitudeAmsl>| altitude.map(AltitudeAmsl::as_ft);
+        let mut notes = Vec::new();
+        if profile.flight_levels_at_standard {
+            notes.push("QNH nicht gesetzt: Flugflächen sind mit 1013 hPa gezeichnet".to_owned());
+        }
+        if profile.terrain.is_empty() {
+            notes.push("Kein Geländepaket geladen: Profil ohne Gelände".to_owned());
+        } else {
+            if profile
+                .terrain
+                .iter()
+                .any(|column| column.terrain.is_none())
+            {
+                notes.push("Für einen Teil der Strecke gibt es keine Geländedaten".to_owned());
+            }
+            notes.push("Gelände ohne Hindernisse".to_owned());
+        }
+        if profile.ground_limits_incomplete {
+            notes.push(
+                "Lufträume mit Grenzen über Grund sind ohne Geländedaten unvollständig".to_owned(),
+            );
+        }
+        Self {
+            kind: match profile.kind {
+                ProfileKind::Route => ProfileKindView::Route,
+                ProfileKind::RouteAhead => ProfileKindView::RouteAhead,
+                ProfileKind::TrackAhead => ProfileKindView::TrackAhead,
+            },
+            length_nm: profile.length.as_nm(),
+            terrain: profile
+                .terrain
+                .iter()
+                .map(|column| ProfileColumnView {
+                    from_nm: column.from.as_nm(),
+                    to_nm: column.to.as_nm(),
+                    terrain_ft: feet(column.terrain),
+                    safe_ft: feet(column.safe),
+                })
+                .collect(),
+            airspaces: profile
+                .airspaces
+                .iter()
+                .map(|entry| ProfileAirspaceView {
+                    title: airspace_title(&entry.airspace),
+                    level: entry.level.into(),
+                    limits: entry.airspace.shape.vertical().to_string(),
+                    boxes: entry
+                        .boxes
+                        .iter()
+                        .map(|area| ProfileBoxView {
+                            from_nm: area.from.as_nm(),
+                            to_nm: area.to.as_nm(),
+                            lower_ft: feet(area.lower),
+                            upper_ft: feet(area.upper),
+                        })
+                        .collect(),
+                    altitude: entry.planned.map(|planned| planned.fit.into()),
+                })
+                .collect(),
+            waypoints: profile
+                .waypoints
+                .iter()
+                .map(|waypoint| ProfileWaypointView {
+                    name: waypoint.name.clone(),
+                    distance_nm: waypoint.distance.as_nm(),
+                })
+                .collect(),
+            own_altitude_ft: feet(profile.own_altitude),
+            cruise_ft: feet(profile.cruise),
+            lowest: profile
+                .lowest
+                .iter()
+                .map(|(distance, altitude)| ProfilePointView {
+                    distance_nm: distance.as_nm(),
+                    altitude_ft: altitude.as_ft(),
+                })
+                .collect(),
+            clearance_ft: profile
+                .clearance
+                .map(|clearance| clearance.clearance.as_ft()),
+            clearance_at_nm: profile
+                .clearance
+                .map(|clearance| clearance.at.distance.as_nm()),
+            below_minimum: profile
+                .clearance
+                .is_some_and(|clearance| clearance.below_minimum),
+            terrain_source: profile
+                .terrain_source
+                .as_ref()
+                .map(|source| format!("{}, Stand {}", source.name, german_date(source.as_of))),
+            notes,
+            top_ft: profile.top.as_ft(),
+            data: data_text(&profile.data),
         }
     }
 }
@@ -1299,6 +1737,94 @@ impl FlightDeck {
         };
         match self.execute(command)? {
             Outcome::Route(status) => Ok((*status).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Legt die geplante Reiseflughöhe in Fuß über dem Meer fest oder nimmt
+    /// sie zurück, und liefert die neu beurteilte Route.
+    pub fn set_planned_altitude(&self, altitude_ft: Option<f64>) -> Result<RouteView, AppError> {
+        let altitude = altitude_ft
+            .map(AltitudeAmsl::from_ft)
+            .transpose()
+            .map_err(failed)?;
+        match self.execute(Command::SetPlannedAltitude(altitude))? {
+            Outcome::Route(status) => Ok((*status).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Setzt das QNH in Hektopascal oder nimmt es zurück, und liefert die neu
+    /// beurteilte Route. Es gilt beim Planen und in den Warnungen.
+    pub fn set_qnh(&self, qnh_hpa: Option<f64>) -> Result<RouteView, AppError> {
+        let qnh = qnh_hpa.map(Qnh::from_hpa).transpose().map_err(failed)?;
+        match self.execute(Command::SetQnh(qnh))? {
+            Outcome::Route(status) => Ok((*status).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Die Schwellen der Luftraumwarnungen.
+    pub fn alert_settings(&self) -> AlertSettingsView {
+        self.core().alert_settings().into()
+    }
+
+    /// Setzt die Schwellen der Luftraumwarnungen. Abgelehnt werden
+    /// ungeordnete Schwellen und Werte außerhalb des zulässigen Bereichs.
+    pub fn set_alert_settings(&self, settings: AlertSettingsView) -> Result<(), AppError> {
+        let settings = AlertSettings::new(
+            seconds(settings.notice_s)?,
+            seconds(settings.caution_s)?,
+            seconds(settings.warning_s)?,
+            Distance::from_ft(settings.vertical_margin_ft).map_err(failed)?,
+        )
+        .map_err(failed)?;
+        self.execute(Command::SetAlertSettings(settings))
+            .map(|_| ())
+    }
+
+    /// Quittiert die Warnung vor dem Luftraum mit dieser Kennung. Liefert,
+    /// ob dadurch eine Warnung quittiert wurde.
+    pub fn acknowledge_alert(&self, source: String, record_id: String) -> Result<bool, AppError> {
+        let source = Source::from_code(&source)
+            .ok_or_else(|| failed(format!("unbekannte Quelle „{source}“")))?;
+        let command = Command::AcknowledgeAlerts {
+            airspace: Some((source, record_id)),
+        };
+        match self.execute(command)? {
+            Outcome::Acknowledged(count) => Ok(count > 0),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Quittiert alle Warnungen, die gerade gezeigt werden, und liefert ihre
+    /// Zahl.
+    pub fn acknowledge_all_alerts(&self) -> Result<u32, AppError> {
+        match self.execute(Command::AcknowledgeAlerts { airspace: None })? {
+            Outcome::Acknowledged(count) => Ok(u32::try_from(count).unwrap_or(u32::MAX)),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Das Vertikalprofil: am Boden entlang der ganzen Route, im Flug von der
+    /// eigenen Position voraus. `columns` ist die Zahl der Spalten für das
+    /// Gelände, `reach_nm` die Strecke, die das Profil im Flug zeigt.
+    pub fn profile(
+        &self,
+        monotonic_s: f64,
+        unix_s: f64,
+        columns: u32,
+        reach_nm: f64,
+        whole_route: bool,
+    ) -> Result<ProfileView, AppError> {
+        let request = ProfileRequest {
+            clock: Clock::from_seconds(monotonic_s, unix_s)?,
+            columns: usize::try_from(columns).unwrap_or(usize::MAX),
+            reach: Distance::from_nm(reach_nm).map_err(failed)?,
+            whole_route,
+        };
+        match self.execute(Command::DescribeProfile(request))? {
+            Outcome::Profile(profile) => Ok((*profile).into()),
             other => Err(unexpected(&other)),
         }
     }
@@ -2115,5 +2641,224 @@ mod tests {
         assert_eq!(app.route_clear().unwrap().legs.len(), 0);
         assert_eq!(app.route_snapshot(), None);
         assert_eq!(app.frame(0.0, unix).unwrap().route, None);
+    }
+
+    /// ALR-002, ALR-005, PLN-005 und PRF-001 durch die Brücke: die Warnung
+    /// mit Stufe, Worten und Frequenz in jedem Takt, Quittieren, Schwellen,
+    /// QNH, geplante Flughöhe und das Profil.
+    #[test]
+    fn alr_002_warnings_and_profile_through_the_bridge() {
+        let app = app_over_germany();
+        let unix = 1_795_948_432.0;
+        // 2572 m (50 s bei 100 kt) westlich der Kontrollzone Leipzig, Kurs
+        // Ost, 2000 ft.
+        let towards = |monotonic_s: f64| Fix {
+            lat: 51.42,
+            lon: 11.9845 - 2572.0 / 69_540.0,
+            gnss_altitude_m: Some(609.6),
+            track_true_deg: Some(90.0),
+            ground_speed_mps: Some(100.0 * 1852.0 / 3600.0),
+            horizontal_accuracy_m: 5.0,
+            monotonic_s,
+        };
+
+        // Vor dem ersten Fix sagt der Takt, dass nicht überwacht wird.
+        let frame = app.frame(0.5, unix).unwrap();
+        assert_eq!(
+            frame.alert_notice.as_deref(),
+            Some("Keine Luftraumwarnung: keine Position")
+        );
+        assert!(frame.alerts.is_empty());
+        assert_eq!(frame.alert_sounds, 0);
+        assert_eq!(frame.qnh_hpa, None);
+
+        app.report_position(towards(1.0)).unwrap();
+        let frame = app.frame(1.0, unix + 1.0).unwrap();
+        assert_eq!(frame.alert_notice, None);
+        assert_eq!(frame.alert_sounds, 1);
+        assert_eq!(frame.alerts.len(), 1);
+        let alert = frame.alerts[0].clone();
+        assert_eq!(alert.level, AlertLevelView::Warning);
+        assert_eq!(alert.title, "CTR LEIPZIG");
+        assert_eq!(alert.headline, "Einflug in 0:50 · 1,4 NM");
+        assert_eq!(alert.detail, "Klasse D · GND bis 2500 ft AMSL");
+        assert_eq!(
+            alert.contact.as_deref(),
+            Some("LEIPZIG TOWER SOUTH 121,105")
+        );
+        assert_eq!(alert.source, "openaip");
+        assert!(alert.origin.contains("openAIP"));
+        assert!(!alert.acknowledged);
+        assert!(frame.overlay_geojson.contains("alert-airspace"));
+
+        // Quittieren mit der Kennung aus dem Takt.
+        assert!(
+            app.acknowledge_alert(alert.source.clone(), alert.record_id.clone())
+                .unwrap()
+        );
+        assert!(
+            !app.acknowledge_alert(alert.source, alert.record_id)
+                .unwrap()
+        );
+        assert_eq!(app.acknowledge_all_alerts().unwrap(), 0);
+        assert!(
+            app.acknowledge_alert("wolke".to_owned(), "x".to_owned())
+                .is_err()
+        );
+        let frame = app.frame(1.2, unix + 1.2).unwrap();
+        assert!(frame.alerts[0].acknowledged);
+        assert_eq!(frame.alert_sounds, 1);
+
+        // Die Schwellen lassen sich lesen und setzen; Unsinn wird abgelehnt.
+        let settings = app.alert_settings();
+        assert_eq!(
+            (settings.notice_s, settings.caution_s, settings.warning_s),
+            (180.0, 120.0, 60.0)
+        );
+        assert!((settings.vertical_margin_ft - 200.0).abs() < 1e-9);
+        let wider = AlertSettingsView {
+            notice_s: 300.0,
+            caution_s: 150.0,
+            warning_s: 45.0,
+            vertical_margin_ft: 500.0,
+        };
+        app.set_alert_settings(wider).unwrap();
+        assert_eq!(app.alert_settings(), wider);
+        let unordered = AlertSettingsView {
+            warning_s: 200.0,
+            ..wider
+        };
+        assert!(app.set_alert_settings(unordered).is_err());
+        assert_eq!(app.alert_settings(), wider);
+
+        // QNH und geplante Flughöhe: Die Route kommt neu beurteilt zurück.
+        let here = |code: &str| {
+            let hits = app.search(code.to_owned(), None, None, 0.0, unix).unwrap();
+            WaypointInput::Record {
+                key: hits[0].key.clone(),
+            }
+        };
+        app.route_append(here("EDAZ")).unwrap();
+        let route = app.route_append(here("EDDC")).unwrap();
+        assert_eq!(route.cruise_ft, None);
+        assert!(
+            route
+                .airspaces
+                .iter()
+                .all(|airspace| airspace.altitude.is_none())
+        );
+        let route = app.set_planned_altitude(Some(3000.0)).unwrap();
+        assert_eq!(route.cruise_ft, Some(3000.0));
+        assert_eq!(route.qnh_hpa, None);
+        // Ohne Geländepaket sagt die Route nichts über das Gelände.
+        assert_eq!(route.terrain, None);
+        let zone = route
+            .airspaces
+            .iter()
+            .find(|airspace| airspace.name == "CTR DRESDEN")
+            .unwrap();
+        assert_eq!(zone.altitude, Some(AltitudeFitView::ClimbOrDescent));
+        assert_eq!(
+            zone.altitude_text.as_deref(),
+            Some("im Steig- oder Sinkflug möglich")
+        );
+        assert_eq!(zone.alert_level, Some(AlertLevelView::Warning));
+        let tmz = route
+            .airspaces
+            .iter()
+            .find(|airspace| airspace.name == "TMZ-EDDC")
+            .unwrap();
+        assert_eq!(tmz.altitude, Some(AltitudeFitView::Below));
+        assert_eq!(tmz.alert_level, Some(AlertLevelView::Caution));
+        // PHASE-007: Die Frequenz am Luftraum steht in der Liste der Route
+        // und in „Was ist hier“.
+        assert_eq!(tmz.frequencies, ["MUENCHEN RADAR 125,875"]);
+        assert!(zone.frequencies.is_empty());
+        let here = app
+            .inspect(52.2036, 13.1586, 500.0, 1.25, unix + 1.25)
+            .unwrap();
+        let fis = here
+            .airspaces
+            .iter()
+            .find(|airspace| airspace.kind == "FIS-Sektor")
+            .unwrap();
+        assert_eq!(fis.frequencies, ["LANGEN INFORMATION 132,650"]);
+        app.clear_inspection().unwrap();
+        let fir = route
+            .airspaces
+            .iter()
+            .find(|airspace| airspace.kind == "FIR")
+            .unwrap();
+        assert_eq!(fir.alert_level, None);
+        let route = app.set_qnh(Some(1013.25)).unwrap();
+        assert_eq!(route.qnh_hpa, Some(1013.25));
+        let tmz = route
+            .airspaces
+            .iter()
+            .find(|airspace| airspace.name == "TMZ-EDDC")
+            .unwrap();
+        assert_eq!(
+            tmz.altitude_text.as_deref(),
+            Some("Untergrenze 4500 ft über der Flughöhe")
+        );
+        assert_eq!(app.frame(1.3, unix + 1.3).unwrap().qnh_hpa, Some(1013.25));
+        assert!(app.set_qnh(Some(29.92)).is_err());
+        assert!(app.set_planned_altitude(Some(f64::NAN)).is_err());
+
+        // Das Profil der ganzen Route.
+        let profile = app.profile(1.4, unix + 1.4, 120, 30.0, true).unwrap();
+        assert_eq!(profile.kind, ProfileKindView::Route);
+        assert!((profile.length_nm - 68.2).abs() < 0.05);
+        assert_eq!(profile.cruise_ft, Some(3000.0));
+        assert_eq!(profile.own_altitude_ft, None);
+        assert_eq!(profile.waypoints.len(), 2);
+        assert_eq!(profile.waypoints[1].name, "EDDC");
+        // Ohne Geländepaket gibt es kein Gelände, die RMZ Schönhagen (bis
+        // 1000 ft über Grund) lässt sich nicht zeichnen, und das Profil sagt
+        // beides.
+        assert!(profile.terrain.is_empty());
+        assert_eq!(
+            profile.notes,
+            [
+                "Kein Geländepaket geladen: Profil ohne Gelände",
+                "Lufträume mit Grenzen über Grund sind ohne Geländedaten unvollständig"
+            ]
+        );
+        assert!(
+            profile
+                .airspaces
+                .iter()
+                .all(|airspace| airspace.title != "RMZ EDAZ")
+        );
+        assert_eq!(profile.clearance_ft, None);
+        assert!(!profile.lowest.is_empty());
+        let zone = profile
+            .airspaces
+            .iter()
+            .find(|airspace| airspace.title == "CTR DRESDEN")
+            .unwrap();
+        assert_eq!(zone.level, AlertLevelView::Warning);
+        assert_eq!(zone.limits, "GND bis 2500 ft AMSL");
+        assert_eq!(zone.boxes.len(), 1);
+        assert_eq!(zone.boxes[0].lower_ft, None);
+        assert_eq!(zone.boxes[0].upper_ft, Some(2500.0));
+        assert!((zone.boxes[0].to_nm - profile.length_nm).abs() < 1e-6);
+        assert_eq!(zone.altitude, Some(AltitudeFitView::ClimbOrDescent));
+        // Die TMZ ab FL75 steht mit QNH 1013 auf 7500 ft.
+        let tmz = profile
+            .airspaces
+            .iter()
+            .find(|airspace| airspace.title == "TMZ-EDDC")
+            .unwrap();
+        assert!((tmz.boxes[0].lower_ft.unwrap() - 7500.0).abs() < 1e-6);
+        assert!(profile.data.contains("openAIP"));
+
+        // Im Flug beginnt das Profil an der eigenen Position.
+        app.report_position(towards(2.0)).unwrap();
+        let ahead = app.profile(2.0, unix + 2.0, 120, 20.0, false).unwrap();
+        assert_eq!(ahead.kind, ProfileKindView::RouteAhead);
+        assert!((ahead.own_altitude_ft.unwrap() - 2000.0).abs() < 1e-6);
+        assert!((ahead.length_nm - 20.0).abs() < 1e-3);
+        assert!(app.profile(2.0, unix + 2.0, 120, f64::NAN, false).is_err());
     }
 }

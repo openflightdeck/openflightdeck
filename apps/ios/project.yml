@@ -21,6 +21,16 @@ targets:
       - path: App/Resources/Schriften
         type: folder
         buildPhase: resources
+    # Ortung und Warnton laufen weiter, wenn der Bildschirm gesperrt ist oder
+    # eine andere App vorn liegt (ALR-009). XcodeGen schreibt dafür
+    # App/Info.plist; die übrigen Einträge kommen wie bisher aus den
+    # INFOPLIST_KEY-Einstellungen unten dazu.
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIBackgroundModes: [location, audio]
     configFiles:
       Debug: Signing.xcconfig
       Release: Signing.xcconfig
@@ -38,7 +48,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_CFBundleDisplayName: OpenFlightDeck
-        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "OpenFlightDeck zeigt die eigene Position auf der Karte."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "OpenFlightDeck zeigt die eigene Position auf der Karte und warnt vor Lufträumen voraus."
         # Die Karte braucht den ganzen Bildschirm, kein geteiltes Fenster.
         INFOPLIST_KEY_UIRequiresFullScreen: YES
         MARKETING_VERSION: "0.0.1"

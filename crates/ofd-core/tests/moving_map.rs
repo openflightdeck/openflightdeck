@@ -463,9 +463,11 @@ fn map_003_what_is_here() {
     assert!((way.time.unwrap().as_secs_f64() - 550.66).abs() < 0.05);
     let magnetic = way.magnetic_bearing.unwrap().as_degrees();
     assert!((47.7..49.7).contains(&magnetic), "{magnetic}");
+    // Über Schönhagen liegt in den Daten das Beschränkungsgebiet ED-R12A
+    // (GND bis 3500 ft): Die Karte hebt seine Grenze hervor (M7).
     assert_eq!(
         overlay_kinds(&core.display(clock(5.0))),
-        ["ownship", "inspected"]
+        ["alert-airspace", "ownship", "inspected"]
     );
 
     // Im Stand gibt es eine Peilung, aber keine Zeit.

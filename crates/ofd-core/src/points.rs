@@ -412,6 +412,14 @@ impl PointIndex {
         Ok(Self { entries })
     }
 
+    /// Alle Flugplätze des Bestands.
+    pub fn airports(&self) -> impl Iterator<Item = &Arc<Airport>> {
+        self.entries.iter().filter_map(|entry| match &entry.point {
+            NamedPoint::Airport(airport) => Some(airport),
+            _ => None,
+        })
+    }
+
     /// Zahl der Punkte.
     #[must_use]
     pub fn len(&self) -> usize {

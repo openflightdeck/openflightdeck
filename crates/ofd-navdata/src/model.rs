@@ -165,6 +165,12 @@ impl UtcTime {
     pub fn date(self) -> CalendarDate {
         self.date
     }
+
+    /// Sekunden seit Mitternacht UTC an diesem Tag.
+    #[must_use]
+    pub fn seconds_of_day(self) -> u32 {
+        u32::from(self.hour) * 3600 + u32::from(self.minute) * 60 + u32::from(self.second)
+    }
 }
 
 impl fmt::Display for UtcTime {
@@ -366,6 +372,11 @@ pub struct Airspace {
     pub active_from: Option<UtcTime>,
     /// Ende der Gültigkeit, wenn der Luftraum befristet ist.
     pub active_until: Option<UtcTime>,
+    /// Sprechfunkfrequenzen, die die Quelle am Luftraum nennt, mit Rufnamen:
+    /// wen der Pilot dort ruft oder hört. Leer, wenn die Quelle keine nennt;
+    /// bei Kontrollzonen steht die Frequenz des Turms meist nur am Flugplatz.
+    /// Wofür eine Frequenz dient, sagt die Quelle hier nicht.
+    pub frequencies: Vec<Frequency>,
     /// Herkunft.
     pub origin: Origin,
 }

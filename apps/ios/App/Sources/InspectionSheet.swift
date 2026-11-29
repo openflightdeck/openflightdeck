@@ -188,6 +188,11 @@ private struct AirspaceRow: View {
                 Text("Gilt derzeit nicht (befristet).")
                     .font(.subheadline.weight(.semibold))
             }
+            if !airspace.frequencies.isEmpty {
+                Label(airspace.frequencies.joined(separator: " · "), systemImage: "antenna.radiowaves.left.and.right")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+            }
             if !airspace.notes.isEmpty {
                 Text(airspace.notes.joined(separator: ", "))
                     .font(.subheadline)

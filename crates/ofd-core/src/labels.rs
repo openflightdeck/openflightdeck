@@ -162,6 +162,23 @@ pub fn is_wide_area(kind: AirspaceKind) -> bool {
     )
 }
 
+/// Die Frequenzen, die die Quelle an einem Luftraum nennt, als Zeilen für
+/// die Anzeige: Rufname und Frequenz in MHz, z.B. `MUENCHEN RADAR 125,875`.
+/// Die Hauptfrequenz steht vorn. Fehlt der Rufname in der Quelle, steht nur
+/// die Frequenz da.
+#[must_use]
+pub fn airspace_frequencies(airspace: &Airspace) -> Vec<String> {
+    let mut frequencies: Vec<_> = airspace.frequencies.iter().collect();
+    frequencies.sort_by_key(|frequency| !frequency.primary);
+    frequencies
+        .into_iter()
+        .map(|frequency| {
+            let megahertz = format!("{:.3}", frequency.frequency.as_mhz()).replace('.', ",");
+            format!("{} {megahertz}", frequency.name).trim().to_owned()
+        })
+        .collect()
+}
+
 /// Was zu einem Luftraum über Art, Klasse und Grenzen hinaus gesagt werden
 /// muss: Zusätze zu den Grenzen, Aktivierung und Befristung, wie die Quelle
 /// sie nennt.

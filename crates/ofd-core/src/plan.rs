@@ -7,10 +7,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ofd_alerts::{
+    AltitudePlan, CorridorSample, Ground, PlannedCrossing, TerrainClearance, planned_crossing,
+    sample_corridor, terrain_clearance, terrain_range,
+};
 use ofd_flight::{Navlog, NavlogError, Performance, Route, RouteError, Waypoint, Wind};
 use ofd_geo::{LatLon, direct, inverse};
-use ofd_navdata::{Airport, AirspaceCrossing, NavStore, Origin, Source};
-use ofd_units::Distance;
+use ofd_navdata::{
+    Airport, AirspaceCrossing, CalendarDate, NavStore, Origin, Source, TerrainStore,
+};
+use ofd_units::{AltitudeAmsl, Distance, Qnh};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{CoreError, WaypointRef};
@@ -180,8 +186,35 @@ pub struct RoutePlan {
     pub airspaces: Vec<AirspaceCrossing>,
     /// Das Navlog, wenn Angaben dafür vorliegen.
     pub navlog: NavlogState,
+    /// Die geplante Reiseflughöhe, wenn eine angegeben ist.
+    pub cruise: Option<AltitudeAmsl>,
+    /// Das QNH, mit dem Grenzen als Flugfläche verglichen sind, wenn eines
+    /// gesetzt ist.
+    pub qnh: Option<Qnh>,
+    /// Zu jedem Luftraum in `airspaces`, wie die geplante Flughöhe zu ihm
+    /// liegt (PLN-005). `None` ohne geplante Flughöhe: Dann sind die
+    /// Lufträume nicht nach Höhe beurteilt.
+    pub altitudes: Option<Vec<PlannedCrossing>>,
+    /// Das Gelände entlang der Route, wenn ein Geländepaket geladen ist.
+    pub terrain: Option<RouteTerrain>,
     /// Aus welchen Daten das Ergebnis stammt.
     pub data: DataStatus,
+}
+
+/// Das Gelände entlang einer Route (PRF-001, PRF-003).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RouteTerrain {
+    /// Das Gelände in einem Streifen um die Route, eine Stützstelle alle
+    /// 100 m.
+    pub samples: Arc<Vec<CorridorSample>>,
+    /// Der geringste Abstand der geplanten Flughöhe zum Gelände samt
+    /// Zuschlag. `None` ohne geplante Flughöhe und wenn die Geländedatei die
+    /// Route nirgends abdeckt.
+    pub clearance: Option<TerrainClearance>,
+    /// Name der Quelle der Geländedaten.
+    pub source: String,
+    /// Datenstand der Quelle.
+    pub as_of: CalendarDate,
 }
 
 /// Der Stand der Route, wie die Oberfläche ihn nach jedem Schritt bekommt.
@@ -203,6 +236,8 @@ pub struct RouteStatus {
     /// Was dem Piloten zur Route gesagt werden muss, etwa dass ein
     /// wiederhergestellter Punkt nicht mehr in den Daten steht.
     pub notices: Vec<String>,
+    /// Das QNH, mit dem Flugflächen verglichen sind, wenn eines gesetzt ist.
+    pub qnh: Option<Qnh>,
 }
 
 /// Was beim Antippen der Route getroffen wurde.
@@ -233,6 +268,12 @@ pub(crate) struct PlanContext<'a> {
     pub points: &'a PointIndex,
     pub data: &'a DataStatus,
     pub planning: Option<&'a Planning>,
+    /// Geöffnetes Gelände, wenn ein Geländepaket geladen ist.
+    pub terrain: Option<&'a TerrainStore>,
+    /// Die geplante Reiseflughöhe.
+    pub altitude: Option<AltitudeAmsl>,
+    /// Das QNH, wenn der Pilot eines gesetzt hat.
+    pub qnh: Option<Qnh>,
 }
 
 impl PlanContext<'_> {
@@ -320,6 +361,32 @@ impl PlanContext<'_> {
                 }
             }
         };
+        let terrain = self.terrain.and_then(|store| {
+            let model = |position: LatLon| store.elevation_at(position).ok().flatten();
+            // Lässt sich das Gelände nicht abtasten, gibt es keine Angabe
+            // dazu; die Route selbst steht trotzdem.
+            let samples = sample_corridor(&route.positions(), &model).ok()?;
+            Some(RouteTerrain {
+                clearance: self
+                    .altitude
+                    .and_then(|cruise| terrain_clearance(&samples, cruise)),
+                samples: Arc::new(samples),
+                source: store.source().to_owned(),
+                as_of: store.as_of(),
+            })
+        });
+        let altitudes = self.altitude.map(|cruise| {
+            let plan = altitude_plan(cruise, waypoints, route.total_distance(), self.terrain);
+            let ground = |from: Distance, to: Distance| {
+                terrain.as_ref().map_or(Ground::Unknown, |terrain| {
+                    terrain_range(&terrain.samples, from, to)
+                })
+            };
+            airspaces
+                .iter()
+                .map(|crossing| planned_crossing(crossing, &plan, self.qnh, &ground))
+                .collect()
+        });
         Ok(RoutePlan {
             route,
             airports: waypoints
@@ -329,6 +396,10 @@ impl PlanContext<'_> {
             waypoints: waypoints.to_vec(),
             airspaces,
             navlog,
+            cruise: self.altitude,
+            qnh: self.qnh,
+            altitudes,
+            terrain,
             data: self.data.clone(),
         })
     }
@@ -398,6 +469,37 @@ impl PlanContext<'_> {
         collapse_repeats(&mut waypoints);
         self.build(waypoints, false, notices)
     }
+}
+
+/// Was über die Höhen des Flugs bekannt ist: die Reiseflughöhe und die Höhe
+/// von Start- und Zielplatz, wenn die Route an Flugplätzen beginnt und
+/// endet.
+pub(crate) fn altitude_plan(
+    cruise: AltitudeAmsl,
+    waypoints: &[PlannedWaypoint],
+    length: Distance,
+    terrain: Option<&TerrainStore>,
+) -> AltitudePlan {
+    let field = |waypoint: Option<&PlannedWaypoint>| {
+        let waypoint = waypoint?;
+        let airport = waypoint.airport.as_ref()?;
+        // Nennt die Quelle keine Platzhöhe, gilt das Gelände am Platz, sonst
+        // das Meer: So bleibt jeder Luftraum bis zum Boden möglich.
+        Some(
+            airport
+                .elevation
+                .or_else(|| {
+                    terrain.and_then(|store| store.elevation_at(waypoint.position).ok().flatten())
+                })
+                .unwrap_or(AltitudeAmsl::SEA_LEVEL),
+        )
+    };
+    AltitudePlan::new(
+        cruise,
+        field(waypoints.first()),
+        field(waypoints.last()),
+        length,
+    )
 }
 
 /// Entfernung für einen Hinweis: unter einem Kilometer in Metern, sonst in

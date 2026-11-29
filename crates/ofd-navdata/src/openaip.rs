@@ -257,6 +257,8 @@ struct RawAirspace {
     on_request: bool,
     #[serde(rename = "byNotam", default)]
     by_notam: bool,
+    #[serde(default)]
+    frequencies: Vec<RawFrequency>,
     #[serde(rename = "activeFrom")]
     active_from: Option<String>,
     #[serde(rename = "activeUntil")]
@@ -354,6 +356,21 @@ fn convert_airspace(raw: RawAirspace, context: &mut Context<'_>) -> Option<Airsp
         );
     }
 
+    // Eine Frequenz, die sich nicht lesen lässt, fehlt lieber, als dass der
+    // ganze Luftraum fehlt.
+    let mut frequencies = Vec::with_capacity(raw.frequencies.len());
+    for frequency in raw.frequencies {
+        match convert_frequency(frequency) {
+            Ok(frequency) => frequencies.push(frequency),
+            Err(detail) => {
+                context.warn(
+                    IssueKind::Malformed,
+                    format!("Frequenz ausgelassen: {detail}"),
+                );
+            }
+        }
+    }
+
     Some(Airspace {
         name: context.name.clone(),
         class,
@@ -368,6 +385,7 @@ fn convert_airspace(raw: RawAirspace, context: &mut Context<'_>) -> Option<Airsp
         },
         active_from,
         active_until,
+        frequencies,
         origin: context.origin(),
     })
 }

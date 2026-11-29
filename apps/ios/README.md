@@ -1,6 +1,6 @@
 # iOS
 
-Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen, Navlog, Direct-To und Flugplatzinfos (M6). Die App zeichnet und liest Sensoren. Was fliegerisch stimmen muss, rechnet der Rust-Kern; er kommt als Swift Package `OFDCore` in die App.
+Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen, Navlog, Direct-To und Flugplatzinfos (M6), Luftraumwarnungen und Vertikalprofil (M7). Die App zeichnet und liest Sensoren. Was fliegerisch stimmen muss, rechnet der Rust-Kern; er kommt als Swift Package `OFDCore` in die App.
 
 | Datei | Aufgabe |
 | --- | --- |
@@ -13,6 +13,9 @@ Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen
 | `App/Sources/PlanPanel.swift` | Die Spalte „Planen“: Suche, Route, Angaben für das Navlog, Navlog, Lufträume entlang der Route |
 | `App/Sources/NearestSheet.swift` | Die nächsten Flugplätze; ein Tipp ist Direct-To |
 | `App/Sources/AirportSheet.swift` | Flugplatzinfos: Höhe, Pisten, Frequenzen |
+| `App/Sources/AlertBanner.swift` | Die Luftraumwarnungen in drei Farben; ein Tipp quittiert |
+| `App/Sources/AlertSound.swift` | Der Warnton (in der App erzeugt) und die Mitteilung bei gesperrtem Bildschirm |
+| `App/Sources/ProfilePanel.swift` | Das Vertikalprofil unter der Karte |
 | `App/Sources/Format.swift` | Zahlen in deutscher Schreibweise |
 | `App/Sources/DataScreen.swift`, `PackageDownloads.swift` | Pakete auf dem Gerät mit Quellen, Pakete von der Ablage laden |
 | `App/Resources/Schriften/` | Schriften der Karte |
@@ -37,7 +40,7 @@ cargo xtask ios
 cd apps/ios && xcodegen && open OpenFlightDeck.xcodeproj
 ```
 
-`cargo xtask ios` baut `ofd-ffi` für Gerät und Simulator und legt das XCFramework samt Swift-Bindings in `OFDCore/` ab; mit `--simulator` nur für den Simulator. Beides und das Xcode-Projekt sind nicht eingecheckt und nach Änderungen an `ofd-ffi` oder `project.yml` neu zu erzeugen.
+`cargo xtask ios` baut `ofd-ffi` für Gerät und Simulator und legt das XCFramework samt Swift-Bindings in `OFDCore/` ab; mit `--simulator` nur für den Simulator. Beides, das Xcode-Projekt und `App/Info.plist` (XcodeGen schreibt sie aus `project.yml`, mit der Anmeldung von Ortung und Ton im Hintergrund) sind nicht eingecheckt und nach Änderungen an `ofd-ffi` oder `project.yml` neu zu erzeugen.
 
 Für den Simulator lässt sich die App ohne Apple-Developer-Konto ad hoc signiert bauen:
 
@@ -49,8 +52,9 @@ Denselben Bau macht die CI (`.github/workflows/ios.yml`), aber nur, wenn sich di
 
 ## Ausprobieren ohne zu fliegen
 
-- **Simulation:** Im Bildschirm „Daten“ lässt sich ein Kreisflug um Schönhagen (EDAZ) einschalten. Die Datenleiste zeigt dann „SIMULATION“; Fixe des Empfängers zählen währenddessen nicht.
-- **Startargumente** für Bildschirmfotos und Tests: `-ofdSimulation YES`, `-ofdNight YES`, `-ofdNorthUp YES`, `-ofdPlan YES` (Spalte „Planen“ offen).
+- **Simulation:** Im Bildschirm „Daten“ einschalten. Sie fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen (EDAZ). Die Datenleiste zeigt dann „SIMULATION“; Fixe des Empfängers zählen währenddessen nicht. So lassen sich Warnungen und Profil am Boden ausprobieren: eine Route planen, die in eine Kontrollzone führt, eine Flughöhe eintragen, Simulation einschalten.
+- **Startargumente** für Bildschirmfotos und Tests: `-ofdSimulation YES`, `-ofdNight YES`, `-ofdNorthUp YES`, `-ofdPlan YES` (Spalte „Planen“ offen), `-ofdProfile YES` (Profil offen). Nur im Debug-Build: `-ofdTestAltitudeFt 2000` gibt jedem Fix ohne Höhe diese Höhe; der Simulator liefert keine, und ohne Höhe bleibt jede Warnung bei Vorsicht.
+- **Warnung im Hintergrund:** `xcrun simctl location <gerät> start --speed=51.4 --interval=1 51.42,11.875 51.42,12.30` fliegt mit 100 kt auf die Kontrollzone Leipzig zu. Mit der App im Hintergrund kommt die Warnung nach rund anderthalb Minuten als Mitteilung.
 - **Mitlesen, was der Empfänger liefert:** `xcrun devicectl device process launch --console --terminate-existing --device <UDID> -- <Bundle-ID> -ofdLogFixes YES` schreibt jeden Fix mit Abstand, Alter und Genauigkeit auf die Konsole. Das iPad muss dafür entsperrt sein.
 - **Position im Simulator:** `xcrun simctl location <gerät> set 52.2036,13.1586` setzt eine Position, `xcrun simctl location <gerät> clear` nimmt sie wieder weg. So lässt sich der Hinweis „Keine Position“ prüfen.
 

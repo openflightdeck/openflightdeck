@@ -7,6 +7,7 @@
 //! Datenpaket nur, wenn dessen Signatur zu einem Schlüssel der App passt, und
 //! jedes Ergebnis nennt mit [`DataStatus`], aus welchen Daten es stammt.
 
+pub mod alerting;
 pub mod command;
 pub mod install;
 pub mod labels;
@@ -16,17 +17,24 @@ pub mod moving_map;
 pub mod packages;
 pub mod plan;
 pub mod points;
+pub mod profile;
 pub mod sim;
 pub mod state;
 pub mod time;
 
+pub use alerting::{AlertDisplay, AlertMonitoring, Contact};
 pub use command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 pub use library::{InstalledPackage, Library, PackageId, PackageKind};
 pub use moving_map::{DisplayState, InspectMap, Inspection, Orientation, Theme};
 pub use plan::{
-    NavlogState, PlannedWaypoint, Planning, RouteHit, RoutePlan, RouteStatus, WaypointKind,
+    NavlogState, PlannedWaypoint, Planning, RouteHit, RoutePlan, RouteStatus, RouteTerrain,
+    WaypointKind,
 };
 pub use points::{NamedPoint, NearbyAirport, PointIndex, PointKey, PointKind, SearchHit};
+pub use profile::{
+    Profile, ProfileAirspace, ProfileBox, ProfileColumn, ProfileKind, ProfileRequest,
+    ProfileWaypoint, TerrainSource,
+};
 pub use state::{Core, DataStatus, NAVDATA_FILE};
 pub use time::Clock;
 

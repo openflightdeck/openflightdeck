@@ -9,12 +9,14 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ofd_alerts::AlertLevel;
 use ofd_flight::{LossReason, PositionFix, PositionState};
 use ofd_geo::{LatLon, MagneticModel, VerticalLimit};
 use ofd_navdata::{Airport, Airspace, CalendarDate, PackageSource};
-use ofd_units::{AltitudeAmsl, Distance, MagneticCourse, Speed, TrueCourse};
+use ofd_units::{AltitudeAmsl, Distance, MagneticCourse, Qnh, Speed, TrueCourse};
 use serde_json::json;
 
+use crate::alerting::{AlertDisplay, AlertMonitoring};
 use crate::library::{Library, PackageKind};
 use crate::plan::{PlannedWaypoint, WaypointKind};
 use crate::points::NamedPoint;
@@ -336,10 +338,20 @@ pub struct DisplayState {
     pub inspected: Option<LatLon>,
     /// Die Route, sobald sie mindestens zwei Wegpunkte hat.
     pub route: Option<RouteDisplay>,
-    /// GeoJSON für die Karte: die Route mit ihren Wegpunkten, das
-    /// Flugzeugsymbol, die Marke der letzten bekannten Position und die
-    /// Marke am Ort der Auskunft. Ohne gültige Position enthält es kein
-    /// Flugzeugsymbol.
+    /// Die Luftraumwarnungen: nicht quittierte zuerst, die höchste Stufe
+    /// und der früheste Eintritt vorn. Leer, wenn nicht überwacht wird.
+    pub alerts: Vec<AlertDisplay>,
+    /// Ob die Lufträume voraus gerade überwacht werden.
+    pub alert_monitoring: AlertMonitoring,
+    /// Zählt, wie oft bisher ein Warnton fällig wurde. Die Oberfläche
+    /// spielt einen Ton, wenn sich der Wert ändert.
+    pub alert_sounds: u64,
+    /// Das QNH, wenn der Pilot eines gesetzt hat.
+    pub qnh: Option<Qnh>,
+    /// GeoJSON für die Karte: die Route mit ihren Wegpunkten, die Grenzen
+    /// der Lufträume, vor denen gewarnt wird, das Flugzeugsymbol, die Marke
+    /// der letzten bekannten Position und die Marke am Ort der Auskunft.
+    /// Ohne gültige Position enthält es kein Flugzeugsymbol.
     pub overlay_geojson: String,
 }
 
@@ -483,8 +495,21 @@ pub(crate) fn magnetic_variation(
         .ok()
 }
 
-/// GeoJSON mit Route, Flugzeugsymbol, Marke der letzten bekannten Position
-/// und Marke der Auskunft.
+/// Kennung einer Stufe im GeoJSON der Karte.
+pub(crate) fn level_code(level: AlertLevel) -> &'static str {
+    match level {
+        AlertLevel::Notice => "notice",
+        AlertLevel::Caution => "caution",
+        AlertLevel::Warning => "warning",
+    }
+}
+
+/// GeoJSON mit Route, Warnungen, Flugzeugsymbol, Marke der letzten bekannten
+/// Position und Marke der Auskunft.
+///
+/// Die Lufträume, vor denen gewarnt wird, sind Linien der Art
+/// `alert-airspace` mit ihrer Stufe (`level`) und der Angabe, ob die Warnung
+/// quittiert ist (`acknowledged`).
 ///
 /// Die Legs der Route sind Linien der Art `route`; `active` kennzeichnet das
 /// Leg zum nächsten Wegpunkt, `passed` die Legs davor. Die Wegpunkte sind
@@ -495,9 +520,30 @@ pub(crate) fn overlay_geojson(
     last_known: Option<LatLon>,
     inspected: Option<LatLon>,
     route: &RouteOverlay<'_>,
+    alerts: &[AlertDisplay],
 ) -> String {
     let point = |position: LatLon| json!({ "type": "Point", "coordinates": [position.lon(), position.lat()] });
     let mut features = Vec::new();
+    // Die schwächste Stufe zuerst, damit die stärkste oben liegt.
+    for display in alerts.iter().rev() {
+        let corners = display.alert.airspace.shape.corners();
+        let mut ring: Vec<[f64; 2]> = corners
+            .iter()
+            .map(|corner| [corner.lon(), corner.lat()])
+            .collect();
+        if let Some(first) = ring.first().copied() {
+            ring.push(first);
+        }
+        features.push(json!({
+            "type": "Feature",
+            "geometry": { "type": "LineString", "coordinates": ring },
+            "properties": {
+                "kind": "alert-airspace",
+                "level": level_code(display.alert.level),
+                "acknowledged": display.alert.acknowledged,
+            },
+        }));
+    }
     for (index, line) in route.lines.iter().enumerate() {
         let coordinates: Vec<[f64; 2]> = line
             .iter()
