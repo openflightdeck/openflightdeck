@@ -117,6 +117,20 @@ fn nav_001_germany_imports_completely() {
     }
     assert_eq!(count, 764 + 1369 + 86 + 29_834 + 336);
 
+    // NAV-015: Jeder Meldepunkt nennt mindestens einen Flugplatz, und jeder
+    // genannte Flugplatz steht im Bestand.
+    let airports: std::collections::HashSet<&str> = data
+        .airports
+        .iter()
+        .map(|a| a.origin.record_id.as_str())
+        .collect();
+    for point in &data.reporting_points {
+        assert!(!point.airports.is_empty(), "{}", point.name);
+        for airport in &point.airports {
+            assert!(airports.contains(airport.as_str()), "{}", point.name);
+        }
+    }
+
     // Keine unbekannten Arten oder Klassen in diesem Stand.
     assert!(
         data.airspaces

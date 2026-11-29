@@ -1,7 +1,10 @@
 //! Kurze Bezeichnungen für die Anzeige, damit CLI und App dieselben Wörter
 //! benutzen.
 
-use ofd_navdata::{AirportKind, Airspace, AirspaceClass, AirspaceKind};
+use ofd_navdata::{
+    AirportKind, Airspace, AirspaceClass, AirspaceKind, FrequencyKind, NavaidKind, RunwayStatus,
+    Surface,
+};
 
 /// Kurzzeichen einer Luftraumklasse, wie es auf der Karte steht.
 #[must_use]
@@ -86,6 +89,79 @@ pub fn airport_kind(kind: AirportKind) -> &'static str {
     }
 }
 
+/// Bezeichnung der Art eines Funkfeuers.
+#[must_use]
+pub fn navaid_kind(kind: NavaidKind) -> &'static str {
+    match kind {
+        NavaidKind::Dme => "DME",
+        NavaidKind::Tacan => "TACAN",
+        NavaidKind::Ndb => "NDB",
+        NavaidKind::Vor => "VOR",
+        NavaidKind::VorDme => "VOR/DME",
+        NavaidKind::Vortac => "VORTAC",
+        NavaidKind::Dvor => "DVOR",
+        NavaidKind::DvorDme => "DVOR/DME",
+        NavaidKind::Dvortac => "DVORTAC",
+        NavaidKind::Unknown => "Funkfeuer unbekannter Art",
+    }
+}
+
+/// Bezeichnung des Belags einer Piste.
+#[must_use]
+pub fn surface(surface: Surface) -> &'static str {
+    match surface {
+        Surface::Asphalt => "Asphalt",
+        Surface::Concrete => "Beton",
+        Surface::Grass => "Gras",
+        Surface::Sand => "Sand",
+        Surface::Water => "Wasser",
+        Surface::Gravel => "Schotter",
+        Surface::Earth => "Erde",
+        Surface::Other => "anderer Belag",
+        Surface::Unknown => "Belag unbekannt",
+    }
+}
+
+/// Was zum Betriebszustand einer Piste gesagt werden muss; leer, wenn sie in
+/// Betrieb ist.
+#[must_use]
+pub fn runway_status(status: RunwayStatus) -> &'static str {
+    match status {
+        RunwayStatus::Active => "",
+        RunwayStatus::TemporarilyClosed => "vorübergehend geschlossen",
+        RunwayStatus::Closed => "geschlossen",
+        RunwayStatus::Unknown => "Betriebszustand unbekannt",
+    }
+}
+
+/// Wofür eine Frequenz dient.
+#[must_use]
+pub fn frequency_kind(kind: FrequencyKind) -> &'static str {
+    match kind {
+        FrequencyKind::Tower => "Turm",
+        FrequencyKind::Ground => "Rollkontrolle",
+        FrequencyKind::Apron => "Vorfeld",
+        FrequencyKind::Delivery => "Freigabe",
+        FrequencyKind::Approach => "Anflug",
+        FrequencyKind::Departure => "Abflug",
+        FrequencyKind::Information => "Info",
+        FrequencyKind::Atis => "ATIS",
+        FrequencyKind::Fis => "FIS",
+        FrequencyKind::Gliding => "Segelflug",
+        FrequencyKind::Other => "Sonstige",
+    }
+}
+
+/// Ob eine Art von Luftraum ein großräumiges Gebiet ist (FIR, UIR, FIS- oder
+/// ACC-Sektor), das Listen hinter die übrigen stellen.
+#[must_use]
+pub fn is_wide_area(kind: AirspaceKind) -> bool {
+    matches!(
+        kind,
+        AirspaceKind::Fir | AirspaceKind::Uir | AirspaceKind::FisSector | AirspaceKind::AccSector
+    )
+}
+
 /// Was zu einem Luftraum über Art, Klasse und Grenzen hinaus gesagt werden
 /// muss: Zusätze zu den Grenzen, Aktivierung und Befristung, wie die Quelle
 /// sie nennt.
@@ -118,9 +194,14 @@ pub fn airspace_notes(airspace: &Airspace) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use ofd_navdata::{AirportKind, AirspaceClass, AirspaceKind};
+    use ofd_navdata::{
+        AirportKind, AirspaceClass, AirspaceKind, FrequencyKind, NavaidKind, Surface,
+    };
 
-    use super::{airport_kind, airspace_class, airspace_kind};
+    use super::{
+        airport_kind, airspace_class, airspace_kind, frequency_kind, is_wide_area, navaid_kind,
+        surface,
+    };
 
     /// CLI-005: Jede Art und jede Klasse hat eine Bezeichnung, und keine zwei
     /// Arten heißen gleich.
@@ -135,7 +216,27 @@ mod tests {
             .map(|c| airspace_class(*c))
             .collect();
         let airports: Vec<&str> = AirportKind::ALL.iter().map(|k| airport_kind(*k)).collect();
-        for labels in [&kinds, &classes, &airports] {
+        let navaids: Vec<&str> = NavaidKind::ALL.iter().map(|k| navaid_kind(*k)).collect();
+        let surfaces: Vec<&str> = Surface::ALL.iter().map(|s| surface(*s)).collect();
+        let frequencies: Vec<&str> = FrequencyKind::ALL
+            .iter()
+            .map(|k| frequency_kind(*k))
+            .collect();
+        assert_eq!(
+            AirspaceKind::ALL
+                .iter()
+                .filter(|kind| is_wide_area(**kind))
+                .count(),
+            4
+        );
+        for labels in [
+            &kinds,
+            &classes,
+            &airports,
+            &navaids,
+            &surfaces,
+            &frequencies,
+        ] {
             for (index, label) in labels.iter().enumerate() {
                 assert!(!label.is_empty());
                 assert!(

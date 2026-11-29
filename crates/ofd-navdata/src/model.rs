@@ -687,6 +687,10 @@ pub struct ReportingPoint {
     pub compulsory: bool,
     /// Lage.
     pub position: LatLon,
+    /// Die Flugplätze, zu denen die Quelle den Punkt zählt: die Kennungen
+    /// (`record_id`) der Flugplätze in derselben Quelle. Leer, wenn die
+    /// Quelle keinen nennt.
+    pub airports: Vec<String>,
     /// Herkunft.
     pub origin: Origin,
 }

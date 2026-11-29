@@ -867,6 +867,9 @@ struct RawReportingPoint {
     geometry: RawGeometry,
     #[serde(default)]
     compulsory: bool,
+    /// Kennungen der Flugplätze, zu denen der Punkt gehört.
+    #[serde(default)]
+    airports: Vec<String>,
 }
 
 fn convert_reporting_point(
@@ -884,6 +887,12 @@ fn convert_reporting_point(
         name: context.name.clone(),
         compulsory: raw.compulsory,
         position,
+        airports: raw
+            .airports
+            .into_iter()
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty())
+            .collect(),
         origin: context.origin(),
     })
 }

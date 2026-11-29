@@ -142,11 +142,19 @@ fn convert(node: Node<'_, '_>, as_of: CalendarDate) -> Converted {
             );
         }
     };
+    // Der zugehörige Flugplatz, wenn der Export einen nennt.
+    let airports = child(node, "AhpUidAssoc")
+        .and_then(|airport| airport.attribute("mid"))
+        .map(str::trim)
+        .filter(|mid| !mid.is_empty())
+        .map(|mid| vec![mid.to_owned()])
+        .unwrap_or_default();
     match position {
         Ok(position) => Converted::Record(ReportingPoint {
             name: name.to_owned(),
             compulsory,
             position,
+            airports,
             origin: Origin {
                 source: Source::OpenFlightmaps,
                 record_id,

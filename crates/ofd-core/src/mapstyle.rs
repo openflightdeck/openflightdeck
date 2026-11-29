@@ -43,6 +43,9 @@ pub const SOURCE_RELIEF: &str = "relief";
 /// Quelle für Flugzeugsymbol und Marke; die Oberfläche setzt ihr GeoJSON in
 /// jedem Takt.
 pub const SOURCE_OVERLAY: &str = "overlay";
+/// Quelle für die Linie, die die App zeichnet, während der Pilot am
+/// Gummiband der Route zieht. Der Kern lässt sie leer.
+pub const SOURCE_DRAFT: &str = "entwurf";
 
 /// Bild des eigenen Flugzeugs mit bekanntem Kurs; die Spitze zeigt im Bild
 /// nach oben.
@@ -152,6 +155,7 @@ struct Palette {
     other_airspace: &'static str,
     aero_label: &'static str,
     marker: &'static str,
+    route: &'static str,
     fill_strength: f64,
 }
 
@@ -189,6 +193,7 @@ const DAY: Palette = Palette {
     other_airspace: "#70608a",
     aero_label: "#1c2a55",
     marker: "#0a5ad6",
+    route: "#c4168f",
     fill_strength: 1.0,
 };
 
@@ -226,6 +231,7 @@ const NIGHT: Palette = Palette {
     other_airspace: "#9a8cb5",
     aero_label: "#c3cdf0",
     marker: "#6aa8ff",
+    route: "#ff5fcf",
     fill_strength: 1.4,
 };
 
@@ -1152,6 +1158,48 @@ fn base_label_layers(l: &mut Layers) {
 
 fn overlay_layers(l: &mut Layers) {
     let p = l.palette;
+    // Die Route in Magenta, der üblichen Farbe der Kurslinie, mit hellem
+    // Rand, damit sie sich von Lufträumen und Straßen abhebt. Legs, die
+    // hinter dem Flugzeug liegen, treten zurück.
+    let is = |kind: &str| json!(["==", ["get", "kind"], kind]);
+    let round = json!({ "line-cap": "round", "line-join": "round" });
+    l.push(json!({
+        "id": "route-rand", "type": "line", "source": SOURCE_OVERLAY,
+        "filter": is("route"), "layout": round,
+        "paint": { "line-color": p.halo, "line-width": 8, "line-opacity": 0.85 },
+    }));
+    l.push(json!({
+        "id": "route", "type": "line", "source": SOURCE_OVERLAY,
+        "filter": is("route"), "layout": round,
+        "paint": {
+            "line-color": p.route, "line-width": 4.5,
+            "line-opacity": ["case", ["==", ["get", "passed"], true], 0.4, 1.0],
+        },
+    }));
+    l.push(json!({
+        "id": "gummiband", "type": "line", "source": SOURCE_DRAFT, "layout": round,
+        "paint": { "line-color": p.route, "line-width": 3.5, "line-dasharray": [1.5, 1.5] },
+    }));
+    l.push(json!({
+        "id": "route-wegpunkte", "type": "circle", "source": SOURCE_OVERLAY,
+        "filter": is("route-waypoint"),
+        "paint": {
+            "circle-radius": ["case", ["==", ["get", "active"], true], 9, 6.5],
+            "circle-color": p.halo,
+            "circle-stroke-color": p.route, "circle-stroke-width": 3.5,
+        },
+    }));
+    l.text(json!({
+        "id": "route-namen", "type": "symbol", "source": SOURCE_OVERLAY,
+        "filter": is("route-waypoint"),
+        "layout": {
+            "text-field": ["get", "name"], "text-font": [FONT_MEDIUM], "text-size": 16,
+            "text-anchor": "bottom", "text-offset": [0, -0.9],
+            // Der Name eines Wegpunkts der Route geht vor anderer Schrift.
+            "symbol-sort-key": 0, "text-allow-overlap": true,
+        },
+        "paint": { "text-color": p.route, "text-halo-color": p.halo, "text-halo-width": 2.2 },
+    }));
     l.push(json!({
         "id": "marke", "type": "circle", "source": SOURCE_OVERLAY,
         "filter": ["==", ["get", "kind"], "inspected"],
@@ -1215,10 +1263,12 @@ pub fn map_style(inputs: &StyleInputs) -> Value {
             }),
         );
     }
-    sources.insert(
-        SOURCE_OVERLAY.to_owned(),
-        json!({ "type": "geojson", "data": { "type": "FeatureCollection", "features": [] } }),
-    );
+    for source in [SOURCE_OVERLAY, SOURCE_DRAFT] {
+        sources.insert(
+            source.to_owned(),
+            json!({ "type": "geojson", "data": { "type": "FeatureCollection", "features": [] } }),
+        );
+    }
 
     let mut l = Layers {
         palette,

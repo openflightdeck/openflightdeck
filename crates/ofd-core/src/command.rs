@@ -7,13 +7,18 @@
 use std::fmt;
 use std::time::Duration;
 
-use ofd_flight::{PositionError, PositionFix, RouteError};
+use std::sync::Arc;
+
+use ofd_flight::{Performance, PositionError, PositionFix, RouteError, Wind};
 use ofd_geo::LatLon;
-use ofd_navdata::{NavdataError, PackageError};
+use ofd_navdata::{Airport, NavdataError, PackageError};
+use ofd_units::Distance;
 
 use crate::moving_map::{InspectMap, Inspection, Orientation, Theme};
-use crate::plan::RoutePlan;
+use crate::plan::{RouteHit, RoutePlan, RouteStatus};
+use crate::points::{NearbyAirport, PointKey, SearchHit};
 use crate::state::DataStatus;
+use crate::time::Clock;
 
 /// Eine Aktion, die der Kern ausführt.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,11 +61,134 @@ pub enum Command {
     InspectMap(InspectMap),
     /// Schließt die Auskunft und nimmt die Marke von der Karte.
     ClearInspection,
+    /// Legt fest, womit das Navlog rechnet: Reisegeschwindigkeit, Verbrauch,
+    /// Reserve und Wind. Ohne `performance` gibt es kein Navlog.
+    SetPlanning {
+        /// Geschwindigkeit, Verbrauch und Reserve.
+        performance: Option<Performance>,
+        /// Wind für die ganze Route; `None` heißt Windstille.
+        wind: Option<Wind>,
+        /// Jetzt; das Datum bestimmt die Missweisung im Navlog.
+        clock: Clock,
+    },
+    /// Ändert die Route. Nach jedem Schritt stehen Legs, Lufträume und
+    /// Navlog neu da.
+    EditRoute(RouteEdit),
+    /// Sagt, wie die Route gerade aussieht.
+    DescribeRoute,
+    /// Was an einem Ort der Karte von der Route getroffen wird: ein
+    /// Wegpunkt oder ein Leg. Damit beginnt das Ziehen am Gummiband.
+    HitRoute {
+        /// Der angetippte Ort.
+        position: LatLon,
+        /// Umkreis eines Fingers beim aktuellen Maßstab.
+        radius: Distance,
+    },
+    /// Sucht Flugplätze, Funkfeuer und Meldepunkte über Kennung oder Namen.
+    Search {
+        /// Die Eingabe.
+        text: String,
+        /// Bezugsort für die Reihenfolge gleich guter Treffer, etwa die
+        /// Mitte der Karte. Ohne ihn gilt die eigene Position, wenn es eine
+        /// gibt.
+        near: Option<LatLon>,
+        /// Jetzt, für die eigene Position.
+        clock: Clock,
+    },
+    /// Die nächsten Flugplätze, auf denen ein Flächenflugzeug landen kann.
+    NearestAirports {
+        /// Bezugsort; ohne ihn die eigene Position.
+        from: Option<LatLon>,
+        /// Jetzt, für die eigene Position.
+        clock: Clock,
+    },
+    /// Alles, was die Daten über einen Flugplatz sagen: Pisten, Frequenzen,
+    /// Höhe.
+    DescribeAirport(WaypointRef),
+}
+
+/// Ein Schritt beim Bearbeiten der Route.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RouteEdit {
+    /// Hängt einen Wegpunkt an.
+    Append(WaypointRef),
+    /// Fügt einen Wegpunkt vor dem Wegpunkt `index` ein; mit der Zahl der
+    /// Wegpunkte als `index` wird angehängt.
+    Insert {
+        /// Stelle in der Route, ab 0.
+        index: usize,
+        /// Der neue Wegpunkt.
+        waypoint: WaypointRef,
+    },
+    /// Ersetzt den Wegpunkt `index`.
+    Replace {
+        /// Stelle in der Route, ab 0.
+        index: usize,
+        /// Der neue Wegpunkt.
+        waypoint: WaypointRef,
+    },
+    /// Entfernt den Wegpunkt `index`.
+    Remove {
+        /// Stelle in der Route, ab 0.
+        index: usize,
+    },
+    /// Verschiebt den Wegpunkt `from` an die Stelle `to`.
+    Move {
+        /// Bisherige Stelle, ab 0.
+        from: usize,
+        /// Neue Stelle, ab 0.
+        to: usize,
+    },
+    /// Kehrt die Route um.
+    Reverse,
+    /// Verwirft die Route.
+    Clear,
+    /// Direct-To: von der eigenen Position geradewegs zu `target`. Eine
+    /// geplante Route bleibt dahinter erhalten.
+    DirectTo {
+        /// Das Ziel.
+        target: WaypointRef,
+        /// Jetzt, für die eigene Position.
+        clock: Clock,
+    },
+    /// Beendet ein Direct-To und kehrt zur geplanten Route zurück.
+    Resume,
+    /// Macht den Wegpunkt `index` zum nächsten im Flug.
+    SetTarget {
+        /// Stelle in der Route, ab 1.
+        index: usize,
+    },
+    /// Stellt eine gesicherte Route wieder her.
+    Restore {
+        /// Der Text aus [`crate::Core::route_snapshot`].
+        snapshot: String,
+    },
+}
+
+impl RouteEdit {
+    /// Feste Kennung des Schritts.
+    #[must_use]
+    pub fn id(&self) -> &'static str {
+        match self {
+            Self::Append(_) => "route.append",
+            Self::Insert { .. } => "route.insert",
+            Self::Replace { .. } => "route.replace",
+            Self::Remove { .. } => "route.remove",
+            Self::Move { .. } => "route.move",
+            Self::Reverse => "route.reverse",
+            Self::Clear => "route.clear",
+            Self::DirectTo { .. } => "route.direct-to",
+            Self::Resume => "route.resume",
+            Self::SetTarget { .. } => "route.target",
+            Self::Restore { .. } => "route.restore",
+        }
+    }
 }
 
 impl Command {
-    /// Kennungen aller Commands, in der Reihenfolge der Varianten.
-    pub const IDS: [&'static str; 12] = [
+    /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
+    /// Schritte von [`Command::EditRoute`] stehen an dessen Stelle.
+    pub const IDS: [&'static str; 29] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -73,6 +201,23 @@ impl Command {
         "display.theme",
         "map.inspect",
         "map.inspect.clear",
+        "plan.parameters",
+        "route.append",
+        "route.insert",
+        "route.replace",
+        "route.remove",
+        "route.move",
+        "route.reverse",
+        "route.clear",
+        "route.direct-to",
+        "route.resume",
+        "route.target",
+        "route.restore",
+        "route.describe",
+        "route.hit",
+        "search",
+        "airports.nearest",
+        "airport.describe",
     ];
 
     /// Feste Kennung des Commands, z.B. für Protokolle und den MCP-Kanal.
@@ -91,6 +236,13 @@ impl Command {
             Self::SetTheme(_) => "display.theme",
             Self::InspectMap(_) => "map.inspect",
             Self::ClearInspection => "map.inspect.clear",
+            Self::SetPlanning { .. } => "plan.parameters",
+            Self::EditRoute(edit) => edit.id(),
+            Self::DescribeRoute => "route.describe",
+            Self::HitRoute { .. } => "route.hit",
+            Self::Search { .. } => "search",
+            Self::NearestAirports { .. } => "airports.nearest",
+            Self::DescribeAirport(_) => "airport.describe",
         }
     }
 }
@@ -109,6 +261,18 @@ pub enum WaypointRef {
     Airport(String),
     /// Ein Ort über Breite und Länge.
     Position(LatLon),
+    /// Ein Flugplatz, Funkfeuer oder Meldepunkt über seine Kennung in den
+    /// Daten, wie die Suche sie liefert.
+    Record(PointKey),
+    /// Ein Ort auf der Karte: der benannte Punkt, der `position` am
+    /// nächsten liegt, wenn einer innerhalb von `radius` liegt, sonst die
+    /// Koordinate selbst.
+    Near {
+        /// Der Ort.
+        position: LatLon,
+        /// Umkreis eines Fingers beim aktuellen Maßstab.
+        radius: Distance,
+    },
 }
 
 impl WaypointRef {
@@ -148,6 +312,35 @@ pub enum Outcome {
     Ignored,
     /// Antwort auf [`Command::InspectMap`].
     Inspected(Box<Inspection>),
+    /// Der Stand der Route nach [`Command::EditRoute`],
+    /// [`Command::SetPlanning`] und [`Command::DescribeRoute`].
+    Route(Box<RouteStatus>),
+    /// Antwort auf [`Command::HitRoute`]; `None`, wenn dort nichts von der
+    /// Route liegt.
+    RouteHit(Option<RouteHit>),
+    /// Antwort auf [`Command::Search`], der beste Treffer zuerst.
+    Found {
+        /// Die Treffer.
+        hits: Vec<SearchHit>,
+        /// Aus welchen Daten sie stammen.
+        data: DataStatus,
+    },
+    /// Antwort auf [`Command::NearestAirports`], der nächste zuerst.
+    Nearest {
+        /// Die Plätze mit Entfernung und Peilung.
+        airports: Vec<NearbyAirport>,
+        /// Der Bezugsort.
+        from: LatLon,
+        /// Aus welchen Daten sie stammen.
+        data: DataStatus,
+    },
+    /// Antwort auf [`Command::DescribeAirport`].
+    Airport {
+        /// Der Flugplatz mit Pisten und Frequenzen.
+        airport: Arc<Airport>,
+        /// Aus welchen Daten er stammt.
+        data: DataStatus,
+    },
 }
 
 /// Fehler des Kerns.
@@ -213,6 +406,29 @@ pub enum CoreError {
         /// Name des Pakets.
         package: String,
     },
+    /// Zu der Kennung gibt es in den Daten keinen Punkt.
+    UnknownPoint {
+        /// Die Kennung des Datensatzes.
+        record_id: String,
+    },
+    /// Der angegebene Punkt ist kein Flugplatz.
+    NotAnAirport,
+    /// Die Route hat keinen Wegpunkt mit dieser Nummer.
+    WaypointIndex {
+        /// Die Nummer, ab 0.
+        index: usize,
+        /// Zahl der Wegpunkte.
+        count: usize,
+    },
+    /// Die Aktion braucht die eigene Position, und es gibt gerade keine.
+    NoPosition,
+    /// Es gibt keine geplante Route, zu der sich zurückkehren ließe.
+    NothingToResume,
+    /// Eine gesicherte Route ist nicht lesbar.
+    Snapshot {
+        /// Was nicht stimmt.
+        detail: String,
+    },
 }
 
 impl fmt::Display for CoreError {
@@ -251,6 +467,20 @@ impl fmt::Display for CoreError {
                 write!(f, "geladenes Paket ist nicht {expected}")
             }
             Self::AlreadyInstalled { package } => write!(f, "{package} ist schon eingerichtet"),
+            Self::UnknownPoint { record_id } => {
+                write!(f, "kein Punkt mit der Kennung {record_id} in den Daten")
+            }
+            Self::NotAnAirport => write!(f, "der Punkt ist kein Flugplatz"),
+            Self::WaypointIndex { index, count } => write!(
+                f,
+                "die Route hat {count} Wegpunkte; Wegpunkt {} gibt es nicht",
+                index + 1
+            ),
+            Self::NoPosition => write!(f, "keine eigene Position"),
+            Self::NothingToResume => write!(f, "es gibt keine geplante Route zum Fortsetzen"),
+            Self::Snapshot { detail } => {
+                write!(f, "gesicherte Route nicht lesbar: {detail}")
+            }
         }
     }
 }
@@ -289,7 +519,7 @@ mod tests {
     use ofd_geo::LatLon;
     use ofd_units::Distance;
 
-    use super::{Command, CoreError, PlanRoute, WaypointRef};
+    use super::{Command, CoreError, PlanRoute, RouteEdit, WaypointRef};
     use crate::moving_map::{InspectMap, Orientation, Theme};
     use crate::time::Clock;
 
@@ -304,6 +534,8 @@ mod tests {
             horizontal_accuracy: Distance::from_m(5.0).unwrap(),
             time: Duration::ZERO,
         };
+        let clock = Clock::from_seconds(0.0, 0.0).unwrap();
+        let here = WaypointRef::Position(LatLon::new(52.0, 13.0).unwrap());
         let commands = [
             Command::DescribeData,
             Command::PlanRoute(PlanRoute { waypoints: vec![] }),
@@ -328,6 +560,45 @@ mod tests {
                 clock: Clock::from_seconds(0.0, 0.0).unwrap(),
             }),
             Command::ClearInspection,
+            Command::SetPlanning {
+                performance: None,
+                wind: None,
+                clock,
+            },
+            Command::EditRoute(RouteEdit::Append(here.clone())),
+            Command::EditRoute(RouteEdit::Insert {
+                index: 0,
+                waypoint: here.clone(),
+            }),
+            Command::EditRoute(RouteEdit::Replace {
+                index: 0,
+                waypoint: here.clone(),
+            }),
+            Command::EditRoute(RouteEdit::Remove { index: 0 }),
+            Command::EditRoute(RouteEdit::Move { from: 0, to: 1 }),
+            Command::EditRoute(RouteEdit::Reverse),
+            Command::EditRoute(RouteEdit::Clear),
+            Command::EditRoute(RouteEdit::DirectTo {
+                target: here.clone(),
+                clock,
+            }),
+            Command::EditRoute(RouteEdit::Resume),
+            Command::EditRoute(RouteEdit::SetTarget { index: 1 }),
+            Command::EditRoute(RouteEdit::Restore {
+                snapshot: String::new(),
+            }),
+            Command::DescribeRoute,
+            Command::HitRoute {
+                position: LatLon::new(52.0, 13.0).unwrap(),
+                radius: Distance::from_m(500.0).unwrap(),
+            },
+            Command::Search {
+                text: String::new(),
+                near: None,
+                clock,
+            },
+            Command::NearestAirports { from: None, clock },
+            Command::DescribeAirport(here),
         ];
         let ids: Vec<&str> = commands.iter().map(Command::id).collect();
         assert_eq!(ids, Command::IDS);

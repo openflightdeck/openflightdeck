@@ -25,7 +25,16 @@ use crate::{
 
 /// Version des Datenbankschemas. Ändert sich das Schema, steigt die Zahl, und
 /// ältere Fassungen der App lehnen die Datei ab, statt sie falsch zu lesen.
-pub const SCHEMA_VERSION: u32 = 1;
+///
+/// - 1: Stand von M3.
+/// - 2: Tabelle `reporting_point_airport` mit den Flugplätzen eines
+///   Meldepunkts (NAV-015).
+pub const SCHEMA_VERSION: u32 = 2;
+
+/// Älteste Schema-Version, die diese Fassung noch liest. Einer Datenbank in
+/// Version 1 fehlen nur die Flugplätze der Meldepunkte; alles andere steht
+/// dort wie in Version 2.
+pub const OLDEST_READABLE_SCHEMA: u32 = 1;
 
 /// Zugabe um das Rechteck eines Luftraums in Grad (rund 100 m). Sie deckt ab,
 /// dass Geodäten zwischen zwei Ecken leicht über deren Rechteck hinausragen.
@@ -91,6 +100,10 @@ CREATE TABLE reporting_point (
     lat REAL NOT NULL, lon REAL NOT NULL,
     source TEXT NOT NULL, record_id TEXT NOT NULL, as_of TEXT NOT NULL
 );
+CREATE TABLE reporting_point_airport (
+    point_id INTEGER NOT NULL, position INTEGER NOT NULL, airport_record TEXT NOT NULL,
+    PRIMARY KEY (point_id, position)
+);
 ";
 
 const AIRSPACE_COLUMNS: &str = "id, name, class, kind, lower, upper, lower_minimum, upper_maximum, \
@@ -112,6 +125,8 @@ pub struct AirspaceCrossing {
 #[derive(Debug)]
 pub struct NavStore {
     connection: Connection,
+    /// Schema-Version der geöffneten Datei.
+    schema: u32,
     /// Bereits aufgebaute Lufträume nach Zeilennummer.
     airspaces: Mutex<HashMap<i64, Arc<Airspace>>>,
 }
@@ -158,16 +173,26 @@ impl NavStore {
                 detail: format!("keine Navigationsdatenbank: {err}"),
             })?;
         let found = found.unwrap_or_default();
-        if found != SCHEMA_VERSION.to_string() {
-            return Err(NavdataError::SchemaVersion {
+        let schema = found
+            .parse::<u32>()
+            .ok()
+            .filter(|version| (OLDEST_READABLE_SCHEMA..=SCHEMA_VERSION).contains(version))
+            .ok_or(NavdataError::SchemaVersion {
                 found,
                 expected: SCHEMA_VERSION,
-            });
-        }
+            })?;
         Ok(Self {
             connection,
+            schema,
             airspaces: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Schema-Version der geöffneten Datei, zwischen
+    /// [`OLDEST_READABLE_SCHEMA`] und [`SCHEMA_VERSION`].
+    #[must_use]
+    pub fn schema_version(&self) -> u32 {
+        self.schema
     }
 
     /// „Was ist hier“: alle Lufträume, in deren seitlicher Grenze `position`
@@ -367,29 +392,6 @@ impl NavStore {
             airspaces.push(self.airspace(id)?.as_ref().clone());
         }
 
-        let sql = format!("SELECT {AIRPORT_COLUMNS} FROM airport ORDER BY id");
-        let rows = self
-            .connection
-            .prepare(&sql)?
-            .query_map([], airport_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut airports = Vec::with_capacity(rows.len());
-        for row in rows {
-            airports.push(self.airport(row)?);
-        }
-
-        let navaids = self
-            .connection
-            .prepare(
-                "SELECT identifier, name, kind, lat, lon, elevation_ft, khz, channel, \
-                 source, record_id, as_of FROM navaid ORDER BY id",
-            )?
-            .query_map([], navaid_row)?
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .map(NavaidRow::into_model)
-            .collect::<Result<Vec<_>, _>>()?;
-
         let obstacles = self
             .connection
             .prepare(
@@ -402,25 +404,74 @@ impl NavStore {
             .map(ObstacleRow::into_model)
             .collect::<Result<Vec<_>, _>>()?;
 
-        let reporting_points = self
+        Ok(NavData {
+            airspaces,
+            airports: self.all_airports()?,
+            navaids: self.all_navaids()?,
+            obstacles,
+            reporting_points: self.all_reporting_points()?,
+        })
+    }
+
+    /// Alle Flugplätze mit Pisten und Frequenzen, in der Reihenfolge der
+    /// Datenbank. Gedacht für die Suche, die den Bestand einmal liest.
+    pub fn all_airports(&self) -> Result<Vec<Airport>, NavdataError> {
+        let sql = format!("SELECT {AIRPORT_COLUMNS} FROM airport ORDER BY id");
+        let rows = self
             .connection
+            .prepare(&sql)?
+            .query_map([], airport_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter().map(|row| self.airport(row)).collect()
+    }
+
+    /// Alle Funknavigationsanlagen, in der Reihenfolge der Datenbank.
+    pub fn all_navaids(&self) -> Result<Vec<Navaid>, NavdataError> {
+        self.connection
             .prepare(
-                "SELECT name, compulsory, lat, lon, source, record_id, as_of \
+                "SELECT identifier, name, kind, lat, lon, elevation_ft, khz, channel, \
+                 source, record_id, as_of FROM navaid ORDER BY id",
+            )?
+            .query_map([], navaid_row)?
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(NavaidRow::into_model)
+            .collect()
+    }
+
+    /// Alle Meldepunkte mit ihren Flugplätzen, in der Reihenfolge der
+    /// Datenbank. Aus einer Datenbank in Schema-Version 1 kommen sie ohne
+    /// Flugplätze.
+    pub fn all_reporting_points(&self) -> Result<Vec<ReportingPoint>, NavdataError> {
+        let mut links: HashMap<i64, Vec<String>> = HashMap::new();
+        if self.schema >= 2 {
+            let rows = self
+                .connection
+                .prepare(
+                    "SELECT point_id, airport_record FROM reporting_point_airport \
+                     ORDER BY point_id, position",
+                )?
+                .query_map([], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            for (point, airport) in rows {
+                links.entry(point).or_default().push(airport);
+            }
+        }
+        self.connection
+            .prepare(
+                "SELECT id, name, compulsory, lat, lon, source, record_id, as_of \
                  FROM reporting_point ORDER BY id",
             )?
             .query_map([], point_row)?
             .collect::<Result<Vec<_>, _>>()?
             .into_iter()
-            .map(PointRow::into_model)
-            .collect::<Result<Vec<_>, _>>()?;
-
-        Ok(NavData {
-            airspaces,
-            airports,
-            navaids,
-            obstacles,
-            reporting_points,
-        })
+            .map(|row| {
+                let airports = links.remove(&row.id).unwrap_or_default();
+                row.into_model(airports)
+            })
+            .collect()
     }
 
     /// Ein Luftraum nach Zeilennummer, aus dem Speicher oder frisch gelesen.
@@ -690,6 +741,14 @@ fn write(connection: &mut Connection, data: &NavData) -> Result<(), NavdataError
                 point.origin.as_of.to_string(),
             ],
         )?;
+        let id = transaction.last_insert_rowid();
+        for (position, airport) in (0_i64..).zip(&point.airports) {
+            transaction.execute(
+                "INSERT INTO reporting_point_airport (point_id, position, airport_record) \
+                 VALUES (?1, ?2, ?3)",
+                params![id, position, airport],
+            )?;
+        }
     }
 
     transaction.commit()?;
@@ -1024,6 +1083,7 @@ impl ObstacleRow {
 }
 
 struct PointRow {
+    id: i64,
     name: String,
     compulsory: bool,
     lat: f64,
@@ -1035,23 +1095,25 @@ struct PointRow {
 
 fn point_row(row: &Row<'_>) -> rusqlite::Result<PointRow> {
     Ok(PointRow {
-        name: row.get(0)?,
-        compulsory: row.get(1)?,
-        lat: row.get(2)?,
-        lon: row.get(3)?,
-        source: row.get(4)?,
-        record_id: row.get(5)?,
-        as_of: row.get(6)?,
+        id: row.get(0)?,
+        name: row.get(1)?,
+        compulsory: row.get(2)?,
+        lat: row.get(3)?,
+        lon: row.get(4)?,
+        source: row.get(5)?,
+        record_id: row.get(6)?,
+        as_of: row.get(7)?,
     })
 }
 
 impl PointRow {
-    fn into_model(self) -> Result<ReportingPoint, NavdataError> {
+    fn into_model(self, airports: Vec<String>) -> Result<ReportingPoint, NavdataError> {
         Ok(ReportingPoint {
             name: self.name,
             compulsory: self.compulsory,
             position: LatLon::new(self.lat, self.lon)
                 .map_err(|err| corrupt("reporting_point", err))?,
+            airports,
             origin: origin("reporting_point", &self.source, self.record_id, &self.as_of)?,
         })
     }

@@ -16,8 +16,9 @@ use std::time::{Duration, Instant};
 use ofd_geo::{LatLon, VerticalBounds, VerticalLimit, direct, distance};
 use ofd_navdata::{
     Activation, Airport, AirportKind, Airspace, AirspaceClass, AirspaceKind, AirspaceShape,
-    CalendarDate, FrequencyKind, NavData, NavStore, NavaidKind, NavdataError, ObstacleKind, Origin,
-    RunwayStatus, SCHEMA_VERSION, Source, Surface, UtcTime, openaip,
+    CalendarDate, FrequencyKind, NavData, NavStore, NavaidKind, NavdataError,
+    OLDEST_READABLE_SCHEMA, ObstacleKind, Origin, RunwayStatus, SCHEMA_VERSION, Source, Surface,
+    UtcTime, openaip,
 };
 use ofd_units::{AltitudeAmsl, Distance, FlightLevel, HeightAgl, TrueCourse};
 
@@ -186,6 +187,93 @@ fn nav_005_round_trip_keeps_everything() {
     let empty = NavStore::in_memory(&NavData::default()).unwrap();
     assert_eq!(empty.load_all().unwrap(), NavData::default());
     assert!(empty.airspaces_at(ll(52.0, 10.0)).unwrap().is_empty());
+}
+
+/// NAV-015: Ein Meldepunkt behält die Flugplätze, zu denen die Quelle ihn
+/// zählt, durch Import und Datenbank; ein Punkt ohne Flugplatz bleibt ohne.
+#[test]
+fn nav_015_reporting_points_keep_their_airports() {
+    let data = sample_data();
+    let november = &data.reporting_points[0];
+    assert_eq!(november.name, "NOVEMBER 1");
+    assert_eq!(november.airports, ["test-apt-01"]);
+    assert!(data.reporting_points[1].airports.is_empty());
+    // Der genannte Flugplatz steht im selben Bestand.
+    assert!(
+        data.airports
+            .iter()
+            .any(|airport| airport.origin.record_id == "test-apt-01")
+    );
+
+    let mut several = data.clone();
+    several.reporting_points[1].airports = vec!["test-apt-02".to_owned(), "test-apt-01".to_owned()];
+    let store = NavStore::in_memory(&several).unwrap();
+    assert_eq!(store.schema_version(), SCHEMA_VERSION);
+    let points = store.all_reporting_points().unwrap();
+    assert_eq!(points, several.reporting_points);
+    // Die Reihenfolge der Quelle bleibt erhalten.
+    assert_eq!(points[1].airports, ["test-apt-02", "test-apt-01"]);
+    assert_eq!(store.all_airports().unwrap(), several.airports);
+    assert_eq!(store.all_navaids().unwrap(), several.navaids);
+}
+
+/// NAV-015: Eine Datenbank im Schema der Version 1, wie sie in den Paketen
+/// vom 28.11.2026 liegt, bleibt lesbar. Ihr fehlen nur die Flugplätze der
+/// Meldepunkte.
+#[test]
+fn nav_015_schema_version_1_stays_readable() {
+    assert_eq!((OLDEST_READABLE_SCHEMA, SCHEMA_VERSION), (1, 2));
+    let data = sample_data();
+    let path = temp_file("nav-015-schema-1.sqlite");
+    NavStore::create(&path, &data).unwrap();
+    // Zurück auf den Stand von Version 1: Die Tabelle gab es dort nicht.
+    let downgrade = rusqlite::Connection::open(&path).unwrap();
+    downgrade
+        .execute_batch(
+            "DROP TABLE reporting_point_airport; \
+             UPDATE meta SET value = '1' WHERE key = 'schema_version';",
+        )
+        .unwrap();
+    drop(downgrade);
+
+    let store = NavStore::open(&path).unwrap();
+    assert_eq!(store.schema_version(), 1);
+    let loaded = store.load_all().unwrap();
+    assert_eq!(loaded.reporting_points.len(), data.reporting_points.len());
+    assert!(
+        loaded
+            .reporting_points
+            .iter()
+            .all(|p| p.airports.is_empty())
+    );
+    let mut expected = data.clone();
+    for point in &mut expected.reporting_points {
+        point.airports.clear();
+    }
+    assert_eq!(loaded, expected);
+    assert_eq!(store.airspaces_at(ll(52.25, 10.1)).unwrap().len(), 1);
+    drop(store);
+
+    // Version 0 und alles über der eigenen Version wird weiter abgelehnt.
+    for version in ["0", "3", "zwei", ""] {
+        let tamper = rusqlite::Connection::open(&path).unwrap();
+        tamper
+            .execute(
+                "UPDATE meta SET value = ?1 WHERE key = 'schema_version'",
+                [version],
+            )
+            .unwrap();
+        drop(tamper);
+        assert_eq!(
+            NavStore::open(&path).unwrap_err(),
+            NavdataError::SchemaVersion {
+                found: version.to_owned(),
+                expected: SCHEMA_VERSION,
+            },
+            "{version}"
+        );
+    }
+    std::fs::remove_file(&path).unwrap();
 }
 
 /// NAV-005: Die Kurzzeichen, mit denen Arten und Klassen in der Datenbank

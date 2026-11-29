@@ -18,8 +18,8 @@ use std::path::PathBuf;
 
 use ofd_core::Theme;
 use ofd_core::mapstyle::{
-    AIRSPACES_NOT_DRAWN, FONTS, GLYPH_RANGES, ICONS, SOURCE_AERO, SOURCE_BASE, SOURCE_OVERLAY,
-    SOURCE_RELIEF, StyleInputs, airspace_group, map_style,
+    AIRSPACES_NOT_DRAWN, FONTS, GLYPH_RANGES, ICONS, SOURCE_AERO, SOURCE_BASE, SOURCE_DRAFT,
+    SOURCE_OVERLAY, SOURCE_RELIEF, StyleInputs, airspace_group, map_style,
 };
 use ofd_navdata::{AirspaceClass, AirspaceKind, map_layers};
 use serde_json::{Value, json};
@@ -250,10 +250,23 @@ fn map_006_style_only_reads_what_the_tiles_contain() {
                 // Das GeoJSON der Anzeige trägt genau diese Felder.
                 for field in &read {
                     assert!(
-                        ["kind", "has_track", "track", "simulated"].contains(&field.as_str()),
+                        [
+                            "kind",
+                            "has_track",
+                            "track",
+                            "simulated",
+                            "name",
+                            "active",
+                            "passed"
+                        ]
+                        .contains(&field.as_str()),
                         "{id}: Feld {field}"
                     );
                 }
+            }
+            SOURCE_DRAFT => {
+                // Die Linie beim Ziehen am Gummiband hat keine Felder.
+                assert!(read.is_empty(), "{id}: {read:?}");
             }
             other => panic!("{id}: Quelle {other}"),
         }
@@ -515,11 +528,23 @@ fn map_006_missing_packages_remove_only_their_layers() {
     nothing.aero_layer = None;
     nothing.relief = None;
     let style = map_style(&nothing);
+    // Auch ohne jedes Paket bleiben die Route, die Marken und das Flugzeug.
     assert_eq!(
         ids(&style),
-        ["land", "marke", "letzte-position", "flugzeug"]
+        [
+            "land",
+            "route-rand",
+            "route",
+            "gummiband",
+            "route-wegpunkte",
+            "route-namen",
+            "marke",
+            "letzte-position",
+            "flugzeug"
+        ]
     );
-    assert_eq!(style["sources"].as_object().unwrap().len(), 1);
+    assert_eq!(style["sources"].as_object().unwrap().len(), 2);
+    assert_eq!(style["sources"][SOURCE_DRAFT]["type"], "geojson");
 
     let mut no_aero = inputs(Theme::Day);
     no_aero.aero_layer = None;
@@ -542,4 +567,10 @@ fn map_006_missing_packages_remove_only_their_layers() {
     assert!(at("wasser") < at("luftraum-ctr-grenze"));
     assert!(at("luftraum-ctr-grenze") < at("flugplatz"));
     assert!(at("flugplatz") < at("flugzeug"));
+    // PLN-003: Die Route liegt über der Karte und ihren Symbolen und unter
+    // dem Flugzeug; ihre Wegpunkte liegen über ihrer Linie.
+    assert!(at("flugplatz") < at("route-rand"));
+    assert!(at("route-rand") < at("route"));
+    assert!(at("route") < at("route-wegpunkte"));
+    assert!(at("route-namen") < at("flugzeug"));
 }

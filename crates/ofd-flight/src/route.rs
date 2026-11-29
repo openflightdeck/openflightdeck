@@ -1,12 +1,14 @@
 //! Eine Route: Wegpunkte, verbunden durch Legs.
 //!
 //! Jedes Leg ist die kürzeste Verbindung auf dem WGS84-Ellipsoid. Sein Kurs
-//! ist der rechtweisende Kurs am Anfang des Legs; unterwegs ändert er sich,
-//! weil die Meridiane zusammenlaufen.
+//! ändert sich unterwegs, weil die Meridiane zusammenlaufen; ein Leg nennt
+//! ihn deshalb am Anfang, in der Mitte und am Ende. Das Navlog rechnet mit
+//! dem Kurs in der Mitte: Das ist der Kurs, den man auf der Karte am
+//! mittleren Meridian des Legs abgreift.
 
 use std::fmt;
 
-use ofd_geo::{GeoError, LatLon, inverse};
+use ofd_geo::{GeoError, LatLon, direct, inverse};
 use ofd_units::{Distance, TrueCourse};
 
 /// Zwei Wegpunkte, die näher beieinander liegen, gelten als derselbe Ort. Ein
@@ -70,6 +72,12 @@ pub struct Leg {
     pub distance: Distance,
     /// Rechtweisender Kurs am Anfang des Legs.
     pub initial_course: TrueCourse,
+    /// Rechtweisender Kurs in der Mitte des Legs.
+    pub mid_course: TrueCourse,
+    /// Rechtweisender Kurs bei Ankunft am Ende des Legs.
+    pub final_course: TrueCourse,
+    /// Der Ort in der Mitte des Legs.
+    pub midpoint: LatLon,
     /// Strecke vom ersten Wegpunkt der Route bis zum Anfang dieses Legs.
     pub start_distance: Distance,
 }
@@ -99,9 +107,14 @@ impl Route {
                     name: to.name.clone(),
                 });
             }
+            let half = line.distance.scaled(0.5).map_err(GeoError::Units)?;
+            let midpoint = direct(from.position, line.initial_course, half)?;
             legs.push(Leg {
                 distance: line.distance,
                 initial_course: line.initial_course,
+                mid_course: inverse(midpoint, to.position)?.initial_course,
+                final_course: line.final_course,
+                midpoint,
                 start_distance: Distance::from_m(total_m).map_err(GeoError::Units)?,
             });
             total_m += line.distance.as_m();
@@ -170,6 +183,24 @@ mod tests {
             (126_215.897, 160.2473, 0.0),
             (111_616.048, 287.3706, 126_215.897),
         ];
+        // Kurs in der Mitte und am Ende sowie der Ort der Mitte, ebenfalls
+        // aus GeographicLib 2.1 (FLT-001 rechnet mit dem Kurs in der Mitte).
+        let midway = [
+            (160.4900, 160.7254, 51.669_397, 13.466_892),
+            (286.7756, 286.1756, 51.281_623, 13.004_602),
+        ];
+        for (leg, (mid, last, lat, lon)) in legs.iter().zip(midway) {
+            assert!(
+                (leg.mid_course.as_degrees() - mid).abs() < 0.0001,
+                "{leg:?}"
+            );
+            assert!(
+                (leg.final_course.as_degrees() - last).abs() < 0.0001,
+                "{leg:?}"
+            );
+            assert!((leg.midpoint.lat() - lat).abs() < 1e-6, "{leg:?}");
+            assert!((leg.midpoint.lon() - lon).abs() < 1e-6, "{leg:?}");
+        }
         for (leg, (distance_m, course, start_m)) in legs.iter().zip(expected) {
             assert!((leg.distance.as_m() - distance_m).abs() < 0.01, "{leg:?}");
             assert!(

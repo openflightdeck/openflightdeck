@@ -797,6 +797,7 @@ fn reporting_point(
         name: name.to_owned(),
         compulsory,
         position,
+        airports: Vec::new(),
         origin: origin(source, id),
     }
 }

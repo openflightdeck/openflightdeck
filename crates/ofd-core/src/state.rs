@@ -2,8 +2,9 @@
 //! Einstellungen der Karte und die aktuelle Route.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use ofd_flight::{PositionFix, PositionTracker};
+use ofd_flight::{PositionFix, PositionTracker, RouteTracker};
 use ofd_geo::LatLon;
 use ofd_navdata::{
     CalendarDate, FileCheck, Manifest, NavStore, PackageError, PackageSource, TerrainStore,
@@ -11,21 +12,29 @@ use ofd_navdata::{
 };
 use ofd_units::{Distance, TrueCourse};
 
-use crate::command::{Command, CoreError, Outcome};
+use crate::command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES};
 use crate::mapstyle::{StyleInputs, map_style};
 use crate::moving_map::{
     DataNotice, DataSummary, DisplayState, InspectMap, InspectedTerrain, Inspection,
-    MAX_INSPECT_AIRPORTS, MAX_INSPECT_RADIUS_M, MIN_INSPECT_RADIUS_M, Orientation, Theme,
-    from_ownship, inspected_airspaces, overlay_geojson, position_display, reliable_track,
+    MAX_INSPECT_AIRPORTS, MAX_INSPECT_RADIUS_M, MIN_INSPECT_RADIUS_M, MIN_TRACK_SPEED_KT,
+    Orientation, Ownship, RouteDisplay, RouteGuidance, RouteOverlay, Theme, from_ownship,
+    inspected_airspaces, magnetic_variation, overlay_geojson, position_display, reliable_track,
 };
 use crate::packages::trusted_package_keys;
-use crate::plan::{RoutePlan, plan_route};
+use crate::plan::{PlanContext, PlannedWaypoint, Planning, RoutePlan, RouteState, RouteStatus};
+use crate::points::{PointIndex, landable};
 use crate::sim::SimulatedFlight;
 use crate::time::Clock;
 
 /// Datei mit den Navigationsdaten in einem Paket.
 pub const NAVDATA_FILE: &str = "navdata.sqlite";
+
+/// So viele Treffer liefert die Suche höchstens.
+pub const MAX_SEARCH_HITS: usize = 30;
+
+/// So viele Plätze nennt die Liste der nächsten Flugplätze.
+pub const NEAREST_AIRPORTS: usize = 15;
 
 /// Welche Daten geladen sind. Gehört zu jeder Ausgabe, die Daten zeigt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +76,16 @@ struct Nav {
     /// Ordner des Pakets, aus dem die Daten stammen, wenn sie aus der Ablage
     /// kommen.
     directory: Option<PathBuf>,
+    /// Die benannten Punkte für Suche und Route; gelesen, sobald sie zum
+    /// ersten Mal gebraucht werden.
+    points: Option<Arc<PointIndex>>,
+}
+
+/// Eine Route mit dem Stand der Führung im Flug.
+#[derive(Debug, Clone, Default)]
+struct TrackedRoute {
+    state: RouteState,
+    tracker: RouteTracker,
 }
 
 /// Geöffnetes Gelände mit dem Ordner seines Pakets.
@@ -86,7 +105,10 @@ pub struct Core {
     trusted_keys: Vec<[u8; 32]>,
     /// Pakete, die geprüft sind, sich aber nicht öffnen ließen.
     load_problems: Vec<DataNotice>,
-    route: Option<RoutePlan>,
+    route: TrackedRoute,
+    /// Die geplante Route, die hinter einem Direct-To wartet.
+    suspended: Option<TrackedRoute>,
+    planning: Option<Planning>,
     position: PositionTracker,
     simulation: Option<SimulatedFlight>,
     /// Der letzte verlässliche Kurs über Grund; bei Kurs oben zeigt die
@@ -131,6 +153,7 @@ impl Core {
             store: nav,
             data,
             directory: None,
+            points: None,
         });
         core
     }
@@ -143,7 +166,9 @@ impl Core {
             library_root: None,
             trusted_keys,
             load_problems: Vec::new(),
-            route: None,
+            route: TrackedRoute::default(),
+            suspended: None,
+            planning: None,
             position: PositionTracker::new(),
             simulation: None,
             last_track: TrueCourse::NORTH,
@@ -236,8 +261,17 @@ impl Core {
             _ => false,
         };
         if !same_nav {
+            // Die Route überlebt den Wechsel der Daten: Sie wird gesichert
+            // und gegen die neuen Daten wiederhergestellt. Was sich dabei
+            // geändert hat, steht danach in ihren Hinweisen.
+            let saved = self.route.state.snapshot();
+            let saved_behind = self
+                .suspended
+                .as_ref()
+                .and_then(|route| route.state.snapshot());
             self.nav = None;
-            self.route = None;
+            self.route = TrackedRoute::default();
+            self.suspended = None;
             if let Some(package) = navdata {
                 match NavStore::open(&package.directory.join(NAVDATA_FILE)) {
                     Ok(store) => {
@@ -245,10 +279,16 @@ impl Core {
                             store,
                             data: package.manifest.clone().into(),
                             directory: Some(package.directory.clone()),
+                            points: None,
                         });
                     }
                     Err(err) => self.load_problems.push(unusable(package, &err)),
                 }
+            }
+            // Lässt sich die Route mit den neuen Daten nicht mehr bauen,
+            // bleibt sie leer; der Pilot sieht das an der Karte.
+            if let Some(snapshot) = saved_behind.or(saved) {
+                let _ = self.edit_route(RouteEdit::Restore { snapshot });
             }
         }
 
@@ -285,9 +325,7 @@ impl Core {
                 Ok(Outcome::Data(nav.data.clone()))
             }
             Command::PlanRoute(parameters) => {
-                let nav = self.nav.as_ref().ok_or(CoreError::NoNavdata)?;
-                let plan = plan_route(&nav.store, &nav.data, &parameters)?;
-                self.route = Some(plan.clone());
+                let plan = self.plan_route(&parameters)?;
                 Ok(Outcome::RoutePlanned(Box::new(plan)))
             }
             Command::ReloadData => {
@@ -359,6 +397,266 @@ impl Core {
                 self.inspected = None;
                 Ok(Outcome::Done)
             }
+            Command::SetPlanning {
+                performance,
+                wind,
+                clock,
+            } => {
+                self.planning = performance.map(|performance| Planning {
+                    performance,
+                    wind,
+                    clock,
+                });
+                self.replan()?;
+                Ok(Outcome::Route(Box::new(self.route_status())))
+            }
+            Command::EditRoute(edit) => {
+                self.edit_route(edit)?;
+                Ok(Outcome::Route(Box::new(self.route_status())))
+            }
+            Command::DescribeRoute => Ok(Outcome::Route(Box::new(self.route_status()))),
+            Command::HitRoute { position, radius } => {
+                Ok(Outcome::RouteHit(self.route.state.hit(position, radius)))
+            }
+            Command::Search { text, near, clock } => {
+                let near = near.or_else(|| self.ownship(&clock).map(|ownship| ownship.position));
+                let points = self.points()?;
+                let nav = self.nav.as_ref().ok_or(CoreError::NoNavdata)?;
+                Ok(Outcome::Found {
+                    hits: points.search(&text, near, MAX_SEARCH_HITS),
+                    data: nav.data.clone(),
+                })
+            }
+            Command::NearestAirports { from, clock } => {
+                let from = from
+                    .or_else(|| self.ownship(&clock).map(|ownship| ownship.position))
+                    .ok_or(CoreError::NoPosition)?;
+                let points = self.points()?;
+                let nav = self.nav.as_ref().ok_or(CoreError::NoNavdata)?;
+                Ok(Outcome::Nearest {
+                    airports: points.nearest_airports(from, NEAREST_AIRPORTS, &landable),
+                    from,
+                    data: nav.data.clone(),
+                })
+            }
+            Command::DescribeAirport(reference) => {
+                let waypoint = self.resolve(&reference)?;
+                let nav = self.nav.as_ref().ok_or(CoreError::NoNavdata)?;
+                Ok(Outcome::Airport {
+                    airport: waypoint.airport.ok_or(CoreError::NotAnAirport)?,
+                    data: nav.data.clone(),
+                })
+            }
+        }
+    }
+
+    /// Die benannten Punkte der geladenen Daten; beim ersten Aufruf werden
+    /// sie aus der Datenbank gelesen.
+    fn points(&mut self) -> Result<Arc<PointIndex>, CoreError> {
+        let nav = self.nav.as_mut().ok_or(CoreError::NoNavdata)?;
+        match &nav.points {
+            Some(points) => Ok(Arc::clone(points)),
+            None => {
+                let points = Arc::new(PointIndex::build(&nav.store)?);
+                nav.points = Some(Arc::clone(&points));
+                Ok(points)
+            }
+        }
+    }
+
+    /// Die eigene Position, wenn sie zum Zeitpunkt `clock` gilt.
+    fn ownship(&self, clock: &Clock) -> Option<Ownship> {
+        position_display(
+            &self.position.state(clock.monotonic),
+            clock,
+            self.simulation.is_some(),
+        )
+        .ownship
+    }
+
+    /// Führt `work` mit allem aus, was zum Auflösen und Rechnen gebraucht
+    /// wird.
+    fn with_plan_context<T>(
+        &mut self,
+        work: impl FnOnce(&PlanContext<'_>, &Self) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        let points = self.points()?;
+        let nav = self.nav.as_ref().ok_or(CoreError::NoNavdata)?;
+        let context = PlanContext {
+            nav: &nav.store,
+            points: &points,
+            data: &nav.data,
+            planning: self.planning.as_ref(),
+        };
+        work(&context, self)
+    }
+
+    fn resolve(&mut self, reference: &WaypointRef) -> Result<PlannedWaypoint, CoreError> {
+        self.with_plan_context(|context, _| context.resolve(reference))
+    }
+
+    /// `route.plan`: ersetzt die Route durch die angegebenen Wegpunkte.
+    fn plan_route(&mut self, parameters: &PlanRoute) -> Result<RoutePlan, CoreError> {
+        let (state, plan) = self.with_plan_context(|context, _| {
+            let waypoints = parameters
+                .waypoints
+                .iter()
+                .map(|reference| context.resolve(reference))
+                .collect::<Result<Vec<_>, _>>()?;
+            // Mit weniger als zwei Wegpunkten gibt es keinen Plan; der
+            // Fehler der Route sagt das.
+            let plan = context.plan(&waypoints)?;
+            Ok((context.build(waypoints, false, Vec::new())?, plan))
+        })?;
+        self.route = TrackedRoute {
+            state,
+            tracker: RouteTracker::new(),
+        };
+        self.suspended = None;
+        Ok(plan)
+    }
+
+    /// Führt einen Schritt an der Route aus. Scheitert er, bleibt die Route,
+    /// wie sie war.
+    fn edit_route(&mut self, edit: RouteEdit) -> Result<(), CoreError> {
+        match edit {
+            RouteEdit::Clear => {
+                self.route = TrackedRoute::default();
+                self.suspended = None;
+                return Ok(());
+            }
+            RouteEdit::Resume => {
+                self.route = self.suspended.take().ok_or(CoreError::NothingToResume)?;
+                // Inzwischen können sich die Angaben für das Navlog geändert
+                // haben.
+                return self.replan();
+            }
+            RouteEdit::SetTarget { index } => {
+                let plan = self.route.state.plan.as_ref();
+                let count = self.route.state.waypoints.len();
+                let plan = plan.ok_or(CoreError::WaypointIndex { index, count })?;
+                if index == 0 || index >= count {
+                    return Err(CoreError::WaypointIndex { index, count });
+                }
+                self.route.tracker.set_target(&plan.route, index);
+                return Ok(());
+            }
+            _ => {}
+        }
+
+        let direct_to = matches!(edit, RouteEdit::DirectTo { .. });
+        let restore = matches!(edit, RouteEdit::Restore { .. });
+        let state = self.with_plan_context(|context, core| {
+            let current = &core.route.state;
+            let waypoints = match &edit {
+                RouteEdit::Append(waypoint) => current.appended(context.resolve(waypoint)?),
+                RouteEdit::Insert { index, waypoint } => {
+                    current.inserted(*index, context.resolve(waypoint)?)?
+                }
+                RouteEdit::Replace { index, waypoint } => {
+                    current.replaced(*index, context.resolve(waypoint)?)?
+                }
+                RouteEdit::Remove { index } => current.removed(*index)?,
+                RouteEdit::Move { from, to } => current.moved(*from, *to)?,
+                RouteEdit::Reverse => current.reversed(),
+                RouteEdit::DirectTo { target, clock } => {
+                    let ownship = core.ownship(clock).ok_or(CoreError::NoPosition)?;
+                    current.direct_to(ownship.position, context.resolve(target)?)
+                }
+                RouteEdit::Restore { snapshot } => return context.restore(snapshot),
+                RouteEdit::Clear | RouteEdit::Resume | RouteEdit::SetTarget { .. } => {
+                    current.waypoints.clone()
+                }
+            };
+            context.build(waypoints, current.direct_to || direct_to, Vec::new())
+        })?;
+
+        // Der nächste Wegpunkt bleibt der nächste, wenn es ihn nach dem
+        // Schritt noch gibt; sonst beginnt die Führung von vorn.
+        let mut tracker = RouteTracker::new();
+        if !direct_to && !restore && !matches!(edit, RouteEdit::Reverse) {
+            let old_target = self
+                .route
+                .state
+                .plan
+                .as_ref()
+                .and_then(|_| self.route.state.waypoints.get(self.route.tracker.target()));
+            let kept = old_target.and_then(|target| {
+                state
+                    .waypoints
+                    .iter()
+                    .enumerate()
+                    .skip(1)
+                    .find(|(_, waypoint)| waypoint.same_place(target))
+            });
+            if let (Some((index, _)), Some(plan)) = (kept, state.plan.as_ref()) {
+                tracker.set_target(&plan.route, index);
+            }
+        }
+
+        if direct_to && !self.route.state.direct_to && !self.route.state.waypoints.is_empty() {
+            self.suspended = Some(std::mem::take(&mut self.route));
+        }
+        if restore {
+            self.suspended = None;
+        }
+        self.route = TrackedRoute { state, tracker };
+        Ok(())
+    }
+
+    /// Rechnet Legs, Lufträume und Navlog der Route neu, etwa nach neuen
+    /// Angaben für das Navlog.
+    fn replan(&mut self) -> Result<(), CoreError> {
+        if self.nav.is_none() {
+            return Ok(());
+        }
+        let rebuild = |context: &PlanContext<'_>, route: &RouteState| {
+            context.build(
+                route.waypoints.clone(),
+                route.direct_to,
+                route.notices.clone(),
+            )
+        };
+        let (state, behind) = self.with_plan_context(|context, core| {
+            let behind = core
+                .suspended
+                .as_ref()
+                .map(|route| rebuild(context, &route.state))
+                .transpose()?;
+            Ok((rebuild(context, &core.route.state)?, behind))
+        })?;
+        self.route.state = state;
+        if let (Some(route), Some(state)) = (self.suspended.as_mut(), behind) {
+            route.state = state;
+        }
+        Ok(())
+    }
+
+    /// Der Stand der Route für die Oberfläche.
+    #[must_use]
+    pub fn route_status(&self) -> RouteStatus {
+        let state = &self.route.state;
+        RouteStatus {
+            waypoints: state.waypoints.clone(),
+            plan: state.plan.clone(),
+            direct_to: state.direct_to,
+            can_resume: self.suspended.is_some(),
+            target: state.plan.as_ref().map(|_| self.route.tracker.target()),
+            notices: state.notices.clone(),
+        }
+    }
+
+    /// Die Route als Text, den die App sichern und nach einem Neustart mit
+    /// `route.restore` wieder übergeben kann. `None`, wenn es keine
+    /// Wegpunkte gibt. Hinter einem Direct-To wird die geplante Route
+    /// gesichert: Das Direct-To galt für eine Position, die es beim
+    /// nächsten Start nicht mehr gibt.
+    #[must_use]
+    pub fn route_snapshot(&self) -> Option<String> {
+        match &self.suspended {
+            Some(planned) => planned.state.snapshot(),
+            None if self.route.state.direct_to => None,
+            None => self.route.state.snapshot(),
         }
     }
 
@@ -366,6 +664,13 @@ impl Core {
         self.position.report(fix)?;
         if let Some((track, _)) = reliable_track(&fix) {
             self.last_track = track;
+            // Nur in Bewegung wird zum nächsten Wegpunkt weitergeschaltet:
+            // Wer am Boden plant, steht oft „hinter“ einem Wegpunkt.
+            if let Some(plan) = &self.route.state.plan {
+                // Lässt sich die Lage nicht rechnen, bleibt der Wegpunkt
+                // stehen.
+                let _ = self.route.tracker.update(&plan.route, fix.position);
+            }
         }
         Ok(())
     }
@@ -427,12 +732,19 @@ impl Core {
         };
         let mut data = DataSummary::of(&self.library, clock.utc.date());
         data.notices.extend(self.load_problems.iter().cloned());
+        let route = self.route_display(position.ownship.as_ref(), &clock);
         DisplayState {
             overlay_geojson: overlay_geojson(
                 position.ownship.as_ref(),
                 position.last_known,
                 self.inspected,
+                &RouteOverlay {
+                    waypoints: &self.route.state.waypoints,
+                    lines: &self.route.state.lines,
+                    target: route.as_ref().map(|route| route.target),
+                },
             ),
+            route,
             last_known: position.last_known,
             ownship: position.ownship,
             position_notice: position.notice,
@@ -445,6 +757,51 @@ impl Core {
             data,
             inspected: self.inspected,
         }
+    }
+
+    /// Die Route in der Anzeige: der nächste Wegpunkt und, mit gültiger
+    /// Position, die Führung dorthin.
+    fn route_display(&self, ownship: Option<&Ownship>, clock: &Clock) -> Option<RouteDisplay> {
+        let state = &self.route.state;
+        let plan = state.plan.as_ref()?;
+        let last = state.waypoints.len().checked_sub(1)?;
+        let target = self.route.tracker.target().clamp(1, last.max(1));
+        let guidance = ownship.and_then(|ownship| {
+            let speed = ownship
+                .ground_speed
+                .filter(|speed| speed.as_kt() >= MIN_TRACK_SPEED_KT);
+            let guidance = self
+                .route
+                .tracker
+                .guidance(&plan.route, ownship.position, speed)
+                .ok()?;
+            Some(RouteGuidance {
+                distance: guidance.distance,
+                bearing: guidance.bearing,
+                magnetic_bearing: magnetic_variation(
+                    ownship.position,
+                    ownship.gnss_altitude,
+                    clock,
+                )
+                .map(|variation| guidance.bearing.to_magnetic(variation)),
+                time: guidance.time,
+                remaining_distance: guidance.remaining_distance,
+                remaining_time: guidance.remaining_time,
+            })
+        });
+        Some(RouteDisplay {
+            direct_to: state.direct_to,
+            can_resume: self.suspended.is_some(),
+            waypoints: state.waypoints.len(),
+            target,
+            target_name: state
+                .waypoints
+                .get(target)
+                .map(|waypoint| waypoint.name.clone())
+                .unwrap_or_default(),
+            target_is_last: target == last,
+            guidance,
+        })
     }
 
     /// Der Kartenstil für MapLibre als JSON: aus den geladenen Paketen, im
@@ -485,10 +842,11 @@ impl Core {
         self.theme
     }
 
-    /// Die zuletzt geplante Route, wenn es eine gibt.
+    /// Die Route mit Legs, Lufträumen und Navlog, sobald sie mindestens
+    /// zwei Wegpunkte hat.
     #[must_use]
     pub fn route(&self) -> Option<&RoutePlan> {
-        self.route.as_ref()
+        self.route.state.plan.as_ref()
     }
 }
 
