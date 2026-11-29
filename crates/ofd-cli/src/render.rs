@@ -4,15 +4,20 @@ use std::fmt::Write as _;
 
 use std::time::Duration;
 
+use ofd_alerts::{
+    MIN_TERRAIN_CLEARANCE_FT, PlannedCrossing, PlannedFit, QNH_HIGH_HPA, QNH_LOW_HPA,
+    SHALLOWEST_GRADIENT_FT_PER_NM,
+};
+use ofd_core::alerting::level_label;
 use ofd_core::labels::{
     airport_kind, airspace_class, airspace_kind, airspace_notes, frequency_kind, is_wide_area,
     runway_status, surface,
 };
-use ofd_core::{DataStatus, NavlogState, NearbyAirport, RoutePlan, SearchHit};
+use ofd_core::{AlertDisplay, DataStatus, NavlogState, NearbyAirport, RoutePlan, SearchHit};
 use ofd_flight::Navlog;
 use ofd_geo::{LatLon, Traversal, VerticalLimit};
 use ofd_navdata::{Airport, AirspaceCrossing, CalendarDate};
-use ofd_units::Distance;
+use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed};
 
 /// Datum in deutscher Schreibweise.
 fn german(date: CalendarDate) -> String {
@@ -108,6 +113,21 @@ pub(crate) fn route_plan(plan: &RoutePlan) -> String {
         }
     }
 
+    terrain_lines(&mut text, plan);
+    match (&plan.altitudes, plan.cruise) {
+        (Some(altitudes), Some(cruise)) => by_altitude(&mut text, plan, altitudes, cruise),
+        _ => all_airspaces(&mut text, plan),
+    }
+    if !plan.airspaces.is_empty() {
+        let _ = writeln!(text);
+    }
+    data_footer(&mut text, &plan.data);
+    text
+}
+
+/// Die Lufträume ohne geplante Flughöhe: alle, deren seitliche Grenze die
+/// Route kreuzt.
+fn all_airspaces(text: &mut String, plan: &RoutePlan) {
     let _ = writeln!(text);
     let _ = writeln!(
         text,
@@ -132,19 +152,254 @@ pub(crate) fn route_plan(plan: &RoutePlan) -> String {
         .iter()
         .partition(|crossing| is_wide_area(crossing.airspace.kind));
     for crossing in &local {
-        airspace_lines(&mut text, crossing);
+        airspace_lines(text, crossing);
     }
     if !wide.is_empty() {
         let _ = writeln!(text);
         let _ = writeln!(text, "Großräumig:");
         for crossing in &wide {
-            airspace_lines(&mut text, crossing);
+            airspace_lines(text, crossing);
         }
     }
-    if !plan.airspaces.is_empty() {
-        let _ = writeln!(text);
+}
+
+/// Fuß auf zehn gerundet.
+fn feet(distance: Distance) -> String {
+    format!("{:.0} ft", (distance.as_ft() / 10.0).round() * 10.0)
+}
+
+fn altitude(altitude: AltitudeAmsl) -> String {
+    format!("{:.0} ft", (altitude.as_ft() / 10.0).round() * 10.0)
+}
+
+/// Was der Plan über das Gelände sagt (PRF-003), wenn ein Geländepaket
+/// geladen ist.
+fn terrain_lines(text: &mut String, plan: &RoutePlan) {
+    let Some(terrain) = &plan.terrain else {
+        return;
+    };
+    let _ = writeln!(text);
+    let _ = writeln!(
+        text,
+        "Gelände im Streifen von 500 m um die Route ({}, Stand {}):",
+        terrain.source,
+        german(terrain.as_of)
+    );
+    let highest = terrain
+        .samples
+        .iter()
+        .filter(|sample| sample.highest.is_some())
+        .max_by(|a, b| {
+            let height = |sample: &&ofd_alerts::CorridorSample| {
+                sample.highest.map_or(f64::MIN, AltitudeAmsl::as_ft)
+            };
+            height(a).total_cmp(&height(b))
+        });
+    match highest.and_then(|sample| sample.highest.map(|top| (top, sample))) {
+        Some((top, sample)) => {
+            let _ = writeln!(
+                text,
+                "    höchstes Gelände {} bei {} NM",
+                altitude(top),
+                nautical_miles(sample.distance)
+            );
+        }
+        None => {
+            let _ = writeln!(text, "    keine Geländedaten entlang der Route");
+        }
     }
-    data_footer(&mut text, &plan.data);
+    if let Some(clearance) = &terrain.clearance {
+        let _ = writeln!(
+            text,
+            "    geringster Abstand der Flughöhe: {} bei {} NM (Gelände {}, Zuschlag für das \
+             Höhenmodell {})",
+            feet(clearance.clearance),
+            nautical_miles(clearance.at.distance),
+            clearance.at.highest.map_or_else(String::new, altitude),
+            feet(clearance.at.allowance)
+        );
+        if clearance.below_minimum {
+            let _ = writeln!(
+                text,
+                "    ACHTUNG: weniger als {MIN_TERRAIN_CLEARANCE_FT:.0} ft über dem Gelände"
+            );
+        }
+        if clearance.without_data.as_m() > 0.0 {
+            let _ = writeln!(
+                text,
+                "    ohne Geländedaten: {} NM der Route",
+                nautical_miles(clearance.without_data)
+            );
+        }
+    }
+    let _ = writeln!(text, "    Hindernisse sind nicht berücksichtigt.");
+}
+
+/// Die Lufträume mit geplanter Flughöhe (PLN-005): zuerst, was der Flug
+/// berührt oder berühren kann, dann, was darüber und darunter bleibt.
+fn by_altitude(
+    text: &mut String,
+    plan: &RoutePlan,
+    fits: &[PlannedCrossing],
+    cruise: AltitudeAmsl,
+) {
+    let _ = writeln!(text);
+    match plan.qnh {
+        Some(qnh) => {
+            let _ = writeln!(
+                text,
+                "Geplante Flughöhe {} über dem Meer, {qnh}.",
+                altitude(cruise)
+            );
+        }
+        None => {
+            let _ = writeln!(
+                text,
+                "Geplante Flughöhe {} über dem Meer, ohne QNH: Grenzen als Flugfläche gelten \
+                 für jedes QNH von {QNH_LOW_HPA:.0} bis {QNH_HIGH_HPA:.0} hPa.",
+                altitude(cruise)
+            );
+        }
+    }
+    let _ = writeln!(
+        text,
+        "Steig- und Sinkflug sind nicht geplant: An Start- und Zielplatz gilt jeder Luftraum \
+         als möglich, den ein Flug mit mindestens {SHALLOWEST_GRADIENT_FT_PER_NM:.0} ft je NM \
+         treffen kann."
+    );
+    let _ = writeln!(
+        text,
+        "Strecken in NM ab dem ersten Wegpunkt. „Start“ und „Ziel“ heißen: Die Route \
+         beginnt oder endet im Luftraum."
+    );
+
+    let local: Vec<(&AirspaceCrossing, &PlannedCrossing)> = plan
+        .airspaces
+        .iter()
+        .zip(fits)
+        .filter(|(crossing, _)| !is_wide_area(crossing.airspace.kind))
+        .collect();
+    let groups: [(&str, fn(&PlannedFit) -> bool); 4] = [
+        ("In Reiseflughöhe durchflogen", |fit| {
+            matches!(fit, PlannedFit::Cruise)
+        }),
+        ("Im Steig- oder Sinkflug möglich", |fit| {
+            matches!(fit, PlannedFit::ClimbOrDescent)
+        }),
+        ("Nicht sicher zu sagen", |fit| {
+            matches!(fit, PlannedFit::Uncertain)
+        }),
+        ("Darüber oder darunter, nicht berührt", |fit| {
+            !fit.affected()
+        }),
+    ];
+    for (title, belongs) in groups {
+        let members: Vec<_> = local
+            .iter()
+            .filter(|(_, planned)| belongs(&planned.fit))
+            .collect();
+        let _ = writeln!(text);
+        let _ = writeln!(text, "{title}: {}", members.len());
+        for (crossing, planned) in members {
+            airspace_lines(text, crossing);
+            match planned.fit {
+                PlannedFit::Below { by } => {
+                    let _ = writeln!(text, "    Untergrenze {} über der Flughöhe", feet(by));
+                }
+                PlannedFit::Above { by } => {
+                    let _ = writeln!(text, "    Obergrenze {} unter der Flughöhe", feet(by));
+                }
+                PlannedFit::Cruise | PlannedFit::ClimbOrDescent | PlannedFit::Uncertain => {}
+            }
+            if planned.uncertain.qnh {
+                let _ = writeln!(text, "    hängt vom QNH ab");
+            }
+            if planned.uncertain.terrain {
+                let _ = writeln!(text, "    Geländehöhe für die Grenze über Grund fehlt");
+            }
+        }
+    }
+    let wide: Vec<_> = plan
+        .airspaces
+        .iter()
+        .filter(|crossing| is_wide_area(crossing.airspace.kind))
+        .collect();
+    if !wide.is_empty() {
+        let _ = writeln!(text);
+        let _ = writeln!(text, "Großräumig:");
+        for crossing in wide {
+            airspace_lines(text, crossing);
+        }
+    }
+}
+
+/// Sekunden eines nachgespielten Flugs als `mm:ss`.
+pub(crate) fn clock_time(second: u64) -> String {
+    format!("{:02}:{:02}", second / 60, second % 60)
+}
+
+/// Kopf eines nachgespielten Flugs.
+pub(crate) fn replay_header(
+    name: &str,
+    speed: Speed,
+    qnh: Option<Qnh>,
+    duration: Duration,
+) -> String {
+    let mut text = String::new();
+    let _ = writeln!(text, "{name}");
+    let _ = writeln!(
+        text,
+        "  {:.0} kt über Grund, {}, Dauer {}",
+        speed.as_kt(),
+        qnh.map_or_else(|| "ohne QNH".to_owned(), |qnh| qnh.to_string()),
+        clock_time(duration.as_secs())
+    );
+    text
+}
+
+/// Was sich in einer Sekunde eines nachgespielten Flugs an den Warnungen
+/// geändert hat: neue Warnungen, andere Stufen und Warnungen, die enden.
+pub(crate) fn replay_changes(second: u64, before: &[AlertDisplay], now: &[AlertDisplay]) -> String {
+    let mut text = String::new();
+    let key = |display: &AlertDisplay| display.alert.airspace.origin.record_id.clone();
+    for display in now {
+        let earlier = before.iter().find(|other| key(other) == key(display));
+        if earlier.is_some_and(|other| other.alert.level == display.alert.level) {
+            continue;
+        }
+        let _ = writeln!(
+            text,
+            "  {}  {:<8}  {}: {} ({})",
+            clock_time(second),
+            level_label(display.alert.level),
+            display.title,
+            display.headline,
+            display.detail
+        );
+        for note in &display.notes {
+            let _ = writeln!(text, "                   {note}");
+        }
+        if let (Some(contact), None) = (&display.contact, earlier) {
+            let _ = writeln!(
+                text,
+                "                   rufen: {} {:.3} MHz ({})",
+                contact.callsign,
+                contact.frequency.as_mhz(),
+                contact.airport
+            );
+        }
+    }
+    for display in before {
+        if !now.iter().any(|other| key(other) == key(display)) {
+            let _ = writeln!(
+                text,
+                "  {}  {:<8}  {}",
+                clock_time(second),
+                "vorbei",
+                display.title
+            );
+        }
+    }
     text
 }
 

@@ -226,6 +226,18 @@ impl NavStore {
     ///
     /// `route` sind die Wegpunkte in Flugrichtung, verbunden durch Geodäten.
     pub fn airspaces_along(&self, route: &[LatLon]) -> Result<Vec<AirspaceCrossing>, NavdataError> {
+        self.airspaces_along_where(route, &|_| true)
+    }
+
+    /// Wie [`Self::airspaces_along`], aber nur für Lufträume, die `wanted`
+    /// annimmt. Die Schnitte mit der Route werden für die übrigen gar nicht
+    /// erst gerechnet; das spart Zeit, wenn wie bei den Warnungen jede
+    /// Sekunde gefragt wird und großräumige Gebiete nicht interessieren.
+    pub fn airspaces_along_where(
+        &self,
+        route: &[LatLon],
+        wanted: &dyn Fn(&Airspace) -> bool,
+    ) -> Result<Vec<AirspaceCrossing>, NavdataError> {
         let unusable = |err: ofd_geo::GeoError| NavdataError::Route {
             detail: err.to_string(),
         };
@@ -281,6 +293,9 @@ impl NavStore {
         let mut found = Vec::new();
         for id in candidates {
             let airspace = self.airspace(id)?;
+            if !wanted(&airspace) {
+                continue;
+            }
             let traversals = airspace
                 .shape
                 .volume()

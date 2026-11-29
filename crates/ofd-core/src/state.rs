@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ofd_alerts::{AlertMonitor, AlertSettings, Observation, lookahead_line, sample_corridor};
+use ofd_alerts::{
+    AlertMonitor, AlertSettings, Observation, highest_level, lookahead_line, sample_corridor,
+};
 use ofd_flight::{PositionFix, PositionTracker, RouteError, RouteTracker};
 use ofd_geo::LatLon;
 use ofd_navdata::{
@@ -182,6 +184,27 @@ impl Core {
         let mut core = Self::with_store(nav, manifest.into());
         core.trusted_keys = keys;
         Ok(core)
+    }
+
+    /// Öffnet zusätzlich ein Geländepaket, wie das CLI es mit `--terrain`
+    /// tut. Angenommen wird es nur, wenn seine Signatur zu einem Schlüssel
+    /// passt, dem dieser Kern vertraut, und jede Datei ihre Prüfsumme hat.
+    /// Eine Route steht danach mit Gelände neu da.
+    pub fn open_terrain(&mut self, package: &Path) -> Result<(), CoreError> {
+        let manifest = open_package(package, &self.trusted_keys)?;
+        if !manifest
+            .files
+            .iter()
+            .any(|file| file.path == crate::library::TERRAIN_FILE)
+        {
+            return Err(CoreError::NotTerrain);
+        }
+        let store = TerrainStore::open(&package.join(crate::library::TERRAIN_FILE))?;
+        self.terrain = Some(Terrain {
+            store,
+            directory: package.to_owned(),
+        });
+        self.replan()
     }
 
     /// Kern über einer schon geöffneten Datenbank, für Tests und Werkzeuge.
@@ -839,9 +862,10 @@ impl Core {
         let crossings = lookahead_line(&observation, self.alerts.settings())
             .map_err(|err| err.to_string())
             .and_then(|line| match line {
+                // Nur Lufträume, vor denen gewarnt werden kann.
                 Some(line) => nav
                     .store
-                    .airspaces_along(&line)
+                    .airspaces_along_where(&line, &|airspace| highest_level(airspace).is_some())
                     .map_err(|err| err.to_string()),
                 None => Ok(Vec::new()),
             });

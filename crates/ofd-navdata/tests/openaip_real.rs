@@ -326,6 +326,18 @@ fn nav_013_airspaces_along_route_match_brute_force() {
         expected_ids.sort_unstable();
         assert_eq!(found_ids, expected_ids);
 
+        // Mit einer Auswahl kommen genau die gewählten, unverändert und in
+        // derselben Reihenfolge.
+        let only_zones =
+            |airspace: &ofd_navdata::Airspace| airspace.kind == ofd_navdata::AirspaceKind::Ctr;
+        let chosen = store.airspaces_along_where(route, &only_zones).unwrap();
+        let filtered: Vec<_> = found
+            .iter()
+            .filter(|crossing| only_zones(&crossing.airspace))
+            .cloned()
+            .collect();
+        assert_eq!(chosen, filtered);
+
         // Geordnet nach dem ersten Eintritt.
         let entries: Vec<f64> = found
             .iter()

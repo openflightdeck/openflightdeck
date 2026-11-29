@@ -188,6 +188,9 @@ pub struct RoutePlan {
     pub navlog: NavlogState,
     /// Die geplante Reiseflughöhe, wenn eine angegeben ist.
     pub cruise: Option<AltitudeAmsl>,
+    /// Das QNH, mit dem Grenzen als Flugfläche verglichen sind, wenn eines
+    /// gesetzt ist.
+    pub qnh: Option<Qnh>,
     /// Zu jedem Luftraum in `airspaces`, wie die geplante Flughöhe zu ihm
     /// liegt (PLN-005). `None` ohne geplante Flughöhe: Dann sind die
     /// Lufträume nicht nach Höhe beurteilt.
@@ -394,6 +397,7 @@ impl PlanContext<'_> {
             airspaces,
             navlog,
             cruise: self.altitude,
+            qnh: self.qnh,
             altitudes,
             terrain,
             data: self.data.clone(),

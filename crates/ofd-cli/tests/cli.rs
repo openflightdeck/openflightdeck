@@ -392,3 +392,146 @@ fn pln_001_search_nearest_and_airport() {
     assert_eq!(unknown.status.code(), Some(1));
     assert!(stderr(&unknown).contains("kein Flugplatz mit der Kennung EDZZ"));
 }
+
+/// PLN-005: Mit `--altitude` ordnet `ofd plan` die Lufträume danach, ob die
+/// geplante Flughöhe sie berührt; ohne die Option bleibt die Ausgabe, wie
+/// sie war.
+#[test]
+fn pln_005_plan_sorts_airspaces_by_altitude() {
+    let output = ofd_with_data("plan", &["--altitude", "3000", "EDAZ", "EDDC"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "Geplante Flughöhe 3000 ft über dem Meer, ohne QNH: Grenzen als Flugfläche gelten \
+         für jedes QNH von 950 bis 1050 hPa.",
+        "In Reiseflughöhe durchflogen: 2",
+        "Im Steig- oder Sinkflug möglich: 1",
+        // Ohne Geländepaket bleiben die sechs Lufträume mit einer Grenze
+        // über Grund offen.
+        "Nicht sicher zu sagen: 6",
+        "Darüber oder darunter, nicht berührt: 4",
+        "    Untergrenze 500 ft über der Flughöhe",
+        "Großräumig:",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    assert!(!text.contains("unabhängig von der Flughöhe"));
+    // Die Kontrollzone am Ziel steht unter dem Sinkflug, der Luftraum D
+    // darüber unter „durchflogen“.
+    let position = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("„{needle}“ fehlt"))
+    };
+    assert!(
+        position("In Reiseflughöhe durchflogen")
+            < position("TMA, Klasse D, 2500 ft AMSL bis FL075")
+    );
+    assert!(
+        position("TMA, Klasse D, 2500 ft AMSL bis FL075")
+            < position("Im Steig- oder Sinkflug möglich")
+    );
+    assert!(position("Im Steig- oder Sinkflug möglich") < position("CTR DRESDEN"));
+    assert!(position("CTR DRESDEN") < position("Nicht sicher zu sagen"));
+    // Ohne Geländepaket bleiben Grenzen über Grund offen, und das steht da.
+    assert!(text.contains("    Geländehöhe für die Grenze über Grund fehlt"));
+    assert!(!text.contains("Gelände im Streifen"));
+
+    // Mit QNH steht es in der Ausgabe, und die TMZ ab FL75 liegt genau
+    // 4500 ft höher.
+    let output = ofd_with_data(
+        "plan",
+        &["--altitude", "3000", "--qnh", "1013.25", "EDAZ", "EDDC"],
+    );
+    let text = stdout(&output);
+    assert!(text.contains("Geplante Flughöhe 3000 ft über dem Meer, QNH 1013 hPa."));
+    assert!(text.contains("    Untergrenze 4500 ft über der Flughöhe"));
+
+    // Falsche Aufrufe.
+    for arguments in [
+        &["--qnh", "1013", "EDAZ", "EDDC"][..],
+        &["--altitude", "hoch", "EDAZ", "EDDC"],
+        &["--altitude", "3000", "--qnh", "29.92", "EDAZ", "EDDC"],
+    ] {
+        let output = ofd_with_data("plan", arguments);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+    }
+}
+
+/// CLI-006: `ofd replay` spielt einen simulierten Flug aus `fixtures/` durch
+/// die Commands des Kerns und nennt jede Warnung mit ihrem Zeitpunkt.
+#[test]
+fn cli_006_replay_prints_every_warning() {
+    let flights =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/alerts/flights-de.json");
+    let flights = flights.to_str().unwrap();
+
+    // Der erste Flug: von Westen in die Kontrollzone Leipzig.
+    let output = ofd_with_data("replay", &["--flight", "1", flights]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "Von Westen in die Kontrollzone Leipzig, 2000 ft",
+        "  100 kt über Grund, ohne QNH, Dauer 15:46",
+        "  05:40  Hinweis   CTR LEIPZIG: Einflug in 2:59 · 5,0 NM (Klasse D · GND bis 2500 ft AMSL)",
+        "                   rufen: LEIPZIG TOWER SOUTH 121.105 MHz (EDDP)",
+        "  06:40  Vorsicht  CTR LEIPZIG: Einflug in 1:59 · 3,3 NM",
+        "  07:40  Warnung   CTR LEIPZIG: Einflug in 0:59 · 1,7 NM",
+        "Warntöne: 1",
+        // Jede Ausgabe nennt ihre Daten.
+        "Datenpaket DE 2026-11-28.test",
+        "openAIP, Stand 28.11.2026",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // Genau diese drei Zeilen: Die Lufträume D darüber bleiben still.
+    let lines = text
+        .lines()
+        .filter(|line| {
+            line.contains("Hinweis") || line.contains("Vorsicht") || line.contains("Warnung ")
+        })
+        .count();
+    assert_eq!(lines, 3, "{text}");
+
+    // Der vierte Flug führt 3 km an der Zone vorbei: keine einzige Warnung.
+    let output = ofd_with_data("replay", &["--flight", "4", flights]);
+    let text = stdout(&output);
+    assert!(text.contains("Nördlich an der Kontrollzone Leipzig vorbei"));
+    assert!(text.contains("Warntöne: 0"));
+    assert!(!text.contains("LEIPZIG:"), "{text}");
+
+    // Ohne `--flight` alle Flüge der Datei hintereinander. Hier eine kleine
+    // Datei mit zwei kurzen Flügen auf die Zone zu; die zwölf Flüge aus
+    // `fixtures/` prüft der Test im Kern.
+    let short = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("zwei-fluege.json");
+    std::fs::write(
+        &short,
+        r#"{"flights": [
+            {"name": "Erster", "ground_speed_kt": 100, "qnh_hpa": null,
+             "points": [{"lat": 51.42, "lon": 11.93, "altitude_ft": 2000},
+                        {"lat": 51.42, "lon": 11.97, "altitude_ft": 2000}]},
+            {"name": "Zweiter", "ground_speed_kt": 100, "qnh_hpa": 1003,
+             "points": [{"lat": 51.42, "lon": 11.93, "altitude_ft": 2000},
+                        {"lat": 51.42, "lon": 11.97, "altitude_ft": 2000}]}
+        ]}"#,
+    )
+    .unwrap();
+    let output = ofd_with_data("replay", &[short.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("Erster\n  100 kt über Grund, ohne QNH, Dauer 00:54"));
+    assert!(text.contains("Zweiter\n  100 kt über Grund, QNH 1003 hPa, Dauer 00:54"));
+    // Beide Flüge beginnen 73 s vor der Grenze: Vorsicht, dann die Warnung,
+    // und der zweite Flug erbt nichts vom ersten.
+    assert_eq!(text.matches("  00:00  Vorsicht  CTR LEIPZIG").count(), 2);
+    assert_eq!(text.matches("Warnung   CTR LEIPZIG").count(), 2);
+    assert_eq!(text.matches("Warntöne: 1").count(), 2);
+
+    // Fehler in Klartext.
+    let output = ofd_with_data("replay", &["--flight", "99", flights]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("die Datei hat 12 Flüge"));
+    let output = ofd_with_data("replay", &["gibt-es-nicht.json"]);
+    assert_eq!(output.status.code(), Some(1));
+    let output = ofd_with_data("replay", &[]);
+    assert_eq!(output.status.code(), Some(2));
+}

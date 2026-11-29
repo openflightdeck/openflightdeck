@@ -387,6 +387,8 @@ pub enum CoreError {
     Package(PackageError),
     /// Das Paket ist in Ordnung, enthält aber keine Navigationsdaten.
     NotNavdata,
+    /// Das Paket ist in Ordnung, enthält aber kein Gelände.
+    NotTerrain,
     /// Die Navigationsdaten ließen sich nicht lesen.
     Navdata(NavdataError),
     /// Eine Wegpunktangabe ist weder ICAO-Kennung noch Koordinate.
@@ -476,6 +478,7 @@ impl fmt::Display for CoreError {
         match self {
             Self::Package(err) => write!(f, "Datenpaket abgelehnt: {err}"),
             Self::NotNavdata => write!(f, "das Paket enthält keine Navigationsdaten"),
+            Self::NotTerrain => write!(f, "das Paket enthält kein Gelände"),
             Self::Navdata(err) => write!(f, "{err}"),
             Self::InvalidWaypoint { text } => write!(
                 f,
