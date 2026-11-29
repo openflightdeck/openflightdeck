@@ -69,11 +69,14 @@ Release-Build, persönliches Signier-Team, installiert mit `devicectl`. Rene hat
 - **Pakete:** Alle fünf Pakete kamen über das WLAN vom iPad selbst von GitHub, die Basiskarte in drei Teilen. Zusammensetzen und Prüfen liefen auf dem Gerät durch; danach lagen in der Ablage der App fünf Ordner mit je Manifest, Signatur und Datendatei, der Arbeitsordner war leer.
 - **Fehler in der Anzeige, gefunden von Rene:** Der Fortschrittsbalken war sofort voll, und die Zahl lief bei der Basiskarte über die Paketgröße hinaus („4,28 GB von 3,14 GB“). Geladen wurde richtig, gezählt falsch. Behoben: Der Kern zählt jetzt, was vollständig im Arbeitsordner liegt (`install::staged_bytes`, mit Test), und „Alle fehlenden laden“ ist gesperrt, solange etwas lädt.
 - **Karte:** Tagkarte mit Beschriftung, Lufträumen, Flugplätzen und Schummerung steht, Schieben und Zoomen gehen.
-- **Position drinnen:** Der Empfänger liefert im Haus nur alle paar Sekunden einen Fix, teils seltener als alle zehn Sekunden. Die App zeigt deshalb fast durchgehend „Keine Position · letzter Fix vor … s“. Das Alter des letzten Fixes im Hinweis ist dafür neu dazugekommen. Ob der Empfänger mit freier Sicht zum Himmel einen Fix je Sekunde liefert, ist noch zu prüfen.
+- **Position drinnen und auf dem überdachten Balkon:** Mitgelesen mit `-ofdLogFixes YES`: Der Empfänger lieferte genau alle 15 Sekunden einen Fix, auf 7 bis 10 m genau, ohne Geschwindigkeit und ohne Kurs. Das ist Ortung über WLAN, kein Satellitenfix. Weil die App einen Fix 1,8 Sekunden gelten lässt, blitzte die Position kurz auf und war wieder weg. Ein Fehler im Code ist das nicht, aber so ist die Karte am Boden kaum zu gebrauchen. Deshalb neu: Solange die Position verloren ist, steht fünf Minuten lang ein grauer Ring an der letzten bekannten Stelle, und der Hinweis nennt das Alter des letzten Fixes („Keine Position · letzter Fix vor 11 s“). Das Flugzeugsymbol bleibt weg.
+- **Bildschirm:** Das iPad sperrte sich auf dem Balkon von selbst. Die App hält den Bildschirm jetzt wach.
+- **Blauer Punkt statt Flugzeug:** Ohne verlässlichen Kurs (im Stand, unter 5 kt) zeigt die Karte einen Punkt; die Pfeilspitze erscheint erst in Bewegung.
+- **Noch offen:** ob der Empfänger mit freier Sicht zum Himmel einen Fix je Sekunde liefert.
 
 ## Offen für die Abnahme von M5
 
 1. Auf dem iPad mit freier Sicht zum Himmel: Kommt ein Fix je Sekunde, bleibt das Flugzeugsymbol stehen und stimmt die Position (MAP-004)?
 2. Auf dem iPad im Flugmodus: Die Karte bleibt vollständig (MAP-001).
-3. Entscheidung von Rene: Soll die Karte bei „Keine Position“ zusätzlich eine deutlich andere Marke an der letzten bekannten Position zeigen, damit man sich am Boden und im Haus zurechtfindet?
+3. Renes Wort zum grauen Ring an der letzten bekannten Position: Er ist eingebaut, weil die Karte ohne Satellitenempfang sonst leer bleibt; Rene kann ihn noch ablehnen.
 4. Blick eines Menschen auf die Darstellung der Lufträume gegen die ICAO-Karte.

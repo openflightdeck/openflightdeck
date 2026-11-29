@@ -47,6 +47,7 @@ Denselben Bau macht die CI (`.github/workflows/ios.yml`), aber nur, wenn sich di
 
 - **Simulation:** Im Bildschirm „Daten“ lässt sich ein Kreisflug um Schönhagen (EDAZ) einschalten. Die Datenleiste zeigt dann „SIMULATION“; Fixe des Empfängers zählen währenddessen nicht.
 - **Startargumente** für Bildschirmfotos und Tests: `-ofdSimulation YES`, `-ofdNight YES`, `-ofdNorthUp YES`.
+- **Mitlesen, was der Empfänger liefert:** `xcrun devicectl device process launch --console --terminate-existing --device <UDID> -- <Bundle-ID> -ofdLogFixes YES` schreibt jeden Fix mit Abstand, Alter und Genauigkeit auf die Konsole. Das iPad muss dafür entsperrt sein.
 - **Position im Simulator:** `xcrun simctl location <gerät> set 52.2036,13.1586` setzt eine Position, `xcrun simctl location <gerät> clear` nimmt sie wieder weg. So lässt sich der Hinweis „Keine Position“ prüfen.
 
 ## Auf ein echtes iPad bringen
