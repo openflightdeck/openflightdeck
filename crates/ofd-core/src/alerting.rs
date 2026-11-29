@@ -68,11 +68,13 @@ pub struct Contact {
     pub callsign: String,
     /// Die Frequenz.
     pub frequency: RadioFrequency,
-    /// Wofür sie dient.
+    /// Wofür sie dient, soweit die Quelle es sagt.
     pub kind: FrequencyKind,
-    /// Der Flugplatz, zu dem sie gehört.
-    pub airport: String,
-    /// Herkunft des Flugplatzes.
+    /// Der Flugplatz, zu dem sie gehört, wenn sie von einem Flugplatz im
+    /// Luftraum stammt. `None`, wenn die Quelle sie am Luftraum selbst nennt.
+    pub airport: Option<String>,
+    /// Herkunft des Datensatzes, an dem die Frequenz steht: des Luftraums
+    /// oder des Flugplatzes.
     pub origin: Origin,
 }
 
@@ -276,15 +278,16 @@ pub fn level_label(level: AlertLevel) -> &'static str {
     }
 }
 
-/// Wen der Pilot vor dem Einflug in `airspace` rufen kann: die Frequenz des
-/// Flugplatzes, zu dem der Luftraum gehört (ALR-010).
+/// Wen der Pilot vor dem Einflug in `airspace` rufen kann (ALR-010).
 ///
-/// Das gibt es nur für Lufträume, die zu einem Flugplatz gehören:
-/// Kontrollzonen (Turm), RMZ und Flugplatzverkehrszonen (Info, sonst Turm).
-/// Für Lufträume C und D über einem Flughafen und für TMZ nennt die Quelle
-/// die Frequenz am Luftraum selbst; das Datenmodell führt sie noch nicht.
+/// Nennt die Quelle am Luftraum selbst eine Frequenz (PHASE-007), gilt
+/// diese: die Hauptfrequenz, sonst die erste in der Reihenfolge der Quelle.
+/// So ist es bei allen TMZ und RMZ und bei vielen Lufträumen C und D.
 ///
-/// Die Regel, nach der der Flugplatz bestimmt wird:
+/// Sonst gibt es eine Angabe nur für Lufträume, die zu einem Flugplatz
+/// gehören: Kontrollzonen (Turm), RMZ und Flugplatzverkehrszonen (Info,
+/// sonst Turm). Bei Kontrollzonen steht der Turm fast immer nur am
+/// Flugplatz. Die Regel, nach der der Flugplatz bestimmt wird:
 ///
 /// 1. In Frage kommen die Flugplätze, die seitlich im Luftraum liegen und
 ///    eine passende Frequenz haben. Hubschrauberlandeplätze und geschlossene
@@ -300,6 +303,20 @@ pub fn level_label(level: AlertLevel) -> &'static str {
 /// der Reihenfolge der Quelle.
 #[must_use]
 pub fn contact_for(airspace: &Airspace, points: &PointIndex) -> Option<Contact> {
+    let own = airspace
+        .frequencies
+        .iter()
+        .find(|frequency| frequency.primary)
+        .or_else(|| airspace.frequencies.first());
+    if let Some(frequency) = own {
+        return Some(Contact {
+            callsign: frequency.name.clone(),
+            frequency: frequency.frequency,
+            kind: frequency.kind,
+            airport: None,
+            origin: airspace.origin.clone(),
+        });
+    }
     let wanted: &[FrequencyKind] = match airspace.kind {
         AirspaceKind::Ctr | AirspaceKind::MilitaryCtr => &[FrequencyKind::Tower],
         AirspaceKind::Rmz
@@ -323,7 +340,7 @@ pub fn contact_for(airspace: &Airspace, points: &PointIndex) -> Option<Contact> 
                 callsign: frequency.name.clone(),
                 frequency: frequency.frequency,
                 kind: frequency.kind,
-                airport: airport.icao.clone().unwrap_or_else(|| airport.name.clone()),
+                airport: Some(airport.icao.clone().unwrap_or_else(|| airport.name.clone())),
                 origin: airport.origin.clone(),
             })
         })

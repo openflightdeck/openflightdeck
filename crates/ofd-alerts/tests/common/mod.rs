@@ -99,6 +99,7 @@ pub fn airspace(
         activation: Activation::default(),
         active_from: None,
         active_until: None,
+        frequencies: Vec::new(),
         origin: Origin {
             source: Source::OpenAip,
             record_id: format!("test-{name}"),

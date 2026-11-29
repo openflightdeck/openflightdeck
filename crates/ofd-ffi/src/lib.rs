@@ -234,11 +234,14 @@ impl From<&AlertDisplay> for AlertView {
             detail: display.detail.clone(),
             notes: display.notes.clone(),
             contact: display.contact.as_ref().map(|contact| {
+                // Manche Frequenzen stehen in der Quelle ohne Rufnamen.
                 format!(
                     "{} {}",
                     contact.callsign,
                     format!("{:.3}", contact.frequency.as_mhz()).replace('.', ",")
                 )
+                .trim()
+                .to_owned()
             }),
             origin: origin_text(origin),
         }
@@ -343,6 +346,9 @@ pub struct AirspaceView {
     pub upper: String,
     /// Zusätze: Aktivierung, Befristung, Zusätze zu den Grenzen.
     pub notes: Vec<String>,
+    /// Frequenzen, die die Quelle am Luftraum nennt, mit Rufnamen, z.B.
+    /// `LANGEN INFORMATION 132,650`; die Hauptfrequenz vorn.
+    pub frequencies: Vec<String>,
     /// Ob der Luftraum jetzt gilt; `false` außerhalb einer Befristung.
     pub valid_now: bool,
     /// Ob es ein großräumiges Gebiet ist, das die Anzeige ans Ende stellt.
@@ -362,6 +368,7 @@ impl From<&InspectedAirspace> for AirspaceView {
             lower: vertical.lower().to_string(),
             upper: vertical.upper().to_string(),
             notes: labels::airspace_notes(airspace),
+            frequencies: labels::airspace_frequencies(airspace),
             valid_now: entry.valid_now,
             wide_area: entry.wide_area,
             origin: format!(
@@ -744,6 +751,9 @@ pub struct RouteAirspaceView {
     pub upper: String,
     /// Zusätze: Aktivierung, Befristung, Zusätze zu den Grenzen.
     pub notes: Vec<String>,
+    /// Frequenzen, die die Quelle am Luftraum nennt, mit Rufnamen; die
+    /// Hauptfrequenz vorn.
+    pub frequencies: Vec<String>,
     /// Ob es ein großräumiges Gebiet ist, das die Anzeige ans Ende stellt.
     pub wide_area: bool,
     /// Die Abschnitte der Route im Luftraum, in Flugrichtung.
@@ -839,6 +849,7 @@ impl From<&AirspaceCrossing> for RouteAirspaceView {
             lower: vertical.lower().to_string(),
             upper: vertical.upper().to_string(),
             notes: labels::airspace_notes(airspace),
+            frequencies: labels::airspace_frequencies(airspace),
             wide_area: labels::is_wide_area(airspace.kind),
             sections: crossing
                 .traversals
@@ -2759,6 +2770,20 @@ mod tests {
             .unwrap();
         assert_eq!(tmz.altitude, Some(AltitudeFitView::Below));
         assert_eq!(tmz.alert_level, Some(AlertLevelView::Caution));
+        // PHASE-007: Die Frequenz am Luftraum steht in der Liste der Route
+        // und in „Was ist hier“.
+        assert_eq!(tmz.frequencies, ["MUENCHEN RADAR 125,875"]);
+        assert!(zone.frequencies.is_empty());
+        let here = app
+            .inspect(52.2036, 13.1586, 500.0, 1.25, unix + 1.25)
+            .unwrap();
+        let fis = here
+            .airspaces
+            .iter()
+            .find(|airspace| airspace.kind == "FIS-Sektor")
+            .unwrap();
+        assert_eq!(fis.frequencies, ["LANGEN INFORMATION 132,650"]);
+        app.clear_inspection().unwrap();
         let fir = route
             .airspaces
             .iter()

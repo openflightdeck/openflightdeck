@@ -10,8 +10,8 @@ use ofd_alerts::{
 };
 use ofd_core::alerting::level_label;
 use ofd_core::labels::{
-    airport_kind, airspace_class, airspace_kind, airspace_notes, frequency_kind, is_wide_area,
-    runway_status, surface,
+    airport_kind, airspace_class, airspace_frequencies, airspace_kind, airspace_notes,
+    frequency_kind, is_wide_area, runway_status, surface,
 };
 use ofd_core::{AlertDisplay, DataStatus, NavlogState, NearbyAirport, RoutePlan, SearchHit};
 use ofd_flight::Navlog;
@@ -383,12 +383,17 @@ pub(crate) fn replay_changes(second: u64, before: &[AlertDisplay], now: &[AlertD
             let _ = writeln!(text, "                   {note}");
         }
         if let (Some(contact), None) = (&display.contact, earlier) {
+            // Woher die Frequenz stammt: vom Flugplatz im Luftraum oder vom
+            // Luftraum selbst.
+            let from = contact
+                .airport
+                .as_deref()
+                .map_or_else(|| "am Luftraum".to_owned(), ToOwned::to_owned);
             let _ = writeln!(
                 text,
-                "                   rufen: {} {:.3} MHz ({})",
+                "                   rufen: {} {:.3} MHz ({from})",
                 contact.callsign,
                 contact.frequency.as_mhz(),
-                contact.airport
             );
         }
     }
@@ -421,6 +426,10 @@ fn airspace_lines(text: &mut String, crossing: &AirspaceCrossing) {
     );
     let _ = writeln!(text, "    in der Route: {}", sections.join("; "));
 
+    let frequencies = airspace_frequencies(airspace);
+    if !frequencies.is_empty() {
+        let _ = writeln!(text, "    Frequenz: {}", frequencies.join("; "));
+    }
     let notes = airspace_notes(airspace);
     if !notes.is_empty() {
         let _ = writeln!(text, "    {}", notes.join(", "));

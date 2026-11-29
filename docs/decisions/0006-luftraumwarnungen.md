@@ -56,10 +56,13 @@ Für den Export vom 28.11.2026 heißt das: 343 der 764 Lufträume können bis zu
 
 ### Wen rufen
 
-25. **Die Frequenz zur Warnung kommt vom Flugplatz im Luftraum,** nur bei Kontrollzonen (Turm), RMZ und Flugplatzverkehrszonen (Info, sonst Turm). Die Regel steht an `ofd_core::alerting::contact_for`: Flugplätze, die seitlich im Luftraum liegen; die Ortskennung im Namen des Luftraums entscheidet, sonst eine gemeinsame Frequenz, sonst der Name; bleibt es mehrdeutig, gibt es keine Angabe. Für DE ergibt das eine Frequenz für 91 von 97 Zonen. Die Frequenz am Luftraum selbst (TMZ, Luftraum C und D) kommt mit M7b (PHASE-007).
+25. **Die Frequenz zur Warnung ist die, die die Quelle am Luftraum führt** (PHASE-007, aus M7b vorgezogen): die Hauptfrequenz, sonst die erste. Im Export für DE tragen 349 Lufträume eine, darunter alle TMZ und RMZ.
+26. **Wo am Luftraum keine steht, kommt sie vom Flugplatz darin,** aber nur bei Kontrollzonen (Turm), RMZ und Flugplatzverkehrszonen (Info, sonst Turm). Die Regel steht an `ofd_core::alerting::contact_for`: Flugplätze, die seitlich im Luftraum liegen; die Ortskennung im Namen des Luftraums entscheidet, sonst eine gemeinsame Frequenz, sonst der Name; bleibt es mehrdeutig, gibt es keine Angabe. Für DE ergibt das den Turm für 54 Kontrollzonen und ATZ. Von den 97 Kontrollzonen, RMZ und ATZ haben damit 92 eine Angabe; ohne bleiben etwa Hamburg (zwei Flugplätze mit Turm) und Salzburg (Flughafen nicht im Bestand).
+27. **Wofür eine Frequenz am Luftraum dient, sagt die Quelle nicht,** und bei 84 der 361 fehlt der Rufname. Die Anzeige nennt, was da ist, und erfindet nichts dazu.
 
 ## Folgen
 
+- Die Datenbank der Navigationsdaten hat Schema 3 (Tabelle `airspace_frequency`). Schema 1 und 2 bleiben lesbar; ein Paket in Schema 3 braucht die neue App.
 - `ofd-alerts` hängt jetzt von `ofd-navdata` ab (Art, Klasse und Befristung eines Luftraums), nicht mehr von `ofd-flight`. `LAYERS` erlaubte das schon.
 - `NavStore::airspaces_along_where` rechnet die Schnitte nur für Lufträume, die warnen können. Ein Fix kostet damit rund 0,3 ms.
 - Die App meldet Hintergrundortung und Ton im Hintergrund an (`UIBackgroundModes`), damit Warnungen bei gesperrtem Bildschirm laufen.

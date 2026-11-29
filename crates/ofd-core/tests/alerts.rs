@@ -569,9 +569,10 @@ fn alr_009_warnings_run_without_the_display() {
     assert!((left - 29.8).abs() < 1.0, "{left}");
 }
 
-/// ALR-010: Vor einer Kontrollzone nennt die Warnung den Turm des
-/// Flugplatzes darin, vor einer RMZ dessen Info-Frequenz. Wo sich der Platz
-/// nicht eindeutig bestimmen lässt, steht nichts da.
+/// ALR-010 und PHASE-007: Die Warnung nennt, wen der Pilot rufen kann. Steht
+/// die Frequenz in der Quelle am Luftraum, gilt sie; vor einer Kontrollzone
+/// ohne eigene Angabe ist es der Turm des Flugplatzes darin. Wo sich der
+/// Platz nicht eindeutig bestimmen lässt, steht nichts da.
 #[test]
 fn alr_010_whom_to_call() {
     let mut core = core();
@@ -581,84 +582,132 @@ fn alr_010_whom_to_call() {
     );
     let state = core.display(clock(1.0));
     let contact = state.alerts[0].contact.clone().unwrap();
-    // Der Flughafen hat zwei Türme; die Quelle kennzeichnet den südlichen
+    // Die Kontrollzone Leipzig trägt in der Quelle keine Frequenz. Der
+    // Flughafen darin hat zwei Türme; die Quelle kennzeichnet den südlichen
     // als Hauptfrequenz.
     assert_eq!(contact.callsign, "LEIPZIG TOWER SOUTH");
     assert_eq!(contact.frequency.as_khz(), 121_105);
     assert_eq!(contact.kind, FrequencyKind::Tower);
-    assert_eq!(contact.airport, "EDDP");
+    assert_eq!(contact.airport.as_deref(), Some("EDDP"));
     assert_eq!(contact.origin.source, Source::OpenAip);
     assert_eq!(contact.origin.as_of, date("2026-11-28"));
 
     let points = ofd_core::PointIndex::build(&NavStore::in_memory(germany()).unwrap()).unwrap();
-    let named = |name: &str| {
-        let airspace = germany()
+    let airspace = |name: &str| {
+        germany()
             .airspaces
             .iter()
             .find(|airspace| airspace.name == name)
-            .unwrap_or_else(|| panic!("{name} fehlt"));
-        ofd_core::alerting::contact_for(airspace, &points)
+            .unwrap_or_else(|| panic!("{name} fehlt"))
     };
-    // Über die Ortskennung im Namen der Zone.
+    let named = |name: &str| ofd_core::alerting::contact_for(airspace(name), &points);
+
+    // Am Luftraum selbst: die TMZ Dresden und die RMZ Schönhagen.
+    let radar = named("TMZ-EDDC").unwrap();
+    assert_eq!(radar.callsign, "MUENCHEN RADAR");
+    assert_eq!(radar.frequency.as_khz(), 125_875);
+    assert_eq!(radar.airport, None);
+    assert_eq!(radar.origin, airspace("TMZ-EDDC").origin);
     let info = named("RMZ EDAZ").unwrap();
-    assert_eq!(info.callsign, "SCHÖNHAGEN INFORMATION");
+    assert_eq!(info.callsign, "SCHOENHAGEN INFORMATION");
     assert_eq!(info.frequency.as_khz(), 131_155);
-    assert_eq!(info.airport, "EDAZ");
-    // In der Kontrollzone Hannover liegt auch Wunstorf mit eigenem Turm;
-    // der Name der Zone entscheidet.
+    assert_eq!(info.airport, None);
+    // Dieselbe Frequenz nennt die Quelle am Flugplatz Schönhagen.
+    let field = germany()
+        .airports
+        .iter()
+        .find(|airport| airport.icao.as_deref() == Some("EDAZ"))
+        .unwrap();
+    assert!(
+        field
+            .frequencies
+            .iter()
+            .any(|frequency| frequency.frequency == info.frequency)
+    );
+
+    // Ohne Angabe am Luftraum: In der Kontrollzone Hannover liegt auch
+    // Wunstorf mit eigenem Turm; der Name der Zone entscheidet.
     let tower = named("CTR HANNOVER").unwrap();
     assert_eq!(tower.callsign, "HANNOVER TOWER");
     assert_eq!(tower.frequency.as_khz(), 120_180);
-    assert_eq!(tower.airport, "EDDV");
+    assert_eq!(tower.airport.as_deref(), Some("EDDV"));
     // In der Kontrollzone Hamburg liegen zwei Flugplätze mit Turm, und der
     // Name passt auf beide: keine Angabe.
     assert_eq!(named("CTR HAMBURG"), None);
     // Der Flughafen Salzburg steht nicht im Bestand für DE.
     assert_eq!(named("CTR SALZBURG"), None);
-    // Für andere Arten von Luftraum gibt es die Angabe noch nicht.
-    assert_eq!(named("TMZ-EDDC"), None);
+    // Ein Beschränkungsgebiet ohne Frequenz in der Quelle.
+    assert!(
+        airspace("ED-R56 KUMMERSDORF MON-FRI")
+            .frequencies
+            .is_empty()
+    );
     assert_eq!(named("ED-R56 KUMMERSDORF MON-FRI"), None);
 
-    // Über alle Zonen: Jede genannte Frequenz steht am genannten Flugplatz,
-    // und der liegt seitlich in der Zone.
-    let mut with = 0;
+    // Über alle Lufträume: Jede genannte Frequenz steht in der Quelle dort,
+    // woher sie laut Angabe stammt.
+    use ofd_navdata::AirspaceKind as Kind;
+    let mut own = 0;
+    let mut from_airport = 0;
     let mut zones = 0;
+    let mut zones_with = 0;
     for airspace in &germany().airspaces {
-        use ofd_navdata::AirspaceKind as Kind;
-        if !matches!(airspace.kind, Kind::Ctr | Kind::Rmz | Kind::Atz) {
-            assert_eq!(ofd_core::alerting::contact_for(airspace, &points), None);
-            continue;
-        }
-        zones += 1;
+        let zone = matches!(airspace.kind, Kind::Ctr | Kind::Rmz | Kind::Atz);
+        zones += usize::from(zone);
         let Some(contact) = ofd_core::alerting::contact_for(airspace, &points) else {
+            assert!(airspace.frequencies.is_empty(), "{}", airspace.name);
             continue;
         };
-        with += 1;
-        let airport = germany()
-            .airports
-            .iter()
-            .find(|airport| airport.origin == contact.origin)
-            .unwrap();
-        assert!(
-            airspace.shape.volume().contains_lateral(airport.position),
-            "{}",
-            airspace.name
-        );
-        assert!(airport.frequencies.iter().any(|frequency| {
-            frequency.frequency == contact.frequency
-                && frequency.name == contact.callsign
-                && frequency.kind == contact.kind
-        }));
-        let wanted = if airspace.kind == Kind::Ctr {
-            FrequencyKind::Tower
-        } else {
-            FrequencyKind::Information
-        };
-        // In einer RMZ ohne Info-Frequenz zählt der Turm.
-        assert!(contact.kind == wanted || contact.kind == FrequencyKind::Tower);
+        zones_with += usize::from(zone);
+        match &contact.airport {
+            None => {
+                own += 1;
+                assert_eq!(contact.origin, airspace.origin);
+                let listed = airspace
+                    .frequencies
+                    .iter()
+                    .find(|frequency| frequency.frequency == contact.frequency)
+                    .unwrap();
+                assert_eq!(listed.name, contact.callsign);
+                // Die Hauptfrequenz, wenn die Quelle eine kennzeichnet.
+                assert!(listed.primary || airspace.frequencies.iter().all(|f| !f.primary));
+            }
+            Some(_) => {
+                from_airport += 1;
+                assert!(zone, "{}", airspace.name);
+                assert!(airspace.frequencies.is_empty());
+                let airport = germany()
+                    .airports
+                    .iter()
+                    .find(|airport| airport.origin == contact.origin)
+                    .unwrap();
+                assert!(
+                    airspace.shape.volume().contains_lateral(airport.position),
+                    "{}",
+                    airspace.name
+                );
+                assert!(airport.frequencies.iter().any(|frequency| {
+                    frequency.frequency == contact.frequency
+                        && frequency.name == contact.callsign
+                        && frequency.kind == contact.kind
+                }));
+                let wanted = if airspace.kind == Kind::Ctr {
+                    FrequencyKind::Tower
+                } else {
+                    FrequencyKind::Information
+                };
+                // In einer RMZ ohne Info-Frequenz zählt der Turm.
+                assert!(contact.kind == wanted || contact.kind == FrequencyKind::Tower);
+            }
+        }
     }
-    // 63 Kontrollzonen, 31 RMZ und 3 ATZ; für 91 davon gibt es die Angabe.
-    assert_eq!((with, zones), (91, 97));
+    // 349 Lufträume tragen ihre Frequenz selbst; dazu kommen die
+    // Kontrollzonen und Flugplatzverkehrszonen, deren Turm sich über den
+    // Flugplatz bestimmen lässt.
+    assert_eq!(own, 349);
+    // Für 54 weitere kommt die Frequenz vom Flugplatz darin. Von den 97
+    // Kontrollzonen, RMZ und ATZ haben damit 92 eine Angabe.
+    assert_eq!((from_airport, zones_with, zones), (54, 92, 97));
 }
 
 /// Der Luftraum `name` mit der Untergrenze `lower` in einem Plan.
@@ -1209,5 +1258,47 @@ fn alr_006_levels_of_the_german_airspaces() {
             .iter()
             .filter(|airspace| airspace.kind == Kind::Tma)
             .all(|airspace| highest_level(airspace) == Some(AlertLevel::Warning))
+    );
+}
+
+/// PHASE-007: Die Frequenzen eines Luftraums als Zeilen für die Anzeige: die
+/// Hauptfrequenz vorn, mit Komma, und ohne Rufnamen nur die Zahl.
+#[test]
+fn phase_007_airspace_frequencies_as_text() {
+    use ofd_core::labels::airspace_frequencies;
+    use ofd_navdata::{Frequency, RadioFrequency};
+
+    let named = |name: &str| {
+        germany()
+            .airspaces
+            .iter()
+            .find(|airspace| airspace.name == name)
+            .unwrap()
+    };
+    assert_eq!(
+        airspace_frequencies(named("TMZ-EDDC")),
+        ["MUENCHEN RADAR 125,875"]
+    );
+    assert_eq!(
+        airspace_frequencies(named("FIS LANGEN")),
+        ["LANGEN INFORMATION 132,650"]
+    );
+    assert!(airspace_frequencies(named("CTR LEIPZIG")).is_empty());
+
+    let mut area = named("TMZ-EDDC").clone();
+    let entry = |mhz: f64, name: &str, primary: bool| Frequency {
+        frequency: RadioFrequency::from_mhz(mhz).unwrap(),
+        kind: FrequencyKind::Other,
+        name: name.to_owned(),
+        primary,
+    };
+    area.frequencies = vec![
+        entry(118.5, "", false),
+        entry(121.105, "TEST TOWER", true),
+        entry(130.0, "TEST RADIO", false),
+    ];
+    assert_eq!(
+        airspace_frequencies(&area),
+        ["TEST TOWER 121,105", "118,500", "TEST RADIO 130,000"]
     );
 }

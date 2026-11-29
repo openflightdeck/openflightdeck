@@ -29,11 +29,13 @@ use crate::{
 /// - 1: Stand von M3.
 /// - 2: Tabelle `reporting_point_airport` mit den Flugplätzen eines
 ///   Meldepunkts (NAV-015).
-pub const SCHEMA_VERSION: u32 = 2;
+/// - 3: Tabelle `airspace_frequency` mit den Frequenzen und Rufnamen eines
+///   Luftraums (PHASE-007).
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// Älteste Schema-Version, die diese Fassung noch liest. Einer Datenbank in
-/// Version 1 fehlen nur die Flugplätze der Meldepunkte; alles andere steht
-/// dort wie in Version 2.
+/// Version 1 fehlen die Flugplätze der Meldepunkte, einer in Version 1 oder 2
+/// die Frequenzen der Lufträume; alles andere steht dort wie in Version 3.
 pub const OLDEST_READABLE_SCHEMA: u32 = 1;
 
 /// Zugabe um das Rechteck eines Luftraums in Grad (rund 100 m). Sie deckt ab,
@@ -63,6 +65,11 @@ CREATE TABLE airspace (
     source TEXT NOT NULL, record_id TEXT NOT NULL, as_of TEXT NOT NULL
 );
 CREATE VIRTUAL TABLE airspace_index USING rtree(id, min_lat, max_lat, min_lon, max_lon);
+CREATE TABLE airspace_frequency (
+    airspace_id INTEGER NOT NULL, position INTEGER NOT NULL,
+    khz INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, is_primary INTEGER NOT NULL,
+    PRIMARY KEY (airspace_id, position)
+);
 CREATE TABLE airport (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL, icao TEXT, kind TEXT NOT NULL,
@@ -505,12 +512,50 @@ impl NavStore {
             .connection
             .prepare_cached(&sql)?
             .query_row([id], airspace_row)?;
-        let airspace = Arc::new(row.into_model()?);
+        // Frequenzen am Luftraum gibt es seit Schema-Version 3; aus einer
+        // älteren Datenbank kommt der Luftraum ohne.
+        let frequencies = if self.schema >= 3 {
+            self.frequencies(
+                "SELECT khz, kind, name, is_primary FROM airspace_frequency \
+                 WHERE airspace_id = ?1 ORDER BY position",
+                id,
+            )?
+        } else {
+            Vec::new()
+        };
+        let airspace = Arc::new(row.into_model(frequencies)?);
         self.airspaces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(id, Arc::clone(&airspace));
         Ok(airspace)
+    }
+
+    /// Die Frequenzen zu einem Flugplatz oder Luftraum; `sql` wählt Frequenz,
+    /// Verwendung, Namen und Hauptfrequenz zur Zeilennummer `owner`.
+    fn frequencies(&self, sql: &str, owner: i64) -> Result<Vec<Frequency>, NavdataError> {
+        self.connection
+            .prepare_cached(sql)?
+            .query_map([owner], |r| {
+                Ok((
+                    r.get::<_, u32>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(|(khz, kind, name, primary)| {
+                Ok(Frequency {
+                    frequency: RadioFrequency::from_khz(f64::from(khz))
+                        .map_err(|err| corrupt("frequency", err))?,
+                    kind: code("frequency", &kind, FrequencyKind::from_code)?,
+                    name,
+                    primary,
+                })
+            })
+            .collect()
     }
 
     /// Ergänzt einen Flugplatz um Pisten und Frequenzen.
@@ -554,32 +599,11 @@ impl NavStore {
             })
             .collect::<Result<Vec<_>, NavdataError>>()?;
 
-        let frequencies = self
-            .connection
-            .prepare_cached(
-                "SELECT khz, kind, name, is_primary FROM frequency \
-                 WHERE airport_id = ?1 ORDER BY position",
-            )?
-            .query_map([row.id], |r| {
-                Ok((
-                    r.get::<_, u32>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, bool>(3)?,
-                ))
-            })?
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .map(|(khz, kind, name, primary)| {
-                Ok(Frequency {
-                    frequency: RadioFrequency::from_khz(f64::from(khz))
-                        .map_err(|err| corrupt("frequency", err))?,
-                    kind: code("frequency", &kind, FrequencyKind::from_code)?,
-                    name,
-                    primary,
-                })
-            })
-            .collect::<Result<Vec<_>, NavdataError>>()?;
+        let frequencies = self.frequencies(
+            "SELECT khz, kind, name, is_primary FROM frequency \
+             WHERE airport_id = ?1 ORDER BY position",
+            row.id,
+        )?;
 
         Ok(Airport {
             name: row.name,
@@ -639,6 +663,21 @@ fn write(connection: &mut Connection, data: &NavData) -> Result<(), NavdataError
             ],
         )?;
         let id = transaction.last_insert_rowid();
+        for (position, frequency) in (0_i64..).zip(&airspace.frequencies) {
+            transaction.execute(
+                "INSERT INTO airspace_frequency \
+                 (airspace_id, position, khz, kind, name, is_primary) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    id,
+                    position,
+                    frequency.frequency.as_khz(),
+                    frequency.kind.code(),
+                    frequency.name,
+                    frequency.primary,
+                ],
+            )?;
+        }
         let (min_lat, max_lat, min_lon, max_lon) =
             bounding_box(airspace.shape.volume().boundary().vertices());
         transaction.execute(
@@ -930,7 +969,7 @@ fn airspace_row(row: &Row<'_>) -> rusqlite::Result<AirspaceRow> {
 }
 
 impl AirspaceRow {
-    fn into_model(self) -> Result<Airspace, NavdataError> {
+    fn into_model(self, frequencies: Vec<Frequency>) -> Result<Airspace, NavdataError> {
         let time = |text: Option<&str>| {
             text.map(UtcTime::parse)
                 .transpose()
@@ -963,6 +1002,7 @@ impl AirspaceRow {
             },
             active_from: time(self.active_from.as_deref())?,
             active_until: time(self.active_until.as_deref())?,
+            frequencies,
             origin: origin("airspace", &self.source, self.record_id, &self.as_of)?,
         })
     }

@@ -8,6 +8,7 @@ Abnahmekriterium laut Fahrplan: Luftraum-Vorausschau mit drei Stufen und Ton, Ve
 
 | Command | Was er tut | Nachweis |
 | --- | --- | --- |
+| `map.inspect`, `route.plan` (wie bisher) | Nennen zu jedem Luftraum die Frequenzen mit Rufnamen, die die Quelle führt | PHASE-007 |
 | `position.report` (wie bisher) | Rechnet mit jedem Fix die Luftraumwarnungen neu, auch wenn niemand die Anzeige abfragt | ALR-001, ALR-004, ALR-009 |
 | `alerts.acknowledge` | Quittiert eine Warnung oder alle gezeigten | ALR-005 |
 | `alerts.settings` | Setzt die Schwellen der drei Stufen und den senkrechten Abstand | ALR-002 |
@@ -46,6 +47,17 @@ Von Westen in die Kontrollzone Leipzig, 2000 ft
 - **Kein Flackern:** Eine Stufe bleibt mindestens zehn Sekunden stehen, nachdem ihr Anlass entfallen ist.
 - **Quittieren:** Ein Tipp auf die Warnung. Sie bleibt als schmale Zeile sichtbar und ist still, bis der Luftraum fünf Minuten lang keinen Anlass mehr gab. Wer einen Hinweis quittiert und weiterfliegt, bekommt Vorsicht und Warnung trotzdem.
 - **Wo das Flugzeug losrollt,** gilt der Luftraum als bekannt: Die Kontrollzone des Startplatzes steht als quittierte Zeile da.
+
+## Wen rufen
+
+Auf Renes Wunsch sind die Frequenzen der Lufträume aus M7b vorgezogen (PHASE-007). openAIP führt im Export für DE 361 Frequenzen an 349 der 764 Lufträume: bei allen 55 TMZ, allen 31 RMZ, allen 13 FIS-Sektoren, 59 von 158 Lufträumen C und D über Flughäfen, aber nur bei 4 von 63 Kontrollzonen. Der Import übernimmt sie mit Rufnamen; die Datenbank hat dafür Schema 3, ältere Pakete bleiben lesbar.
+
+- **In der Warnung** steht die Frequenz des Luftraums. Führt die Quelle dort keine, nimmt der Kern vor einer Kontrollzone den Turm des Flugplatzes darin, nach einer festen Regel und nur, wenn sie eindeutig ist. Zusammen haben 403 Lufträume eine Angabe.
+- **In „Was ist hier“, in der Liste der Route und in `ofd plan`** steht die Frequenz bei jedem Luftraum, der eine führt, auch beim FIS-Sektor.
+
+![Hinweis vor dem Luftraum D Dresden mit der Frequenz aus den Daten](img/m7-frequenz.jpg)
+
+- Im Simulator mit dem lokal gebauten Paket `navdata-de-2026-11-28.3`: Der Hinweis vor dem Luftraum D Dresden nennt „MUENCHEN RADAR 125,875“, wie openAIP es am Luftraum führt.
 
 ## Simulierte Flüge ohne Fehlalarm
 
@@ -125,7 +137,8 @@ Am Großglockner ist die Reserve klein. Drei gemessene Alpengipfel sind wenig; i
 - **Hindernisse** fehlen im Profil und im Abstand zum Gelände. Beides sagt das ausdrücklich.
 - **Eine Geländewarnung im Flug** gibt es nicht; sie steht nicht im Umfang des MVP. Das Profil zeigt das Gelände voraus mit der eigenen Höhe.
 - **Steig- und Sinkflug** sind nicht geplant. Der Planer hält um Start und Ziel jeden Luftraum für möglich, den ein flacher Verlauf treffen kann (M9 bringt Flugzeugprofile).
-- **Die Frequenz** kommt bisher vom Flugplatz in der Zone (Kontrollzonen, RMZ, ATZ: 91 von 97). Für TMZ und Lufträume C und D steht sie in den Daten am Luftraum und kommt mit M7b ins Modell. Die Zuordnung hat noch kein Mensch geprüft.
+- **Die Frequenzen** hat noch kein Mensch gegen das Luftfahrthandbuch gehalten, weder die am Luftraum noch die Zuordnung des Turms zur Kontrollzone. Fünf der 97 Kontrollzonen, RMZ und ATZ bleiben ohne Angabe. Die Zeile „Nächste Zone“ mit der FIS-Frequenz des Sektors kommt mit M7b.
+- **Das Paket mit den Frequenzen** (`navdata-de-2026-11-28.3`, Schema 3) ist lokal gebaut und wartet auf die Freigabe zur Veröffentlichung. Mit den veröffentlichten Paketen (Schema 2) nennt die Warnung nur den Turm vor Kontrollzonen.
 - **Kurven** sieht die Vorausschau nicht voraus: Ein Luftraum neben dem Kurs warnt erst, wenn der Kurs hineinführt.
 - **Sprachausgabe** statt Ton ist nicht gebaut.
 - **Die Bedienung** ist auf das Nötige beschränkt: Die Schwellen stehen vorläufig im Bildschirm „Daten“, das QNH in der Spalte „Planen“. Die Gliederung in Bereiche kommt mit M7b.

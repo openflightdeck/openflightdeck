@@ -535,3 +535,35 @@ fn cli_006_replay_prints_every_warning() {
     let output = ofd_with_data("replay", &[]);
     assert_eq!(output.status.code(), Some(2));
 }
+
+/// PHASE-007: `ofd plan` nennt zu einem Luftraum die Frequenz mit Rufnamen,
+/// wenn die Quelle eine am Luftraum führt.
+#[test]
+fn phase_007_plan_names_airspace_frequencies() {
+    let output = ofd_with_data("plan", &["EDAZ", "EDDC"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    // Die TMZ Dresden und die RMZ Schönhagen, je mit ihrer Zeile.
+    let after = |name: &str, line: &str| {
+        let start = text
+            .find(&format!("\n{name}\n"))
+            .unwrap_or_else(|| panic!("{name} fehlt in:\n{text}"));
+        let block: String = text[start + 1..]
+            .lines()
+            .take(5)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(block.contains(line), "„{line}“ fehlt bei {name}:\n{block}");
+    };
+    after("TMZ-EDDC", "    Frequenz: MUENCHEN RADAR 125,875");
+    after("RMZ EDAZ", "    Frequenz: SCHOENHAGEN INFORMATION 131,155");
+    after("FIS LANGEN", "    Frequenz: LANGEN INFORMATION 132,650");
+    // Die Kontrollzone Dresden trägt in der Quelle keine Frequenz.
+    let start = text.find("\nCTR DRESDEN\n").unwrap();
+    let block: String = text[start + 1..]
+        .lines()
+        .take(4)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!block.contains("Frequenz:"), "{block}");
+}

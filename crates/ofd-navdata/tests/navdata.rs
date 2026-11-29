@@ -140,7 +140,50 @@ fn nav_001_airspaces_into_common_model() {
     );
 
     assert_eq!(count(&issues, Severity::Blocking), 13);
-    assert_eq!(count(&issues, Severity::Warning), 4);
+    // Vier wie bisher, dazu die unlesbare Frequenz am Beschränkungsgebiet.
+    assert_eq!(count(&issues, Severity::Warning), 5);
+}
+
+/// PHASE-007: Frequenzen und Rufnamen eines Luftraums kommen ins Modell, in
+/// der Reihenfolge der Quelle und mit der Kennzeichnung der Hauptfrequenz.
+/// Eine unlesbare Frequenz wird gemeldet und ausgelassen; der Luftraum
+/// bleibt.
+#[test]
+fn phase_007_airspace_frequencies_are_imported() {
+    let Import { records, issues } = openaip::airspaces(AIRSPACES, as_of()).unwrap();
+
+    let tmz = by_name(&records, "TEST TMZ BRAVO");
+    assert_eq!(tmz.frequencies.len(), 2);
+    assert_eq!(tmz.frequencies[0].frequency.as_khz(), 125_875);
+    // Leerzeichen um den Rufnamen fallen weg.
+    assert_eq!(tmz.frequencies[0].name, "TEST RADAR");
+    assert!(tmz.frequencies[0].primary);
+    // Wofür die Frequenz dient, sagt die Quelle am Luftraum nicht.
+    assert_eq!(tmz.frequencies[0].kind, FrequencyKind::Other);
+    assert_eq!(tmz.frequencies[1].frequency.as_khz(), 132_650);
+    assert_eq!(tmz.frequencies[1].name, "");
+    assert!(!tmz.frequencies[1].primary);
+
+    // Die unlesbare Frequenz fehlt, die lesbare daneben steht da.
+    let restricted = by_name(&records, "TEST ED-R CHARLIE");
+    assert_eq!(restricted.frequencies.len(), 1);
+    assert_eq!(restricted.frequencies[0].name, "TEST RADIO");
+    assert_eq!(restricted.frequencies[0].frequency.as_khz(), 130_655);
+    let reported: Vec<&Issue> = issues
+        .iter()
+        .filter(|issue| issue.record_id == "test-asp-03")
+        .collect();
+    assert_eq!(reported.len(), 1);
+    assert_eq!(reported[0].severity, Severity::Warning);
+    assert_eq!(reported[0].kind, IssueKind::Malformed);
+    assert!(
+        reported[0].detail.contains("Frequenz ausgelassen"),
+        "{}",
+        reported[0].detail
+    );
+
+    // Ohne Angabe der Quelle bleibt die Liste leer.
+    assert!(by_name(&records, "TEST CTR ALPHA").frequencies.is_empty());
 }
 
 /// NAV-001: Die importierten Lufträume rechnen mit `ofd-geo`.
@@ -826,6 +869,7 @@ fn airspace(
         activation: Activation::default(),
         active_from: None,
         active_until: None,
+        frequencies: Vec::new(),
         origin: origin(source, id),
     }
 }

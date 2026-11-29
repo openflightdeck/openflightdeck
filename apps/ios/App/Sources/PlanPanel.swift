@@ -694,6 +694,11 @@ private struct RouteAirspaceRow: View {
             Text(airspace.sections.map(section).joined(separator: "; "))
                 .font(.caption)
                 .monospacedDigit()
+            if !airspace.frequencies.isEmpty {
+                Label(airspace.frequencies.joined(separator: " · "), systemImage: "antenna.radiowaves.left.and.right")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+            }
             if !airspace.notes.isEmpty {
                 Text(airspace.notes.joined(separator: ", "))
                     .font(.caption)
