@@ -72,11 +72,12 @@ Release-Build, persönliches Signier-Team, installiert mit `devicectl`. Rene hat
 - **Position drinnen und auf dem überdachten Balkon:** Mitgelesen mit `-ofdLogFixes YES`: Der Empfänger lieferte genau alle 15 Sekunden einen Fix, auf 7 bis 10 m genau, ohne Geschwindigkeit und ohne Kurs. Das ist Ortung über WLAN, kein Satellitenfix. Weil die App einen Fix 1,8 Sekunden gelten lässt, blitzte die Position kurz auf und war wieder weg. Ein Fehler im Code ist das nicht, aber so ist die Karte am Boden kaum zu gebrauchen. Deshalb neu: Solange die Position verloren ist, steht fünf Minuten lang ein grauer Ring an der letzten bekannten Stelle, und der Hinweis nennt das Alter des letzten Fixes („Keine Position · letzter Fix vor 11 s“). Das Flugzeugsymbol bleibt weg.
 - **Bildschirm:** Das iPad sperrte sich auf dem Balkon von selbst. Die App hält den Bildschirm jetzt wach.
 - **Blauer Punkt statt Flugzeug:** Ohne verlässlichen Kurs (im Stand, unter 5 kt) zeigt die Karte einen Punkt; die Pfeilspitze erscheint erst in Bewegung.
-- **Noch offen:** ob der Empfänger mit freier Sicht zum Himmel einen Fix je Sekunde liefert.
+- **Mit Satellitenempfang (Meldung von Rene, 29.11.2026):** Mit ausgeschaltetem WLAN stand das iPad auf dem überdachten Balkon, und die Karte zeigte die Position dauerhaft und an der richtigen Stelle. Die Karte selbst war dabei ohne WLAN vollständig. Mitgelesen habe ich das nicht, weil das iPad ohne WLAN nicht mit dem Mac verbunden war.
+- **Nicht geklärt:** Mit WLAN lieferte das iPad an derselben Stelle nur die Ortung über WLAN, alle 15 Sekunden. Ein Vergleich mit der Ortungsart „Navigation“ statt „Luftfahrt“ (`-ofdActivity navigation`) brachte in der Wohnung dasselbe Bild (Fixe alle 5 bis 15 Sekunden, ohne Geschwindigkeit); an der Einstellung der App liegt es also nicht. Im Flug gibt es kein bekanntes WLAN. Mit einem Verkehrsempfänger, der ein eigenes WLAN aufspannt (Stratux, M8), ist das Verhalten neu zu prüfen; der liefert die Position dann allerdings selbst.
 
 ## Offen für die Abnahme von M5
 
-1. Auf dem iPad mit freier Sicht zum Himmel: Kommt ein Fix je Sekunde, bleibt das Flugzeugsymbol stehen und stimmt die Position (MAP-004)?
-2. Auf dem iPad im Flugmodus: Die Karte bleibt vollständig (MAP-001).
+1. Ausdrücklich im Flugmodus prüfen, dass die Karte vollständig bleibt (MAP-001); mit ausgeschaltetem WLAN ist das schon gesehen.
+2. Die Pfeilspitze in Bewegung mit dem echten Empfänger sehen (im Auto oder im Flug); bisher nur in der Simulation.
 3. Renes Wort zum grauen Ring an der letzten bekannten Position: Er ist eingebaut, weil die Karte ohne Satellitenempfang sonst leer bleibt; Rene kann ihn noch ablehnen.
 4. Blick eines Menschen auf die Darstellung der Lufträume gegen die ICAO-Karte.
