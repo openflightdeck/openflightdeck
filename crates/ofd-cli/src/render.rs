@@ -13,7 +13,10 @@ use ofd_core::labels::{
     airport_kind, airspace_class, airspace_frequencies, airspace_kind, airspace_notes,
     frequency_kind, is_wide_area, runway_status, surface,
 };
-use ofd_core::{AlertDisplay, DataStatus, NavlogState, NearbyAirport, RoutePlan, SearchHit};
+use ofd_core::{
+    AlertDisplay, DataStatus, DisplayState, FlightReport, NavlogState, NearbyAirport, NextZone,
+    RoutePlan, SearchHit,
+};
 use ofd_flight::Navlog;
 use ofd_geo::{LatLon, Traversal, VerticalLimit};
 use ofd_navdata::{Airport, AirspaceCrossing, CalendarDate};
@@ -408,6 +411,101 @@ pub(crate) fn replay_changes(second: u64, before: &[AlertDisplay], now: &[AlertD
             );
         }
     }
+    text
+}
+
+/// Worum es in der Zeile „Nächste Zone“ geht, ohne die laufende Zeit.
+fn zone_subject(zone: &NextZone) -> String {
+    match zone {
+        NextZone::Ahead { title, .. } => format!("voraus {title}"),
+        other => other.headline(),
+    }
+}
+
+/// Was sich in einer Sekunde eines simulierten ganzen Flugs geändert hat:
+/// der Bereich, Abheben und Aufsetzen, die Zeile „Nächste Zone“, das
+/// Angebot „Flug beenden“ und die Luftraumwarnungen.
+pub(crate) fn flight_changes(
+    second: u64,
+    before: Option<&DisplayState>,
+    now: &DisplayState,
+) -> String {
+    let mut text = String::new();
+    let time = clock_time(second);
+    if before.is_none_or(|before| before.phase.phase != now.phase.phase) {
+        let _ = writeln!(text, "  {time}  {:<9} {}", "Bereich", now.phase.phase);
+    }
+    let count = |state: &DisplayState| {
+        state.phase.flight.map_or((0, 0), |flight| {
+            (flight.times.takeoffs, flight.times.landings)
+        })
+    };
+    let (takeoffs, landings) = count(now);
+    let (takeoffs_before, landings_before) = before.map_or((0, 0), count);
+    if takeoffs > takeoffs_before {
+        let _ = writeln!(text, "  {time}  {:<9} erkannt", "Abheben");
+    }
+    if landings > landings_before {
+        let _ = writeln!(text, "  {time}  {:<9} erkannt", "Aufsetzen");
+    }
+    let subject = now.next_zone.as_ref().map(zone_subject);
+    if before.is_none_or(|before| before.next_zone.as_ref().map(zone_subject) != subject)
+        && let Some(zone) = &now.next_zone
+    {
+        let _ = write!(text, "  {time}  {:<9} {}", "Zone", zone.headline());
+        if let Some(contact) = zone.contact_text() {
+            let _ = write!(text, " · {contact}");
+        }
+        let _ = writeln!(text);
+    }
+    if now.phase.offer_end && !before.is_some_and(|before| before.phase.offer_end) {
+        let _ = writeln!(text, "  {time}  {:<9} Flug beenden", "Angebot");
+    }
+    text.push_str(&replay_changes(
+        second,
+        before.map_or(&[][..], |before| &before.alerts),
+        &now.alerts,
+    ));
+    text
+}
+
+/// Die Zeiten eines beendeten Flugs.
+pub(crate) fn flight_summary(report: &FlightReport) -> String {
+    let mut text = String::new();
+    let _ = writeln!(
+        text,
+        "Flug beendet{}",
+        if report.simulated {
+            " (Simulation)"
+        } else {
+            ""
+        }
+    );
+    let times = &report.times;
+    let _ = writeln!(
+        text,
+        "  Blockzeit  {}",
+        clock_time(times.block_time.as_secs())
+    );
+    let _ = writeln!(
+        text,
+        "  Flugzeit   {}",
+        clock_time(times.flight_time.as_secs())
+    );
+    let _ = writeln!(text, "  Landungen  {}", times.landings);
+    let _ = writeln!(
+        text,
+        "  Strecke    {} NM in der Luft, {} NM in Bewegung",
+        nautical_miles(times.flown),
+        nautical_miles(times.moved)
+    );
+    if times.takeoff_unseen {
+        let _ = writeln!(
+            text,
+            "  Das Abheben wurde nicht gesehen; Flugzeit und Strecke sind zu klein."
+        );
+    }
+    let _ = writeln!(text, "  Gerechnet aus den Positionen, nicht gemessen.\n");
     text
 }
 

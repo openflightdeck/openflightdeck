@@ -567,3 +567,71 @@ fn phase_007_plan_names_airspace_frequencies() {
         .join("\n");
     assert!(!block.contains("Frequenz:"), "{block}");
 }
+
+/// CLI-007: `ofd fly` simuliert einen ganzen Flug durch die Commands des
+/// Kerns und nennt jeden Wechsel des Bereichs, Abheben und Aufsetzen, die
+/// Zeile „Nächste Zone“ und am Ende die Zeiten des Flugs.
+#[test]
+fn cli_007_fly_prints_phases_zones_and_flight_times() {
+    // Ohne Wegpunkte: die Platzrunden in Schönhagen.
+    let output = ofd_with_data("fly", &[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "Simulierte Platzrunden in Schönhagen (EDAZ) mit Touch-and-go",
+        "  00:00  Bereich   Planen",
+        "  00:00  Zone      In RMZ EDAZ · SCHOENHAGEN INFORMATION 131,155",
+        // Zehn Sekunden Stand, dann fünf Sekunden schneller als 10 kt.
+        "  00:19  Bereich   Fliegen",
+        "Abheben   erkannt",
+        "Zone      CTR BERLIN in 4 min · TOWER-SOUTH 118,805",
+        "Aufsetzen erkannt",
+        "Angebot   Flug beenden",
+        "Bereich   Nach dem Flug",
+        "Flug beendet (Simulation)",
+        "  Blockzeit  14:09",
+        // Ohne Geländepaket entscheidet nur die Geschwindigkeit: Das
+        // Touch-and-go ist so nicht zu erkennen. Mit Gelände prüft es der
+        // Test im Kern.
+        "  Landungen  1",
+        "NM in der Luft",
+        "  Gerechnet aus den Positionen, nicht gemessen.",
+        // Jede Ausgabe nennt ihre Daten.
+        "Datenpaket DE 2026-11-28.test",
+        "openAIP, Stand 28.11.2026",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // Der Bereich wechselt genau dreimal: Planen, Fliegen, Nach dem Flug.
+    assert_eq!(text.matches("  Bereich   ").count(), 3, "{text}");
+    // Angeboten wird „Flug beenden“ zwei Minuten nach dem Stillstand.
+    let offer = text.lines().find(|line| line.contains("Angebot")).unwrap();
+    assert!(offer.starts_with("  16:2"), "{offer}");
+
+    // Mit Wegpunkten: von Schönhagen nach Dresden in 3500 ft mit 110 kt.
+    let output = ofd_with_data(
+        "fly",
+        &["--altitude", "3500", "--tas", "110", "EDAZ", "EDDC"],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "Simulierter Flug entlang der Route",
+        "Zone      Luftraum D DRESDEN in 9 min · MUENCHEN RADAR 125,875",
+        "Zone      In CTR DRESDEN · DRESDEN TOWER 122,930",
+        "Warnung   CTR DRESDEN",
+        "Aufsetzen erkannt",
+        "  Landungen  1",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+
+    // Ein einzelner Wegpunkt ist ein falscher Aufruf.
+    let output = ofd_with_data("fly", &["EDAZ"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("fly braucht mindestens zwei Wegpunkte oder keinen"));
+    // Eine Route, die für Start und Landung zu kurz ist, lehnt der Kern ab.
+    let output = ofd_with_data("fly", &["52.2036,13.1586", "52.2040,13.1600"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("zu kurz"), "{}", stderr(&output));
+}

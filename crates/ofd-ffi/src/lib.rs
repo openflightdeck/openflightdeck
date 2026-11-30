@@ -25,16 +25,18 @@ use ofd_core::alerting::{airspace_title, planned_text};
 use ofd_core::install::{self, InstallStep, Release};
 use ofd_core::library::compare_versions;
 use ofd_core::moving_map::{DataLine, InspectedAirspace};
+use ofd_core::next_zone::contact_line;
 use ofd_core::time::german_date;
 use ofd_core::{
-    AlertDisplay, Clock, Command, Core, CoreError, DataStatus, DisplayState, InspectMap,
-    Inspection, Library, NamedPoint, NavlogState, NearbyAirport, Orientation, Outcome, PackageId,
-    PlannedWaypoint, PointKey, PointKind, Profile, ProfileKind, ProfileRequest, RouteEdit,
-    RouteHit, RoutePlan, RouteStatus, SearchHit, Theme, WaypointKind, WaypointRef, labels,
+    AlertDisplay, Clock, Command, Core, CoreError, DataStatus, DisplayState, FlightReport,
+    InspectMap, Inspection, Library, NamedPoint, NavlogState, NearbyAirport, NextZone, Orientation,
+    Outcome, PackageId, Phase, PhaseChange, PhaseContent, PhaseStatus, PlannedWaypoint, PointKey,
+    PointKind, Profile, ProfileKind, ProfileRequest, RouteEdit, RouteHit, RoutePlan, RouteStatus,
+    SearchHit, Theme, WaypointKind, WaypointRef, labels,
 };
 use ofd_flight::{FuelFlow, Performance, PositionFix, Wind};
 use ofd_geo::LatLon;
-use ofd_navdata::{Airport, AirspaceCrossing, FileCheck, Origin, Source};
+use ofd_navdata::{Airport, AirspaceCrossing, FileCheck, Origin, Source, UtcTime};
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
 
 uniffi::setup_scaffolding!();
@@ -170,6 +172,239 @@ pub struct Frame {
     pub alert_sounds: u64,
     /// Das QNH in Hektopascal, wenn der Pilot eines gesetzt hat.
     pub qnh_hpa: Option<f64>,
+    /// Der Bereich der App, was er zeigt, und der Flug mit seinen Zeiten.
+    pub phase: PhaseView,
+    /// Die Zeile „Nächste Zone“. Fehlt ohne gültige Position und ohne
+    /// Navigationsdaten.
+    pub next_zone: Option<NextZoneView>,
+}
+
+/// Ein Bereich der App.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PhaseKind {
+    /// Planen, am Boden.
+    Plan,
+    /// Fliegen, vom Losrollen bis zum Abstellen.
+    Fly,
+    /// Nach dem Flug.
+    Debrief,
+}
+
+impl From<Phase> for PhaseKind {
+    fn from(phase: Phase) -> Self {
+        match phase {
+            Phase::Plan => Self::Plan,
+            Phase::Fly => Self::Fly,
+            Phase::Debrief => Self::Debrief,
+        }
+    }
+}
+
+impl From<PhaseKind> for Phase {
+    fn from(phase: PhaseKind) -> Self {
+        match phase {
+            PhaseKind::Plan => Self::Plan,
+            PhaseKind::Fly => Self::Fly,
+            PhaseKind::Debrief => Self::Debrief,
+        }
+    }
+}
+
+/// Was ein Bereich zeigt. Die App richtet sich danach und entscheidet
+/// nichts selbst.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct PhaseContentView {
+    /// Die Datenleiste mit Geschwindigkeit, Kurs und Höhe.
+    pub data_bar: bool,
+    /// Der nächste Wegpunkt mit Entfernung, Peilung und Zeit.
+    pub guidance: bool,
+    /// Die Zeile „Nächste Zone“.
+    pub next_zone: bool,
+    /// Direct-To und die nächsten Flugplätze.
+    pub direct_to: bool,
+    /// Die rote Meldung zur fehlenden Position.
+    pub position_notice: bool,
+    /// Die Route bearbeiten.
+    pub route_editing: bool,
+    /// Die Eingaben fürs Navlog.
+    pub planning_inputs: bool,
+    /// Navlog und Lufträume der Route, zum Lesen.
+    pub navlog: bool,
+    /// Daten laden und Einstellungen.
+    pub data_and_settings: bool,
+    /// Das Vertikalprofil.
+    pub profile: bool,
+    /// Zeiten und Strecke des beendeten Flugs.
+    pub flight_summary: bool,
+}
+
+impl From<PhaseContent> for PhaseContentView {
+    fn from(content: PhaseContent) -> Self {
+        Self {
+            data_bar: content.data_bar,
+            guidance: content.guidance,
+            next_zone: content.next_zone,
+            direct_to: content.direct_to,
+            position_notice: content.position_notice,
+            route_editing: content.route_editing,
+            planning_inputs: content.planning_inputs,
+            navlog: content.navlog,
+            data_and_settings: content.data_and_settings,
+            profile: content.profile,
+            flight_summary: content.flight_summary,
+        }
+    }
+}
+
+/// Ein Flug mit seinen Zeiten, laufend oder beendet. Gerechnet aus den
+/// Fixen des Empfängers, nicht gemessen.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FlightReportView {
+    /// Blockzeit in Sekunden: vom Losrollen bis zur letzten Bewegung.
+    pub block_time_s: f64,
+    /// Flugzeit in Sekunden: Summe der Zeiten in der Luft.
+    pub flight_time_s: f64,
+    /// Wie oft das Flugzeug abgehoben hat.
+    pub takeoffs: u32,
+    /// Wie oft es aufgesetzt hat; ein Touch-and-go zählt.
+    pub landings: u32,
+    /// Strecke in der Luft in Seemeilen.
+    pub flown_nm: f64,
+    /// Strecke in Bewegung, am Boden und in der Luft, in Seemeilen.
+    pub moved_nm: f64,
+    /// Ob das Flugzeug gerade in der Luft ist.
+    pub airborne: bool,
+    /// Ob ein Abheben nicht gesehen wurde; Flugzeit und Strecke sind dann
+    /// zu klein.
+    pub takeoff_unseen: bool,
+    /// Uhrzeit des Losrollens, z.B. `10:42 UTC`.
+    pub off_block: Option<String>,
+    /// Uhrzeit des ersten Abhebens.
+    pub takeoff: Option<String>,
+    /// Uhrzeit des letzten Aufsetzens.
+    pub landing: Option<String>,
+    /// Uhrzeit, zu der das Flugzeug zuletzt zum Stehen kam.
+    pub on_block: Option<String>,
+    /// Tag und Uhrzeit, zu der der Pilot den Flug beendet hat, z.B.
+    /// `29.11.2026, 11:15 UTC`. Fehlt, solange der Flug läuft.
+    pub ended: Option<String>,
+    /// Ob der Flug aus der Simulation stammt.
+    pub simulated: bool,
+}
+
+/// Uhrzeit als `10:42 UTC`.
+fn utc_text(time: UtcTime) -> String {
+    let seconds = time.seconds_of_day();
+    format!("{:02}:{:02} UTC", seconds / 3600, seconds % 3600 / 60)
+}
+
+impl From<FlightReport> for FlightReportView {
+    fn from(report: FlightReport) -> Self {
+        Self {
+            block_time_s: report.times.block_time.as_secs_f64(),
+            flight_time_s: report.times.flight_time.as_secs_f64(),
+            takeoffs: report.times.takeoffs,
+            landings: report.times.landings,
+            flown_nm: report.times.flown.as_nm(),
+            moved_nm: report.times.moved.as_nm(),
+            airborne: report.times.airborne,
+            takeoff_unseen: report.times.takeoff_unseen,
+            off_block: report.off_block.map(utc_text),
+            takeoff: report.takeoff.map(utc_text),
+            landing: report.landing.map(utc_text),
+            on_block: report.on_block.map(utc_text),
+            ended: report
+                .ended
+                .map(|time| format!("{}, {}", german_date(time.date()), utc_text(time))),
+            simulated: report.simulated,
+        }
+    }
+}
+
+/// Der Bereich der App und der Flug.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PhaseView {
+    /// Der Bereich.
+    pub phase: PhaseKind,
+    /// Sein Name: `Planen`, `Fliegen`, `Nach dem Flug`.
+    pub label: String,
+    /// Was er zeigt.
+    pub content: PhaseContentView,
+    /// Ob sich das Flugzeug bewegt. Dann verlangt der Wechsel aus dem
+    /// Bereich Fliegen eine Bestätigung.
+    pub moving: bool,
+    /// Der laufende Flug, sobald das Flugzeug losgerollt ist.
+    pub flight: Option<FlightReportView>,
+    /// Ob die App „Flug beenden“ anbietet: Das Flugzeug steht nach einer
+    /// Landung seit zwei Minuten.
+    pub offer_end: bool,
+    /// Der zuletzt beendete Flug.
+    pub last_flight: Option<FlightReportView>,
+}
+
+impl From<PhaseStatus> for PhaseView {
+    fn from(status: PhaseStatus) -> Self {
+        Self {
+            phase: status.phase.into(),
+            label: status.phase.to_string(),
+            content: status.content.into(),
+            moving: status.moving,
+            flight: status.flight.map(Into::into),
+            offer_end: status.offer_end,
+            last_flight: status.last_flight.map(Into::into),
+        }
+    }
+}
+
+/// Was die Zeile „Nächste Zone“ gerade nennt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum NextZoneKind {
+    /// Ein Luftraum voraus, in dem etwas zu tun ist.
+    Ahead,
+    /// Der Luftraum, in dem das Flugzeug ist.
+    Inside,
+    /// Kein solcher Luftraum: der FIS-Sektor.
+    Fis,
+    /// Kein solcher Luftraum, und kein eindeutiger FIS-Sektor.
+    Unknown,
+}
+
+/// Die Zeile „Nächste Zone“ im Flug.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NextZoneView {
+    /// Was die Zeile nennt.
+    pub kind: NextZoneKind,
+    /// Der erste Teil, z.B. `RMZ EDAB in 4 min`.
+    pub headline: String,
+    /// Rufname und Frequenz, z.B. `BAUTZEN INFORMATION 120,605`, oder der
+    /// Satz, dass die Daten keine Frequenz nennen.
+    pub contact: Option<String>,
+    /// Ob die Daten eine Frequenz nennen.
+    pub has_frequency: bool,
+    /// Quelle und Datenstand des Luftraums oder, wenn die Frequenz von
+    /// einem Flugplatz stammt, des Flugplatzes.
+    pub origin: Option<String>,
+}
+
+impl From<&NextZone> for NextZoneView {
+    fn from(zone: &NextZone) -> Self {
+        Self {
+            kind: match zone {
+                NextZone::Ahead { .. } => NextZoneKind::Ahead,
+                NextZone::Inside { .. } => NextZoneKind::Inside,
+                NextZone::Fis { .. } => NextZoneKind::Fis,
+                NextZone::FisUnclear { .. } | NextZone::NoFis => NextZoneKind::Unknown,
+            },
+            headline: zone.headline(),
+            contact: zone.contact_text(),
+            has_frequency: zone.contact().is_some(),
+            origin: zone
+                .contact()
+                .map(|contact| &contact.origin)
+                .or(zone.airspace().map(|airspace| &airspace.origin))
+                .map(origin_text),
+        }
+    }
 }
 
 /// Stufe einer Luftraumwarnung.
@@ -233,16 +468,7 @@ impl From<&AlertDisplay> for AlertView {
             headline: display.headline.clone(),
             detail: display.detail.clone(),
             notes: display.notes.clone(),
-            contact: display.contact.as_ref().map(|contact| {
-                // Manche Frequenzen stehen in der Quelle ohne Rufnamen.
-                format!(
-                    "{} {}",
-                    contact.callsign,
-                    format!("{:.3}", contact.frequency.as_mhz()).replace('.', ",")
-                )
-                .trim()
-                .to_owned()
-            }),
+            contact: display.contact.as_ref().map(contact_line),
             origin: origin_text(origin),
         }
     }
@@ -308,6 +534,8 @@ impl From<DisplayState> for Frame {
                 .then(|| state.alert_monitoring.to_string()),
             alert_sounds: state.alert_sounds,
             qnh_hpa: state.qnh.map(Qnh::as_hpa),
+            phase: state.phase.into(),
+            next_zone: state.next_zone.as_ref().map(Into::into),
             route: state.route.map(|route| {
                 let guidance = route.guidance;
                 RouteFrameView {
@@ -1657,6 +1885,64 @@ impl FlightDeck {
             .map(|_| ())
     }
 
+    /// Schaltet die Simulation eines ganzen Flugs ein: vom Stand über
+    /// Rollen, Abheben und Landung bis zum Abstellen, entlang der geplanten
+    /// Route, ohne Route als Platzrunde in Schönhagen. Ausgeschaltet wird
+    /// sie mit [`FlightDeck::set_simulation`].
+    pub fn simulate_flight(&self, monotonic_s: f64) -> Result<(), AppError> {
+        let time = seconds(monotonic_s)?;
+        self.execute(Command::SimulateFlight { time }).map(|_| ())
+    }
+
+    /// Wechselt den Bereich der App. Aus dem Bereich Fliegen heraus braucht
+    /// es `confirmed`, solange sich das Flugzeug bewegt; ohne liefert der
+    /// Aufruf dann `false`, und nichts ändert sich. Der Wechsel nach „Nach
+    /// dem Flug“ beendet den laufenden Flug.
+    pub fn set_phase(
+        &self,
+        phase: PhaseKind,
+        confirmed: bool,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<bool, AppError> {
+        let command = Command::SetPhase {
+            phase: phase.into(),
+            confirmed,
+            clock: Clock::from_seconds(monotonic_s, unix_s)?,
+        };
+        match self.execute(command)? {
+            Outcome::Phase(PhaseChange::Set(_)) => Ok(true),
+            Outcome::Phase(PhaseChange::ConfirmationNeeded { .. }) => Ok(false),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Bereich und Flug als Text, den die App ablegt und nach einem Neustart
+    /// mit [`FlightDeck::restore_session`] wieder übergibt. Fehlt, solange
+    /// die Simulation läuft.
+    pub fn session_snapshot(
+        &self,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<Option<String>, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        Ok(self.core().session_snapshot(clock))
+    }
+
+    /// Stellt Bereich und Flug nach einem Neustart der App wieder her.
+    pub fn restore_session(
+        &self,
+        snapshot: String,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<(), AppError> {
+        let command = Command::RestoreSession {
+            snapshot,
+            clock: Clock::from_seconds(monotonic_s, unix_s)?,
+        };
+        self.execute(command).map(|_| ())
+    }
+
     /// Richtet die Karte nach dem Kurs (`true`) oder nach Norden aus.
     pub fn set_track_up(&self, track_up: bool) -> Result<(), AppError> {
         let orientation = if track_up {
@@ -2860,5 +3146,171 @@ mod tests {
         assert!((ahead.own_altitude_ft.unwrap() - 2000.0).abs() < 1e-6);
         assert!((ahead.length_nm - 20.0).abs() < 1e-3);
         assert!(app.profile(2.0, unix + 2.0, 120, f64::NAN, false).is_err());
+    }
+
+    /// PHASE-001, PHASE-002, PHASE-006 und PHASE-009 durch die Brücke: Der
+    /// Bereich steht in jedem Takt, wechselt beim Losrollen von selbst und
+    /// sonst über `set_phase`, verlangt in Bewegung eine Bestätigung und
+    /// übersteht einen Neustart.
+    #[test]
+    fn phase_001_phases_through_the_bridge() {
+        let app = app("bereiche");
+        let unix = 1_795_948_432.0;
+        let frame = app.frame(0.0, unix).unwrap();
+        assert_eq!(frame.phase.phase, PhaseKind::Plan);
+        assert_eq!(frame.phase.label, "Planen");
+        assert!(frame.phase.content.route_editing && frame.phase.content.data_and_settings);
+        assert!(!frame.phase.content.data_bar && !frame.phase.content.position_notice);
+        assert!(!frame.phase.moving && !frame.phase.offer_end);
+        assert_eq!(frame.phase.flight, None);
+        assert_eq!(frame.next_zone, None);
+
+        // Von Hand, im Stand ohne Bestätigung.
+        assert!(
+            app.set_phase(PhaseKind::Fly, false, 1.0, unix + 1.0)
+                .unwrap()
+        );
+        let frame = app.frame(1.0, unix + 1.0).unwrap();
+        assert_eq!(frame.phase.label, "Fliegen");
+        assert!(frame.phase.content.data_bar && frame.phase.content.next_zone);
+        assert!(!frame.phase.content.planning_inputs);
+        assert!(
+            app.set_phase(PhaseKind::Plan, false, 2.0, unix + 2.0)
+                .unwrap()
+        );
+
+        // Fixe mit 100 kt nach Osten: nach fünf Sekunden Fliegen.
+        let mut moving = fix(0.0);
+        for second in 3..=20 {
+            let time = f64::from(second);
+            moving.lon += 51.4 / 68_000.0;
+            moving.monotonic_s = time;
+            app.frame(time, unix + time).unwrap();
+            app.report_position(moving.clone()).unwrap();
+        }
+        let frame = app.frame(20.0, unix + 20.0).unwrap();
+        assert_eq!(frame.phase.phase, PhaseKind::Fly);
+        assert!(frame.phase.moving);
+        let flight = frame.phase.flight.clone().unwrap();
+        assert!(flight.airborne && !flight.simulated);
+        assert_eq!(flight.off_block.as_deref(), Some("10:33 UTC"));
+        assert!(flight.flight_time_s > 10.0 && flight.flown_nm > 0.3);
+        assert_eq!(flight.ended, None);
+
+        // In Bewegung nur mit Bestätigung.
+        assert!(
+            !app.set_phase(PhaseKind::Plan, false, 20.5, unix + 20.5)
+                .unwrap()
+        );
+        assert_eq!(
+            app.frame(20.5, unix + 20.5).unwrap().phase.phase,
+            PhaseKind::Fly
+        );
+
+        // Der Stand übersteht einen Neustart im Flug.
+        let snapshot = app.session_snapshot(20.5, unix + 20.5).unwrap().unwrap();
+        let restarted = self::app("bereiche-neu");
+        restarted
+            .restore_session(snapshot, 0.0, unix + 80.0)
+            .unwrap();
+        let frame = restarted.frame(0.5, unix + 80.5).unwrap();
+        assert_eq!(frame.phase.phase, PhaseKind::Fly);
+        let resumed = frame.phase.flight.unwrap();
+        assert!(resumed.airborne);
+        assert!(resumed.flight_time_s > flight.flight_time_s + 55.0);
+        assert!(
+            restarted
+                .restore_session("kaputt".to_owned(), 1.0, unix)
+                .is_err()
+        );
+
+        // „Flug beenden“ mit Bestätigung: Der Flug steht danach da.
+        assert!(
+            app.set_phase(PhaseKind::Debrief, true, 21.0, unix + 21.0)
+                .unwrap()
+        );
+        let frame = app.frame(21.0, unix + 21.0).unwrap();
+        assert_eq!(frame.phase.label, "Nach dem Flug");
+        assert!(frame.phase.content.flight_summary);
+        assert_eq!(frame.phase.flight, None);
+        let summary = frame.phase.last_flight.unwrap();
+        assert_eq!(summary.ended.as_deref(), Some("29.11.2026, 10:34 UTC"));
+        assert!(!summary.airborne);
+    }
+
+    /// PHASE-008 und SIM-002 durch die Brücke: Die Zeile „Nächste Zone“
+    /// steht mit Rufname, Frequenz und Herkunft im Takt, und die Simulation
+    /// eines ganzen Flugs beginnt im Stand.
+    #[test]
+    fn phase_008_next_zone_through_the_bridge() {
+        let app = app_over_germany();
+        let unix = 1_795_948_432.0;
+        // 20 km westlich der Kontrollzone Leipzig mit Kurs Ost in 2000 ft.
+        let towards = Fix {
+            lat: 51.42,
+            lon: 11.9845 - 20_000.0 / 69_540.0,
+            gnss_altitude_m: Some(609.6),
+            track_true_deg: Some(90.0),
+            ground_speed_mps: Some(51.444),
+            horizontal_accuracy_m: 5.0,
+            monotonic_s: 1.0,
+        };
+        app.frame(1.0, unix + 1.0).unwrap();
+        app.report_position(towards).unwrap();
+        let zone = app.frame(1.0, unix + 1.0).unwrap().next_zone.unwrap();
+        assert_eq!(zone.kind, NextZoneKind::Ahead);
+        assert_eq!(zone.headline, "CTR LEIPZIG in 6 min");
+        assert_eq!(zone.contact.as_deref(), Some("LEIPZIG TOWER SOUTH 121,105"));
+        assert!(zone.has_frequency);
+        assert_eq!(zone.origin.as_deref(), Some("openAIP, Stand 28.11.2026"));
+
+        // Vor dem Luftraum C über Frankfurt nennen die Daten keine Frequenz.
+        let frankfurt = Fix {
+            lat: 50.0,
+            lon: 8.0,
+            gnss_altitude_m: Some(762.0),
+            track_true_deg: Some(90.0),
+            ground_speed_mps: Some(51.444),
+            horizontal_accuracy_m: 5.0,
+            monotonic_s: 10.0,
+        };
+        app.report_position(frankfurt).unwrap();
+        let zone = app.frame(10.0, unix + 10.0).unwrap().next_zone.unwrap();
+        assert_eq!(zone.headline, "Luftraum C FRANKFURT in 3 min");
+        assert_eq!(zone.contact.as_deref(), Some("Frequenz nicht in den Daten"));
+        assert!(!zone.has_frequency);
+        assert_eq!(zone.origin.as_deref(), Some("openAIP, Stand 28.11.2026"));
+
+        // Ein ganzer Flug ohne Route: die Platzrunde in Schönhagen, zuerst
+        // im Stand in der RMZ.
+        app.simulate_flight(20.0).unwrap();
+        let frame = app.frame(22.0, unix + 22.0).unwrap();
+        assert!(frame.simulating);
+        let ownship = frame.ownship.unwrap();
+        assert!(ownship.simulated);
+        assert_eq!(ownship.ground_speed_kt, Some(0.0));
+        assert_eq!(frame.phase.phase, PhaseKind::Plan);
+        let zone = frame.next_zone.unwrap();
+        assert_eq!(zone.kind, NextZoneKind::Inside);
+        assert_eq!(zone.headline, "In RMZ EDAZ");
+        assert_eq!(
+            zone.contact.as_deref(),
+            Some("SCHOENHAGEN INFORMATION 131,155")
+        );
+        // Eine Minute später rollt und fliegt sie; die App ist im Bereich
+        // Fliegen, und der Flug ist als simuliert gekennzeichnet.
+        let mut frame = app.frame(22.0, unix + 22.0).unwrap();
+        for tenth in 221..=900 {
+            let time = f64::from(tenth) / 10.0;
+            frame = app.frame(time, unix + time).unwrap();
+        }
+        assert_eq!(frame.phase.phase, PhaseKind::Fly);
+        let flight = frame.phase.flight.unwrap();
+        assert!(flight.simulated && flight.airborne);
+        assert_eq!(flight.takeoffs, 1);
+        // Ein simulierter Flug wird nicht gesichert.
+        assert_eq!(app.session_snapshot(90.0, unix + 90.0).unwrap(), None);
+        app.set_simulation(false, 91.0).unwrap();
+        assert_eq!(app.frame(91.0, unix + 91.0).unwrap().phase.flight, None);
     }
 }

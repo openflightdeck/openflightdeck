@@ -8,7 +8,8 @@
 //!    als Nächstes einfliegt, wenn dort etwas zu tun ist. Geschaut wird
 //!    [`NEXT_ZONE_REACH`] voraus, weiter als die Warnungen; wird es eng,
 //!    übernimmt das Warnbanner.
-//! 2. Sonst den Luftraum dieser Art, in dem das Flugzeug gerade ist.
+//! 2. Sonst den Luftraum dieser Art, in dem das Flugzeug gerade ist oder an
+//!    dem es in der Höhe knapp vorbeifliegt.
 //! 3. Sonst die Frequenz des FIS-Sektors, in dem es fliegt.
 //!
 //! „Etwas zu tun“ ist dort, wo die Warnungen bis Vorsicht oder Warnung
@@ -18,6 +19,13 @@
 //!
 //! Die Höhe zählt wie bei den Warnungen: Liegt das Flugzeug deutlich über
 //! oder unter einem Luftraum, steht er nicht da. Ohne Höhe steht er da.
+//! Verglichen wird die Höhe im Augenblick. Einen Steig- oder Sinkflug, der
+//! erst später in einen Luftraum führt, sieht die Zeile nicht; die Warnung
+//! rechnet ihn ein.
+//!
+//! Damit die Zeile nicht flackert, wenn das Flugzeug an einer Grenze
+//! entlangfliegt, wechselt sie erst, wenn dasselbe [`NEXT_ZONE_SETTLE`] lang
+//! gilt. Ein Luftraum voraus steht sofort da.
 //!
 //! Wen der Pilot rufen kann, bestimmt dieselbe Regel wie in der Warnung
 //! ([`crate::alerting::contact_for`], ALR-010). Nennen die Daten keine
@@ -30,7 +38,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ofd_alerts::{AlertLevel, AlertSettings, VerticalFit, assess_vertical, highest_level};
+use ofd_alerts::{
+    AlertLevel, AlertSettings, VerticalFit, VerticalRelation, assess_vertical, highest_level,
+};
 use ofd_flight::PositionFix;
 use ofd_geo::{LatLon, VerticalLimit};
 use ofd_navdata::{Airspace, AirspaceKind, NavStore, NavdataError, UtcTime};
@@ -46,6 +56,24 @@ pub const NEXT_ZONE_REACH: Duration = Duration::from_secs(600);
 
 /// Kürzester Abstand zwischen zwei Rechnungen.
 pub const NEXT_ZONE_INTERVAL: Duration = Duration::from_secs(2);
+
+/// So lange muss etwas anderes gelten, bevor die Zeile dorthin wechselt.
+/// Ein Luftraum voraus wartet nicht.
+pub const NEXT_ZONE_SETTLE: Duration = Duration::from_secs(6);
+
+/// Wie das Flugzeug in der Höhe zu dem Luftraum liegt, in dessen seitlicher
+/// Grenze es ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZonePlace {
+    /// Zwischen den Grenzen.
+    Within,
+    /// Knapp unter der Untergrenze.
+    JustBelow,
+    /// Knapp über der Obergrenze.
+    JustAbove,
+    /// Nicht sicher zu sagen, etwa ohne Höhe oder ohne QNH.
+    Unclear,
+}
 
 /// Was die Zeile „Nächste Zone“ zeigt.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,13 +91,15 @@ pub enum NextZone {
         /// Wen der Pilot rufen kann, wenn die Daten es hergeben.
         contact: Option<Contact>,
     },
-    /// Das Flugzeug ist in einem solchen Luftraum, und voraus kommt kein
-    /// weiterer.
+    /// Das Flugzeug ist seitlich in einem solchen Luftraum und in der Höhe
+    /// darin oder knapp daneben, und voraus kommt kein weiterer.
     Inside {
         /// Der Luftraum.
         airspace: Arc<Airspace>,
         /// Seine Bezeichnung.
         title: String,
+        /// Wie das Flugzeug in der Höhe zu ihm liegt.
+        place: ZonePlace,
         /// Wen der Pilot rufen kann, wenn die Daten es hergeben.
         contact: Option<Contact>,
     },
@@ -120,10 +150,36 @@ impl NextZone {
     pub fn headline(&self) -> String {
         match self {
             Self::Ahead { title, time, .. } => format!("{title} {}", minutes(*time)),
-            Self::Inside { title, .. } => format!("In {title}"),
+            Self::Inside { title, place, .. } => match place {
+                ZonePlace::Within => format!("In {title}"),
+                ZonePlace::JustBelow => format!("Knapp unter {title}"),
+                ZonePlace::JustAbove => format!("Knapp über {title}"),
+                ZonePlace::Unclear => format!("Bei {title}, Höhe nicht vergleichbar"),
+            },
             Self::Fis { title, .. } => title.clone(),
             Self::FisUnclear { titles } => format!("FIS nicht eindeutig: {}", titles.join(", ")),
             Self::NoFis => "Kein FIS-Sektor in den Daten".to_owned(),
+        }
+    }
+
+    /// Ob beide Zeilen von demselben handeln: derselbe Luftraum in derselben
+    /// Rolle. Die Zeit bis zum Eintritt zählt nicht.
+    #[must_use]
+    pub fn same_subject(&self, other: &Self) -> bool {
+        let same_airspace = || {
+            self.airspace().map(|airspace| &airspace.origin)
+                == other.airspace().map(|airspace| &airspace.origin)
+        };
+        match (self, other) {
+            (Self::Ahead { .. }, Self::Ahead { .. }) | (Self::Fis { .. }, Self::Fis { .. }) => {
+                same_airspace()
+            }
+            (Self::Inside { place, .. }, Self::Inside { place: other, .. }) => {
+                place == other && same_airspace()
+            }
+            (Self::FisUnclear { titles }, Self::FisUnclear { titles: other }) => titles == other,
+            (Self::NoFis, Self::NoFis) => true,
+            _ => false,
         }
     }
 
@@ -196,7 +252,7 @@ pub(crate) fn next_zone(
 ) -> Result<NextZone, NavdataError> {
     let fix = input.fix;
     let valid = |airspace: &Airspace| input.utc.is_none_or(|utc| airspace.is_valid_at(utc));
-    let fit = |airspace: &Airspace, at: LatLon| {
+    let assess = |airspace: &Airspace, at: LatLon| {
         let terrain = if needs_terrain(airspace) {
             ground(at)
         } else {
@@ -210,8 +266,8 @@ pub(crate) fn next_zone(
             input.qnh,
             terrain,
         )
-        .fit
     };
+    let fit = |airspace: &Airspace, at: LatLon| assess(airspace, at).fit;
 
     if let Some((track, speed)) = reliable_track(fix) {
         let unusable = |err: ofd_geo::GeoError| NavdataError::Route {
@@ -252,17 +308,28 @@ pub(crate) fn next_zone(
 
     // Kein Luftraum voraus, im Stand oder ohne Kurs: wo das Flugzeug ist.
     let here = nav.airspaces_at(fix.position)?;
+    // Sicher darin vor knapp daneben, dann die strengere Art.
     let inside = here
         .iter()
         .filter(|airspace| needs_action(airspace) && valid(airspace))
-        .filter(|airspace| fit(airspace, fix.position) == VerticalFit::Within)
-        .max_by_key(|airspace| highest_level(airspace))
-        .cloned();
-    if let Some(airspace) = inside {
+        .filter_map(|airspace| {
+            let vertical = assess(airspace, fix.position);
+            let place = match (vertical.fit, vertical.relation) {
+                (VerticalFit::Clear, _) => return None,
+                (VerticalFit::Within, _) => ZonePlace::Within,
+                (VerticalFit::Near, VerticalRelation::Below { .. }) => ZonePlace::JustBelow,
+                (VerticalFit::Near, VerticalRelation::Above { .. }) => ZonePlace::JustAbove,
+                (VerticalFit::Near, _) => ZonePlace::Unclear,
+            };
+            Some((airspace, place))
+        })
+        .max_by_key(|(airspace, place)| (*place == ZonePlace::Within, highest_level(airspace)));
+    if let Some((airspace, place)) = inside {
         return Ok(NextZone::Inside {
-            title: airspace_title(&airspace),
-            contact: contact_for(&airspace, points),
-            airspace,
+            title: airspace_title(airspace),
+            contact: contact_for(airspace, points),
+            place,
+            airspace: Arc::clone(airspace),
         });
     }
 

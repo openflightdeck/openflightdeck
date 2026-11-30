@@ -35,7 +35,7 @@ use ofd_navdata::{
     AirspaceKind, CalendarDate, Manifest, NavData, NavStore, PackageSource, TerrainBuilder,
     TerrainTile, UtcTime, openaip, public_key, sign_package,
 };
-use ofd_units::{AltitudeAmsl, Distance, Speed, TrueCourse};
+use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
 
 /// Geheimer Testschlüssel; schützt nichts.
 const TEST_KEY: [u8; 32] = [5; 32];
@@ -1043,23 +1043,42 @@ fn phase_008_next_zone_ahead_with_time_and_frequency() {
     assert_eq!(rmz.contact().unwrap().airport, None);
 }
 
-/// PHASE-008: Auf die Flughöhe kommt es an. Deutlich über einem Luftraum
-/// steht er nicht da; ohne Höhe steht da, was in Frage kommt.
+/// PHASE-008: Auf die Flughöhe kommt es an. Deutlich über oder unter einem
+/// Luftraum steht er nicht da; ohne Höhe oder ohne QNH steht da, was in
+/// Frage kommt.
 #[test]
 fn phase_008_next_zone_respects_the_altitude() {
     let mut core = core();
+    core.execute(Command::SetQnh(Some(Qnh::from_hpa(1013.0).unwrap())))
+        .unwrap();
     // In 2000 ft liegt der Luftraum D über Leipzig (ab 2500 ft) klar
     // darüber: Die Zeile nennt die Kontrollzone dahinter.
     let low = zone(&mut core, towards_leipzig(20_000.0, 10.0, Some(2000.0))).unwrap();
-    assert_eq!(low.airspace().unwrap().name, "CTR LEIPZIG");
-    // In 9500 ft liegt alles darunter: keine Zone, also FIS.
-    let high = zone(&mut core, towards_leipzig(20_000.0, 20.0, Some(9500.0))).unwrap();
-    assert!(matches!(high, NextZone::Fis { .. }), "{high:?}");
-    // Ohne Höhe vom Empfänger: der Luftraum D, der zuerst kommt.
-    let unknown = zone(&mut core, towards_leipzig(20_000.0, 30.0, None)).unwrap();
-    assert_eq!(unknown.headline(), "Luftraum D LEIPZIG in 1 min");
+    assert_eq!(low.headline(), "CTR LEIPZIG in 6 min");
+    // In 5000 ft liegt die Kontrollzone klar darunter, der Luftraum D
+    // nicht.
+    let middle = zone(&mut core, towards_leipzig(20_000.0, 30.0, Some(5000.0))).unwrap();
+    assert_eq!(middle.headline(), "Luftraum D LEIPZIG in 1 min");
     assert_eq!(
-        unknown.contact_text().as_deref(),
+        middle.contact_text().as_deref(),
+        Some("MUENCHEN RADAR 126,175")
+    );
+    // In 9500 ft, bei diesem QNH Flugfläche 95, liegt beides darunter. Hier
+    // oben ist die TMZ Leipzig (FL 75 bis FL 100), und das Flugzeug ist
+    // schon darin.
+    let high = zone(&mut core, towards_leipzig(20_000.0, 50.0, Some(9500.0))).unwrap();
+    assert_eq!(high.headline(), "In TMZ-EDDP");
+    // Ohne Höhe vom Empfänger: der Luftraum, der zuerst kommt.
+    let unknown = zone(&mut core, towards_leipzig(20_000.0, 70.0, None)).unwrap();
+    assert_eq!(unknown.headline(), "Luftraum D LEIPZIG in 1 min");
+
+    // Ohne QNH lässt sich 9500 ft nicht sicher mit Flugflächen vergleichen,
+    // und so steht es da.
+    core.execute(Command::SetQnh(None)).unwrap();
+    let unsure = zone(&mut core, towards_leipzig(20_000.0, 90.0, Some(9500.0))).unwrap();
+    assert_eq!(unsure.headline(), "Bei TMZ-EDDP, Höhe nicht vergleichbar");
+    assert_eq!(
+        unsure.contact_text().as_deref(),
         Some("MUENCHEN RADAR 126,175")
     );
 }
@@ -1148,7 +1167,8 @@ fn phase_008_fis_frequency_and_missing_frequencies() {
 /// Navigationsdaten gibt es keine Zeile.
 #[test]
 fn phase_008_inside_a_zone_and_without_position() {
-    let mut core = core();
+    // Mit Gelände: Die RMZ reicht bis 1000 ft über Grund, hier 1098 ft.
+    let mut core = start(&library("phase-008-darin"));
     // Am Boden in Schönhagen, in der RMZ.
     let mut parked = flying(52.2036, 13.1586, 70.0, 131.0, 10.0);
     parked.ground_speed = Some(Speed::ZERO);
@@ -1160,9 +1180,14 @@ fn phase_008_inside_a_zone_and_without_position() {
         inside.contact_text().as_deref(),
         Some("SCHOENHAGEN INFORMATION 131,155")
     );
-    // Dieselbe Stelle in 5000 ft, weit über der RMZ: FIS.
-    let above = zone(&mut core, flying(52.2036, 13.1586, 180.0, 5000.0, 20.0)).unwrap();
-    assert!(!matches!(above, NextZone::Inside { .. }), "{above:?}");
+    // Dieselbe Stelle in 1800 ft, über der RMZ und unter dem Luftraum C
+    // über Berlin: FIS.
+    let mut over = flying(52.2036, 13.1586, 70.0, 1800.0, 20.0);
+    over.ground_speed = Some(Speed::ZERO);
+    over.track = None;
+    let above = zone(&mut core, over).unwrap();
+    assert!(matches!(above, NextZone::Fis { .. }));
+    assert_eq!(above.headline(), "FIS LANGEN");
 
     // Der Empfänger meldet sich ab.
     done(
@@ -1176,6 +1201,81 @@ fn phase_008_inside_a_zone_and_without_position() {
     assert_eq!(
         zone(&mut empty, flying(52.2036, 13.1586, 90.0, 2000.0, 10.0)),
         None
+    );
+}
+
+/// PHASE-008: Fliegt das Flugzeug an einer Grenze entlang, flackert die
+/// Zeile nicht: Sie wechselt erst, wenn sechs Sekunden lang dasselbe gilt.
+/// Ein Luftraum voraus steht sofort da.
+#[test]
+fn phase_008_line_settles_before_it_changes() {
+    // Mit Gelände: Die RMZ reicht bis 1000 ft über Grund, hier 1098 ft.
+    let mut core = start(&library("phase-008-ruhe"));
+    // Über Schönhagen im Stand der Geschwindigkeit nach, abwechselnd tief in
+    // der RMZ und in 1800 ft zwischen ihr und dem Luftraum C über Berlin,
+    // alle zwei Sekunden.
+    let hover = |altitude_ft: f64, time: f64| {
+        let mut fix = flying(52.2036, 13.1586, 90.0, altitude_ft, time);
+        fix.ground_speed = Some(Speed::ZERO);
+        fix.track = None;
+        fix
+    };
+    let mut time = 10.0;
+    let first = zone(&mut core, hover(500.0, time)).unwrap();
+    assert_eq!(first.headline(), "In RMZ EDAZ");
+    for step in 0..14 {
+        time += 2.0;
+        let altitude = if step % 2 == 0 { 1800.0 } else { 500.0 };
+        let shown = zone(&mut core, hover(altitude, time)).unwrap();
+        assert_eq!(shown.headline(), "In RMZ EDAZ", "{time}");
+    }
+    // Jetzt bleibt es oben: nach sechs Sekunden wechselt die Zeile.
+    for (after, expected) in [
+        (0.0, "In RMZ EDAZ"),
+        (2.0, "In RMZ EDAZ"),
+        (4.0, "In RMZ EDAZ"),
+        (6.0, "FIS LANGEN"),
+    ] {
+        let shown = zone(&mut core, hover(1800.0, time + 2.0 + after)).unwrap();
+        assert_eq!(shown.headline(), expected, "{after}");
+    }
+    time += 8.0;
+    // Ein Luftraum voraus wartet nicht: 15 km westlich mit Kurs auf die RMZ.
+    let ahead = zone(&mut core, flying(52.2036, 12.93, 90.0, 1000.0, time + 2.0)).unwrap();
+    assert!(matches!(ahead, NextZone::Ahead { .. }), "{ahead:?}");
+    assert_eq!(ahead.headline(), "RMZ EDAZ in 1 min");
+}
+
+/// PHASE-008: Fliegt das Flugzeug knapp unter einem Luftraum, sagt die
+/// Zeile das, statt ihn zu verschweigen oder „in“ zu behaupten.
+#[test]
+fn phase_008_just_below_a_zone() {
+    let mut core = core();
+    let hover = |altitude_ft: f64, time: f64| {
+        let mut fix = flying(50.0, 9.0, 90.0, altitude_ft, time);
+        fix.ground_speed = Some(Speed::ZERO);
+        fix.track = None;
+        fix
+    };
+    // Östlich von Frankfurt liegt nur der Luftraum C ab 3500 ft darüber.
+    let inside = zone(&mut core, hover(4000.0, 10.0)).unwrap();
+    assert_eq!(inside.headline(), "In Luftraum C FRANKFURT");
+    let below = zone(&mut core, hover(3400.0, 30.0)).unwrap();
+    assert_eq!(below.headline(), "Knapp unter Luftraum C FRANKFURT");
+    assert_eq!(
+        below.contact_text().as_deref(),
+        Some("Frequenz nicht in den Daten")
+    );
+    // 500 ft darunter ist er kein Thema mehr.
+    let clear = zone(&mut core, hover(3000.0, 50.0)).unwrap();
+    assert!(matches!(clear, NextZone::Fis { .. }), "{clear:?}");
+    // Ohne Höhe vom Empfänger lässt es sich nicht sagen.
+    let mut blind = hover(2000.0, 70.0);
+    blind.gnss_altitude = None;
+    let unclear = zone(&mut core, blind).unwrap();
+    assert_eq!(
+        unclear.headline(),
+        "Bei Luftraum C FRANKFURT, Höhe nicht vergleichbar"
     );
 }
 

@@ -28,7 +28,7 @@ use crate::moving_map::{
     Orientation, Ownship, RouteDisplay, RouteGuidance, RouteOverlay, Theme, from_ownship,
     inspected_airspaces, magnetic_variation, overlay_geojson, position_display, reliable_track,
 };
-use crate::next_zone::{NEXT_ZONE_INTERVAL, NextZone, ZoneInput, next_zone};
+use crate::next_zone::{NEXT_ZONE_INTERVAL, NEXT_ZONE_SETTLE, NextZone, ZoneInput, next_zone};
 use crate::packages::trusted_package_keys;
 use crate::phase::Session;
 use crate::plan::{
@@ -167,6 +167,8 @@ pub struct Core {
     next_zone: Option<(Duration, NextZone)>,
     /// Zeitpunkt des Fixes, mit dem die Zeile zuletzt gerechnet wurde.
     next_zone_at: Option<Duration>,
+    /// Was die Rechnung seit wann anders ergibt, als die Zeile zeigt.
+    next_zone_pending: Option<(Duration, NextZone)>,
     /// Die letzte Uhr, die die App genannt hat. Ein Fix kennt nur seinen
     /// Zeitpunkt auf der monotonen Uhr; die Uhrzeit dazu folgt hieraus.
     last_clock: Cell<Option<Clock>>,
@@ -260,6 +262,7 @@ impl Core {
             session: Session::default(),
             next_zone: None,
             next_zone_at: None,
+            next_zone_pending: None,
             last_clock: Cell::new(None),
             last_track: TrueCourse::NORTH,
             orientation: Orientation::default(),
@@ -369,6 +372,7 @@ impl Core {
             self.contacts.clear();
             self.next_zone = None;
             self.next_zone_at = None;
+            self.next_zone_pending = None;
             if let Some(package) = navdata {
                 match NavStore::open(&package.directory.join(NAVDATA_FILE)) {
                     Ok(store) => {
@@ -622,6 +626,7 @@ impl Core {
         self.alerts_at = None;
         self.next_zone = None;
         self.next_zone_at = None;
+        self.next_zone_pending = None;
         self.session.source_changed();
         self.simulation = simulation;
     }
@@ -963,16 +968,44 @@ impl Core {
         {
             return;
         }
-        self.next_zone_at = Some(fix.time);
-        // Ohne Daten gibt es keine Zeile; das sagt schon der Hinweis zu den
-        // Daten.
-        self.next_zone = None;
-        let Ok(points) = self.points() else {
+        let previous = self.next_zone_at.replace(fix.time);
+        let computed = self.compute_next_zone(fix);
+        let Some(computed) = computed else {
+            // Ohne Daten gibt es keine Zeile; das sagt schon der Hinweis zu
+            // den Daten. Lässt sie sich nicht rechnen, steht auch keine da.
+            self.next_zone = None;
+            self.next_zone_pending = None;
             return;
         };
-        let Some(nav) = self.nav.as_ref() else {
-            return;
+        // Nach einer Lücke gilt, was jetzt gerechnet ist.
+        let continuous =
+            previous.is_some_and(|last| fix.time.saturating_sub(last) <= NEXT_ZONE_SETTLE);
+        let accept = match &self.next_zone {
+            Some((_, shown)) if continuous => {
+                if matches!(computed, NextZone::Ahead { .. }) || shown.same_subject(&computed) {
+                    true
+                } else {
+                    // Etwas anderes als gezeigt: erst, wenn es eine Weile
+                    // gilt. So flackert die Zeile an einer Grenze nicht.
+                    let since = match &self.next_zone_pending {
+                        Some((since, pending)) if pending.same_subject(&computed) => *since,
+                        _ => fix.time,
+                    };
+                    self.next_zone_pending = Some((since, computed.clone()));
+                    fix.time.saturating_sub(since) >= NEXT_ZONE_SETTLE
+                }
+            }
+            _ => true,
         };
+        if accept {
+            self.next_zone = Some((fix.time, computed));
+            self.next_zone_pending = None;
+        }
+    }
+
+    fn compute_next_zone(&mut self, fix: &PositionFix) -> Option<NextZone> {
+        let points = self.points().ok()?;
+        let nav = self.nav.as_ref()?;
         let utc = self
             .last_clock
             .get()
@@ -985,10 +1018,7 @@ impl Core {
             settings: self.alerts.settings(),
         };
         let ground = |position: LatLon| self.ground_at(position);
-        // Lässt sich die Zeile nicht rechnen, steht keine da.
-        self.next_zone = next_zone(&nav.store, &points, &input, &ground)
-            .ok()
-            .map(|zone| (fix.time, zone));
+        next_zone(&nav.store, &points, &input, &ground).ok()
     }
 
     /// Die Zeile „Nächste Zone“ zum Zeitpunkt `now`: mit der Zeit, die bis
@@ -996,10 +1026,11 @@ impl Core {
     /// letzte Fix zu lange her ist.
     fn next_zone_display(&self, has_position: bool, now: Duration) -> Option<NextZone> {
         let (at, zone) = self.next_zone.as_ref()?;
-        let elapsed = now.saturating_sub(*at);
-        if !has_position || elapsed > NEXT_ZONE_MAX_AGE {
+        let computed = self.next_zone_at?;
+        if !has_position || now.saturating_sub(computed) > NEXT_ZONE_MAX_AGE {
             return None;
         }
+        let elapsed = now.saturating_sub(*at);
         Some(match zone {
             NextZone::Ahead {
                 airspace,
