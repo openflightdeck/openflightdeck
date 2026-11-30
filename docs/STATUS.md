@@ -8,7 +8,7 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Bereiche nach Flugphase (29.11.2026):** Rene hat entschieden, die App in drei Bereiche zu gliedern: Planen, Fliegen, Nach dem Flug. Jeder zeigt nur, was in dieser Phase gebraucht wird; nach Fliegen wechselt die App beim Losrollen von selbst, heraus nur per Tipp. Gebaut wird das als neuer Meilenstein M7b direkt nach M7 und vor M8. Die Regeln stehen im Implementierungsplan unter „iPad-App“, die Zeilen PHASE-001 bis PHASE-009 in `parity.md`. Der Vorschlag mit Skizzen: <https://claude.ai/artifact/1pVei4y6XVEHLYPnPhc7ni>. Gebaut ist davon noch nichts.
 
-## M7 Warnungen und Profil (in `main` seit dem 29.11.2026, Pakete in Schema 3 veröffentlicht, Probe auf dem iPad offen)
+## M7 Warnungen und Profil (in `main` seit dem 29.11.2026, Pakete in Schema 3 veröffentlicht, am 30.11.2026 von Rene auf dem iPad geprobt)
 
 Abnahmekriterium: Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; Simulatorflüge ohne Fehlalarm. Gebaut und im Simulator geprüft; Bilder und Ergebnisse stehen in [warnungen-m7.md](warnungen-m7.md), die Festlegungen in [decisions/0006](decisions/0006-luftraumwarnungen.md). `ofd-alerts` ist neu und gehört zu den Crates mit Review-Pflicht: Der Pull Request wartet auf Renes Durchsicht.
 
@@ -18,7 +18,7 @@ Abnahmekriterium: Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; 
 | Welche Lufträume warnen und bis zu welcher Stufe | erledigt (ALR-006): 343 bis Warnung, 146 bis Vorsicht, 96 bis Hinweis, 179 nie; nur nach NOTAM aktive höchstens Vorsicht |
 | Höhe gegen Höhengrenzen: Rot nur, wenn die Höhe sicher im Luftraum liegt; ohne Höhe, QNH oder Gelände höchstens Vorsicht mit Grund | erledigt (ALR-007) |
 | Zwölf simulierte Flüge durch echte Lufträume gegen eine unabhängige Rechnung | erledigt (ALR-004): keine falsche und keine fehlende Warnung in 9042 Sekunden |
-| Warnungen laufen mit jedem Fix, auch ohne Anzeige; Hintergrundortung und Ton in der App | im Kern erledigt, im Simulator mit App im Hintergrund geprüft; **Probe auf dem iPad mit gesperrtem Bildschirm offen** (ALR-009) |
+| Warnungen laufen mit jedem Fix, auch ohne Anzeige; Hintergrundortung und Ton in der App | erledigt (ALR-009): im Kern getestet, im Simulator mit App im Hintergrund geprüft, am 30.11.2026 von Rene auf dem iPad mit gesperrtem Bildschirm geprobt |
 | Frequenzen der Lufträume aus openAIP im Datenmodell, Datenbank in Schema 3 | erledigt (PHASE-007, aus M7b vorgezogen): 361 Frequenzen an 349 Lufträumen; Schema 1 und 2 bleiben lesbar |
 | Frequenz zur Warnung, in „Was ist hier“ und in der Liste der Route | erledigt (ALR-010): die Frequenz am Luftraum, sonst vor Kontrollzonen der Turm des Flugplatzes darin; 403 Lufträume mit Angabe |
 | Neues Navigationsdatenpaket in Schema 3 (und Luftfahrtlayer mit derselben Version) | erledigt am 29.11.2026 (von Rene freigegeben): `navdata-de-2026-11-28.3` und `luftfahrtlayer-de-2026-11-28.3` gebaut, signiert, veröffentlicht, wieder geladen und geprüft; im Simulator nennt der Hinweis vor dem Luftraum D Dresden die Frequenz aus den Daten |
@@ -27,7 +27,7 @@ Abnahmekriterium: Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; 
 | Abstand zum Gelände mit Zuschlag für zu niedrige Gipfel im Höhenmodell | erledigt (PRF-003), gegen Großglockner, Watzmann und Zugspitze nachgerechnet |
 | Simulation fliegt die geplante Route; `ofd replay` spielt Flüge nach | erledigt (SIM-001, CLI-006) |
 | iPad-App: Warnbanner in drei Farben, Quittieren mit einem Tipp, Ton, Grenze des Luftraums auf der Karte, Profil unten, Flughöhe und QNH beim Planen, Schwellen in „Daten“ | gebaut, läuft im Simulator |
-| Probe auf dem iPad: Ton, gesperrter Bildschirm, Höhe des echten Empfängers | offen |
+| Probe auf dem iPad: Ton, gesperrter Bildschirm, Höhe des echten Empfängers | erledigt am 30.11.2026 mit dem simulierten Flug: „Ja, Ton kam, hat alles funktioniert“ (Meldung von Rene). Danach geändert: Mehrere quittierte Warnungen stehen zusammen in einer Zeile, weil sie untereinander die Karte zudeckten. Die Höhe des echten Empfängers und die Warnung in Bewegung hat noch niemand gesehen |
 
 Was M7 bewusst nicht hat: Betriebszeiten und NOTAM-Aktivierung von Lufträumen (M10), barometrische Höhe (frühestens M8), Steig- und Sinkflug aus dem Flugzeugprofil (M9), Hindernisse im Profil, eine Geländewarnung im Flug, Sprachausgabe. Die Bedienung ist auf das Nötige beschränkt; die Gliederung in Bereiche kommt mit M7b.
 
@@ -166,7 +166,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 1. M5 abnehmen: Es fehlt nur noch Renes Blick auf die Lufträume gegen die ICAO-Karte (zusammen mit GEO-004, sobald die Papierkarten da sind).
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-3. M7 abnehmen: Pull Request 17 ist seit dem 29.11.2026 in `main` (von Rene freigegeben), die App mit M7 ist auf dem iPad installiert. Es fehlt die Probe auf dem iPad: Ton, Warnung bei gesperrtem Bildschirm, Höhe des echten Empfängers (ALR-009); vorher dort über „Daten“ die Pakete 2026-11-28.3 laden.
+3. M7 ist in `main` und am 30.11.2026 von Rene auf dem iPad geprobt (Ton, Warnung bei gesperrtem Bildschirm, mit dem simulierten Flug). Offen bleibt die Probe in Bewegung mit dem echten Empfänger, bei Gelegenheit im Auto oder im Flug.
 4. M7b, Bereiche nach Flugphase: M7 ist in `main`, der Start wartet auf Renes Wort. PHASE-007 (Frequenz am Luftraum) ist schon mit M7 erledigt.
 
 Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).

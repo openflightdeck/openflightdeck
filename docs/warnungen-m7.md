@@ -134,6 +134,8 @@ Am Großglockner ist die Reserve klein. Drei gemessene Alpengipfel sind wenig; i
 - **Warnungen bei gesperrtem Bildschirm** (ALR-009). Im Simulator kam die Warnung bei App im Hintergrund an. Ob das iPad die Fixe auch bei gesperrtem Bildschirm weiter liefert und der Ton dann zu hören ist, zeigt nur das Gerät. Beim ersten Start fragt die App, ob sie Mitteilungen senden darf; ohne die Erlaubnis bleibt es beim Ton.
 - **Die Höhe des echten Empfängers.** Wie weit sie vom Höhenmesser abweicht, zeigen erst Flüge.
 
+Probe von Rene am 30.11.2026 auf dem iPad Air 4, mit dem simulierten Flug und hochgedrehten Schwellen: Der Ton kam bei der roten Warnung, die Mitteilung bei gesperrtem Bildschirm („Ja, Ton kam, hat alles funktioniert“). Ob der echte Empfänger bei gesperrtem Bildschirm in Bewegung weiter jede Sekunde einen Fix liefert, hat damit noch niemand gesehen; das zeigt die erste Fahrt oder der erste Flug.
+
 ## Was noch offen ist
 
 - **Betriebszeiten und NOTAM-Aktivierung** kennt der Kern nicht. Ein Beschränkungsgebiet „MON-FRI“ warnt auch am Sonntag. Über Schönhagen liegt in den Daten das Gebiet ED-R12A (GND bis 3500 ft): Wer dort in 2500 ft kreist, bekommt es angezeigt.
