@@ -34,8 +34,9 @@ extension AlertLevelView {
 }
 
 /// Die Luftraumwarnungen über der Karte (ALR-002, ALR-005). Die wichtigste
-/// steht groß da; ein Tipp quittiert sie. Quittierte Warnungen bleiben als
-/// schmale Zeile sichtbar.
+/// steht groß da; ein Tipp quittiert sie. Quittierte Warnungen bleiben
+/// sichtbar, aber zusammen nur als eine schmale Zeile, damit sie die Karte
+/// nicht zudecken.
 struct AlertBanners: View {
     let alerts: [AlertView]
     let acknowledge: (AlertView) -> Void
@@ -64,8 +65,10 @@ struct AlertBanners: View {
                     .padding(.vertical, 5)
                     .background(.regularMaterial, in: Capsule())
             }
-            ForEach(quiet.prefix(Self.shown), id: \.recordId) { alert in
+            if quiet.count == 1, let alert = quiet.first {
                 QuietLine(alert: alert)
+            } else if quiet.count > 1 {
+                QuietSummary(alerts: quiet)
             }
         }
     }
@@ -184,5 +187,74 @@ private struct QuietLine: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(.regularMaterial, in: Capsule())
+    }
+}
+
+/// Mehrere quittierte Warnungen: zusammen eine Zeile mit den Namen. Ein Tipp
+/// klappt die einzelnen Zeilen mit ihrer laufenden Zeit auf und wieder zu.
+private struct QuietSummary: View {
+    let alerts: [AlertView]
+    @State private var expanded = false
+
+    /// Aufgeklappt stehen höchstens so viele Zeilen da.
+    private static let shown = 6
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    HStack(spacing: 3) {
+                        ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
+                            Circle()
+                                .fill(level.color)
+                                .frame(width: 12, height: 12)
+                        }
+                    }
+                    Text("\(alerts.count) quittiert")
+                        .font(.system(size: 15, weight: .bold))
+                        .monospacedDigit()
+                    Text(names)
+                        .font(.system(size: 15, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(.regularMaterial, in: Capsule())
+                // Die Zeile bleibt schmal, die Fläche zum Treffen ist höher.
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, -8)
+            .accessibilityLabel("\(alerts.count) quittierte Warnungen: \(names). Tippen zeigt sie einzeln.")
+            if expanded {
+                ForEach(alerts.prefix(Self.shown), id: \.recordId) { alert in
+                    QuietLine(alert: alert)
+                }
+            }
+        }
+    }
+
+    /// Ein Punkt je Stufe, die unter den quittierten vorkommt, die stärkste
+    /// zuerst.
+    private var levels: [AlertLevelView] {
+        [.warning, .caution, .notice].filter { level in
+            alerts.contains { $0.level == level }
+        }
+    }
+
+    /// Die Namen ohne Wiederholung: Teile eines Luftraums heißen oft gleich.
+    private var names: String {
+        var seen: [String] = []
+        for alert in alerts where !seen.contains(alert.title) {
+            seen.append(alert.title)
+        }
+        return seen.joined(separator: " · ")
     }
 }

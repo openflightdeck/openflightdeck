@@ -10,9 +10,9 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Flug und Flugzeug (30.11.2026):** Rene will Reisegeschwindigkeit und Verbrauch nicht mehr je Flug eintippen, sondern ein benanntes Flugzeug auswählen. Er hat entschieden, das als neuen Meilenstein M7c direkt nach M7b und vor M8 zu bauen. M7c bringt das Flugzeugprofil in seiner ersten Stufe, den Flug als eigenes Ding im Kern (Flugzeug, Route, Höhe, Abflugzeit, Kraftstoff an Bord), ein Urteil zum Kraftstoff, Abflugzeit mit Tageslicht, die Liste „Bereit zum Flug“, die Frequenzen in Flugreihenfolge und den Tipp auf eine Zeile, der den Ort auf der Karte zeigt. Steigleistung, Masse und Schwerpunkt und Checklisten bleiben in M9. Die Regeln stehen im Implementierungsplan unter „Flug und Flugzeug“, die Zeilen in `parity.md` unter M7c (ACFT-001, ACFT-003 bis 005, PLN-006 bis 009, FUEL-001 und 002, BRF-001). Der Vorschlag mit allen Ideen: <https://claude.ai/artifact/TnbRdvkGF6hKTBd1FeEM1o>. Gebaut ist davon noch nichts.
 
-## M7 Warnungen und Profil (in `main` seit dem 29.11.2026, Pakete in Schema 3 veröffentlicht, Probe auf dem iPad offen)
+## M7 Warnungen und Profil (in `main` seit dem 29.11.2026, Pakete in Schema 3 veröffentlicht, am 30.11.2026 von Rene auf dem iPad geprobt)
 
-Abnahmekriterium: Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; Simulatorflüge ohne Fehlalarm. Gebaut und im Simulator geprüft; Bilder und Ergebnisse stehen in [warnungen-m7.md](warnungen-m7.md), die Festlegungen in [decisions/0006](decisions/0006-luftraumwarnungen.md). `ofd-alerts` ist neu und gehört zu den Crates mit Review-Pflicht: Der Pull Request wartet auf Renes Durchsicht.
+Abnahmekriterium: Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; Simulatorflüge ohne Fehlalarm. Gebaut und im Simulator geprüft; Bilder und Ergebnisse stehen in [warnungen-m7.md](warnungen-m7.md), die Festlegungen in [decisions/0006](decisions/0006-luftraumwarnungen.md). `ofd-alerts` ist neu und gehört zu den Crates mit Review-Pflicht; Rene hat Pull Request 17 am 29.11.2026 freigegeben.
 
 | Punkt | Stand |
 | --- | --- |
@@ -20,7 +20,7 @@ Abnahmekriterium: Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; 
 | Welche Lufträume warnen und bis zu welcher Stufe | erledigt (ALR-006): 343 bis Warnung, 146 bis Vorsicht, 96 bis Hinweis, 179 nie; nur nach NOTAM aktive höchstens Vorsicht |
 | Höhe gegen Höhengrenzen: Rot nur, wenn die Höhe sicher im Luftraum liegt; ohne Höhe, QNH oder Gelände höchstens Vorsicht mit Grund | erledigt (ALR-007) |
 | Zwölf simulierte Flüge durch echte Lufträume gegen eine unabhängige Rechnung | erledigt (ALR-004): keine falsche und keine fehlende Warnung in 9042 Sekunden |
-| Warnungen laufen mit jedem Fix, auch ohne Anzeige; Hintergrundortung und Ton in der App | im Kern erledigt, im Simulator mit App im Hintergrund geprüft; **Probe auf dem iPad mit gesperrtem Bildschirm offen** (ALR-009) |
+| Warnungen laufen mit jedem Fix, auch ohne Anzeige; Hintergrundortung und Ton in der App | erledigt (ALR-009): im Kern getestet, im Simulator mit App im Hintergrund geprüft, am 30.11.2026 von Rene auf dem iPad mit gesperrtem Bildschirm geprobt |
 | Frequenzen der Lufträume aus openAIP im Datenmodell, Datenbank in Schema 3 | erledigt (PHASE-007, aus M7b vorgezogen): 361 Frequenzen an 349 Lufträumen; Schema 1 und 2 bleiben lesbar |
 | Frequenz zur Warnung, in „Was ist hier“ und in der Liste der Route | erledigt (ALR-010): die Frequenz am Luftraum, sonst vor Kontrollzonen der Turm des Flugplatzes darin; 403 Lufträume mit Angabe |
 | Neues Navigationsdatenpaket in Schema 3 (und Luftfahrtlayer mit derselben Version) | erledigt am 29.11.2026 (von Rene freigegeben): `navdata-de-2026-11-28.3` und `luftfahrtlayer-de-2026-11-28.3` gebaut, signiert, veröffentlicht, wieder geladen und geprüft; im Simulator nennt der Hinweis vor dem Luftraum D Dresden die Frequenz aus den Daten |
@@ -29,7 +29,7 @@ Abnahmekriterium: Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; 
 | Abstand zum Gelände mit Zuschlag für zu niedrige Gipfel im Höhenmodell | erledigt (PRF-003), gegen Großglockner, Watzmann und Zugspitze nachgerechnet |
 | Simulation fliegt die geplante Route; `ofd replay` spielt Flüge nach | erledigt (SIM-001, CLI-006) |
 | iPad-App: Warnbanner in drei Farben, Quittieren mit einem Tipp, Ton, Grenze des Luftraums auf der Karte, Profil unten, Flughöhe und QNH beim Planen, Schwellen in „Daten“ | gebaut, läuft im Simulator |
-| Probe auf dem iPad: Ton, gesperrter Bildschirm, Höhe des echten Empfängers | offen |
+| Probe auf dem iPad: Ton, gesperrter Bildschirm, Höhe des echten Empfängers | erledigt am 30.11.2026 mit dem simulierten Flug: „Ja, Ton kam, hat alles funktioniert“ (Meldung von Rene). Danach geändert: Mehrere quittierte Warnungen stehen zusammen in einer Zeile, weil sie untereinander die Karte zudeckten. Die Höhe des echten Empfängers und die Warnung in Bewegung hat noch niemand gesehen |
 
 Was M7 bewusst nicht hat: Betriebszeiten und NOTAM-Aktivierung von Lufträumen (M10), barometrische Höhe (frühestens M8), Steig- und Sinkflug aus dem Flugzeugprofil (M9), Hindernisse im Profil, eine Geländewarnung im Flug, Sprachausgabe. Die Bedienung ist auf das Nötige beschränkt; die Gliederung in Bereiche kommt mit M7b.
 
@@ -168,7 +168,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 
 1. M5 abnehmen: Es fehlt nur noch Renes Blick auf die Lufträume gegen die ICAO-Karte (zusammen mit GEO-004, sobald die Papierkarten da sind).
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
-3. M7 abnehmen: Pull Request 17 ist seit dem 29.11.2026 in `main` (von Rene freigegeben), die App mit M7 ist auf dem iPad installiert. Es fehlt die Probe auf dem iPad: Ton, Warnung bei gesperrtem Bildschirm, Höhe des echten Empfängers (ALR-009); vorher dort über „Daten“ die Pakete 2026-11-28.3 laden.
+3. M7 ist in `main` und am 30.11.2026 von Rene auf dem iPad geprobt (Ton, Warnung bei gesperrtem Bildschirm, mit dem simulierten Flug). Offen bleibt die Probe in Bewegung mit dem echten Empfänger, bei Gelegenheit im Auto oder im Flug.
 4. M7b, Bereiche nach Flugphase: M7 ist in `main`, der Start wartet auf Renes Wort. PHASE-007 (Frequenz am Luftraum) ist schon mit M7 erledigt.
 5. M7c, Flug und Flugzeug: beginnt, wenn M7b in `main` ist. Rene am 30.11.2026: Profile legt jeder Nutzer selbst für sein Flugzeug an, die App ist nicht auf bestimmte Muster zugeschnitten (als Beispiel nannte er die VL 3); eine feste Liste von Mustern mit mitgelieferten Zahlen gibt es deshalb nicht. Er selbst fliegt voraussichtlich DA 20, DA 40, Cessna 152 und Cessna 172; daraus entstehen die ersten Testfälle. Zu Beginn von M7c zu klären: die genauen Baureihen (etwa DA 40 mit Avgas oder Diesel) und die Werte aus den Flughandbüchern, die Rene prüft, bevor sie als Testdaten gelten.
 

@@ -45,7 +45,7 @@ Von Westen in die Kontrollzone Leipzig, 2000 ft
 - **Nicht jeder Luftraum warnt gleich:** Kontrollzonen, Lufträume C und D und Beschränkungsgebiete bis zur Warnung; TMZ, RMZ und Gefahrengebiete bis Vorsicht; Sprunggebiete als Hinweis; FIR, FIS-Sektoren und Luftraum E gar nicht. Was nur nach NOTAM aktiv ist, höchstens Vorsicht.
 - **Die Höhe entscheidet mit:** Rot wird es nur, wenn die Höhe im Luftraum liegt. Bis 200 ft darüber oder darunter bleibt es bei Vorsicht mit dem Abstand; weiter weg bleibt es still. Fehlt die Höhe, das QNH für eine Flugfläche oder das Gelände für eine Grenze über Grund, bleibt es ebenfalls bei Vorsicht, und die Warnung sagt, was fehlt.
 - **Kein Flackern:** Eine Stufe bleibt mindestens zehn Sekunden stehen, nachdem ihr Anlass entfallen ist.
-- **Quittieren:** Ein Tipp auf die Warnung. Sie bleibt als schmale Zeile sichtbar und ist still, bis der Luftraum fünf Minuten lang keinen Anlass mehr gab. Wer einen Hinweis quittiert und weiterfliegt, bekommt Vorsicht und Warnung trotzdem.
+- **Quittieren:** Ein Tipp auf die Warnung. Sie bleibt als schmale Zeile sichtbar, solange der Luftraum voraus liegt oder das Flugzeug darin ist, und verschwindet zehn Sekunden danach. Still bleibt sie, bis der Luftraum fünf Minuten lang keinen Anlass mehr gab. Mehrere quittierte Warnungen stehen zusammen in einer einzigen Zeile. Wer einen Hinweis quittiert und weiterfliegt, bekommt Vorsicht und Warnung trotzdem.
 - **Wo das Flugzeug losrollt,** gilt der Luftraum als bekannt: Die Kontrollzone des Startplatzes steht als quittierte Zeile da.
 
 ## Wen rufen
@@ -102,6 +102,10 @@ Mit den veröffentlichten Paketen samt Gelände. Die Simulation flog eine kurze 
 
 - **Quittiert:** eine schmale Zeile mit der laufenden Zeit, die Grenze auf der Karte tritt zurück.
 
+![Mehrere quittierte Warnungen in einer Zeile](img/m7-quittiert-mehrere.jpg)
+
+- **Mehrere quittiert:** Nach Renes Probe auf dem iPad am 30.11.2026 (drei quittierte Zeilen untereinander deckten die Karte zu) stehen sie zusammen in einer Zeile: die Zahl und die Namen, gleiche Namen nur einmal. Ein Tipp klappt die einzelnen Zeilen mit ihrer laufenden Zeit auf und wieder zu. Im Bild der Kreisflug der Simulation bei Schönhagen mit hochgedrehten Schwellen.
+
 ![Planen mit Flughöhe](img/m7-planen.jpg)
 
 - **Planen mit Flughöhe:** Dresden über Klasdorf nach Berlin in 3500 ft. Die Liste trennt „in Reiseflughöhe durchflogen“, „im Steig- oder Sinkflug möglich“, „nicht sicher zu sagen“ und „darüber oder darunter“. Ein Punkt in Rot, Amber oder Blau zeigt, bis zu welcher Stufe ein Luftraum warnen kann. Das Profil der ganzen Route zeigt die geplante Höhe gestrichelt und den flachsten Steig- und Sinkflug gepunktet.
@@ -129,6 +133,8 @@ Am Großglockner ist die Reserve klein. Drei gemessene Alpengipfel sind wenig; i
 - **Der Ton.** Im Simulator nicht zu hören. Im Bildschirm „Daten“ gibt es „Ton probieren“.
 - **Warnungen bei gesperrtem Bildschirm** (ALR-009). Im Simulator kam die Warnung bei App im Hintergrund an. Ob das iPad die Fixe auch bei gesperrtem Bildschirm weiter liefert und der Ton dann zu hören ist, zeigt nur das Gerät. Beim ersten Start fragt die App, ob sie Mitteilungen senden darf; ohne die Erlaubnis bleibt es beim Ton.
 - **Die Höhe des echten Empfängers.** Wie weit sie vom Höhenmesser abweicht, zeigen erst Flüge.
+
+Probe von Rene am 30.11.2026 auf dem iPad Air 4, mit dem simulierten Flug und hochgedrehten Schwellen: Der Ton kam bei der roten Warnung, die Mitteilung bei gesperrtem Bildschirm („Ja, Ton kam, hat alles funktioniert“). Ob der echte Empfänger bei gesperrtem Bildschirm in Bewegung weiter jede Sekunde einen Fix liefert, hat damit noch niemand gesehen; das zeigt die erste Fahrt oder der erste Flug.
 
 ## Was noch offen ist
 
