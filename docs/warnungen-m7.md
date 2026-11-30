@@ -45,7 +45,7 @@ Von Westen in die Kontrollzone Leipzig, 2000 ft
 - **Nicht jeder Luftraum warnt gleich:** Kontrollzonen, Lufträume C und D und Beschränkungsgebiete bis zur Warnung; TMZ, RMZ und Gefahrengebiete bis Vorsicht; Sprunggebiete als Hinweis; FIR, FIS-Sektoren und Luftraum E gar nicht. Was nur nach NOTAM aktiv ist, höchstens Vorsicht.
 - **Die Höhe entscheidet mit:** Rot wird es nur, wenn die Höhe im Luftraum liegt. Bis 200 ft darüber oder darunter bleibt es bei Vorsicht mit dem Abstand; weiter weg bleibt es still. Fehlt die Höhe, das QNH für eine Flugfläche oder das Gelände für eine Grenze über Grund, bleibt es ebenfalls bei Vorsicht, und die Warnung sagt, was fehlt.
 - **Kein Flackern:** Eine Stufe bleibt mindestens zehn Sekunden stehen, nachdem ihr Anlass entfallen ist.
-- **Quittieren:** Ein Tipp auf die Warnung. Sie bleibt als schmale Zeile sichtbar und ist still, bis der Luftraum fünf Minuten lang keinen Anlass mehr gab. Wer einen Hinweis quittiert und weiterfliegt, bekommt Vorsicht und Warnung trotzdem.
+- **Quittieren:** Ein Tipp auf die Warnung. Sie bleibt als schmale Zeile sichtbar, solange der Luftraum voraus liegt oder das Flugzeug darin ist, und verschwindet zehn Sekunden danach. Still bleibt sie, bis der Luftraum fünf Minuten lang keinen Anlass mehr gab. Mehrere quittierte Warnungen stehen zusammen in einer einzigen Zeile. Wer einen Hinweis quittiert und weiterfliegt, bekommt Vorsicht und Warnung trotzdem.
 - **Wo das Flugzeug losrollt,** gilt der Luftraum als bekannt: Die Kontrollzone des Startplatzes steht als quittierte Zeile da.
 
 ## Wen rufen
@@ -101,6 +101,10 @@ Mit den veröffentlichten Paketen samt Gelände. Die Simulation flog eine kurze 
 ![Quittiert](img/m7-quittiert.jpg)
 
 - **Quittiert:** eine schmale Zeile mit der laufenden Zeit, die Grenze auf der Karte tritt zurück.
+
+![Mehrere quittierte Warnungen in einer Zeile](img/m7-quittiert-mehrere.jpg)
+
+- **Mehrere quittiert:** Nach Renes Probe auf dem iPad am 30.11.2026 (drei quittierte Zeilen untereinander deckten die Karte zu) stehen sie zusammen in einer Zeile: die Zahl und die Namen, gleiche Namen nur einmal. Ein Tipp klappt die einzelnen Zeilen mit ihrer laufenden Zeit auf und wieder zu. Im Bild der Kreisflug der Simulation bei Schönhagen mit hochgedrehten Schwellen.
 
 ![Planen mit Flughöhe](img/m7-planen.jpg)
 

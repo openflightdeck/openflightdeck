@@ -37,7 +37,7 @@ Für den Export vom 28.11.2026 heißt das: 343 der 764 Lufträume können bis zu
 ### Anzeige über die Zeit
 
 14. **Hochgestuft wird sofort, heruntergestuft nach 10 Sekunden.** So lange muss die niedrigere Stufe ununterbrochen gelten. Pendelt der Kurs neben einer Grenze, bleibt die Warnung stehen, statt zu flackern; solange der Kurs gerade vorbeiführt, steht statt der Zeit „Kurs führt knapp vorbei“ da.
-15. **Quittiert wird die gezeigte Stufe.** Eine quittierte Warnung bleibt als schmale Zeile sichtbar und ist still. Steigt sie danach in eine höhere Stufe, meldet sie sich wieder: Wer einen Hinweis quittiert und weiterfliegt, bekommt die Warnung trotzdem. Eine quittierte Warnung der höchsten Stufe bleibt still, bis für den Luftraum 5 Minuten lang kein Anlass mehr bestand. Danach ist es eine neue Warnung.
+15. **Quittiert wird die gezeigte Stufe.** Eine quittierte Warnung bleibt als schmale Zeile sichtbar und ist still; mehrere quittierte stehen in der App zusammen in einer Zeile, damit sie die Karte nicht zudecken (Renes Probe am 30.11.2026). Steigt sie danach in eine höhere Stufe, meldet sie sich wieder: Wer einen Hinweis quittiert und weiterfliegt, bekommt die Warnung trotzdem. Eine quittierte Warnung der höchsten Stufe bleibt still, bis für den Luftraum 5 Minuten lang kein Anlass mehr bestand. Danach ist es eine neue Warnung.
 16. **Der Ton kommt einmal, wenn eine nicht quittierte Warnung Rot erreicht,** für denselben Luftraum frühestens nach 60 Sekunden wieder.
 
 ### Planen
