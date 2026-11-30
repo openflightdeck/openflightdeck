@@ -10,7 +10,7 @@ use std::time::Duration;
 use ofd_alerts::{
     AlertMonitor, AlertSettings, Observation, highest_level, lookahead_line, sample_corridor,
 };
-use ofd_flight::{PositionFix, PositionTracker, RouteError, RouteTracker};
+use ofd_flight::{FuelError, PositionFix, PositionTracker, RouteError, RouteTracker};
 use ofd_geo::LatLon;
 use ofd_navdata::{
     Airspace, CalendarDate, FileCheck, Manifest, NavStore, PackageError, PackageSource,
@@ -19,20 +19,29 @@ use ofd_navdata::{
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
 
 use crate::alerting::{AlertDisplay, AlertMonitoring, Contact, contact_for, describe};
+use crate::briefing::{Briefing, BriefingInputs, briefing};
 use crate::command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
+use crate::flights::{
+    AircraftId, FlightBook, FlightEntry, FlightId, FlightList, FlightSetup, FlightStatus,
+    FlownSummary, Hangar, LEGACY_AIRCRAFT_NAME, LegacyPlanning, StoredFlight,
+};
+use crate::focus::{FocusTarget, Highlight, MapFocus};
 use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES};
 use crate::mapstyle::{StyleInputs, map_style};
 use crate::moving_map::{
-    DataNotice, DataSummary, DisplayState, InspectMap, InspectedTerrain, Inspection,
+    DataNotice, DataSummary, DisplayState, FuelInFlight, InspectMap, InspectedTerrain, Inspection,
     MAX_INSPECT_AIRPORTS, MAX_INSPECT_RADIUS_M, MIN_INSPECT_RADIUS_M, MIN_TRACK_SPEED_KT,
     Orientation, Ownship, RouteDisplay, RouteGuidance, RouteOverlay, Theme, from_ownship,
     inspected_airspaces, magnetic_variation, overlay_geojson, position_display, reliable_track,
 };
-use crate::next_zone::{NEXT_ZONE_INTERVAL, NEXT_ZONE_SETTLE, NextZone, ZoneInput, next_zone};
+use crate::next_zone::{
+    NEXT_ZONE_INTERVAL, NEXT_ZONE_SETTLE, NextZone, ZoneInput, destination_zone, next_zone,
+};
 use crate::packages::trusted_package_keys;
 use crate::phase::Session;
 use crate::plan::{
     PlanContext, PlannedWaypoint, Planning, RoutePlan, RouteState, RouteStatus, altitude_plan,
+    snapshot_reversed, snapshot_title,
 };
 use crate::points::{PointIndex, landable};
 use crate::profile::{
@@ -40,7 +49,7 @@ use crate::profile::{
     REACH_NM, TerrainSource,
 };
 use crate::sim::{PathPoint, SimulatedFlight, pattern_at_schoenhagen, whole_flight};
-use crate::time::Clock;
+use crate::time::{Clock, unix_seconds, utc_from_unix};
 
 /// Datei mit den Navigationsdaten in einem Paket.
 pub const NAVDATA_FILE: &str = "navdata.sqlite";
@@ -144,9 +153,17 @@ pub struct Core {
     route: TrackedRoute,
     /// Die geplante Route, die hinter einem Direct-To wartet.
     suspended: Option<TrackedRoute>,
-    planning: Option<Planning>,
-    /// Die geplante Reiseflughöhe.
-    planned_altitude: Option<AltitudeAmsl>,
+    /// Alle Flugzeuge und Flüge.
+    book: FlightBook,
+    /// Was der offene Flug außer der Route hält: Flugzeug, Höhe, Abflugzeit,
+    /// Kraftstoff an Bord, Reserve und Wind.
+    flight: FlightSetup,
+    /// Der Augenblick der letzten Angabe zum Flug. Ohne Abflugzeit bestimmt
+    /// sein Datum die Missweisung im Navlog.
+    plan_clock: Option<Clock>,
+    /// Die gesicherte Route des offenen Flugs, solange sie sich noch nicht
+    /// wiederherstellen ließ, etwa weil die Navigationsdaten fehlen.
+    pending_route: Option<String>,
     /// Das QNH, wenn der Pilot eines gesetzt hat.
     qnh: Option<Qnh>,
     position: PositionTracker,
@@ -179,6 +196,8 @@ pub struct Core {
     follow: bool,
     theme: Theme,
     inspected: Option<LatLon>,
+    /// Was eine angetippte Zeile auf der Karte hervorhebt.
+    focus: Option<MapFocus>,
 }
 
 impl Core {
@@ -250,8 +269,10 @@ impl Core {
             load_problems: Vec::new(),
             route: TrackedRoute::default(),
             suspended: None,
-            planning: None,
-            planned_altitude: None,
+            book: FlightBook::default(),
+            flight: FlightSetup::default(),
+            plan_clock: None,
+            pending_route: None,
             qnh: None,
             position: PositionTracker::new(),
             simulation: None,
@@ -269,6 +290,7 @@ impl Core {
             follow: true,
             theme: Theme::default(),
             inspected: None,
+            focus: None,
         }
     }
 
@@ -373,6 +395,8 @@ impl Core {
             self.next_zone = None;
             self.next_zone_at = None;
             self.next_zone_pending = None;
+            // Eine Hervorhebung zeigt einen Luftraum der alten Daten.
+            self.focus = None;
             if let Some(package) = navdata {
                 match NavStore::open(&package.directory.join(NAVDATA_FILE)) {
                     Ok(store) => {
@@ -388,8 +412,11 @@ impl Core {
             }
             // Lässt sich die Route mit den neuen Daten nicht mehr bauen,
             // bleibt sie leer; der Pilot sieht das an der Karte.
-            if let Some(snapshot) = saved_behind.or(saved) {
-                let _ = self.edit_route(RouteEdit::Restore { snapshot });
+            if let Some(snapshot) = saved_behind.or(saved).or(self.pending_route.clone()) {
+                // Gelingt es jetzt, wartet nichts mehr.
+                if self.edit_route(RouteEdit::Restore { snapshot }).is_ok() {
+                    self.pending_route = None;
+                }
             }
         }
 
@@ -491,9 +518,23 @@ impl Core {
                 clock,
             } => {
                 self.last_clock.set(Some(clock));
-                Ok(Outcome::Phase(
-                    self.session.set_phase(phase, confirmed, &clock),
-                ))
+                let before = self.session.status(clock.monotonic).last_flight;
+                let change = self.session.set_phase(phase, confirmed, &clock);
+                // „Flug beenden“: Der Flug, der geplant und geflogen wurde,
+                // steht mit seinen Zeiten in der Liste der Flüge. Ein
+                // simulierter wird nicht festgehalten.
+                if let Some(report) = self.session.status(clock.monotonic).last_flight
+                    && Some(report) != before
+                    && !report.simulated
+                {
+                    self.book.mark_flown(FlownSummary {
+                        ended: report.ended,
+                        flight_time: report.times.flight_time,
+                        block_time: report.times.block_time,
+                        landings: report.times.landings,
+                    });
+                }
+                Ok(Outcome::Phase(change))
             }
             Command::RestoreSession { snapshot, clock } => {
                 self.last_clock.set(Some(clock));
@@ -525,17 +566,136 @@ impl Core {
                 self.inspected = None;
                 Ok(Outcome::Done)
             }
-            Command::SetPlanning {
-                performance,
-                wind,
-                clock,
-            } => {
-                self.planning = performance.map(|performance| Planning {
-                    performance,
-                    wind,
-                    clock,
-                });
-                self.replan()?;
+            Command::FocusMap(target) => {
+                let focus = self.focus_on(&target)?;
+                self.focus = Some(focus.clone());
+                Ok(Outcome::Focus(Box::new(focus)))
+            }
+            Command::ClearFocus => {
+                self.focus = None;
+                Ok(Outcome::Done)
+            }
+            Command::CreateAircraft { profile, clock } => {
+                self.last_clock.set(Some(clock));
+                let id = self.book.create_aircraft(profile, clock.utc)?;
+                Ok(Outcome::Hangar(self.hangar(Some(id))))
+            }
+            Command::UpdateAircraft { id, profile, clock } => {
+                self.last_clock.set(Some(clock));
+                self.book.update_aircraft(id, profile, clock.utc)?;
+                if self.flight.aircraft == Some(id) {
+                    self.plan_clock = Some(clock);
+                    self.replan()?;
+                }
+                Ok(Outcome::Hangar(self.hangar(Some(id))))
+            }
+            Command::DuplicateAircraft { id, clock } => {
+                self.last_clock.set(Some(clock));
+                let copy = self.book.duplicate_aircraft(id, clock.utc)?;
+                Ok(Outcome::Hangar(self.hangar(Some(copy))))
+            }
+            Command::DeleteAircraft { id } => {
+                self.book.delete_aircraft(id)?;
+                if self.flight.aircraft == Some(id) {
+                    self.flight.aircraft = None;
+                    self.replan()?;
+                }
+                Ok(Outcome::Hangar(self.hangar(None)))
+            }
+            Command::ListAircraft => Ok(Outcome::Hangar(self.hangar(None))),
+            Command::SetFlightAircraft { aircraft, clock } => {
+                if let Some(id) = aircraft {
+                    self.book
+                        .aircraft_by_id(id)
+                        .ok_or(CoreError::UnknownAircraft { id })?;
+                    self.book.remember_aircraft(id);
+                }
+                self.change_flight(clock, |flight| flight.aircraft = aircraft)
+            }
+            Command::SetDeparture { time, clock } => {
+                self.change_flight(clock, |flight| flight.departure = time)
+            }
+            Command::SetFuelOnBoard { fuel, clock } => {
+                let usable = self
+                    .flight
+                    .aircraft
+                    .and_then(|id| self.book.aircraft_by_id(id))
+                    .and_then(|aircraft| aircraft.profile.usable_fuel);
+                if let (Some(on_board), Some(usable)) = (fuel, usable)
+                    && on_board > usable
+                {
+                    return Err(CoreError::Fuel(FuelError::MoreThanTank {
+                        on_board,
+                        usable,
+                    }));
+                }
+                self.change_flight(clock, |flight| flight.fuel_on_board = fuel)
+            }
+            Command::SetFlightReserve { reserve, clock } => {
+                if reserve.is_some_and(|reserve| reserve > ofd_flight::MAX_RESERVE) {
+                    return Err(CoreError::InvalidReserve);
+                }
+                self.change_flight(clock, |flight| flight.reserve = reserve)
+            }
+            Command::SetWind { wind, clock } => {
+                self.change_flight(clock, |flight| flight.wind = wind)
+            }
+            Command::NewFlight { clock } => {
+                self.begin_flight_change(clock);
+                let setup = FlightSetup {
+                    aircraft: self.book.last_aircraft(),
+                    ..FlightSetup::default()
+                };
+                self.book.add_and_open(setup, None, Some(clock.utc));
+                self.load_current_flight();
+                Ok(Outcome::Route(Box::new(self.route_status())))
+            }
+            Command::OpenFlight { id, clock } => {
+                self.begin_flight_change(clock);
+                self.book.open(id)?;
+                self.load_current_flight();
+                Ok(Outcome::Route(Box::new(self.route_status())))
+            }
+            Command::DuplicateFlight { id, clock } => self.copy_flight(id, clock, false),
+            Command::ReturnFlight { id, clock } => self.copy_flight(id, clock, true),
+            Command::DeleteFlight { id, clock } => {
+                self.begin_flight_change(clock);
+                self.book.flight(id)?;
+                let was_current = self.book.current() == id;
+                let next = self.book.most_recent(id);
+                self.book.remove(id)?;
+                if was_current {
+                    match next {
+                        Some(next) => {
+                            self.book.open(next)?;
+                        }
+                        None => {
+                            let setup = FlightSetup {
+                                aircraft: self.book.last_aircraft(),
+                                ..FlightSetup::default()
+                            };
+                            self.book.add_and_open(setup, None, Some(clock.utc));
+                        }
+                    }
+                    self.load_current_flight();
+                }
+                Ok(Outcome::Route(Box::new(self.route_status())))
+            }
+            Command::ListFlights => Ok(Outcome::Flights(self.flight_list())),
+            Command::RestoreFlights { snapshot, clock } => {
+                let book = FlightBook::restored(&snapshot)?;
+                self.last_clock.set(Some(clock));
+                self.plan_clock = Some(clock);
+                self.book = book;
+                self.load_current_flight();
+                Ok(Outcome::Route(Box::new(self.route_status())))
+            }
+            Command::AdoptLegacyPlanning { legacy, clock } => {
+                self.begin_flight_change(clock);
+                if !self.book.is_untouched() {
+                    return Ok(Outcome::Ignored);
+                }
+                self.adopt_legacy(legacy, &clock)?;
                 Ok(Outcome::Route(Box::new(self.route_status())))
             }
             Command::EditRoute(edit) => {
@@ -590,7 +750,7 @@ impl Core {
                 })
             }
             Command::SetPlannedAltitude(altitude) => {
-                self.planned_altitude = altitude;
+                self.flight.altitude = altitude;
                 self.replan()?;
                 Ok(Outcome::Route(Box::new(self.route_status())))
             }
@@ -608,6 +768,13 @@ impl Core {
                     .as_ref()
                     .map(|(source, record_id)| (*source, record_id.as_str()));
                 Ok(Outcome::Acknowledged(self.alerts.acknowledge(airspace)))
+            }
+            Command::DescribeBriefing {
+                clock,
+                local_offset_s,
+            } => {
+                self.last_clock.set(Some(clock));
+                Ok(Outcome::Briefing(self.briefing(&clock, local_offset_s)))
             }
             Command::DescribeProfile(request) => {
                 self.last_clock.set(Some(request.clock));
@@ -664,12 +831,12 @@ impl Core {
                 .unwrap_or(AltitudeAmsl::SEA_LEVEL)
         };
         let waypoints = &self.route.state.waypoints;
-        let cruise = match self.planned_altitude {
+        let cruise = match self.flight.altitude {
             Some(altitude) => altitude,
             None => AltitudeAmsl::from_ft(SIMULATION_ALTITUDE_FT).map_err(|err| failed(&err))?,
         };
-        let speed = match self.planning {
-            Some(planning) => planning.performance.true_airspeed,
+        let speed = match self.cruise_speed() {
+            Some(speed) => speed,
             None => Speed::from_kt(SIMULATION_SPEED_KT).map_err(|err| failed(&err))?,
         };
         whole_flight(
@@ -693,12 +860,12 @@ impl Core {
         let Some(plan) = &self.route.state.plan else {
             return SimulatedFlight::around_schoenhagen(started).map_err(|err| failed(&err));
         };
-        let altitude = match self.planned_altitude {
+        let altitude = match self.flight.altitude {
             Some(altitude) => altitude,
             None => AltitudeAmsl::from_ft(SIMULATION_ALTITUDE_FT).map_err(|err| failed(&err))?,
         };
-        let speed = match self.planning {
-            Some(planning) => planning.performance.true_airspeed,
+        let speed = match self.cruise_speed() {
+            Some(speed) => speed,
             None => Speed::from_kt(SIMULATION_SPEED_KT).map_err(|err| failed(&err))?,
         };
         let points = plan
@@ -746,12 +913,242 @@ impl Core {
             nav: &nav.store,
             points: &points,
             data: &nav.data,
-            planning: self.planning.as_ref(),
+            planning: self.planning(),
+            fuel_on_board: self.flight.fuel_on_board,
+            usable_fuel: self
+                .flight_aircraft()
+                .and_then(|aircraft| aircraft.profile.usable_fuel),
+            departure: self.flight.departure,
+            speed_unit: self
+                .flight_aircraft()
+                .map(|aircraft| aircraft.profile.speed_unit)
+                .unwrap_or_default(),
             terrain: self.terrain.as_ref().map(|terrain| &terrain.store),
-            altitude: self.planned_altitude,
+            altitude: self.flight.altitude,
             qnh: self.qnh,
         };
         work(&context, self)
+    }
+
+    /// Das Flugzeug des offenen Flugs, wenn eines gewählt ist.
+    fn flight_aircraft(&self) -> Option<&crate::flights::StoredAircraft> {
+        self.flight
+            .aircraft
+            .and_then(|id| self.book.aircraft_by_id(id))
+    }
+
+    /// Die Reisegeschwindigkeit des gewählten Flugzeugs.
+    fn cruise_speed(&self) -> Option<Speed> {
+        self.flight_aircraft()
+            .and_then(|aircraft| aircraft.profile.cruise_speed)
+    }
+
+    /// Womit das Navlog des offenen Flugs rechnet: Geschwindigkeit,
+    /// Verbrauch und Reserve aus dem gewählten Flugzeug, der Wind aus dem
+    /// Flug. `None` ohne Flugzeug und ohne Reisegeschwindigkeit; ein
+    /// Standardflugzeug gibt es nicht (ACFT-003).
+    fn planning(&self) -> Option<Planning> {
+        let performance = self
+            .flight_aircraft()?
+            .profile
+            .performance(self.flight.reserve)?;
+        // Geplant wird für den Tag des Abflugs; ohne Abflugzeit für den Tag
+        // der letzten Angabe.
+        let clock = match self.flight.departure {
+            Some(departure) => Clock {
+                monotonic: Duration::ZERO,
+                utc: departure,
+            },
+            None => self.plan_clock.or(self.last_clock.get())?,
+        };
+        Some(Planning {
+            performance,
+            wind: self.flight.wind,
+            clock,
+        })
+    }
+
+    /// Die angelegten Flugzeuge.
+    fn hangar(&self, changed: Option<AircraftId>) -> Hangar {
+        Hangar {
+            aircraft: self.book.aircraft().to_vec(),
+            changed,
+            selected: self.flight.aircraft,
+        }
+    }
+
+    /// Der offene Flug für die Oberfläche.
+    #[must_use]
+    pub fn flight_status(&self) -> FlightStatus {
+        let aircraft = self.flight_aircraft().cloned();
+        FlightStatus {
+            id: self.book.current(),
+            setup: self.flight,
+            reserve: self
+                .flight
+                .reserve
+                .or(aircraft.as_ref().map(|aircraft| aircraft.profile.reserve)),
+            speed_unit: aircraft
+                .as_ref()
+                .map(|aircraft| aircraft.profile.speed_unit)
+                .unwrap_or_default(),
+            aircraft,
+            flown: self.book.current_flight().and_then(|flight| flight.flown),
+        }
+    }
+
+    /// Ändert eine Angabe des offenen Flugs und rechnet die Route neu.
+    /// Scheitert das Rechnen, bleibt der Flug, wie er war.
+    fn change_flight(
+        &mut self,
+        clock: Clock,
+        change: impl FnOnce(&mut FlightSetup),
+    ) -> Result<Outcome, CoreError> {
+        self.last_clock.set(Some(clock));
+        let before = (self.flight, self.plan_clock);
+        change(&mut self.flight);
+        self.plan_clock = Some(clock);
+        if let Err(err) = self.replan() {
+            (self.flight, self.plan_clock) = before;
+            return Err(err);
+        }
+        Ok(Outcome::Route(Box::new(self.route_status())))
+    }
+
+    /// Hält den offenen Flug in der Liste fest, bevor ein anderer geöffnet
+    /// oder einer angelegt wird.
+    fn begin_flight_change(&mut self, clock: Clock) {
+        self.last_clock.set(Some(clock));
+        self.plan_clock = Some(clock);
+        self.store_current_flight();
+    }
+
+    /// Frischt den Eintrag des offenen Flugs in der Liste aus dem lebenden
+    /// Stand auf.
+    fn store_current_flight(&mut self) {
+        let route = self.route_snapshot().or_else(|| self.pending_route.clone());
+        let now = self.last_clock.get().map(|clock| clock.utc);
+        self.book.store_current(self.flight, route, now);
+    }
+
+    /// Macht den Eintrag des offenen Flugs zum lebenden Stand: seine
+    /// Angaben und seine Route, wiederhergestellt gegen die geladenen Daten
+    /// wie bei `route.restore` (PLN-004). Geht das noch nicht, etwa ohne
+    /// Navigationsdaten, wartet die Route, bis Daten da sind.
+    fn load_current_flight(&mut self) {
+        let stored: Option<StoredFlight> = self.book.current_flight().cloned();
+        self.route = TrackedRoute::default();
+        self.suspended = None;
+        self.pending_route = None;
+        let Some(stored) = stored else {
+            self.flight = FlightSetup::default();
+            return;
+        };
+        self.flight = stored.setup;
+        if let Some(snapshot) = stored.route
+            && self
+                .edit_route(RouteEdit::Restore {
+                    snapshot: snapshot.clone(),
+                })
+                .is_err()
+        {
+            self.pending_route = Some(snapshot);
+        }
+    }
+
+    /// `flight.duplicate` und `flight.return`: legt eine Kopie an und öffnet
+    /// sie. Abflugzeit, Kraftstoff an Bord und Wind gehören zum Tag und
+    /// kommen nicht mit.
+    fn copy_flight(
+        &mut self,
+        id: FlightId,
+        clock: Clock,
+        reversed: bool,
+    ) -> Result<Outcome, CoreError> {
+        self.begin_flight_change(clock);
+        let source = self.book.flight(id)?.clone();
+        let route = if reversed {
+            source.route.as_deref().and_then(snapshot_reversed)
+        } else {
+            source.route
+        };
+        let setup = FlightSetup {
+            aircraft: source.setup.aircraft,
+            altitude: source.setup.altitude,
+            reserve: source.setup.reserve,
+            ..FlightSetup::default()
+        };
+        self.book.add_and_open(setup, route, Some(clock.utc));
+        self.load_current_flight();
+        Ok(Outcome::Route(Box::new(self.route_status())))
+    }
+
+    /// `flights.adopt-legacy`: Aus den Angaben von vor M7c wird ein
+    /// Flugzeug und der erste Flug (ACFT-004, PLN-006). Übernommen wird, was
+    /// eingegeben war, und nichts dazu: Tankinhalt, Art und Kennzeichen
+    /// bleiben leer.
+    fn adopt_legacy(&mut self, legacy: LegacyPlanning, clock: &Clock) -> Result<(), CoreError> {
+        let entered = legacy.true_airspeed.is_some()
+            || legacy.fuel_flow.is_some()
+            || legacy.reserve != ofd_flight::DEFAULT_RESERVE;
+        let mut setup = FlightSetup {
+            altitude: legacy.altitude,
+            wind: legacy.wind,
+            ..FlightSetup::default()
+        };
+        if entered {
+            let mut profile = ofd_flight::AircraftProfile::named(LEGACY_AIRCRAFT_NAME);
+            profile.cruise_speed = legacy.true_airspeed;
+            profile.fuel_flow = legacy.fuel_flow;
+            profile.reserve = legacy.reserve;
+            let id = self.book.create_aircraft(profile, clock.utc)?;
+            self.book.remember_aircraft(id);
+            setup.aircraft = Some(id);
+        }
+        self.book
+            .store_current(setup, legacy.route, Some(clock.utc));
+        self.load_current_flight();
+        Ok(())
+    }
+
+    /// Die Liste der Flüge, der zuletzt geänderte zuerst.
+    fn flight_list(&mut self) -> FlightList {
+        self.store_current_flight();
+        let current = self.book.current();
+        let flights = self
+            .book
+            .flights()
+            .into_iter()
+            .map(|flight| {
+                let (title, waypoints) = flight
+                    .route
+                    .as_deref()
+                    .and_then(snapshot_title)
+                    .unwrap_or_else(|| ("Ohne Route".to_owned(), 0));
+                FlightEntry {
+                    id: flight.id,
+                    title,
+                    waypoints,
+                    setup: flight.setup,
+                    aircraft: flight
+                        .setup
+                        .aircraft
+                        .and_then(|id| self.book.aircraft_by_id(id))
+                        .map(|aircraft| aircraft.profile.title()),
+                    modified: flight.modified,
+                    flown: flight.flown,
+                    current: flight.id == current,
+                }
+            })
+            .collect();
+        FlightList { flights, current }
+    }
+
+    /// Flugzeuge und Flüge als Text, den die App ablegt und nach einem
+    /// Neustart mit `flights.restore` wieder übergibt (ACFT-001, PLN-006).
+    pub fn flights_snapshot(&mut self) -> Option<String> {
+        self.store_current_flight();
+        self.book.snapshot()
     }
 
     fn resolve(&mut self, reference: &WaypointRef) -> Result<PlannedWaypoint, CoreError> {
@@ -1018,7 +1415,167 @@ impl Core {
             settings: self.alerts.settings(),
         };
         let ground = |position: LatLon| self.ground_at(position);
-        next_zone(&nav.store, &points, &input, &ground).ok()
+        let zone = next_zone(&nav.store, &points, &input, &ground).ok()?;
+        // Kurz vor dem Ziel der Zielplatz, solange voraus kein Luftraum
+        // liegt, in dem etwas zu tun ist.
+        if !matches!(zone, NextZone::Ahead { .. })
+            && let Some(destination) = self.destination_ahead(fix)
+        {
+            return Some(destination);
+        }
+        Some(zone)
+    }
+
+    /// Der Zielplatz für die Zeile „Nächste Zone“: wenn der letzte Wegpunkt
+    /// der Route ein Flugplatz ist, das Flugzeug dorthin unterwegs und nah
+    /// genug.
+    fn destination_ahead(&self, fix: &PositionFix) -> Option<NextZone> {
+        let state = &self.route.state;
+        state.plan.as_ref()?;
+        let last = state.waypoints.len().checked_sub(1)?;
+        if self.route.tracker.target().clamp(1, last.max(1)) != last {
+            return None;
+        }
+        let airport = state.waypoints.last()?.airport.as_ref()?;
+        let (_, speed) = reliable_track(fix)?;
+        let distance = ofd_geo::distance(fix.position, airport.position).ok()?;
+        destination_zone(airport, distance, speed.time_for(distance).ok())
+    }
+
+    /// `map.focus`: der Ort einer Zeile auf der Karte (PLN-009).
+    fn focus_on(&self, target: &FocusTarget) -> Result<MapFocus, CoreError> {
+        let nothing = CoreError::NothingToFocus;
+        let state = &self.route.state;
+        let area = |airspace: &Airspace| {
+            MapFocus::around(
+                crate::alerting::airspace_title(airspace),
+                Highlight::Area(airspace.shape.corners().to_vec()),
+            )
+        };
+        let focus = match target {
+            FocusTarget::Airspace { source, record_id } => {
+                let wanted = |airspace: &Airspace| {
+                    airspace.origin.source == *source && airspace.origin.record_id == *record_id
+                };
+                // Zuerst die Lufträume der Route, dann die der offenen
+                // Auskunft, der Warnungen und der Zeile „Nächste Zone“.
+                let on_route = state.plan.as_ref().and_then(|plan| {
+                    plan.airspaces
+                        .iter()
+                        .map(|crossing| &crossing.airspace)
+                        .find(|airspace| wanted(airspace))
+                        .cloned()
+                });
+                let inspected = || {
+                    let nav = self.nav.as_ref()?;
+                    nav.store
+                        .airspaces_at(self.inspected?)
+                        .ok()?
+                        .into_iter()
+                        .find(|airspace| wanted(airspace))
+                };
+                let alerted = || {
+                    self.alerts_at.and_then(|at| {
+                        self.alerts
+                            .alerts(at)
+                            .into_iter()
+                            .map(|alert| alert.airspace)
+                            .find(|airspace| wanted(airspace))
+                    })
+                };
+                let zone = || {
+                    self.next_zone
+                        .as_ref()
+                        .and_then(|(_, zone)| zone.airspace())
+                        .filter(|airspace| wanted(airspace))
+                        .cloned()
+                };
+                let airspace = on_route
+                    .or_else(inspected)
+                    .or_else(alerted)
+                    .or_else(zone)
+                    .ok_or(nothing.clone())?;
+                area(&airspace)
+            }
+            FocusTarget::Waypoint(index) => state.waypoints.get(*index).and_then(|waypoint| {
+                MapFocus::around(waypoint.name.clone(), Highlight::Point(waypoint.position))
+            }),
+            FocusTarget::Leg(index) => state.lines.get(*index).and_then(|line| {
+                let from = state.waypoints.get(*index)?;
+                let to = state.waypoints.get(index + 1)?;
+                MapFocus::around(
+                    format!("{} → {}", from.name, to.name),
+                    Highlight::Line(line.clone()),
+                )
+            }),
+            FocusTarget::Frequency(index) => state
+                .plan
+                .as_ref()
+                .and_then(|plan| plan.frequencies.get(*index))
+                .and_then(|entry| match (&entry.airspace, &entry.airport) {
+                    (Some(airspace), _) => area(airspace),
+                    (None, Some(airport)) => {
+                        MapFocus::around(entry.title.clone(), Highlight::Point(airport.position))
+                    }
+                    (None, None) => None,
+                }),
+        };
+        focus.ok_or(nothing)
+    }
+
+    /// `flight.briefing`: die Liste „Bereit zum Flug“ (BRF-001).
+    fn briefing(&self, clock: &Clock, local_offset_s: Option<i32>) -> Briefing {
+        // Hinweise zu den Paketen gibt es nur über einer Paketablage; ein
+        // Kern über einem einzelnen Paket hat keine.
+        let mut notices = match self.library_root {
+            Some(_) => DataSummary::of(&self.library, clock.utc.date()).notices,
+            None => Vec::new(),
+        };
+        notices.extend(self.load_problems.iter().cloned());
+        // Die Basiskarte prüft die Liste nicht: Ohne sie fehlt der
+        // Hintergrund, die Rechnung nicht.
+        notices.retain(|notice| !matches!(notice, DataNotice::Missing(PackageKind::BaseMap)));
+        briefing(&BriefingInputs {
+            plan: self.route.state.plan.as_ref(),
+            nav: self.nav.as_ref().map(|nav| &nav.data),
+            notices: &notices,
+            today: clock.utc.date(),
+            has_terrain: self.terrain.is_some(),
+            flight: &self.flight_status(),
+            local_offset_s,
+        })
+    }
+
+    /// Kraftstoff im Flug (FUEL-002): ab dem ersten Abheben die Uhrzeit, bis
+    /// zu der der Kraftstoff reicht, und die, ab der die Reserve angegriffen
+    /// wird. Nur mit einer Angabe des Piloten zum Kraftstoff an Bord: Eine
+    /// Uhrzeit aus einem angenommenen vollen Tank stünde im Flug fester da,
+    /// als sie ist.
+    fn fuel_in_flight(&self, phase: &crate::phase::PhaseStatus) -> Option<FuelInFlight> {
+        let flight = phase.flight?;
+        if flight.times.takeoff_unseen {
+            return None;
+        }
+        let takeoff = flight.takeoff?;
+        let on_board = self.flight.fuel_on_board?;
+        let aircraft = self.flight_aircraft()?;
+        let flow = aircraft.profile.fuel_flow?;
+        if aircraft
+            .profile
+            .usable_fuel
+            .is_some_and(|usable| on_board > usable)
+        {
+            return None;
+        }
+        let reserve = flow.used_in(self.flight.reserve.unwrap_or(aircraft.profile.reserve));
+        let at = |after: Duration| {
+            utc_from_unix((unix_seconds(takeoff) + after.as_secs_f64()).floor()).ok()
+        };
+        Some(FuelInFlight {
+            dry_at: at(flow.time_for(on_board))?,
+            reserve_at: at(flow.time_for(on_board.saturating_sub(reserve)))?,
+            on_board,
+        })
     }
 
     /// Die Zeile „Nächste Zone“ zum Zeitpunkt `now`: mit der Zeit, die bis
@@ -1043,6 +1600,19 @@ impl Core {
                 title: title.clone(),
                 time: time.saturating_sub(elapsed),
                 distance: *distance,
+                contact: contact.clone(),
+            },
+            NextZone::Destination {
+                airport,
+                title,
+                distance,
+                time,
+                contact,
+            } => NextZone::Destination {
+                airport: Arc::clone(airport),
+                title: title.clone(),
+                distance: *distance,
+                time: time.map(|time| time.saturating_sub(elapsed)),
                 contact: contact.clone(),
             },
             other => other.clone(),
@@ -1186,7 +1756,7 @@ impl Core {
     /// Die geplante Reiseflughöhe.
     #[must_use]
     pub fn planned_altitude(&self) -> Option<AltitudeAmsl> {
-        self.planned_altitude
+        self.flight.altitude
     }
 
     /// `profile.describe`: das Vertikalprofil entlang der Route oder, im
@@ -1314,7 +1884,7 @@ impl Core {
             planned: None,
             waypoints,
             own_altitude: ownship.gnss_altitude,
-            cruise: self.planned_altitude,
+            cruise: self.flight.altitude,
             altitude_plan: None,
             terrain_source,
             qnh: self.qnh,
@@ -1403,8 +1973,15 @@ impl Core {
                 }),
                 _ => true,
             });
+        let phase = self.session.status(clock.monotonic);
         DisplayState {
-            phase: self.session.status(clock.monotonic),
+            fuel: self.fuel_in_flight(&phase),
+            speed_unit: self
+                .flight_aircraft()
+                .map(|aircraft| aircraft.profile.speed_unit)
+                .unwrap_or_default(),
+            focus: self.focus.clone(),
+            phase,
             next_zone,
             overlay_geojson: overlay_geojson(
                 position.ownship.as_ref(),
@@ -1416,6 +1993,7 @@ impl Core {
                     target: route.as_ref().map(|route| route.target),
                 },
                 &alerts,
+                self.focus.as_ref(),
             ),
             alerts,
             alert_monitoring,

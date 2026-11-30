@@ -1,0 +1,532 @@
+//! Die Liste „Bereit zum Flug“ (BRF-001).
+//!
+//! Vor „Flug starten“ steht eine Liste mit fünf Zeilen: Daten aktuell,
+//! Abstand zum Gelände, Lufträume mit Freigabe oder Auflage, Kraftstoff und
+//! Tageslicht. Jede Zeile hat genau einen von vier Zuständen mit Grund, und
+//! ein Tipp führt an die Stelle, um die es geht.
+//!
+//! Die Liste nennt nie ein Gesamturteil. Sie sagt, was der Kern geprüft
+//! hat, und ausdrücklich, was er nicht prüfen kann: Was sich nicht prüfen
+//! lässt, ist „nicht geprüft“ und nie „in Ordnung“. Wetter, NOTAMs, Masse
+//! und Schwerpunkt stehen nicht in der Liste, solange der Kern sie nicht
+//! kennt; jeder spätere Meilenstein fügt seine Zeile hinzu.
+
+use std::fmt;
+
+use ofd_flight::FuelVerdict;
+use ofd_navdata::{CalendarDate, Source};
+
+use crate::flights::FlightStatus;
+use crate::frequencies::FrequencyRole;
+use crate::moving_map::{DataNotice, OUTDATED_AFTER_DAYS};
+use crate::next_zone::contact_line;
+use crate::plan::{FuelGap, FuelState, RoutePlan};
+use crate::state::DataStatus;
+use crate::time::{days_between, german_date};
+
+/// Mehr Lufträume nennt die Zeile nicht beim Namen.
+const MAX_NAMED_AIRSPACES: usize = 4;
+
+/// Worum es in einer Zeile geht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BriefingTopic {
+    /// Sind die Navigationsdaten geladen und aktuell?
+    Data,
+    /// Abstand der geplanten Flughöhe zum Gelände.
+    Terrain,
+    /// Lufträume mit Freigabe oder Auflage in der geplanten Höhe.
+    Airspaces,
+    /// Reicht der Kraftstoff?
+    Fuel,
+    /// Liegen Abflug und Ankunft bei Tag?
+    Daylight,
+}
+
+impl BriefingTopic {
+    /// Die Zeilen in der Reihenfolge der Liste.
+    pub const ALL: [Self; 5] = [
+        Self::Data,
+        Self::Terrain,
+        Self::Airspaces,
+        Self::Fuel,
+        Self::Daylight,
+    ];
+
+    /// Feste Kennung, für die Oberfläche und das CLI.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Data => "data",
+            Self::Terrain => "terrain",
+            Self::Airspaces => "airspaces",
+            Self::Fuel => "fuel",
+            Self::Daylight => "daylight",
+        }
+    }
+}
+
+impl fmt::Display for BriefingTopic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Data => "Daten aktuell",
+            Self::Terrain => "Abstand zum Gelände",
+            Self::Airspaces => "Lufträume mit Freigabe",
+            Self::Fuel => "Kraftstoff",
+            Self::Daylight => "Tageslicht",
+        })
+    }
+}
+
+/// Der Zustand einer Zeile: genau einer von vieren.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BriefingState {
+    /// Geprüft und in Ordnung.
+    Ok,
+    /// Geprüft; der Pilot muss etwas wissen oder tun.
+    Notice,
+    /// Geprüft; so geht es nicht.
+    Problem,
+    /// Nicht geprüft, weil eine Angabe oder Daten fehlen.
+    NotChecked,
+}
+
+impl BriefingState {
+    /// Feste Kennung, für die Oberfläche und das CLI.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Notice => "notice",
+            Self::Problem => "problem",
+            Self::NotChecked => "not-checked",
+        }
+    }
+}
+
+impl fmt::Display for BriefingState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Ok => "in Ordnung",
+            Self::Notice => "Hinweis",
+            Self::Problem => "Problem",
+            Self::NotChecked => "nicht geprüft",
+        })
+    }
+}
+
+/// Wohin ein Tipp auf die Zeile führt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BriefingTarget {
+    /// Der Bildschirm „Daten“.
+    Data,
+    /// Das Vertikalprofil.
+    Profile,
+    /// Die Eingabe der Flughöhe.
+    Altitude,
+    /// Ein Luftraum auf der Karte.
+    Airspace {
+        /// Die Quelle.
+        source: Source,
+        /// Kennung des Datensatzes.
+        record_id: String,
+    },
+    /// Die Eingabe des Kraftstoffs an Bord.
+    Fuel,
+    /// Die Auswahl des Flugzeugs.
+    Aircraft,
+    /// Die Eingabe der Abflugzeit.
+    Departure,
+    /// Die Route.
+    Route,
+}
+
+/// Eine Zeile der Liste.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefingRow {
+    /// Worum es geht.
+    pub topic: BriefingTopic,
+    /// Der Zustand.
+    pub state: BriefingState,
+    /// Der Grund, in einem Satz.
+    pub reason: String,
+    /// Wohin ein Tipp führt.
+    pub target: BriefingTarget,
+}
+
+/// Die Liste „Bereit zum Flug“: eine Zeile je Thema, in fester Reihenfolge.
+/// Ein Gesamturteil hat sie nicht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Briefing {
+    /// Die Zeilen.
+    pub rows: Vec<BriefingRow>,
+}
+
+/// Was der Kern für die Liste weiß.
+pub(crate) struct BriefingInputs<'a> {
+    /// Die Route mit allem, was dazu gerechnet ist.
+    pub plan: Option<&'a RoutePlan>,
+    /// Herkunft der geladenen Navigationsdaten.
+    pub nav: Option<&'a DataStatus>,
+    /// Hinweise zu den Paketen auf dem Gerät.
+    pub notices: &'a [DataNotice],
+    /// Heute.
+    pub today: CalendarDate,
+    /// Ob ein Geländepaket geladen ist.
+    pub has_terrain: bool,
+    /// Der offene Flug.
+    pub flight: &'a FlightStatus,
+    /// Sekunden östlich von UTC für Uhrzeiten als Ortszeit.
+    pub local_offset_s: Option<i32>,
+}
+
+fn row(
+    topic: BriefingTopic,
+    state: BriefingState,
+    reason: impl Into<String>,
+    target: BriefingTarget,
+) -> BriefingRow {
+    BriefingRow {
+        topic,
+        state,
+        reason: reason.into(),
+        target,
+    }
+}
+
+fn feet(value: f64) -> String {
+    format!("{:.0} ft", (value / 10.0).round() * 10.0)
+}
+
+fn liters(value: f64) -> String {
+    format!("{value:.0} l")
+}
+
+fn hours_minutes(time: std::time::Duration) -> String {
+    let minutes = time.as_secs() / 60;
+    format!("{}:{:02} h", minutes / 60, minutes % 60)
+}
+
+fn nautical_miles(value: f64) -> String {
+    format!("{value:.0} NM")
+}
+
+fn data_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
+    use BriefingState::{Notice, Ok, Problem};
+    let topic = BriefingTopic::Data;
+    let Some(nav) = inputs.nav else {
+        return row(
+            topic,
+            Problem,
+            "Keine Navigationsdaten geladen",
+            BriefingTarget::Data,
+        );
+    };
+    // Ein abgelehntes Paket ist ein Problem: Die App rechnet dann mit
+    // anderen Daten, als auf dem Gerät liegen sollten.
+    if let Some(rejected) = inputs
+        .notices
+        .iter()
+        .find(|notice| matches!(notice, DataNotice::Rejected { .. }))
+    {
+        return row(topic, Problem, rejected.to_string(), BriefingTarget::Data);
+    }
+    let names: Vec<&str> = nav
+        .sources
+        .iter()
+        .map(|source| source.name.as_str())
+        .collect();
+    let as_of = nav.oldest_data();
+    let age = as_of.map(|as_of| days_between(as_of, inputs.today));
+    let mut stand = format!("Luftfahrtdaten: {}", names.join(", "));
+    if let (Some(as_of), Some(age)) = (as_of, age) {
+        stand.push_str(&format!(", Stand {}", german_date(as_of)));
+        stand.push_str(&match age {
+            0 => " (von heute)".to_owned(),
+            1 => " (1 Tag alt)".to_owned(),
+            days => format!(" ({days} Tage alt)"),
+        });
+    }
+    if age.is_some_and(|days| days > OUTDATED_AFTER_DAYS) {
+        return row(
+            topic,
+            Notice,
+            format!("{stand}: älter als ein AIRAC-Zyklus"),
+            BriefingTarget::Data,
+        );
+    }
+    if let Some(notice) = inputs.notices.first() {
+        return row(
+            topic,
+            Notice,
+            format!("{stand}. {notice}"),
+            BriefingTarget::Data,
+        );
+    }
+    row(topic, Ok, stand, BriefingTarget::Data)
+}
+
+fn terrain_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
+    use BriefingState::{NotChecked, Notice, Ok, Problem};
+    let topic = BriefingTopic::Terrain;
+    let Some(plan) = inputs.plan else {
+        return row(topic, NotChecked, "Keine Route", BriefingTarget::Route);
+    };
+    if !inputs.has_terrain {
+        return row(
+            topic,
+            NotChecked,
+            "Kein Geländepaket geladen",
+            BriefingTarget::Data,
+        );
+    }
+    if plan.cruise.is_none() {
+        return row(
+            topic,
+            NotChecked,
+            "Keine Flughöhe geplant",
+            BriefingTarget::Altitude,
+        );
+    }
+    let Some(clearance) = plan.terrain.as_ref().and_then(|terrain| terrain.clearance) else {
+        return row(
+            topic,
+            NotChecked,
+            "Die Geländedatei deckt die Route nicht ab",
+            BriefingTarget::Profile,
+        );
+    };
+    let closest = format!(
+        "Geringster Abstand {} bei {}",
+        feet(clearance.clearance.as_ft()),
+        nautical_miles(clearance.at.distance.as_nm())
+    );
+    let without_obstacles = "Hindernisse sind nicht berücksichtigt";
+    if clearance.below_minimum {
+        return row(
+            topic,
+            Problem,
+            format!(
+                "{closest}: weniger als {:.0} ft über dem Gelände. {without_obstacles}",
+                ofd_alerts::MIN_TERRAIN_CLEARANCE_FT
+            ),
+            BriefingTarget::Profile,
+        );
+    }
+    if clearance.without_data.as_nm() > 0.05 {
+        return row(
+            topic,
+            Notice,
+            format!(
+                "{closest}; für {} der Route fehlen Geländedaten. {without_obstacles}",
+                nautical_miles(clearance.without_data.as_nm())
+            ),
+            BriefingTarget::Profile,
+        );
+    }
+    row(
+        topic,
+        Ok,
+        format!("{closest}. {without_obstacles}"),
+        BriefingTarget::Profile,
+    )
+}
+
+fn airspaces_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
+    use BriefingState::{NotChecked, Notice, Ok};
+    let topic = BriefingTopic::Airspaces;
+    let Some(plan) = inputs.plan else {
+        return row(topic, NotChecked, "Keine Route", BriefingTarget::Route);
+    };
+    let zones: Vec<_> = plan
+        .frequencies
+        .iter()
+        .filter(|entry| entry.role == FrequencyRole::Airspace)
+        .collect();
+    if plan.cruise.is_none() {
+        return row(
+            topic,
+            NotChecked,
+            format!(
+                "Keine Flughöhe geplant; seitlich kreuzt die Route {} mit Freigabe oder Auflage",
+                match zones.len() {
+                    1 => "einen Luftraum".to_owned(),
+                    count => format!("{count} Lufträume"),
+                }
+            ),
+            BriefingTarget::Altitude,
+        );
+    }
+    let Some(first) = zones.first() else {
+        return row(
+            topic,
+            Ok,
+            "Kein Luftraum mit Freigabe oder Auflage in der geplanten Höhe",
+            BriefingTarget::Route,
+        );
+    };
+    let mut named: Vec<String> = zones
+        .iter()
+        .take(MAX_NAMED_AIRSPACES)
+        .map(|entry| match &entry.contact {
+            Some(contact) => format!("{} ({})", entry.title, contact_line(contact)),
+            None => format!("{} (Frequenz nicht in den Daten)", entry.title),
+        })
+        .collect();
+    if zones.len() > MAX_NAMED_AIRSPACES {
+        named.push(format!("und {} weitere", zones.len() - MAX_NAMED_AIRSPACES));
+    }
+    row(
+        topic,
+        Notice,
+        format!(
+            "{} mit Freigabe oder Auflage in der geplanten Höhe: {}",
+            match zones.len() {
+                1 => "Ein Luftraum".to_owned(),
+                count => format!("{count} Lufträume"),
+            },
+            named.join(", ")
+        ),
+        BriefingTarget::Airspace {
+            source: first.origin.source,
+            record_id: first.origin.record_id.clone(),
+        },
+    )
+}
+
+fn fuel_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
+    use BriefingState::{NotChecked, Notice, Ok, Problem};
+    let topic = BriefingTopic::Fuel;
+    let Some(plan) = inputs.plan else {
+        return row(topic, NotChecked, "Keine Route", BriefingTarget::Route);
+    };
+    let aircraft = inputs.flight.aircraft.as_ref();
+    match &plan.fuel {
+        FuelState::NotAssessed(gap) => {
+            let (reason, target) = match (gap, aircraft) {
+                (_, None) => ("Kein Flugzeug gewählt".to_owned(), BriefingTarget::Aircraft),
+                (FuelGap::NoNavlog, Some(aircraft)) if aircraft.profile.cruise_speed.is_none() => (
+                    "Das Flugzeug nennt keine Reisegeschwindigkeit".to_owned(),
+                    BriefingTarget::Aircraft,
+                ),
+                (FuelGap::NoNavlog, Some(_)) => (
+                    "Kein Navlog: Mit dem angegebenen Wind lässt sich die Route nicht fliegen"
+                        .to_owned(),
+                    BriefingTarget::Route,
+                ),
+                (FuelGap::NoFuelFlow, Some(_)) => (
+                    "Das Flugzeug nennt keinen Verbrauch".to_owned(),
+                    BriefingTarget::Aircraft,
+                ),
+                (FuelGap::NoAmount, Some(_)) => (
+                    "Kraftstoff an Bord nicht angegeben, und das Flugzeug nennt keinen Tankinhalt"
+                        .to_owned(),
+                    BriefingTarget::Fuel,
+                ),
+            };
+            row(topic, NotChecked, reason, target)
+        }
+        FuelState::Rejected(err) => {
+            let mut reason = err.to_string();
+            if let Some(first) = reason.get(..1) {
+                reason = first.to_uppercase() + reason.get(1..).unwrap_or_default();
+            }
+            row(topic, Problem, reason, BriefingTarget::Fuel)
+        }
+        FuelState::Assessed(fuel) => {
+            let rest = format!(
+                "Rest bei der Landung {} ({})",
+                liters(fuel.at_landing.as_liters()),
+                hours_minutes(fuel.time_at_landing)
+            );
+            let calculated = "gerechnet, ohne Rollen und Steigflug";
+            match fuel.verdict {
+                FuelVerdict::Insufficient { missing } => row(
+                    topic,
+                    Problem,
+                    format!(
+                        "Reicht nicht: Bis zum Ziel fehlen {}, mit Reserve {}",
+                        liters(missing.as_liters().ceil()),
+                        liters(fuel.short_of_reserve.as_liters().ceil())
+                    ),
+                    BriefingTarget::Fuel,
+                ),
+                FuelVerdict::IntoReserve { .. } => row(
+                    topic,
+                    Notice,
+                    format!(
+                        "Reicht nur mit Griff in die Reserve: {rest}, für die volle Reserve \
+                         fehlen {}",
+                        liters(fuel.short_of_reserve.as_liters().ceil())
+                    ),
+                    BriefingTarget::Fuel,
+                ),
+                // Mit einem angenommenen vollen Tank ist nicht geprüft, was
+                // wirklich an Bord ist.
+                FuelVerdict::Sufficient if fuel.assumed_full => row(
+                    topic,
+                    Notice,
+                    format!(
+                        "Mit vollem Tank ({}) reicht es: {rest}. Was an Bord ist, ist nicht \
+                         angegeben",
+                        liters(fuel.on_board.as_liters())
+                    ),
+                    BriefingTarget::Fuel,
+                ),
+                FuelVerdict::Sufficient => row(
+                    topic,
+                    Ok,
+                    format!("Reicht: {rest}, {calculated}"),
+                    BriefingTarget::Fuel,
+                ),
+            }
+        }
+    }
+}
+
+fn daylight_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
+    use BriefingState::{NotChecked, Notice, Ok};
+    let topic = BriefingTopic::Daylight;
+    let Some(plan) = inputs.plan else {
+        return row(topic, NotChecked, "Keine Route", BriefingTarget::Route);
+    };
+    if inputs.flight.setup.departure.is_none() {
+        return row(
+            topic,
+            NotChecked,
+            "Keine Abflugzeit angegeben",
+            BriefingTarget::Departure,
+        );
+    }
+    let Some(daylight) = &plan.daylight else {
+        return row(
+            topic,
+            NotChecked,
+            "Ohne Navlog keine Ankunftszeit",
+            BriefingTarget::Aircraft,
+        );
+    };
+    let notices = daylight.notices(inputs.local_offset_s);
+    if notices.is_empty() {
+        row(
+            topic,
+            Ok,
+            daylight.summary(inputs.local_offset_s),
+            BriefingTarget::Departure,
+        )
+    } else {
+        row(topic, Notice, notices.join(". "), BriefingTarget::Departure)
+    }
+}
+
+/// Stellt die Liste zusammen.
+pub(crate) fn briefing(inputs: &BriefingInputs<'_>) -> Briefing {
+    Briefing {
+        rows: vec![
+            data_row(inputs),
+            terrain_row(inputs),
+            airspaces_row(inputs),
+            fuel_row(inputs),
+            daylight_row(inputs),
+        ],
+    }
+}

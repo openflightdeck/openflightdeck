@@ -8,7 +8,12 @@
 //! jedes Ergebnis nennt mit [`DataStatus`], aus welchen Daten es stammt.
 
 pub mod alerting;
+pub mod briefing;
 pub mod command;
+pub mod daylight;
+pub mod flights;
+pub mod focus;
+pub mod frequencies;
 pub mod install;
 pub mod labels;
 pub mod library;
@@ -25,14 +30,22 @@ pub mod state;
 pub mod time;
 
 pub use alerting::{AlertDisplay, AlertMonitoring, Contact};
+pub use briefing::{Briefing, BriefingRow, BriefingState, BriefingTarget, BriefingTopic};
 pub use command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
+pub use daylight::FlightDaylight;
+pub use flights::{
+    AircraftId, FlightEntry, FlightId, FlightList, FlightSetup, FlightStatus, FlownSummary, Hangar,
+    LegacyPlanning, StoredAircraft,
+};
+pub use focus::{FocusTarget, Highlight, MapFocus};
+pub use frequencies::{FrequencyEntry, FrequencyRole};
 pub use library::{InstalledPackage, Library, PackageId, PackageKind};
-pub use moving_map::{DisplayState, InspectMap, Inspection, Orientation, Theme};
+pub use moving_map::{DisplayState, FuelInFlight, InspectMap, Inspection, Orientation, Theme};
 pub use next_zone::NextZone;
 pub use phase::{FlightReport, Phase, PhaseChange, PhaseContent, PhaseStatus};
 pub use plan::{
-    NavlogState, PlannedWaypoint, Planning, RouteHit, RoutePlan, RouteStatus, RouteTerrain,
-    WaypointKind,
+    FuelGap, FuelState, NavlogState, PlannedWaypoint, Planning, RouteHit, RoutePlan, RouteStatus,
+    RouteTerrain, WaypointKind,
 };
 pub use points::{NamedPoint, NearbyAirport, PointIndex, PointKey, PointKind, SearchHit};
 pub use profile::{

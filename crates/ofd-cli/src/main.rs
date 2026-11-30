@@ -15,9 +15,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ofd_core::packages::parse_public_key;
 use ofd_core::plan::DEFAULT_RESERVE;
 use ofd_core::sim::{PathPoint, SimulatedFlight};
-use ofd_core::{Clock, Command, Core, Outcome, Phase, PhaseChange, PlanRoute, WaypointRef};
-use ofd_flight::{FuelFlow, Performance, Wind};
+use ofd_core::{
+    AircraftId, Clock, Command, Core, Outcome, Phase, PhaseChange, PlanRoute, WaypointRef,
+};
+use ofd_flight::{AircraftProfile, FuelFlow, FuelVolume, SpeedUnit, Wind};
 use ofd_geo::LatLon;
+use ofd_navdata::UtcTime;
 use ofd_units::{AltitudeAmsl, Qnh, Speed, TrueCourse};
 
 const HELP: &str = "Befehle:
@@ -25,18 +28,31 @@ const HELP: &str = "Befehle:
         Route planen und alle Lufträume entlang der Route auflisten.
         Ein Wegpunkt ist eine ICAO-Ortskennung (EDAZ) oder Breite,Länge in
         Dezimalgrad (52.2036,13.1586; Süd und West negativ).
-        Mit --tas kommt das Navlog dazu:
-          --tas <kt>            wahre Eigengeschwindigkeit im Reiseflug
-          --wind <grad>/<kt>    Wind aus dieser Richtung (rechtweisend), z.B. 240/15
+        Mit --tas kommt das Navlog dazu. Die Angaben zum Flugzeug werden im
+        Kern zu einem Flugzeugprofil, das der Flug wählt:
+          --tas <zahl>          wahre Eigengeschwindigkeit im Reiseflug
+          --unit <kt|kmh>       Einheit von --tas und der Geschwindigkeiten in
+                                der Ausgabe (sonst kt)
           --burn <l/h>          Verbrauch im Reiseflug
+          --tank <l>            ausfliegbarer Tankinhalt
           --reserve <min>       Reserve in Minuten (sonst 30)
-          --date <JJJJ-MM-TT>   Datum für die Missweisung (sonst heute)
+        Die Angaben zum Flug:
+          --wind <grad>/<kt>    Wind aus dieser Richtung (rechtweisend), z.B. 240/15
+          --fuel <l>            Kraftstoff an Bord beim Start (sonst voller Tank)
+          --departure <zeit>    Abflugzeit in UTC, JJJJ-MM-TTThh:mmZ; damit
+                                kommen Ankunft und Tageslicht am Ziel dazu
+          --date <JJJJ-MM-TT>   Datum für die Missweisung (sonst das der
+                                Abflugzeit, sonst heute)
         Mit --altitude trennt der Planer die Lufträume, die in dieser Höhe
         durchflogen werden, von denen darüber und darunter:
           --altitude <ft>       geplante Reiseflughöhe in Fuß über dem Meer
           --qnh <hPa>           QNH für Grenzen als Flugfläche
           --terrain <paket>     Geländepaket: Abstand zum Gelände und Grenzen
                                 über Grund
+  brief --data <paketordner> [wie plan] <wegpunkt> <wegpunkt> [<wegpunkt> ...]
+        Die Liste „Bereit zum Flug“ für diesen Flug: was der Kern geprüft hat
+        (Daten, Gelände, Lufträume, Kraftstoff, Tageslicht) und was er nicht
+        prüfen kann. Ein Gesamturteil gibt es nicht.
   replay --data <paketordner> [--terrain <paket>] [--flight <nummer>] <datei>
         Simulierte Flüge aus einer Datei wie fixtures/alerts/flights-de.json
         durch den Kern spielen und jede Luftraumwarnung mit Zeitpunkt
@@ -74,22 +90,13 @@ fn main() -> ExitCode {
     let command = args.next().unwrap_or_default();
     let rest: Vec<String> = args.collect();
     let result = match command.as_str() {
-        "plan" => with_core(&rest, &PLAN_OPTIONS, |arguments| {
-            if arguments.positional.is_empty() {
-                return Err(Failure::Usage("plan braucht Wegpunkte".to_owned()));
-            }
-            let waypoints = arguments
-                .positional
-                .iter()
-                .map(|text| WaypointRef::parse(text))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|err| Failure::Usage(err.to_string()))?;
-            let mut commands = Vec::new();
-            if let Some(planning) = planning(arguments)? {
-                commands.push(planning);
-            }
-            commands.extend(altitude(arguments)?);
-            commands.push(Command::PlanRoute(PlanRoute { waypoints }));
+        "plan" => with_core(&rest, &PLAN_OPTIONS, |arguments| flight(arguments, "plan")),
+        "brief" => with_core(&rest, &PLAN_OPTIONS, |arguments| {
+            let mut commands = flight(arguments, "brief")?;
+            commands.push(Command::DescribeBriefing {
+                clock: now()?,
+                local_offset_s: None,
+            });
             Ok(commands)
         }),
         "replay" => replay(&rest),
@@ -168,16 +175,42 @@ enum Failure {
     Failed(String),
 }
 
-/// Optionen, die nur `plan` kennt.
-const PLAN_OPTIONS: [&str; 7] = [
+/// Optionen, die `plan` und `brief` kennen.
+const PLAN_OPTIONS: [&str; 11] = [
     "--tas",
+    "--unit",
     "--wind",
     "--burn",
+    "--tank",
     "--reserve",
+    "--fuel",
+    "--departure",
     "--date",
     "--altitude",
     "--qnh",
 ];
+
+/// Das Flugzeug, das aus den Angaben der Befehlszeile entsteht: das erste
+/// in einem frischen Kern.
+const CLI_AIRCRAFT: AircraftId = AircraftId(1);
+
+/// Baut aus den Argumenten von `plan` und `brief` die Commands für einen
+/// Flug: Flugzeug anlegen und wählen, Angaben zum Flug, Route planen.
+fn flight(arguments: &Arguments, command: &str) -> Result<Vec<Command>, Failure> {
+    if arguments.positional.is_empty() {
+        return Err(Failure::Usage(format!("{command} braucht Wegpunkte")));
+    }
+    let waypoints = arguments
+        .positional
+        .iter()
+        .map(|text| WaypointRef::parse(text))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| Failure::Usage(err.to_string()))?;
+    let mut commands = planning(arguments)?;
+    commands.extend(altitude(arguments)?);
+    commands.push(Command::PlanRoute(PlanRoute { waypoints }));
+    Ok(commands)
+}
 
 /// Die Argumente eines Befehls nach den gemeinsamen Optionen.
 struct Arguments {
@@ -232,19 +265,51 @@ fn noon(text: &str) -> Result<Clock, Failure> {
     Clock::from_seconds(0.0, days as f64 * 86_400.0 + 43_200.0).map_err(|_| wrong())
 }
 
-/// Baut aus den Optionen für das Navlog den Command `plan.parameters`, wenn
-/// eine Reisegeschwindigkeit angegeben ist.
-fn planning(arguments: &Arguments) -> Result<Option<Command>, Failure> {
+/// Abflugzeit aus `JJJJ-MM-TTThh:mmZ` (wahlweise mit Sekunden).
+fn departure(text: &str) -> Result<UtcTime, Failure> {
+    let full = match text.len() {
+        17 => text.replacen('Z', ":00Z", 1),
+        _ => text.to_owned(),
+    };
+    UtcTime::parse(&full).map_err(|_| {
+        Failure::Usage(format!(
+            "--departure erwartet JJJJ-MM-TTThh:mmZ in UTC, nicht „{text}“"
+        ))
+    })
+}
+
+/// Baut aus den Optionen zum Flugzeug und zum Flug die Commands des Kerns:
+/// `aircraft.create`, `flight.aircraft`, `flight.wind`, `flight.departure`
+/// und `flight.fuel`. Ohne `--tas` gibt es kein Flugzeug und kein Navlog.
+fn planning(arguments: &Arguments) -> Result<Vec<Command>, Failure> {
     let usage = |text: String| Failure::Usage(text);
-    let Some(tas) = arguments.number("--tas", 20.0, 500.0)? else {
-        for option in ["--wind", "--burn", "--reserve", "--date"] {
+    let unit = match arguments.option("--unit") {
+        None | Some("kt") => SpeedUnit::Knots,
+        Some("kmh") => SpeedUnit::KilometersPerHour,
+        Some(other) => {
+            return Err(usage(format!(
+                "--unit erwartet kt oder kmh, nicht „{other}“"
+            )));
+        }
+    };
+    let unusable = |err: &dyn std::fmt::Display| Failure::Usage(err.to_string());
+    let Some(tas) = arguments.number("--tas", 20.0, 1000.0)? else {
+        for option in [
+            "--unit",
+            "--wind",
+            "--burn",
+            "--tank",
+            "--reserve",
+            "--fuel",
+            "--departure",
+            "--date",
+        ] {
             if arguments.option(option).is_some() {
                 return Err(usage(format!("{option} braucht --tas")));
             }
         }
-        return Ok(None);
+        return Ok(Vec::new());
     };
-    let unusable = |err: &dyn std::fmt::Display| Failure::Usage(err.to_string());
     let wind = match arguments.option("--wind") {
         None => None,
         Some(text) => {
@@ -265,28 +330,56 @@ fn planning(arguments: &Arguments) -> Result<Option<Command>, Failure> {
             })
         }
     };
-    let fuel_flow = arguments
+    let liters = |name: &str, max: f64| -> Result<Option<FuelVolume>, Failure> {
+        arguments
+            .number(name, 0.0, max)?
+            .map(FuelVolume::from_liters)
+            .transpose()
+            .map_err(|err| unusable(&err))
+    };
+    let mut profile = AircraftProfile::named("Angaben der Befehlszeile");
+    profile.speed_unit = unit;
+    profile.cruise_speed = Some(unit.speed(tas).map_err(|err| unusable(&err))?);
+    profile.fuel_flow = arguments
         .number("--burn", 0.1, 2000.0)?
         .map(FuelFlow::from_liters_per_hour)
         .transpose()
         .map_err(|err| unusable(&err))?;
-    let reserve = match arguments.number("--reserve", 0.0, 600.0)? {
+    profile.usable_fuel = liters("--tank", ofd_flight::MAX_USABLE_FUEL_L)?;
+    profile.reserve = match arguments.number("--reserve", 0.0, 600.0)? {
         Some(minutes) => Duration::from_secs_f64(minutes * 60.0),
         None => DEFAULT_RESERVE,
     };
+    // Was der Kern an einem Profil ablehnt, ist ein falscher Aufruf.
+    let profile = profile.checked().map_err(|err| unusable(&err))?;
+    let departure = arguments.option("--departure").map(departure).transpose()?;
     let clock = match arguments.option("--date") {
         Some(text) => noon(text)?,
         None => now()?,
     };
-    Ok(Some(Command::SetPlanning {
-        performance: Some(Performance {
-            true_airspeed: Speed::from_kt(tas).map_err(|err| unusable(&err))?,
-            fuel_flow,
-            reserve,
-        }),
-        wind,
-        clock,
-    }))
+    let mut commands = vec![
+        Command::CreateAircraft { profile, clock },
+        Command::SetFlightAircraft {
+            aircraft: Some(CLI_AIRCRAFT),
+            clock,
+        },
+    ];
+    if wind.is_some() {
+        commands.push(Command::SetWind { wind, clock });
+    }
+    if let Some(fuel) = liters("--fuel", ofd_flight::MAX_USABLE_FUEL_L)? {
+        commands.push(Command::SetFuelOnBoard {
+            fuel: Some(fuel),
+            clock,
+        });
+    }
+    if departure.is_some() {
+        commands.push(Command::SetDeparture {
+            time: departure,
+            clock,
+        });
+    }
+    Ok(commands)
 }
 
 /// Baut aus `--altitude` und `--qnh` die Commands `altimeter.qnh` und
@@ -399,6 +492,13 @@ fn with_core(
     match outcome {
         Some(Outcome::Data(status)) => print!("{}", render::data(&status)),
         Some(Outcome::RoutePlanned(plan)) => print!("{}", render::route_plan(&plan)),
+        Some(Outcome::Briefing(briefing)) => {
+            let data = core.data().cloned();
+            print!(
+                "{}",
+                render::briefing(&briefing, core.route(), data.as_ref())
+            );
+        }
         Some(Outcome::Found { hits, data }) => print!("{}", render::found(&hits, &data)),
         Some(Outcome::Nearest {
             airports,
@@ -417,7 +517,10 @@ fn with_core(
             | Outcome::RouteHit(_)
             | Outcome::Acknowledged(_)
             | Outcome::Profile(_)
-            | Outcome::Phase(_),
+            | Outcome::Phase(_)
+            | Outcome::Hangar(_)
+            | Outcome::Flights(_)
+            | Outcome::Focus(_),
         )
         | None => {
             return Err(Failure::Failed(
@@ -543,15 +646,15 @@ fn fly(args: &[String]) -> Result<(), Failure> {
     let failed = |err: &dyn std::fmt::Display| Failure::Failed(err.to_string());
     let mut commands = altitude(&arguments)?;
     if let Some(tas) = arguments.number("--tas", 20.0, 500.0)? {
-        commands.push(Command::SetPlanning {
-            performance: Some(Performance {
-                true_airspeed: Speed::from_kt(tas)
-                    .map_err(|err| Failure::Usage(err.to_string()))?,
-                fuel_flow: None,
-                reserve: DEFAULT_RESERVE,
-            }),
-            wind: None,
-            clock: now()?,
+        // Die Reisegeschwindigkeit kommt seit M7c aus einem Flugzeug.
+        let mut profile = AircraftProfile::named("Angaben der Befehlszeile");
+        profile.cruise_speed =
+            Some(Speed::from_kt(tas).map_err(|err| Failure::Usage(err.to_string()))?);
+        let clock = now()?;
+        commands.push(Command::CreateAircraft { profile, clock });
+        commands.push(Command::SetFlightAircraft {
+            aircraft: Some(CLI_AIRCRAFT),
+            clock,
         });
     }
     let named = !waypoints.is_empty();

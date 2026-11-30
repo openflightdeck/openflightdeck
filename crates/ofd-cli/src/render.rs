@@ -9,15 +9,17 @@ use ofd_alerts::{
     SHALLOWEST_GRADIENT_FT_PER_NM,
 };
 use ofd_core::alerting::level_label;
+use ofd_core::daylight::clock_text;
 use ofd_core::labels::{
     airport_kind, airspace_class, airspace_frequencies, airspace_kind, airspace_notes,
     frequency_kind, is_wide_area, runway_status, surface,
 };
+use ofd_core::next_zone::contact_line;
 use ofd_core::{
-    AlertDisplay, DataStatus, DisplayState, FlightReport, NavlogState, NearbyAirport, NextZone,
-    RoutePlan, SearchHit,
+    AlertDisplay, Briefing, DataStatus, DisplayState, FlightReport, FrequencyRole, FuelState,
+    NavlogState, NearbyAirport, NextZone, RoutePlan, SearchHit,
 };
-use ofd_flight::Navlog;
+use ofd_flight::{FuelAtWaypoint, FuelVerdict, Navlog};
 use ofd_geo::{LatLon, Traversal, VerticalLimit};
 use ofd_navdata::{Airport, AirspaceCrossing, CalendarDate};
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed};
@@ -116,15 +118,196 @@ pub(crate) fn route_plan(plan: &RoutePlan) -> String {
         }
     }
 
+    fuel_lines(&mut text, plan);
+    daylight_lines(&mut text, plan);
     terrain_lines(&mut text, plan);
     match (&plan.altitudes, plan.cruise) {
         (Some(altitudes), Some(cruise)) => by_altitude(&mut text, plan, altitudes, cruise),
         _ => all_airspaces(&mut text, plan),
     }
-    if !plan.airspaces.is_empty() {
+    frequency_lines(&mut text, plan);
+    if !plan.airspaces.is_empty() || !plan.frequencies.is_empty() {
         let _ = writeln!(text);
     }
     data_footer(&mut text, &plan.data);
+    text
+}
+
+/// Das Urteil zum Kraftstoff (FUEL-001), wenn es eines gibt oder die
+/// Angabe nicht zum Flugzeug passt.
+fn fuel_lines(text: &mut String, plan: &RoutePlan) {
+    let liters = |volume: ofd_flight::FuelVolume| one_decimal(volume.as_liters());
+    match &plan.fuel {
+        // Ohne Navlog oder ohne Verbrauch steht schon oben nichts zum
+        // Kraftstoff; fehlt nur die Menge, sagt das eine Zeile.
+        FuelState::NotAssessed(gap) => {
+            if plan
+                .navlog
+                .computed()
+                .is_some_and(|log| log.trip_fuel.is_some())
+            {
+                let _ = writeln!(text, "Kraftstoff nicht beurteilt: {gap}.");
+            }
+        }
+        FuelState::Rejected(err) => {
+            let _ = writeln!(text, "Kraftstoff nicht beurteilt: {err}.");
+        }
+        FuelState::Assessed(fuel) => {
+            let on_board = if fuel.assumed_full {
+                format!(
+                    "{} l (voller Tank angenommen, nichts angegeben)",
+                    liters(fuel.on_board)
+                )
+            } else {
+                format!("{} l", liters(fuel.on_board))
+            };
+            let verdict = match fuel.verdict {
+                FuelVerdict::Sufficient => "reicht".to_owned(),
+                FuelVerdict::IntoReserve { taken } => format!(
+                    "reicht nur mit Griff in die Reserve ({} l davon gebraucht)",
+                    liters(taken)
+                ),
+                FuelVerdict::Insufficient { missing } => format!(
+                    "reicht nicht: Bis zum Ziel fehlen {} l, mit Reserve {} l",
+                    liters(missing),
+                    liters(fuel.short_of_reserve)
+                ),
+            };
+            let _ = writeln!(text, "An Bord {on_board}: {verdict}.");
+            let _ = writeln!(
+                text,
+                "Rest bei der Landung {} l, das sind {} h im Reiseflug. Gerechnet, nicht gemessen.",
+                liters(fuel.at_landing),
+                hours_minutes(fuel.time_at_landing)
+            );
+            let names = plan.route.waypoints().iter().map(|w| w.name.as_str());
+            let rest: Vec<String> = names
+                .zip(&fuel.at_waypoints)
+                .map(|(name, at)| match at {
+                    FuelAtWaypoint::Left(left) => format!("{name} {} l", liters(*left)),
+                    FuelAtWaypoint::Short(short) => {
+                        format!("{name} leer, es fehlen {} l", liters(*short))
+                    }
+                })
+                .collect();
+            let _ = writeln!(text, "Rest an den Wegpunkten: {}.", rest.join(", "));
+        }
+    }
+}
+
+/// Ankunft und Tageslicht (PLN-007), wenn eine Abflugzeit angegeben ist.
+fn daylight_lines(text: &mut String, plan: &RoutePlan) {
+    let Some(daylight) = &plan.daylight else {
+        return;
+    };
+    let _ = writeln!(text);
+    let _ = writeln!(
+        text,
+        "Abflug {}. {}.",
+        clock_text(daylight.departure, None),
+        daylight.summary(None)
+    );
+    if let Some(dusk) = daylight.civil_dusk {
+        let _ = writeln!(
+            text,
+            "Ende der bürgerlichen Dämmerung am Ziel {}.",
+            clock_text(dusk, None)
+        );
+    }
+    for notice in daylight.notices(None) {
+        let _ = writeln!(text, "Hinweis: {notice}.");
+    }
+}
+
+/// Die Frequenzen in Flugreihenfolge (PLN-008).
+fn frequency_lines(text: &mut String, plan: &RoutePlan) {
+    if plan.frequencies.is_empty() {
+        return;
+    }
+    let _ = writeln!(text);
+    let _ = writeln!(text, "Frequenzen in Flugreihenfolge:");
+    for entry in &plan.frequencies {
+        let role = match entry.role {
+            FrequencyRole::Departure => "Start",
+            FrequencyRole::Fis => "FIS",
+            FrequencyRole::Airspace => "Zone",
+            FrequencyRole::Destination => "Ziel",
+        };
+        let contact = match &entry.contact {
+            Some(contact) => {
+                let mut line = contact_line(contact);
+                if let Some(airport) = &contact.airport
+                    && entry.airport.is_none()
+                {
+                    let _ = write!(line, " (vom Flugplatz {airport})");
+                }
+                let _ = write!(
+                    line,
+                    "; {}, Stand {}",
+                    contact.origin.source,
+                    german(contact.origin.as_of)
+                );
+                line
+            }
+            None => "Frequenz nicht in den Daten".to_owned(),
+        };
+        let _ = writeln!(
+            text,
+            "  {:>5} NM  {:<5} {}: {}",
+            nautical_miles(entry.distance),
+            role,
+            entry.title,
+            contact
+        );
+    }
+    let _ = writeln!(
+        text,
+        "Strecken in NM ab dem ersten Wegpunkt. Gegen das Luftfahrthandbuch sind die \
+         Frequenzen nicht geprüft."
+    );
+}
+
+/// Ausgabe von `flight.briefing`: die Liste „Bereit zum Flug“ (BRF-001).
+pub(crate) fn briefing(
+    briefing: &Briefing,
+    plan: Option<&RoutePlan>,
+    status: Option<&DataStatus>,
+) -> String {
+    let mut text = String::new();
+    if let Some(plan) = plan {
+        let names: Vec<&str> = plan
+            .route
+            .waypoints()
+            .iter()
+            .map(|w| w.name.as_str())
+            .collect();
+        let _ = writeln!(
+            text,
+            "Bereit zum Flug {}: {} NM",
+            names.join(" – "),
+            nautical_miles(plan.route.total_distance())
+        );
+        let _ = writeln!(text);
+    }
+    for row in &briefing.rows {
+        let _ = writeln!(
+            text,
+            "  {:<24} {:<14} {}",
+            row.topic.to_string(),
+            row.state.to_string(),
+            row.reason
+        );
+    }
+    let _ = writeln!(text);
+    let _ = writeln!(
+        text,
+        "Die Liste nennt, was der Kern geprüft hat, und kein Gesamturteil. Wetter, NOTAMs, \
+         Masse und Schwerpunkt prüft er nicht."
+    );
+    if let Some(status) = status {
+        let _ = writeln!(text);
+        data_footer(&mut text, status);
+    }
     text
 }
 
@@ -584,9 +767,10 @@ fn navlog(text: &mut String, plan: &RoutePlan, log: &Navlog) {
         ),
         None => "Windstille".to_owned(),
     };
+    let unit = plan.speed_unit;
     let mut head = format!(
-        "Navlog: TAS {:.0} kt, {wind}",
-        log.performance.true_airspeed.as_kt()
+        "Navlog: TAS {}, {wind}",
+        unit.text(log.performance.true_airspeed)
     );
     if let Some(flow) = log.performance.fuel_flow {
         let _ = write!(
@@ -604,7 +788,20 @@ fn navlog(text: &mut String, plan: &RoutePlan, log: &Navlog) {
     let _ = writeln!(
         text,
         "  {:<22} {:>6} {:>4} {:>4} {:>5} {:>4} {:>4} {:>5} {:>6} {:>7}",
-        "Leg", "NM", "rwK", "mwK", "Luv", "rwSK", "mwSK", "GS", "Zeit", "Liter"
+        "Leg",
+        "NM",
+        "rwK",
+        "mwK",
+        "Luv",
+        "rwSK",
+        "mwSK",
+        // Über Grund in der Einheit des Flugzeugs (ACFT-005).
+        match unit {
+            ofd_flight::SpeedUnit::Knots => "GS",
+            ofd_flight::SpeedUnit::KilometersPerHour => "km/h",
+        },
+        "Zeit",
+        "Liter"
     );
     let names: Vec<&str> = plan
         .route
@@ -631,7 +828,7 @@ fn navlog(text: &mut String, plan: &RoutePlan, log: &Navlog) {
             leg.wind_correction_deg.round() + 0.0,
             degrees(leg.true_heading.as_degrees()),
             magnetic(leg.magnetic_heading),
-            leg.ground_speed.as_kt(),
+            unit.value(leg.ground_speed),
             hours_minutes(leg.time),
             fuel,
         );

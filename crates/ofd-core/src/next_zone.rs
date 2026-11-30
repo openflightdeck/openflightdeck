@@ -34,6 +34,13 @@
 //! mit verschiedenen Frequenzen übereinander und entscheidet die Höhe nicht
 //! zwischen ihnen, nennt die Zeile keine Frequenz.
 //!
+//! Kurz vor dem Ziel wechselt die Zeile auf den Zielplatz (M7c): Ist der
+//! letzte Wegpunkt der Route ein Flugplatz, das Flugzeug dorthin unterwegs
+//! und näher als [`DESTINATION_REACH_NM`], nennt sie ihn mit Frequenz,
+//! Pisten und Platzhöhe. Ein Luftraum voraus, in dem etwas zu tun ist, geht
+//! weiter vor: Vor der Kontrollzone des Zielplatzes steht die Kontrollzone
+//! da, im Anflug danach der Platz.
+//!
 //! Gegen das Luftfahrthandbuch hat die Frequenzen noch niemand gehalten.
 
 use std::sync::Arc;
@@ -44,16 +51,21 @@ use ofd_alerts::{
 };
 use ofd_flight::PositionFix;
 use ofd_geo::{LatLon, VerticalLimit};
-use ofd_navdata::{Airspace, AirspaceKind, NavStore, NavdataError, UtcTime};
+use ofd_navdata::{Airport, Airspace, AirspaceKind, NavStore, NavdataError, UtcTime};
 use ofd_units::{AltitudeAmsl, Distance, Qnh};
 
 use crate::alerting::{Contact, airspace_title, contact_for};
+use crate::frequencies::{airport_contact, airport_title, runway_lines};
 use crate::moving_map::reliable_track;
 use crate::points::PointIndex;
 
 /// So weit voraus schaut die Zeile: die Strecke, die das Flugzeug in dieser
 /// Zeit über Grund zurücklegt.
 pub const NEXT_ZONE_REACH: Duration = Duration::from_secs(600);
+
+/// Näher am Zielplatz als so viele Seemeilen wechselt die Zeile auf ihn. Ein
+/// Startwert: bei 100 kt sind das sechs Minuten.
+pub const DESTINATION_REACH_NM: f64 = 10.0;
 
 /// Kürzester Abstand zwischen zwei Rechnungen.
 pub const NEXT_ZONE_INTERVAL: Duration = Duration::from_secs(2);
@@ -121,6 +133,19 @@ pub enum NextZone {
     },
     /// Keine Zone, und die Daten kennen hier keinen FIS-Sektor.
     NoFis,
+    /// Kurz vor dem Ziel: der Zielplatz.
+    Destination {
+        /// Der Flugplatz.
+        airport: Arc<Airport>,
+        /// Seine Bezeichnung, z.B. `EDDC DRESDEN`.
+        title: String,
+        /// Entfernung von der eigenen Position.
+        distance: Distance,
+        /// Flugzeit dorthin bei der jetzigen Geschwindigkeit über Grund.
+        time: Option<Duration>,
+        /// Turm oder Flugplatzinformation, wenn die Daten sie nennen.
+        contact: Option<Contact>,
+    },
 }
 
 impl NextZone {
@@ -131,7 +156,7 @@ impl NextZone {
             Self::Ahead { airspace, .. }
             | Self::Inside { airspace, .. }
             | Self::Fis { airspace, .. } => Some(airspace),
-            Self::FisUnclear { .. } | Self::NoFis => None,
+            Self::FisUnclear { .. } | Self::NoFis | Self::Destination { .. } => None,
         }
     }
 
@@ -141,7 +166,8 @@ impl NextZone {
         match self {
             Self::Ahead { contact, .. }
             | Self::Inside { contact, .. }
-            | Self::Fis { contact, .. } => contact.as_ref(),
+            | Self::Fis { contact, .. }
+            | Self::Destination { contact, .. } => contact.as_ref(),
             Self::FisUnclear { .. } | Self::NoFis => None,
         }
     }
@@ -160,7 +186,26 @@ impl NextZone {
             Self::Fis { title, .. } => title.clone(),
             Self::FisUnclear { titles } => format!("FIS nicht eindeutig: {}", titles.join(", ")),
             Self::NoFis => "Kein FIS-Sektor in den Daten".to_owned(),
+            Self::Destination { title, time, .. } => match time {
+                Some(time) => format!("Ziel {title} {}", minutes(*time)),
+                None => format!("Ziel {title}"),
+            },
         }
+    }
+
+    /// Eine dritte Angabe, wenn die Zeile den Zielplatz nennt: Pisten und
+    /// Platzhöhe, z.B. `04/22 Asphalt 2850 m · Platzhöhe 755 ft`.
+    #[must_use]
+    pub fn detail_text(&self) -> Option<String> {
+        let Self::Destination { airport, .. } = self else {
+            return None;
+        };
+        let mut parts = runway_lines(airport);
+        match airport.elevation {
+            Some(elevation) => parts.push(format!("Platzhöhe {:.0} ft", elevation.as_ft())),
+            None => parts.push("Platzhöhe nicht in den Daten".to_owned()),
+        }
+        Some(parts.join(" · "))
     }
 
     /// Ob beide Zeilen von demselben handeln: derselbe Luftraum in derselben
@@ -180,6 +225,9 @@ impl NextZone {
             }
             (Self::FisUnclear { titles }, Self::FisUnclear { titles: other }) => titles == other,
             (Self::NoFis, Self::NoFis) => true,
+            (Self::Destination { airport, .. }, Self::Destination { airport: other, .. }) => {
+                airport.origin == other.origin
+            }
             _ => false,
         }
     }
@@ -197,6 +245,23 @@ impl NextZone {
             }),
         }
     }
+}
+
+/// Die Zeile für den Zielplatz, wenn das Flugzeug nah genug ist: `distance`
+/// ist die Entfernung von der eigenen Position, `time` die Flugzeit bei der
+/// jetzigen Geschwindigkeit.
+pub(crate) fn destination_zone(
+    airport: &Arc<Airport>,
+    distance: Distance,
+    time: Option<Duration>,
+) -> Option<NextZone> {
+    (distance.as_nm() <= DESTINATION_REACH_NM).then(|| NextZone::Destination {
+        title: airport_title(airport),
+        contact: airport_contact(airport),
+        airport: Arc::clone(airport),
+        distance,
+        time,
+    })
 }
 
 /// Rufname und Frequenz, wie sie in der Anzeige stehen.
@@ -234,7 +299,7 @@ pub(crate) struct ZoneInput<'a> {
 }
 
 /// Ob in diesem Luftraum etwas zu tun ist.
-fn needs_action(airspace: &Airspace) -> bool {
+pub(crate) fn needs_action(airspace: &Airspace) -> bool {
     highest_level(airspace).is_some_and(|level| level >= AlertLevel::Caution)
 }
 
