@@ -1,6 +1,6 @@
 # iOS
 
-Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen, Navlog, Direct-To und Flugplatzinfos (M6), Luftraumwarnungen und Vertikalprofil (M7). Die App zeichnet und liest Sensoren. Was fliegerisch stimmen muss, rechnet der Rust-Kern; er kommt als Swift Package `OFDCore` in die App.
+Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen, Navlog, Direct-To und Flugplatzinfos (M6), Luftraumwarnungen und Vertikalprofil (M7), gegliedert in die drei Bereiche Planen, Fliegen und Nach dem Flug (M7b). Die App zeichnet und liest Sensoren. Was fliegerisch stimmen muss, rechnet der Rust-Kern; er kommt als Swift Package `OFDCore` in die App.
 
 | Datei | Aufgabe |
 | --- | --- |
@@ -8,9 +8,9 @@ Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen
 | `App/Sources/MapView.swift` | MapLibre mit dem Kartenstil aus dem Kern, Kamera, Tipp auf die Karte |
 | `App/Sources/MapIcons.swift` | Zeichnet die Bilder, die der Kartenstil erwartet (Flugzeug, Flugplätze, Funkfeuer, Meldepunkte, Hindernisse) |
 | `App/Sources/LocationSource.swift` | Fixe des eingebauten Empfängers an den Kern |
-| `App/Sources/ContentView.swift` | Datenleiste, Hinweise, Schaltflächen und die Zeile mit Quelle und Stand der Daten |
+| `App/Sources/ContentView.swift` | Umschalter zwischen den drei Bereichen und was jeder zeigt: Datenleiste, nächste Zone, Hinweise, Schaltflächen, „Flug beenden“, die Zusammenfassung nach dem Flug und die Zeile mit Quelle und Stand der Daten. Was ein Bereich zeigt, sagt der Kern |
 | `App/Sources/InspectionSheet.swift` | Die Auskunft „Was ist hier“ mit Direct-To und „Zur Route“ |
-| `App/Sources/PlanPanel.swift` | Die Spalte „Planen“: Suche, Route, Angaben für das Navlog, Navlog, Lufträume entlang der Route |
+| `App/Sources/PlanPanel.swift` | Die Spalte neben der Karte: beim Planen Suche, Route, Angaben für das Navlog, Navlog, Lufträume entlang der Route und „Flug starten“; im Flug dieselbe Spalte nur zum Lesen |
 | `App/Sources/NearestSheet.swift` | Die nächsten Flugplätze; ein Tipp ist Direct-To |
 | `App/Sources/AirportSheet.swift` | Flugplatzinfos: Höhe, Pisten, Frequenzen |
 | `App/Sources/AlertBanner.swift` | Die Luftraumwarnungen in drei Farben; ein Tipp quittiert |
@@ -53,7 +53,8 @@ Denselben Bau macht die CI (`.github/workflows/ios.yml`), aber nur, wenn sich di
 ## Ausprobieren ohne zu fliegen
 
 - **Simulation:** Im Bildschirm „Daten“ einschalten. Sie fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen (EDAZ). Die Datenleiste zeigt dann „SIMULATION“; Fixe des Empfängers zählen währenddessen nicht. So lassen sich Warnungen und Profil am Boden ausprobieren: eine Route planen, die in eine Kontrollzone führt, eine Flughöhe eintragen, Simulation einschalten.
-- **Startargumente** für Bildschirmfotos und Tests: `-ofdSimulation YES`, `-ofdNight YES`, `-ofdNorthUp YES`, `-ofdPlan YES` (Spalte „Planen“ offen), `-ofdProfile YES` (Profil offen). Nur im Debug-Build: `-ofdTestAltitudeFt 2000` gibt jedem Fix ohne Höhe diese Höhe; der Simulator liefert keine, und ohne Höhe bleibt jede Warnung bei Vorsicht.
+- **Ganzer Flug:** „Ganzen Flug simulieren“ im Bildschirm „Daten“ beginnt im Stand am ersten Wegpunkt, rollt, hebt ab, fliegt die Route, landet und stellt ab; ohne Route sind es zwei Platzrunden in Schönhagen mit Touch-and-go, rund 14 Minuten. Die App wechselt dabei wie im echten Flug beim Losrollen nach Fliegen und bietet zwei Minuten nach dem Stillstand „Flug beenden“ an. Ausgeschaltet wird beides mit dem Schalter „Simulation“.
+- **Startargumente** für Bildschirmfotos und Tests: `-ofdSimulation YES`, `-ofdSimFlight YES` (ganzer Flug), `-ofdNight YES`, `-ofdNorthUp YES`, `-ofdPlan YES` (Spalte offen), `-ofdProfile YES` (Profil offen). Nur im Debug-Build: `-ofdPhase plan`, `fly` oder `debrief` beginnt in diesem Bereich. Nur im Debug-Build: `-ofdTestAltitudeFt 2000` gibt jedem Fix ohne Höhe diese Höhe; der Simulator liefert keine, und ohne Höhe bleibt jede Warnung bei Vorsicht.
 - **Warnung im Hintergrund:** `xcrun simctl location <gerät> start --speed=51.4 --interval=1 51.42,11.875 51.42,12.30` fliegt mit 100 kt auf die Kontrollzone Leipzig zu. Mit der App im Hintergrund kommt die Warnung nach rund anderthalb Minuten als Mitteilung.
 - **Mitlesen, was der Empfänger liefert:** `xcrun devicectl device process launch --console --terminate-existing --device <UDID> -- <Bundle-ID> -ofdLogFixes YES` schreibt jeden Fix mit Abstand, Alter und Genauigkeit auf die Konsole. Das iPad muss dafür entsperrt sein.
 - **Position im Simulator:** `xcrun simctl location <gerät> set 52.2036,13.1586` setzt eine Position, `xcrun simctl location <gerät> clear` nimmt sie wieder weg. So lässt sich der Hinweis „Keine Position“ prüfen.

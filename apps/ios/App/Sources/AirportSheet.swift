@@ -65,24 +65,32 @@ struct AirportDetail: View {
                 if airport.privateUse {
                     Label("Privatplatz", systemImage: "lock")
                 }
-                HStack(spacing: 12) {
-                    Button {
-                        if model.directTo(.record(key: airport.key)) { done() }
-                    } label: {
-                        Label("Direct-To", systemImage: "arrow.up.right")
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                // Direct-To im Flug, „Zur Route“ beim Planen.
+                let content = model.hud.phase.content
+                if content.directTo || content.routeEditing {
+                    HStack(spacing: 12) {
+                        if content.directTo {
+                            Button {
+                                if model.directTo(.record(key: airport.key)) { done() }
+                            } label: {
+                                Label("Direct-To", systemImage: "arrow.up.right")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        if content.routeEditing {
+                            Button {
+                                model.appendWaypoint(.record(key: airport.key))
+                                done()
+                            } label: {
+                                Label("Zur Route", systemImage: "plus")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    Button {
-                        model.appendWaypoint(.record(key: airport.key))
-                        done()
-                    } label: {
-                        Label("Zur Route", systemImage: "plus")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
+                    .font(.headline)
                 }
-                .font(.headline)
             }
 
             Section("Pisten") {

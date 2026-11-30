@@ -6,8 +6,9 @@
 //!
 //! 1. Den Luftraum, in den das Flugzeug auf dem jetzigen Kurs über Grund
 //!    als Nächstes einfliegt, wenn dort etwas zu tun ist. Geschaut wird
-//!    [`NEXT_ZONE_REACH`] voraus, weiter als die Warnungen; wird es eng,
-//!    übernimmt das Warnbanner.
+//!    [`NEXT_ZONE_REACH`] voraus, weiter als die Warnungen. Wird es eng,
+//!    übernimmt das Warnbanner: Solange es denselben Luftraum unquittiert
+//!    zeigt, steht die Zeile nicht da.
 //! 2. Sonst den Luftraum dieser Art, in dem das Flugzeug gerade ist oder an
 //!    dem es in der Höhe knapp vorbeifliegt.
 //! 3. Sonst die Frequenz des FIS-Sektors, in dem es fliegt.

@@ -1,9 +1,12 @@
 import OFDCore
 import SwiftUI
 
-/// Die Spalte „Planen“ neben der Karte: suchen, die Route zusammenstellen,
-/// Angaben für das Navlog, das Navlog und die Lufträume entlang der Route.
-/// Jede Eingabe geht als Command an den Kern; hier wird nichts gerechnet.
+/// Die Spalte neben der Karte: suchen, die Route zusammenstellen, Angaben
+/// für das Navlog, das Navlog und die Lufträume entlang der Route. Jede
+/// Eingabe geht als Command an den Kern; hier wird nichts gerechnet.
+///
+/// Im Bereich Planen mit allen Eingaben, im Bereich Fliegen dieselbe Spalte
+/// nur zum Lesen: Was der Bereich zulässt, sagt der Kern (PHASE-006).
 struct PlanPanel: View {
     let model: AppModel
     @State private var query = ""
@@ -12,21 +15,25 @@ struct PlanPanel: View {
 
     private var route: RouteView? { model.route }
     private var waypoints: [RouteWaypointView] { route?.waypoints ?? [] }
+    private var content: PhaseContentView { model.hud.phase.content }
+    /// Ob die Route hier bearbeitet werden darf.
+    private var editing: Bool { content.routeEditing }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            searchField
+            if editing { searchField }
             List {
-                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                if editing, !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     resultsSection
                 } else {
                     noticesSection
                     routeSection
-                    PlanningSection(model: model)
+                    if content.planningInputs { PlanningSection(model: model) }
                     navlogSection
                     terrainSection
                     airspaceSections
+                    if editing { startSection }
                     footerSection
                 }
             }
@@ -40,7 +47,7 @@ struct PlanPanel: View {
 
     private var header: some View {
         HStack {
-            Text("Planen")
+            Text(editing ? "Route planen" : "Navlog")
                 .font(.title2.weight(.bold))
             Spacer()
             Button {
@@ -51,7 +58,7 @@ struct PlanPanel: View {
                     .font(.system(size: 20, weight: .semibold))
                     .frame(width: 52, height: 52)
             }
-            .accessibilityLabel("Planen schließen")
+            .accessibilityLabel("Spalte schließen")
         }
         .padding(.leading, 20)
         .padding(.trailing, 6)
@@ -97,20 +104,25 @@ struct PlanPanel: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(hits, id: \.key) { hit in
-                SearchRow(hit: hit) {
-                    model.appendWaypoint(.record(key: hit.key))
-                    query = ""
-                    hits = []
-                    searching = false
-                } info: {
-                    model.showAirport(hit.key)
-                } direct: {
+                // Direct-To gibt es nur in dem Bereich, der es vorsieht.
+                let direct: (() -> Void)? = content.directTo ? {
                     if model.directTo(.record(key: hit.key)) {
                         query = ""
                         hits = []
                         searching = false
                     }
-                }
+                } : nil
+                SearchRow(
+                    hit: hit,
+                    add: {
+                        model.appendWaypoint(.record(key: hit.key))
+                        query = ""
+                        hits = []
+                        searching = false
+                    },
+                    info: { model.showAirport(hit.key) },
+                    direct: direct
+                )
             }
         } header: {
             Text("Treffer")
@@ -138,7 +150,9 @@ struct PlanPanel: View {
     private var routeSection: some View {
         Section {
             if waypoints.isEmpty {
-                Text("Noch keine Route. Oben suchen, oder auf die Karte tippen und „Zur Route“ wählen.")
+                Text(editing
+                    ? "Noch keine Route. Oben suchen, oder auf die Karte tippen und „Zur Route“ wählen."
+                    : "Keine Route geplant. Direct-To und die nächsten Flugplätze gibt es unten rechts.")
                     .foregroundStyle(.secondary)
             }
             ForEach(Array(waypoints.enumerated()), id: \.offset) { index, waypoint in
@@ -150,25 +164,28 @@ struct PlanPanel: View {
                     if let key = waypoint.key, waypoint.kind == "airport" { model.showAirport(key) }
                 }
             }
-            .onMove { source, destination in
+            // Im Flug bleibt die Route, wie sie geplant ist.
+            .onMove(perform: editing ? { source, destination in
                 guard let from = source.first else { return }
                 // SwiftUI nennt die Stelle vor dem Herausnehmen.
                 model.moveWaypoint(from: from, to: destination > from ? destination - 1 : destination)
-            }
-            .onDelete { offsets in
+            } : nil)
+            .onDelete(perform: editing ? { offsets in
                 if let index = offsets.first { model.removeWaypoint(at: index) }
-            }
+            } : nil)
             if waypoints.count > 1 {
                 HStack(spacing: 10) {
                     Button("Zeigen") { model.showRouteOnMap() }
-                    Button("Umkehren") { model.reverseRoute() }
-                    Spacer(minLength: 0)
-                    Button("Leeren", role: .destructive) { model.clearRoute() }
+                    if editing {
+                        Button("Umkehren") { model.reverseRoute() }
+                        Spacer(minLength: 0)
+                        Button("Leeren", role: .destructive) { model.clearRoute() }
+                    }
                 }
                 .buttonStyle(.bordered)
                 .lineLimit(1)
                 .font(.subheadline.weight(.semibold))
-            } else if waypoints.count == 1 {
+            } else if waypoints.count == 1, editing {
                 Button(role: .destructive) { model.clearRoute() } label: {
                     Label("Leeren", systemImage: "trash")
                 }
@@ -184,7 +201,7 @@ struct PlanPanel: View {
                 }
             }
         } footer: {
-            if waypoints.count > 1 {
+            if waypoints.count > 1, editing {
                 Text("Reihenfolge: Zeile halten und ziehen. Entfernen: nach links wischen. Auf der Karte: Wegpunkt oder Linie lange drücken und ziehen, um die Route zu verlegen.")
             }
         }
@@ -334,6 +351,26 @@ struct PlanPanel: View {
         }
     }
 
+    /// Am Ende der Planung: „Flug starten“ wechselt in den Bereich Fliegen.
+    /// Die App tut das auch von selbst, sobald das Flugzeug rollt.
+    private var startSection: some View {
+        Section {
+            Button {
+                searching = false
+                model.setPhase(.fly)
+            } label: {
+                Label("Flug starten", systemImage: "airplane.departure")
+                    .font(.title3.weight(.bold))
+                    .frame(maxWidth: .infinity, minHeight: 56)
+            }
+            .buttonStyle(.borderedProminent)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        } footer: {
+            Text("Wechselt in den Bereich Fliegen mit Datenleiste, nächstem Wegpunkt und nächster Zone. Sobald das Flugzeug rollt, wechselt die App auch von selbst.")
+        }
+    }
+
     private var footerSection: some View {
         Section {
             if let data = route?.data {
@@ -352,7 +389,8 @@ private struct SearchRow: View {
     let hit: PointView
     let add: () -> Void
     let info: () -> Void
-    let direct: () -> Void
+    /// Direct-To gibt es nur in dem Bereich, der es vorsieht.
+    let direct: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 6) {
@@ -389,13 +427,15 @@ private struct SearchRow: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Flugplatzinfos \(hit.title)")
             }
-            Button(action: direct) {
-                Text("D→")
-                    .font(.system(size: 18, weight: .bold))
-                    .frame(width: 44, height: 52)
+            if let direct {
+                Button(action: direct) {
+                    Text("D→")
+                        .font(.system(size: 18, weight: .bold))
+                        .frame(width: 44, height: 52)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Direct-To \(hit.title)")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Direct-To \(hit.title)")
         }
     }
 }

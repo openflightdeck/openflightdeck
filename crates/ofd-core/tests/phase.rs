@@ -966,7 +966,20 @@ fn phase_006_leaving_fly_needs_confirmation_while_moving() {
     assert_eq!(state.phase.phase, Phase::Fly);
 }
 
+/// Die Zeile „Nächste Zone“ nach einem Fix. Die Warnungen sind dabei
+/// quittiert: Solange das Banner denselben Luftraum unquittiert zeigt,
+/// tritt die Zeile zurück.
 fn zone(core: &mut Core, fix: PositionFix) -> Option<NextZone> {
+    let time = fix.time.as_secs_f64();
+    let _ = core.display(clock(time));
+    done(core, Command::ReportPosition(fix));
+    core.execute(Command::AcknowledgeAlerts { airspace: None })
+        .unwrap();
+    core.display(clock(time)).next_zone
+}
+
+/// Die Zeile nach einem Fix, ohne die Warnungen zu quittieren.
+fn zone_beside_banner(core: &mut Core, fix: PositionFix) -> Option<NextZone> {
     let time = fix.time.as_secs_f64();
     let _ = core.display(clock(time));
     done(core, Command::ReportPosition(fix));
@@ -1024,10 +1037,22 @@ fn phase_008_next_zone_ahead_with_time_and_frequency() {
     // Ohne neuen Fix verschwindet die Zeile mit der Position.
     assert_eq!(core.display(clock(20.0)).next_zone, None);
 
-    // Wird es eng, zeigt das Warnbanner denselben Luftraum mit demselben
-    // Turm.
-    let near = zone(&mut core, towards_leipzig(2500.0, 400.0, Some(2000.0))).unwrap();
+    // Wird es eng, übernimmt das Warnbanner: 2,5 km vor der Zone zeigt es
+    // die Warnung mit demselben Turm, und die Zeile tritt zurück.
+    assert_eq!(
+        zone_beside_banner(&mut core, towards_leipzig(2500.0, 400.0, Some(2000.0))),
+        None
+    );
     let state = core.display(clock(400.0));
+    assert_eq!(state.alerts[0].title, "CTR LEIPZIG");
+    assert!(!state.alerts[0].alert.acknowledged);
+    assert_eq!(state.alerts[0].contact, Some(contact));
+    // Nach dem Quittieren ist das Banner nur noch eine schmale Zeile; die
+    // Zeile „Nächste Zone“ nennt Luftraum und Frequenz wieder.
+    core.execute(Command::AcknowledgeAlerts { airspace: None })
+        .unwrap();
+    let state = core.display(clock(400.5));
+    let near = state.next_zone.unwrap();
     assert_eq!(state.alerts[0].alert.airspace, *near.airspace().unwrap());
     assert_eq!(state.alerts[0].contact.as_ref(), near.contact());
     assert_eq!(near.headline(), "CTR LEIPZIG in unter 1 min");

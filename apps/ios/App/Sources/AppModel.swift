@@ -28,6 +28,64 @@ struct Hud: Equatable {
     var alertNotice: String?
     /// Das gesetzte QNH für die Datenleiste.
     var qnh = "–"
+    /// Der Bereich der App und der Flug, wie der Kern sie nennt.
+    var phase = PhaseHud()
+    /// Die Zeile „Nächste Zone“, wenn der Kern eine nennt.
+    var nextZone: NextZoneView?
+}
+
+/// Der Bereich und der Flug für die Anzeige. Zeiten stehen schon als Text
+/// da, damit SwiftUI nur neu zeichnet, wenn sich eine Ziffer ändert.
+struct PhaseHud: Equatable {
+    var phase: PhaseKind = .plan
+    var label = "Planen"
+    /// Was der Bereich zeigt; die Oberfläche richtet sich danach.
+    var content = PhaseContentView(
+        dataBar: false, guidance: false, nextZone: false, directTo: false,
+        positionNotice: false, routeEditing: true, planningInputs: true, navlog: true,
+        dataAndSettings: true, profile: true, flightSummary: false
+    )
+    /// Ob sich das Flugzeug bewegt.
+    var moving = false
+    /// Ob der Kern „Flug beenden“ anbietet.
+    var offerEnd = false
+    /// Der laufende Flug.
+    var flight: FlightHud?
+    /// Der zuletzt beendete Flug.
+    var lastFlight: FlightHud?
+}
+
+/// Ein Flug mit seinen Zeiten als Text.
+struct FlightHud: Equatable {
+    var flightTime = "0:00"
+    var blockTime = "0:00"
+    var flown = "–"
+    var moved = "–"
+    var landings = 0
+    var airborne = false
+    var takeoffUnseen = false
+    var offBlock: String?
+    var takeoff: String?
+    var landing: String?
+    var onBlock: String?
+    var ended: String?
+    var simulated = false
+
+    init(_ flight: FlightReportView) {
+        flightTime = Format.hoursMinutes(flight.flightTimeS)
+        blockTime = Format.hoursMinutes(flight.blockTimeS)
+        flown = Format.nauticalMiles(flight.flownNm)
+        moved = Format.nauticalMiles(flight.movedNm)
+        landings = Int(flight.landings)
+        airborne = flight.airborne
+        takeoffUnseen = flight.takeoffUnseen
+        offBlock = flight.offBlock
+        takeoff = flight.takeoff
+        landing = flight.landing
+        onBlock = flight.onBlock
+        ended = flight.ended
+        simulated = flight.simulated
+    }
 }
 
 /// Der nächste Wegpunkt in der Datenleiste. Ohne gültige Position stehen
@@ -85,8 +143,13 @@ final class AppModel {
     private(set) var route: RouteView?
     /// Die Angaben für das Navlog.
     private(set) var planning = PlanningSettings()
-    /// Ob die Spalte „Planen“ neben der Karte steht.
+    /// Ob die Spalte mit Route und Navlog neben der Karte steht.
     var showsPlan = false
+    /// Ob links neben der Karte eine Spalte steht: Route und Navlog oder die
+    /// Zusammenfassung nach dem Flug. Die Karte rückt ihre Mitte danach.
+    var showsSidePanel: Bool {
+        (showsPlan && hud.phase.content.navlog) || hud.phase.content.flightSummary
+    }
     /// Die Liste der nächsten Flugplätze, solange sie offen ist.
     var nearest: NearestList?
     /// Die Auskunft zu einem Flugplatz, solange sie offen ist.
@@ -104,6 +167,11 @@ final class AppModel {
     private(set) var qnhHpa: Double?
     /// Die Schwellen der Warnungen.
     private(set) var alertPreferences = AlertPreferences()
+    /// Der Bereich, in den der Pilot wechseln will, solange der Kern dafür
+    /// eine Bestätigung verlangt, weil sich das Flugzeug bewegt.
+    var phaseToConfirm: PhaseKind?
+    /// Ob die Eingabe des QNH im Flug offen ist.
+    var asksQnh = false
 
     @ObservationIgnored let core: FlightDeck?
     @ObservationIgnored let downloads: PackageDownloads
@@ -119,6 +187,9 @@ final class AppModel {
     /// Wie viele Warntöne der Kern bisher gezählt hat.
     @ObservationIgnored private var heardSounds: UInt64 = 0
     @ObservationIgnored private var ticks = 0
+    /// Woran die App merkt, dass Bereich und Flug neu zu sichern sind.
+    @ObservationIgnored private var savedSession = SessionMark()
+    @ObservationIgnored private var sessionSavedAt: CFTimeInterval = 0
 
     /// Takt der Anzeige in Hertz. Der Kern meldet den Verlust der Position
     /// 1,8 s nach dem letzten Fix; mit diesem Takt steht der Hinweis nach
@@ -181,10 +252,24 @@ final class AppModel {
         if arguments.bool(forKey: "ofdNight") { setNight(true) }
         if arguments.bool(forKey: "ofdNorthUp") { try? core.setTrackUp(trackUp: false) }
         restorePlanning()
+        restoreSession()
+        // Beim Planen steht die Spalte mit Route und Navlog neben der Karte.
+        if let frame = try? core.frame(monotonicS: CACurrentMediaTime(), unixS: Date().timeIntervalSince1970) {
+            hud = Self.hud(from: frame)
+            showsPlan = frame.phase.phase == .plan
+        }
         // Nach der Route, damit die Simulation sie abfliegt.
         if arguments.bool(forKey: "ofdSimulation") { setSimulation(true) }
+        if arguments.bool(forKey: "ofdSimFlight") { simulateFlight() }
         if arguments.bool(forKey: "ofdPlan") { showsPlan = true }
         if arguments.bool(forKey: "ofdProfile") { showsProfile = true }
+        #if DEBUG
+        // Nur für Bildschirmfotos: die App in einem Bereich beginnen lassen.
+        if let wanted = arguments.string(forKey: "ofdPhase") {
+            let phase: PhaseKind? = ["plan": .plan, "fly": .fly, "debrief": .debrief][wanted]
+            if let phase { confirmPhase(phase) }
+        }
+        #endif
 
         let link = CADisplayLink(target: DisplayLinkTarget { [weak self] in self?.tick() },
                                  selector: #selector(DisplayLinkTarget.fire))
@@ -218,8 +303,10 @@ final class AppModel {
             )
             onFrame?(frame)
             let next = Self.hud(from: frame)
+            if next.phase.phase != hud.phase.phase { phaseChanged(to: next.phase.phase) }
             if next != hud { hud = next }
             ring(frame)
+            keepSession(frame)
             ticks += 1
             // Das Profil einmal je Sekunde: Im Flug wandert es mit.
             if showsProfile, ticks % Self.ticksPerSecond == 0 { refreshProfile() }
@@ -243,11 +330,13 @@ final class AppModel {
 
     /// Bei gesperrtem Bildschirm läuft der Anzeigetakt nicht. Die Fixe
     /// kommen weiter, und der Kern rechnet die Warnungen mit jedem Fix; hier
-    /// wird nachgesehen, ob ein Ton fällig ist (ALR-009).
+    /// wird nachgesehen, ob ein Ton fällig ist (ALR-009). Auch Bereich und
+    /// Flug werden dabei gesichert.
     private func watchInBackground() {
         guard UIApplication.shared.applicationState != .active, let core else { return }
         if let frame = try? core.frame(monotonicS: CACurrentMediaTime(), unixS: Date().timeIntervalSince1970) {
             ring(frame)
+            keepSession(frame)
         }
     }
 
@@ -298,6 +387,16 @@ final class AppModel {
             }
         }
         hud.qnh = frame.qnhHpa.map { String(format: "%.0f", $0) } ?? "–"
+        hud.phase = PhaseHud(
+            phase: frame.phase.phase,
+            label: frame.phase.label,
+            content: frame.phase.content,
+            moving: frame.phase.moving,
+            offerEnd: frame.phase.offerEnd,
+            flight: frame.phase.flight.map(FlightHud.init),
+            lastFlight: frame.phase.lastFlight.map(FlightHud.init)
+        )
+        hud.nextZone = frame.nextZone
         if let route = frame.route {
             var guidance = GuidanceHud(target: route.targetName)
             guidance.directTo = route.directTo
@@ -350,6 +449,111 @@ final class AppModel {
 
     func setSimulation(_ on: Bool) {
         run { try $0.setSimulation(on: on, monotonicS: CACurrentMediaTime()) }
+    }
+
+    /// Schaltet die Simulation eines ganzen Flugs ein: vom Stand über Start
+    /// und Landung bis zum Abstellen.
+    func simulateFlight() {
+        run { try $0.simulateFlight(monotonicS: CACurrentMediaTime()) }
+    }
+
+    // MARK: Bereiche
+
+    /// Wechselt den Bereich. Verlangt der Kern eine Bestätigung, weil sich
+    /// das Flugzeug bewegt, fragt die Oberfläche nach.
+    func setPhase(_ phase: PhaseKind) {
+        guard phase != hud.phase.phase else { return }
+        run {
+            let changed = try $0.setPhase(
+                phase: phase,
+                confirmed: false,
+                monotonicS: CACurrentMediaTime(),
+                unixS: Date().timeIntervalSince1970
+            )
+            if !changed { phaseToConfirm = phase }
+        }
+    }
+
+    /// Wechselt den Bereich, nachdem der Pilot es bestätigt hat.
+    func confirmPhase(_ phase: PhaseKind) {
+        phaseToConfirm = nil
+        run {
+            _ = try $0.setPhase(
+                phase: phase,
+                confirmed: true,
+                monotonicS: CACurrentMediaTime(),
+                unixS: Date().timeIntervalSince1970
+            )
+        }
+    }
+
+    /// Der Kern hat den Bereich gewechselt, von selbst beim Losrollen oder
+    /// auf einen Tipp: Was nicht in den neuen Bereich gehört, geht zu.
+    private func phaseChanged(to phase: PhaseKind) {
+        switch phase {
+        case .plan:
+            showsPlan = true
+        case .fly:
+            showsPlan = false
+            showsData = false
+        case .debrief:
+            showsPlan = false
+            showsProfile = false
+            nearest = nil
+        }
+        phaseToConfirm = nil
+        refreshProfile()
+    }
+
+    private static let sessionKey = "ofdSession"
+
+    /// Woran sich zeigt, dass sich an Bereich oder Flug etwas geändert hat.
+    private struct SessionMark: Equatable {
+        var phase: PhaseKind = .plan
+        var takeoffs: UInt32 = 0
+        var landings: UInt32 = 0
+        var airborne = false
+        var hasFlight = false
+        var ended: String?
+    }
+
+    /// Holt Bereich und Flug zurück, wie die App sie zuletzt abgelegt hat.
+    /// So bleibt sie nach einem Neustart im Flug im Bereich Fliegen.
+    private func restoreSession() {
+        guard let core, let snapshot = UserDefaults.standard.string(forKey: Self.sessionKey) else { return }
+        // Ein unlesbarer Stand ändert nichts; die App beginnt mit Planen.
+        try? core.restoreSession(
+            snapshot: snapshot,
+            monotonicS: CACurrentMediaTime(),
+            unixS: Date().timeIntervalSince1970
+        )
+    }
+
+    /// Legt Bereich und Flug ab, sobald sich etwas ändert, und im Flug jede
+    /// halbe Minute, damit die Zeiten einen Neustart überstehen.
+    private func keepSession(_ frame: Frame) {
+        let flight = frame.phase.flight
+        let mark = SessionMark(
+            phase: frame.phase.phase,
+            takeoffs: flight?.takeoffs ?? 0,
+            landings: flight?.landings ?? 0,
+            airborne: flight?.airborne ?? false,
+            hasFlight: flight != nil,
+            ended: frame.phase.lastFlight?.ended
+        )
+        let now = CACurrentMediaTime()
+        let due = flight != nil && now - sessionSavedAt >= 30
+        guard mark != savedSession || due, let core else { return }
+        savedSession = mark
+        sessionSavedAt = now
+        // Solange die Simulation läuft, nennt der Kern keinen Stand, und der
+        // von davor bleibt liegen.
+        if let snapshot = try? core.sessionSnapshot(
+            monotonicS: CACurrentMediaTime(),
+            unixS: Date().timeIntervalSince1970
+        ) {
+            UserDefaults.standard.set(snapshot, forKey: Self.sessionKey)
+        }
     }
 
     // MARK: Warnungen
@@ -435,7 +639,7 @@ final class AppModel {
                 unixS: Date().timeIntervalSince1970,
                 columns: 240,
                 reachNm: Self.profileReachNm,
-                wholeRoute: showsPlan
+                wholeRoute: hud.phase.phase == .plan
             )
             profileProblem = nil
         } catch {

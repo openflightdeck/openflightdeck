@@ -137,6 +137,9 @@ struct MapView: UIViewRepresentable {
             let coordinate = mapView.convert(recognizer.location(in: mapView), toCoordinateFrom: mapView)
             switch recognizer.state {
             case .began:
+                // Die Route verlegen geht nur in dem Bereich, der das
+                // vorsieht; im Flug bleibt sie, wie sie geplant ist.
+                guard model.hud.phase.content.routeEditing else { return }
                 guard let hit = model.routeHit(
                     latitude: coordinate.latitude,
                     longitude: coordinate.longitude,
@@ -232,7 +235,7 @@ struct MapView: UIViewRepresentable {
             let ahead = frame.trackUp && frame.follow ? mapView.bounds.height * 0.3 : 0
             // Neben der Spalte „Planen“ ist die Mitte der Karte die Mitte
             // dessen, was von ihr zu sehen ist.
-            let beside = model.showsPlan ? Design.planWidth + Design.gap : 0
+            let beside = model.showsSidePanel ? Design.planWidth + Design.gap : 0
             if abs(mapView.contentInset.top - ahead) > 1 || abs(mapView.contentInset.left - beside) > 1 {
                 mapView.setContentInset(UIEdgeInsets(top: ahead, left: beside, bottom: 0, right: 0), animated: false, completionHandler: nil)
             }

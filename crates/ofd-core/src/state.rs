@@ -1392,9 +1392,20 @@ impl Core {
         data.notices.extend(self.load_problems.iter().cloned());
         let route = self.route_display(position.ownship.as_ref(), &clock);
         let (alerts, alert_monitoring) = self.alert_display(position.ownship.is_some(), &clock);
+        // Wird es eng, übernimmt das Warnbanner: Solange es denselben
+        // Luftraum unquittiert zeigt, tritt die Zeile zurück. Nach dem
+        // Quittieren steht sie mit der Frequenz wieder da.
+        let next_zone = self
+            .next_zone_display(position.ownship.is_some(), clock.monotonic)
+            .filter(|zone| match zone {
+                NextZone::Ahead { airspace, .. } => !alerts.iter().any(|display| {
+                    !display.alert.acknowledged && display.alert.airspace.origin == airspace.origin
+                }),
+                _ => true,
+            });
         DisplayState {
             phase: self.session.status(clock.monotonic),
-            next_zone: self.next_zone_display(position.ownship.is_some(), clock.monotonic),
+            next_zone,
             overlay_geojson: overlay_geojson(
                 position.ownship.as_ref(),
                 position.last_known,

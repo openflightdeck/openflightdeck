@@ -1,53 +1,89 @@
+import OFDCore
 import SwiftUI
 
-/// Der Bildschirm im Flug: die Karte, darüber Datenleiste, Hinweise und
-/// wenige große Schaltflächen.
+/// Der Bildschirm: die Karte, darüber der Umschalter zwischen den drei
+/// Bereichen Planen, Fliegen und Nach dem Flug, und was der Bereich zeigt.
+/// Was das ist, sagt der Kern; hier wird nur danach angeordnet.
 struct ContentView: View {
     @Bindable var model: AppModel
+    @State private var qnhText = ""
+
+    private var phase: PhaseHud { model.hud.phase }
+    private var content: PhaseContentView { model.hud.phase.content }
 
     var body: some View {
         ZStack {
             MapView(model: model, styleVersion: model.styleVersion)
                 .ignoresSafeArea()
 
-            HStack(alignment: .top, spacing: Design.gap) {
-                if model.showsPlan {
-                    PlanPanel(model: model)
-                        .frame(width: Design.planWidth)
-                        .transition(.move(edge: .leading).combined(with: .opacity))
+            VStack(alignment: .leading, spacing: Design.gap) {
+                // Der Umschalter steht in jedem Bereich an derselben Stelle.
+                HStack(spacing: Design.gap) {
+                    PhaseSwitcher(phase: phase.phase) { model.setPhase($0) }
+                    if model.hud.simulating && !content.dataBar {
+                        SimulationBadge()
+                    }
+                    Spacer(minLength: 0)
                 }
-                // Oben und unten sind getrennt angeordnet: Wird es eng,
-                // überdecken sie sich in der Mitte, statt einander aus dem
-                // Bildschirm zu schieben.
-                ZStack {
-                    VStack(spacing: Design.gap) {
-                        HStack(alignment: .top, spacing: Design.gap) {
-                            VStack(alignment: .leading, spacing: Design.gap) {
-                                DataBar(hud: model.hud)
-                                if let guidance = model.hud.guidance {
-                                    GuidanceBar(guidance: guidance) { model.endDirectTo() }
+                HStack(alignment: .top, spacing: Design.gap) {
+                    if model.showsPlan && content.navlog {
+                        PlanPanel(model: model)
+                            .frame(width: Design.planWidth)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
+                    if content.flightSummary {
+                        FlightSummaryPanel(phase: phase)
+                            .frame(width: Design.planWidth)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
+                    // Oben und unten sind getrennt angeordnet: Wird es eng,
+                    // überdecken sie sich in der Mitte, statt einander aus
+                    // dem Bildschirm zu schieben.
+                    ZStack {
+                        VStack(spacing: Design.gap) {
+                            HStack(alignment: .top, spacing: Design.gap) {
+                                VStack(alignment: .leading, spacing: Design.gap) {
+                                    if content.dataBar {
+                                        DataBar(hud: model.hud) {
+                                            qnhText = model.hud.qnh == "–" ? "" : model.hud.qnh
+                                            model.asksQnh = true
+                                        }
+                                    }
+                                    if content.guidance, let guidance = model.hud.guidance {
+                                        GuidanceBar(guidance: guidance) { model.endDirectTo() }
+                                    }
+                                    if content.nextZone, let zone = model.hud.nextZone {
+                                        NextZoneBar(zone: zone)
+                                            // Unter der Zeile „bis zum Ziel“.
+                                            .padding(.top, model.hud.guidance?.remaining == nil ? 0 : 18)
+                                    }
                                 }
+                                Spacer(minLength: 0)
                             }
+                            Notices(hud: model.hud, content: content)
+                            // Warnungen gibt es in jedem Bereich.
+                            AlertBanners(alerts: model.hud.alerts) { model.acknowledge($0) }
                             Spacer(minLength: 0)
                         }
-                        Notices(hud: model.hud)
-                        AlertBanners(alerts: model.hud.alerts) { model.acknowledge($0) }
-                        Spacer(minLength: 0)
-                    }
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        HStack(alignment: .bottom, spacing: Design.gap) {
-                            VStack(alignment: .leading, spacing: Design.gap) {
-                                DataFooter(hud: model.hud)
-                                if model.showsProfile {
-                                    ProfilePanel(profile: model.profile, problem: model.profileProblem) {
-                                        model.showsProfile = false
-                                    }
+                        VStack(spacing: Design.gap) {
+                            Spacer(minLength: 0)
+                            if phase.offerEnd {
+                                EndFlightButton { model.setPhase(.debrief) }
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                                }
                             }
-                            if !model.showsProfile { Spacer(minLength: 0) }
-                            Controls(model: model)
+                            HStack(alignment: .bottom, spacing: Design.gap) {
+                                VStack(alignment: .leading, spacing: Design.gap) {
+                                    DataFooter(hud: model.hud)
+                                    if model.showsProfile && content.profile {
+                                        ProfilePanel(profile: model.profile, problem: model.profileProblem) {
+                                            model.showsProfile = false
+                                        }
+                                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                                    }
+                                }
+                                if !(model.showsProfile && content.profile) { Spacer(minLength: 0) }
+                                Controls(model: model, content: content)
+                            }
                         }
                     }
                 }
@@ -55,6 +91,8 @@ struct ContentView: View {
             .padding(Design.gap)
             .animation(.easeOut(duration: 0.2), value: model.showsPlan)
             .animation(.easeOut(duration: 0.2), value: model.showsProfile)
+            .animation(.easeOut(duration: 0.2), value: phase.phase)
+            .animation(.easeOut(duration: 0.2), value: phase.offerEnd)
         }
         .sheet(isPresented: $model.showsData) {
             DataScreen(model: model)
@@ -80,6 +118,35 @@ struct ContentView: View {
         } message: {
             Text(model.message ?? "")
         }
+        // Aus dem Bereich Fliegen heraus fragt die App nach, solange sich
+        // das Flugzeug bewegt. Ob das so ist, sagt der Kern.
+        .alert("Das Flugzeug bewegt sich", isPresented: confirmBinding, presenting: model.phaseToConfirm) { wanted in
+            if wanted == .debrief {
+                Button("Flug jetzt beenden", role: .destructive) { model.confirmPhase(.debrief) }
+            } else {
+                Button("Zu Planen wechseln") { model.confirmPhase(wanted) }
+            }
+            Button("Abbrechen", role: .cancel) { model.phaseToConfirm = nil }
+        } message: { wanted in
+            Text(wanted == .debrief
+                ? "„Flug beenden“ schließt die Zeiten des Flugs mit dem jetzigen Stand ab. Was danach kommt, zählt nicht mehr dazu."
+                : "Warnungen und die Zeiten des Flugs laufen weiter. Datenleiste, nächster Wegpunkt und nächste Zone stehen aber nur im Bereich Fliegen.")
+        }
+        .alert("QNH", isPresented: $model.asksQnh) {
+            TextField("hPa", text: $qnhText)
+                .keyboardType(.numberPad)
+            Button("Setzen") {
+                if let value = Format.number(qnhText), (800...1100).contains(value) {
+                    model.setQnh(value)
+                } else {
+                    model.message = "Das QNH liegt zwischen 800 und 1100 hPa."
+                }
+            }
+            Button("Zurücknehmen", role: .destructive) { model.setQnh(nil) }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("In Hektopascal. Es gilt für die Warnungen, die nächste Zone und das Profil, wo Grenzen als Flugfläche angegeben sind.")
+        }
     }
 
     /// Die Auskunft als Blatt; schließt der Pilot es, verschwindet auch die
@@ -94,27 +161,263 @@ struct ContentView: View {
     private var messageBinding: Binding<Bool> {
         Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })
     }
+
+    private var confirmBinding: Binding<Bool> {
+        Binding(get: { model.phaseToConfirm != nil }, set: { if !$0 { model.phaseToConfirm = nil } })
+    }
+}
+
+/// Der Umschalter zwischen den drei Bereichen. Er zeigt immer, in welchem
+/// die App ist, und wechselt ihn von Hand (PHASE-001).
+private struct PhaseSwitcher: View {
+    let phase: PhaseKind
+    let select: (PhaseKind) -> Void
+
+    private static let phases: [(PhaseKind, String, String)] = [
+        (.plan, "Planen", "map"),
+        (.fly, "Fliegen", "airplane"),
+        (.debrief, "Nach dem Flug", "flag.checkered"),
+    ]
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Self.phases, id: \.0) { kind, label, symbol in
+                Button { select(kind) } label: {
+                    Label(label, systemImage: symbol)
+                        .font(.system(size: 17, weight: .bold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .frame(minWidth: Design.touch, minHeight: 50)
+                        .foregroundStyle(kind == phase ? Color.white : Color.primary)
+                        .background(
+                            kind == phase ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear),
+                            in: RoundedRectangle(cornerRadius: 12)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Bereich \(label)")
+                .accessibilityAddTraits(kind == phase ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+/// Der Hinweis, dass die Position aus der Simulation stammt, in den
+/// Bereichen ohne Datenleiste.
+private struct SimulationBadge: View {
+    var body: some View {
+        Text("SIMULATION")
+            .font(.system(size: 17, weight: .heavy))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 50)
+            .foregroundStyle(.black)
+            .background(Design.caution, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Die Zeile „Nächste Zone“ (PHASE-008): der nächste Luftraum auf dem Kurs,
+/// in dem etwas zu tun ist, mit Zeit bis zum Eintritt, Rufname und
+/// Frequenz; sonst der FIS-Sektor. Was dasteht, formuliert der Kern.
+private struct NextZoneBar: View {
+    let zone: NextZoneView
+
+    private var label: String {
+        switch zone.kind {
+        case .ahead: "NÄCHSTE ZONE"
+        case .inside: "ZONE"
+        case .fis, .unknown: "FIS"
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 18) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(zone.headline)
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            if let contact = zone.contact {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(zone.hasFrequency ? "RUFEN" : "FREQUENZ")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text(contact)
+                        .font(.system(size: 22, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(zone.hasFrequency ? Color.primary : Color.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(zone.origin.map { "Quelle: \($0)" } ?? "")
+    }
+}
+
+/// „Flug beenden“: erscheint, wenn das Flugzeug nach einer Landung zwei
+/// Minuten steht (PHASE-003). Erst der Tipp führt zu „Nach dem Flug“.
+private struct EndFlightButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Flug beenden", systemImage: "flag.checkered")
+                .font(.system(size: 24, weight: .heavy, design: .rounded))
+                .padding(.horizontal, 28)
+                .frame(minHeight: Design.primaryTouch)
+                .foregroundStyle(.white)
+                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 20))
+        }
+        .buttonStyle(.plain)
+        .shadow(radius: 6, y: 2)
+    }
+}
+
+/// Der Bereich „Nach dem Flug“ (PHASE-009): Flugzeit und Strecke des
+/// beendeten Flugs. Logbuch und Track füllen ihn später.
+private struct FlightSummaryPanel: View {
+    let phase: PhaseHud
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Nach dem Flug")
+                .font(.title2.weight(.bold))
+            if let flight = phase.lastFlight {
+                if flight.simulated {
+                    Text("SIMULATION")
+                        .font(.system(size: 15, weight: .heavy))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .foregroundStyle(.black)
+                        .background(Design.caution, in: RoundedRectangle(cornerRadius: 8))
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    value("FLUGZEIT", flight.flightTime, unit: "h")
+                    value("STRECKE", flight.flown, unit: nil)
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    value("BLOCKZEIT", flight.blockTime, unit: "h")
+                    value("LANDUNGEN", "\(flight.landings)", unit: nil)
+                }
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    row("Losrollen", flight.offBlock)
+                    row("Abheben", flight.takeoff)
+                    row("Aufsetzen", flight.landing)
+                    row("Stillstand", flight.onBlock)
+                    row("Beendet", flight.ended)
+                    row("Strecke mit Rollen", flight.moved)
+                }
+                if flight.takeoffUnseen {
+                    Label("Das Abheben hat die App nicht gesehen. Flugzeit und Strecke zählen erst ab da, wo sie den Flug erkannt hat.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.semibold))
+                }
+                Text("Gerechnet aus den Positionen des Empfängers, nicht gemessen. Für das Bordbuch zählt die Uhr im Cockpit.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Noch kein Flug. Sobald das Flugzeug rollt, wechselt die App nach Fliegen und zählt Block- und Flugzeit mit.")
+                    .foregroundStyle(.secondary)
+            }
+            Text("Geflogener Track, Logbuch und Export kommen mit späteren Meilensteinen hierher.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+        .shadow(radius: 8, y: 2)
+    }
+
+    private func value(_ label: String, _ text: String, unit: String?) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(text)
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                if let unit {
+                    Text(unit)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func row(_ label: String, _ text: String?) -> some View {
+        if let text {
+            HStack {
+                Text(label)
+                Spacer()
+                Text(text)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+        }
+    }
 }
 
 /// Geschwindigkeit, Kurs und Höhe der eigenen Position.
 private struct DataBar: View {
     let hud: Hud
+    /// Öffnet die Eingabe des QNH: Im Flug gibt es die Spalte mit den
+    /// Eingaben nicht.
+    let setQnh: () -> Void
 
     var body: some View {
-        HStack(spacing: 22) {
-            value("GS", hud.groundSpeed)
-            value("TRK", hud.track)
+        // Neben der Spalte mit dem Navlog ist im Hochformat wenig Platz:
+        // Dann stehen die Werte enger und ohne die Flugzeit da, statt
+        // abgeschnitten zu werden.
+        ViewThatFits(in: .horizontal) {
+            bar(wide: true)
+            bar(wide: false)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func bar(wide: Bool) -> some View {
+        HStack(spacing: wide ? 22 : 12) {
+            value("GS", hud.groundSpeed, wide: wide)
+            value("TRK", hud.track, wide: wide)
             // Höhe aus dem Satellitenempfänger, nicht vom Höhenmesser.
-            value("ALT GPS", hud.altitude)
+            value("ALT GPS", hud.altitude, wide: wide)
             // Das QNH, mit dem Grenzen als Flugfläche verglichen werden.
-            value("QNH", hud.qnh)
+            Button(action: setQnh) {
+                value("QNH ✎", hud.qnh, wide: wide)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("QNH \(hud.qnh), ändern")
+            // Die Flugzeit, sobald das Flugzeug in der Luft war.
+            if wide, let flight = hud.phase.flight, flight.takeoff != nil || flight.airborne {
+                value("FLUGZEIT", flight.flightTime, wide: wide)
+            }
             if hud.simulating {
                 // Wo der Platz nicht reicht, die Kurzform statt eines
                 // abgeschnittenen Wortes.
-                ViewThatFits(in: .horizontal) {
-                    Text("SIMULATION").fixedSize()
-                    Text("SIM").fixedSize()
-                }
+                Text(wide ? "SIMULATION" : "SIM")
+                    .fixedSize()
                     .font(.system(size: 17, weight: .heavy))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -122,23 +425,30 @@ private struct DataBar: View {
                     .background(Design.caution, in: RoundedRectangle(cornerRadius: 8))
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func value(_ label: String, _ text: String) -> some View {
+    @ViewBuilder
+    private func value(_ label: String, _ text: String, wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.secondary)
-            // Neben der Spalte „Planen“ ist im Hochformat wenig Platz: Dann
-            // wird die Schrift kleiner, statt umzubrechen.
-            Text(text)
-                .font(.system(size: 28, weight: .semibold, design: .rounded))
-                .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.5)
+                .fixedSize()
+            if wide {
+                Text(text)
+                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+            } else {
+                // Eng: Die Schrift wird kleiner, statt umzubrechen.
+                Text(text)
+                    .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+            }
         }
     }
 }
@@ -210,17 +520,22 @@ private struct GuidanceBar: View {
 /// fehlende oder veraltete Daten.
 private struct Notices: View {
     let hud: Hud
+    let content: PhaseContentView
 
     var body: some View {
         VStack(spacing: 8) {
-            if let notice = hud.positionNotice {
-                banner(notice, symbol: "location.slash.fill", color: .red, text: .white)
-            }
-            if let note = hud.accuracyNote {
-                banner(note, symbol: "scope", color: Design.caution, text: .black)
-            }
-            if let note = hud.alertNotice {
-                banner(note, symbol: "bell.slash.fill", color: Design.caution, text: .black)
+            // Am Boden beim Planen ist eine fehlende Position der gewöhnliche
+            // Zustand und keine rote Meldung wert (PHASE-006).
+            if content.positionNotice {
+                if let notice = hud.positionNotice {
+                    banner(notice, symbol: "location.slash.fill", color: .red, text: .white)
+                }
+                if let note = hud.accuracyNote {
+                    banner(note, symbol: "scope", color: Design.caution, text: .black)
+                }
+                if let note = hud.alertNotice {
+                    banner(note, symbol: "bell.slash.fill", color: Design.caution, text: .black)
+                }
             }
             ForEach(hud.dataNotices, id: \.self) { notice in
                 banner(notice, symbol: "exclamationmark.triangle.fill", color: Design.caution, text: .black)
@@ -262,18 +577,30 @@ private struct DataFooter: View {
 /// Die Schaltflächen am rechten Rand.
 private struct Controls: View {
     let model: AppModel
+    let content: PhaseContentView
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Design.gap) {
-            MapButton(symbol: "square.stack.3d.up", label: "Daten") {
-                model.showsData = true
+            if content.dataAndSettings {
+                MapButton(symbol: "square.stack.3d.up", label: "Daten") {
+                    model.showsData = true
+                }
             }
-            MapButton(symbol: "point.topleft.down.to.point.bottomright.curvepath", label: "Planen", highlighted: model.showsPlan) {
-                model.showsPlan.toggle()
-                model.refreshProfile()
+            if content.navlog {
+                // Beim Planen die Route mit allen Eingaben, im Flug dieselbe
+                // Spalte nur zum Lesen.
+                MapButton(
+                    symbol: "point.topleft.down.to.point.bottomright.curvepath",
+                    label: content.routeEditing ? "Route" : "Navlog",
+                    highlighted: model.showsPlan
+                ) {
+                    model.showsPlan.toggle()
+                }
             }
-            MapButton(symbol: "chart.xyaxis.line", label: "Profil", highlighted: model.showsProfile) {
-                model.showsProfile.toggle()
+            if content.profile {
+                MapButton(symbol: "chart.xyaxis.line", label: "Profil", highlighted: model.showsProfile) {
+                    model.showsProfile.toggle()
+                }
             }
             MapButton(
                 symbol: model.hud.night ? "sun.max" : "moon",
@@ -290,7 +617,9 @@ private struct Controls: View {
             MapButton(symbol: "scope", label: "Zentrieren", highlighted: !model.hud.follow) {
                 model.setFollow(true)
             }
-            NearestButton { model.openNearest() }
+            if content.directTo {
+                NearestButton { model.openNearest() }
+            }
         }
     }
 }
