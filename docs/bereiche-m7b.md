@@ -106,7 +106,7 @@ Mit den fünf veröffentlichten Paketen auf einem simulierten iPad Pro 11 Zoll, 
 
 ## Was offen ist
 
-- **Probe auf dem iPad** (PHASE-006): Bedienung der drei Bereiche und der simulierte Flug auf dem Gerät.
+- **UX-Aufräumen:** Rene hat den simulierten Flug am 30.11.2026 ausprobiert. Die Funktionen findet er gut; im Flug liegen ihm aber zu viele Elemente auf der Karte (Umschalter, Datenleiste, nächster Wegpunkt, nächste Zone, Warnungen, Knöpfe, Profil, Quellenzeile), und die Karte selbst kommt zu kurz. Das Aufräumen ist für später vorgemerkt, siehe `STATUS.md`.
 - **Probe in Bewegung:** Das Losrollen im Auto oder im Flugzeug, Abheben und Aufsetzen im echten Flug. Die Schwellen sind Startwerte.
 - **Querformat und schmale Breite:** Im Hochformat neben der offenen Spalte wird es für Datenleiste und Warnbanner eng; die Datenleiste lässt dort die Flugzeit weg. Die Bedienung wird nach der ersten Phase verfeinert.
 - **Die Zeile folgt dem Kurs, nicht der Route.** Ob sie mit Route der Route folgen soll, ist eine Frage an Rene.
