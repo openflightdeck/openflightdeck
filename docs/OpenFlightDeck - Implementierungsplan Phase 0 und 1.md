@@ -1,6 +1,6 @@
 # OpenFlightDeck – Implementierungsplan Phase 0 und 1
 
-Stand: 22.11.2026, Umfang von Phase 1 erweitert am 28.11.2026, Bereiche nach Flugphase (M7b) ergänzt am 29.11.2026
+Stand: 22.11.2026, Umfang von Phase 1 erweitert am 28.11.2026, Bereiche nach Flugphase (M7b) ergänzt am 29.11.2026, Flug und Flugzeug (M7c) ergänzt am 30.11.2026
 
 ## Ziel und Scope
 
@@ -12,6 +12,7 @@ Ziel von Phase 0 und 1 ist eine iPad-App für VFR in Deutschland, die beim Flieg
 - Luftraumwarnung mit Vorausschau, Frequenz und Vertikalprofil entlang des Tracks
 - „Was ist hier“ per Tipp auf die Karte: Luftraum, Flugplatz, Distanz, Peilung, Zeit
 - Routenplanung am Boden (Rubber-Band), Navlog mit Kurs, Zeit und Kraftstoff
+- Der Flug als ein Ding: Flugzeug, Route, Höhe, Abflugzeit und Kraftstoff an Bord gehören zusammen; die App sagt, ob Kraftstoff und Tageslicht reichen
 - Flugplatzinfos: Pisten, Frequenzen, Höhe, Platzrunde wo vorhanden
 - METAR/TAF mit Flugkategorie auf der Karte, DWD-Radar als Overlay
 - Verkehr über GDL90 und FLARM-NMEA (Stratux, SkyEcho, FLARM-Geräte)
@@ -177,6 +178,45 @@ Der Bereich ist Zustand im Kern (`ofd-core`) und wird über Commands gewechselt;
 
 Im Bereich Fliegen steht unter dem nächsten Wegpunkt eine ruhige Zeile mit dem nächsten Luftraum auf dem Kurs und in der Flughöhe, in dem der Pilot etwas tun muss: Zeit bis zum Eintritt, Rufname der Stelle und Frequenz. Wird es eng, übernimmt das Warnbanner aus M7. Steht keine Zone an, nennt die Zeile die FIS-Frequenz des Sektors, in dem das Flugzeug fliegt. Kurz vor dem Ziel wechselt sie auf den Zielplatz mit Frequenz, Pisten und Platzhöhe. Voraussetzung ist die Frequenz am Luftraum im Datenmodell: openAIP liefert sie, der Import übernimmt sie bis M7 noch nicht.
 
+### Flug und Flugzeug
+
+Bis M7 tippt der Pilot beim Planen sieben Zahlen ein: Reisegeschwindigkeit, Verbrauch, Reserve, Flughöhe, QNH, Windrichtung und Windstärke. Im Kern gibt es dafür einen einzigen Satz Werte, der für jede Route gilt. Am 30.11.2026 hat Rene entschieden, das als eigenen Meilenstein M7c direkt nach M7b zu ändern. Der Grundsatz: Jede Angabe wird nur einmal gemacht und kommt von dort, wo sie hingehört, und die App gibt Antworten statt Zahlen.
+
+| Angabe | Kommt von | Ab |
+| --- | --- | --- |
+| Reisegeschwindigkeit, Verbrauch | Flugzeugprofil | M7c |
+| Reserve | Vorgabe im Flugzeugprofil, je Flug änderbar | M7c |
+| Flughöhe, Abflugzeit, Kraftstoff an Bord | Flug | M7c |
+| QNH | METAR der nächsten Station, mit Quelle und Alter, von Hand überschreibbar | M8 (Vorschlag) |
+| Wind | Höhenwind aus der Vorhersage je Leg, von Hand überschreibbar | M11 |
+
+**Flugzeugprofil, Stufe 1 (M7c).** Ein Flugzeug wird einmal angelegt und danach nur noch ausgewählt. Es trägt Name und Kennzeichen, die Art (Motorflugzeug, UL, Motorsegler), Reisegeschwindigkeit (TAS), Verbrauch im Reiseflug, ausfliegbaren Tankinhalt, eine Reserve als Vorgabe und die Einheit der Geschwindigkeit (kt oder km/h, wie auf dem Fahrtmesser).
+
+- Eine Zeile oben in „Planen“ nennt das Flugzeug; ein Tipp öffnet die Liste, ein zweiter wählt. Navlog und Kraftstoff rechnen sofort neu.
+- Ein neuer Flug nimmt das zuletzt benutzte Flugzeug.
+- Die Werte, die vor M7c in der App standen, werden zum ersten Profil.
+- Ohne Flugzeug gibt es Route, Lufträume und Gelände wie bisher, aber kein Navlog. Der Kern erfindet kein Standardflugzeug.
+- Jeder Nutzer legt sein Flugzeug selbst an; die App ist nicht auf bestimmte Muster zugeschnitten (Rene, 30.11.2026). Mitgelieferte Zahlen für gängige Muster gibt es in Stufe 1 nicht, weil ungeprüfte Leistungsdaten nicht in die App gehören. Das Profil zeigt, wann seine Angaben zuletzt geändert wurden.
+- Die Einheit folgt dem Flugzeug: Steht im Profil km/h, zeigt die App für dieses Flugzeug Geschwindigkeiten in km/h. Umgerechnet wird nur über `ofd-units`.
+
+**Stufe 2 (M9)** bleibt, was gegen das Flughandbuch geprüft werden muss: Steig- und Sinkflug im Navlog, Masse und Schwerpunkt mit Hüllkurve, Checklisten pro Flugzeug, die Schwelle für Abheben und Aufsetzen.
+
+**Der Flug.** Ein Flug fasst zusammen, was zusammengehört: Flugzeug, Route, geplante Höhe, Abflugzeit und Kraftstoff an Bord, später Beladung (M9) und Etappen (M11). Derselbe Flug wird geplant, geflogen und steht danach mit seinen Zeiten im Logbuch. Die Bereiche aus M7b sagen, in welcher Phase der Pilot ist; der Flug sagt, wovon gerade die Rede ist. Eine Liste „Meine Flüge“ bietet „Noch einmal fliegen“ und „Rückflug“.
+
+**Urteil zum Kraftstoff.** Aus Kraftstoff an Bord (Vorgabe: voll), Verbrauch und Reserve sagt die App, ob es reicht, und nennt den Rest bei der Landung als Menge und als Zeit, dazu den Rest an jedem Wegpunkt. Im Flug nennt sie ab dem Abheben die Uhrzeit, bis zu der der Kraftstoff reicht. Das ist gerechnet und nicht gemessen, und so steht es da.
+
+**Abflugzeit und Tageslicht.** Mit der Abflugzeit rechnet der Kern Sonnenuntergang und Ende der bürgerlichen Dämmerung am Ziel und hält sie gegen die Ankunftszeit. Dieselbe Zeit nutzen später der TAF zur Ankunft (M8), die NOTAMs (M10) und der Höhenwind (M11).
+
+**„Bereit zum Flug“.** Vor „Flug starten“ steht eine Liste. Jede Zeile hat einen von vier Zuständen (in Ordnung, Hinweis, Problem, nicht geprüft) mit Grund, und ein Tipp führt an die Stelle, um die es geht. Mit M7c: Daten aktuell, Abstand zum Gelände, Lufträume mit Freigabe samt Frequenz, Kraftstoff, Tageslicht. Jeder spätere Meilenstein fügt seine Zeile hinzu (Wetter, Masse und Schwerpunkt, NOTAMs, Flugplan). Die Liste nennt nie ein Gesamturteil: Sie sagt, was die App geprüft hat, und ausdrücklich, was sie nicht prüfen kann.
+
+**Frequenzen in Flugreihenfolge.** Aus der Route entsteht eine Liste vom Startplatz über die FIS-Sektoren und jede Zone, in der jemand zu rufen ist, bis zum Zielplatz, mit Rufname, Frequenz und Strecke. Sie benutzt dieselbe Regel wie die Warnung (ALR-010). Fehlt eine Frequenz in den Daten, steht das da.
+
+**Zeile und Karte hängen zusammen.** Jede Zeile, die einen Ort hat, zeigt ihn auf der Karte, wenn man sie antippt: Ein Luftraum leuchtet auf, bei einem Wegpunkt oder Leg springt die Karte dorthin. Das gilt überall gleich.
+
+Flugzeuge und Flüge sind Zustand im Kern (`ofd-core`) und werden über Commands angelegt, geändert und gewählt; die Typen und die Rechnung liegen in `ofd-flight`. Gespeichert wird auf dem Gerät, ohne Konto.
+
+Der Vorschlag mit allen Ideen und ihrer Einordnung: <https://claude.ai/artifact/TnbRdvkGF6hKTBd1FeEM1o>. Für die Meilensteine nach M7c vorgeschlagen, aber noch nicht beschlossen: QNH aus dem Wetter und Wind je Piste am Ziel (M8); Checklisten, die zur Flugphase von selbst angeboten werden, Wahl der Höhe im Profilbild und Plätze, die zum Flugzeug passen (M9); ein Profil, das aus den Flügen lernt (M11).
+
 ### Bildschirme
 
 | Bildschirm | Inhalt | Bereich |
@@ -184,7 +224,9 @@ Im Bereich Fliegen steht unter dem nächsten Wegpunkt eine ruhige Zeile mit dem 
 | Karte (Fly) | vollflächige Karte, Datenleiste oben (GS, TRK, ALT, nächster Wegpunkt, ETE), Zeile „Nächste Zone“, einklappbares Vertikalprofil unten, großer Direct-To/Nearest-Button | Fliegen |
 | Warnbanner | Hinweis, Vorsicht (Amber), Warnung (Rot mit Ton), Quittieren mit einem Tipp | alle, sobald sich das Flugzeug bewegt |
 | Was ist hier | Sheet nach Tipp auf die Karte: Lufträume mit Grenzen, Flugplatz, Distanz, Peilung, Zeit | alle |
-| Planen | Route per Rubber-Band und Suche, Navlog-Tabelle, Kraftstoff, Wind | Planen; im Flug Navlog nur lesend |
+| Planen | Flugzeug und Flug wählen, Route per Rubber-Band und Suche, Flughöhe, Abflugzeit, Kraftstoff an Bord, Navlog-Tabelle, Wind, Frequenzen in Flugreihenfolge, „Bereit zum Flug“ | Planen; im Flug Navlog und Frequenzen nur lesend |
+| Flugzeuge | Profile anlegen, ändern, duplizieren | Planen |
+| Meine Flüge | geplante und geflogene Flüge, „Noch einmal fliegen“, „Rückflug“ | Planen, Nach dem Flug |
 | Flugplatz | Pisten, Frequenzen, Höhe, METAR/TAF, Platzrunde | alle |
 | Verkehr | Geräteverbindung, Status, Liste der Ziele | einrichten in Planen, Ziele in Fliegen |
 | Checklisten | anlegen und pro Flugzeug pflegen, im Flug abhaken | anlegen in Planen, abhaken in Fliegen |
@@ -209,7 +251,7 @@ Tokens in physischen Millimetern statt Punkten: mindestens 15 mm Touch-Fläche, 
 
 ## Meilensteine
 
-Vierzehn Meilensteine führen vom leeren Repository zur TestFlight-Beta; jeder endet mit einem prüfbaren Kriterium, nicht mit einem Datum. M0 bis M4 bilden Phase 0, M5 bis M12 Phase 1. M7b kam am 29.11.2026 dazu; die Nummern der übrigen Meilensteine bleiben, wie sie sind.
+Fünfzehn Meilensteine führen vom leeren Repository zur TestFlight-Beta; jeder endet mit einem prüfbaren Kriterium, nicht mit einem Datum. M0 bis M4 bilden Phase 0, M5 bis M12 Phase 1. M7b kam am 29.11.2026 dazu, M7c am 30.11.2026; die Nummern der übrigen Meilensteine bleiben, wie sie sind.
 
 | # | Meilenstein | Abnahmekriterium |
 | --- | --- | --- |
@@ -222,8 +264,9 @@ Vierzehn Meilensteine führen vom leeren Repository zur TestFlight-Beta; jeder e
 | M6 | Planen und Navlog | Route am Boden bauen, Navlog mit Wind und Kraftstoff, Direct-To, Nearest |
 | M7 | Warnungen und Profil | Luftraum-Vorausschau mit drei Stufen und Ton, Vertikalprofil; Simulatorflüge ohne Fehlalarm |
 | M7b | Bereiche nach Flugphase | App in drei Bereichen (Planen, Fliegen, Nach dem Flug); Wechsel nach Fliegen beim Losrollen, heraus nur per Tipp; Zeile „Nächste Zone“ mit Rufname und Frequenz; simulierte Flüge mit Platzrunde und Touch-and-go ohne falschen Wechsel |
+| M7c | Flug und Flugzeug | Ein Flug lässt sich mit einem gewählten Flugzeug planen, ohne eine Leistungszahl zu tippen; die App sagt, ob Kraftstoff und Tageslicht reichen; ein Wechsel des Flugzeugs rechnet alles neu; die bisherigen Eingaben sind als erstes Profil erhalten |
 | M8 | Wetter und Verkehr | METAR/TAF auf der Karte, DWD-Radar, Verkehr von Stratux und FLARM mit relativer Höhe |
-| M9 | Flugzeug und Checklisten | Flugzeugprofile mit Leistungsdaten im Navlog, Masse und Schwerpunkt stimmt mit der Handrechnung aus dem Flughandbuch, eigene Checklisten im Flugmodus bedienbar |
+| M9 | Flugzeug und Checklisten | Steig- und Sinkflug aus dem Flugzeugprofil im Navlog, Masse und Schwerpunkt stimmt mit der Handrechnung aus dem Flughandbuch, eigene Checklisten im Flugmodus bedienbar |
 | M10 | NOTAMs und Sperrgebiete | NOTAMs grafisch und im Klartext, für 10 Routen vollständig gegenüber dem DFS-Briefing; aktive ED-R und TRA stimmen |
 | M11 | Höhenwind, Etappen, Flugplan, Logbuch | Navlog rechnet mit Prognosewind, Strecken mit mehreren Etappen, VFR-Flugplan aufgegeben und bestätigt, Logbuch füllt sich automatisch |
 | M12 | Beta | Track-Aufzeichnung, Credits, Disclaimer; 20 Testflüge, TestFlight mit 50 Piloten |
