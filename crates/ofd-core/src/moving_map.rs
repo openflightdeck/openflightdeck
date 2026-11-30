@@ -18,6 +18,8 @@ use serde_json::json;
 
 use crate::alerting::{AlertDisplay, AlertMonitoring};
 use crate::library::{Library, PackageKind};
+use crate::next_zone::NextZone;
+use crate::phase::PhaseStatus;
 use crate::plan::{PlannedWaypoint, WaypointKind};
 use crate::points::NamedPoint;
 use crate::state::DataStatus;
@@ -348,6 +350,12 @@ pub struct DisplayState {
     pub alert_sounds: u64,
     /// Das QNH, wenn der Pilot eines gesetzt hat.
     pub qnh: Option<Qnh>,
+    /// Der Bereich der App, was er zeigt, und der Flug mit seinen Zeiten.
+    pub phase: PhaseStatus,
+    /// Die Zeile „Nächste Zone“: der nächste Luftraum auf dem Kurs, in dem
+    /// etwas zu tun ist, sonst der FIS-Sektor. `None` ohne gültige Position
+    /// und ohne Navigationsdaten.
+    pub next_zone: Option<NextZone>,
     /// GeoJSON für die Karte: die Route mit ihren Wegpunkten, die Grenzen
     /// der Lufträume, vor denen gewarnt wird, das Flugzeugsymbol, die Marke
     /// der letzten bekannten Position und die Marke am Ort der Auskunft.

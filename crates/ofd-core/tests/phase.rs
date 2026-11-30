@@ -1,0 +1,1444 @@
+//! Nachweise für M7b im Kern: PHASE-001 bis PHASE-006 (Bereiche nach
+//! Flugphase, Rollen, Abheben und Aufsetzen), PHASE-008 (nächste Zone),
+//! PHASE-009 (nach dem Flug) und SIM-002 (Simulation eines ganzen Flugs).
+//!
+//! Lufträume und Flugplätze sind der Export von openAIP für DE vom
+//! 28.11.2026 aus `fixtures/openaip/` (CC BY-NC 4.0). Das Gelände der
+//! Testpakete ist erfunden. Die Flüge sind simuliert; was der Kern an
+//! ihnen erkennt, wird gegen die Zeiten gehalten, zu denen die Simulation
+//! abhebt und aufsetzt. Gegen die ICAO-Karte und das Luftfahrthandbuch hat
+//! Lufträume und Frequenzen noch niemand gehalten.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use flate2::read::GzDecoder;
+use ofd_alerts::AlertLevel;
+use ofd_core::phase::STANDSTILL_BEFORE_OFFER;
+use ofd_core::sim::{SimulatedFlight, Stage, pattern_at_schoenhagen, whole_flight};
+use ofd_core::{
+    Clock, Command, Core, CoreError, DataStatus, DisplayState, FlightReport, NextZone, Outcome,
+    PackageKind, Phase, PhaseChange, PlanRoute, WaypointRef,
+};
+use ofd_flight::PositionFix;
+use ofd_geo::LatLon;
+use ofd_navdata::{
+    AirspaceKind, CalendarDate, Manifest, NavData, NavStore, PackageSource, TerrainBuilder,
+    TerrainTile, UtcTime, openaip, public_key, sign_package,
+};
+use ofd_units::{AltitudeAmsl, Distance, Speed, TrueCourse};
+
+/// Geheimer Testschlüssel; schützt nichts.
+const TEST_KEY: [u8; 32] = [5; 32];
+/// Sekunden seit 1970 am 29.11.2026 um 10:33:52 UTC.
+const UNIX_2026_11_29: f64 = 1_795_948_432.0;
+/// Dieselbe Uhrzeit als Sekunden des Tages.
+const SECONDS_OF_DAY: f64 = 10.0 * 3600.0 + 33.0 * 60.0 + 52.0;
+
+fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
+}
+
+fn date(text: &str) -> CalendarDate {
+    CalendarDate::parse(text).unwrap()
+}
+
+fn ll(lat: f64, lon: f64) -> LatLon {
+    LatLon::new(lat, lon).unwrap()
+}
+
+fn export(kind: &str) -> String {
+    let path = fixtures().join(format!("openaip/de-2026-11-28/de_{kind}.json.gz"));
+    let mut text = String::new();
+    GzDecoder::new(std::fs::File::open(path).unwrap())
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
+fn germany() -> &'static NavData {
+    static DATA: OnceLock<NavData> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let as_of = date("2026-11-28");
+        NavData {
+            airspaces: openaip::airspaces(&export("asp"), as_of).unwrap().records,
+            airports: openaip::airports(&export("apt"), as_of).unwrap().records,
+            ..NavData::default()
+        }
+    })
+}
+
+fn openaip_source() -> PackageSource {
+    PackageSource {
+        name: "openAIP".to_owned(),
+        as_of: date("2026-11-28"),
+        license: "CC BY-NC 4.0".to_owned(),
+        attribution: "Daten: openAIP (https://www.openaip.net), CC BY-NC 4.0".to_owned(),
+    }
+}
+
+fn status() -> DataStatus {
+    DataStatus {
+        region: "DE".to_owned(),
+        version: "2026-11-28.1".to_owned(),
+        created: date("2026-11-29"),
+        sources: vec![openaip_source()],
+    }
+}
+
+/// Kern über den echten Daten, ohne Gelände.
+fn core() -> Core {
+    Core::with_store(NavStore::in_memory(germany()).unwrap(), status())
+}
+
+/// Signiert die Dateien `files` in `directory` als Paket.
+fn seal(directory: &Path, version: &str, sources: Vec<PackageSource>, files: &[&str]) {
+    let manifest =
+        Manifest::describe(directory, "DE", version, date("2026-11-29"), sources, files).unwrap();
+    sign_package(directory, &manifest, &TEST_KEY).unwrap();
+}
+
+/// Höhe des erfundenen Geländes in Schönhagen in Metern.
+const FIELD_M: f64 = 30.0;
+
+/// Ablage mit den echten Navigationsdaten und einem erfundenen Gelände: ein
+/// Gradfeld um Berlin, 4 mal 4 Zellen; Zeile r von Süd und Spalte c von West
+/// haben die Höhe 30 + 10·r + c Meter. Schönhagen liegt in der Zelle unten
+/// links.
+fn library(name: &str) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&root);
+    let navdata = root.join(format!("{}-de-2026-11-28.1", PackageKind::Navdata.tag()));
+    std::fs::create_dir_all(&navdata).unwrap();
+    NavStore::create(&navdata.join("navdata.sqlite"), germany()).unwrap();
+    seal(
+        &navdata,
+        "2026-11-28.1",
+        vec![openaip_source()],
+        &["navdata.sqlite"],
+    );
+
+    let terrain = root.join(format!("{}-de-2026-11-29.1", PackageKind::Terrain.tag()));
+    std::fs::create_dir_all(&terrain).unwrap();
+    let mut builder = TerrainBuilder::new(
+        900,
+        2,
+        52,
+        13,
+        1,
+        1,
+        "Erfundenes Höhenmodell",
+        date("2026-11-29"),
+    )
+    .unwrap();
+    builder
+        .set_tile(52, 13, TerrainTile::Heights(terrain_heights()))
+        .unwrap();
+    builder.write(&terrain.join("gelaende.ofdterr")).unwrap();
+    let source = PackageSource {
+        name: "Erfundenes Höhenmodell".to_owned(),
+        as_of: date("2026-11-29"),
+        license: "Testlizenz".to_owned(),
+        attribution: "erfunden".to_owned(),
+    };
+    seal(
+        &terrain,
+        "2026-11-29.1",
+        vec![source],
+        &["gelaende.ofdterr"],
+    );
+    root
+}
+
+fn terrain_heights() -> Vec<i16> {
+    (0..4)
+        .flat_map(|row| (0..4).map(move |col| 30 + 10 * row + col))
+        .collect()
+}
+
+/// Das erfundene Gelände, wie die Ablage es führt.
+fn terrain_at(position: LatLon) -> Option<AltitudeAmsl> {
+    let (row, col) = (
+        ((position.lat() - 52.0) * 4.0).floor(),
+        ((position.lon() - 13.0) * 4.0).floor(),
+    );
+    ((0.0..4.0).contains(&row) && (0.0..4.0).contains(&col))
+        .then(|| AltitudeAmsl::from_m(30.0 + 10.0 * row + col).unwrap())
+}
+
+fn start(root: &Path) -> Core {
+    Core::start_trusting(root, &[public_key(&TEST_KEY)]).unwrap()
+}
+
+fn clock(seconds: f64) -> Clock {
+    Clock::from_seconds(seconds, UNIX_2026_11_29 + seconds).unwrap()
+}
+
+fn at(seconds: f64) -> Duration {
+    Duration::from_secs_f64(seconds)
+}
+
+/// Sekunden auf der monotonen Uhr des Tests zu einer Uhrzeit dieses Tages.
+fn seconds_of(utc: UtcTime) -> f64 {
+    assert_eq!(utc.date(), date("2026-11-29"));
+    f64::from(utc.seconds_of_day()) - SECONDS_OF_DAY
+}
+
+fn done(core: &mut Core, command: Command) {
+    assert_eq!(core.execute(command), Ok(Outcome::Done));
+}
+
+fn set_phase(core: &mut Core, phase: Phase, confirmed: bool, time: f64) -> PhaseChange {
+    let command = Command::SetPhase {
+        phase,
+        confirmed,
+        clock: clock(time),
+    };
+    match core.execute(command).unwrap() {
+        Outcome::Phase(change) => change,
+        other => panic!("unerwartetes Ergebnis: {other:?}"),
+    }
+}
+
+fn restore(core: &mut Core, snapshot: &str, time: f64) -> Result<Outcome, CoreError> {
+    core.execute(Command::RestoreSession {
+        snapshot: snapshot.to_owned(),
+        clock: clock(time),
+    })
+}
+
+/// Ein Fix am Platz Schönhagen, `east_m` Meter östlich des Bezugspunkts.
+fn fix(time: f64, east_m: f64, speed_kt: f64, height_m: f64) -> PositionFix {
+    let position = ofd_geo::direct(
+        ll(52.2036, 13.1586),
+        TrueCourse::from_degrees(90.0).unwrap(),
+        Distance::from_m(east_m).unwrap(),
+    )
+    .unwrap();
+    PositionFix {
+        position,
+        gnss_altitude: Some(AltitudeAmsl::from_m(FIELD_M + height_m).unwrap()),
+        track: (speed_kt > 0.0).then(|| TrueCourse::from_degrees(90.0).unwrap()),
+        ground_speed: Some(Speed::from_kt(speed_kt).unwrap()),
+        horizontal_accuracy: Distance::from_m(5.0).unwrap(),
+        time: at(time),
+    }
+}
+
+/// Meldet Fixe im Sekundentakt von `from` bis `to` mit `speed_kt` nach
+/// Osten und liefert den Stand am Ende.
+fn drive(
+    core: &mut Core,
+    way_m: &mut f64,
+    from: u32,
+    to: u32,
+    speed_kt: f64,
+    height_m: f64,
+) -> DisplayState {
+    for second in from..=to {
+        *way_m += speed_kt * 1852.0 / 3600.0;
+        let time = f64::from(second);
+        // Die App nennt dem Kern in jedem Takt die Uhr.
+        let _ = core.display(clock(time));
+        done(
+            core,
+            Command::ReportPosition(fix(time, *way_m, speed_kt, height_m)),
+        );
+    }
+    core.display(clock(f64::from(to)))
+}
+
+/// PHASE-001: Der Bereich ist Zustand im Kern. Er beginnt mit Planen,
+/// wechselt nur über Commands und steht in jedem Stand der Anzeige.
+#[test]
+fn phase_001_phase_is_state_changed_by_commands() {
+    let mut core = core();
+    assert_eq!(core.phase(), Phase::Plan);
+    let state = core.display(clock(1.0));
+    assert_eq!(state.phase.phase, Phase::Plan);
+    assert_eq!(state.phase.content, Phase::Plan.content());
+    assert!(!state.phase.moving && !state.phase.offer_end);
+    assert_eq!(state.phase.flight, None);
+    assert_eq!(state.phase.last_flight, None);
+
+    assert_eq!(
+        set_phase(&mut core, Phase::Fly, false, 2.0),
+        PhaseChange::Set(Phase::Fly)
+    );
+    let state = core.display(clock(2.0));
+    assert_eq!(state.phase.phase, Phase::Fly);
+    assert_eq!(state.phase.content, Phase::Fly.content());
+    // „Flug starten“ beginnt keinen Flug: Der beginnt mit dem Losrollen.
+    assert_eq!(state.phase.flight, None);
+
+    // Derselbe Bereich noch einmal ist kein Fehler.
+    assert_eq!(
+        set_phase(&mut core, Phase::Fly, false, 3.0),
+        PhaseChange::Set(Phase::Fly)
+    );
+    assert_eq!(
+        set_phase(&mut core, Phase::Debrief, false, 4.0),
+        PhaseChange::Set(Phase::Debrief)
+    );
+    assert_eq!(core.display(clock(4.0)).phase.phase, Phase::Debrief);
+    assert_eq!(
+        set_phase(&mut core, Phase::Plan, false, 5.0),
+        PhaseChange::Set(Phase::Plan)
+    );
+    // Ohne Flug gibt es nach dem Flug nichts zu zeigen.
+    assert_eq!(core.display(clock(5.0)).phase.last_flight, None);
+}
+
+/// PHASE-001: Der Bereich übersteht einen Neustart der App, im Flug samt
+/// den Zeiten des Flugs. Ein unlesbarer Stand ändert nichts.
+#[test]
+fn phase_001_phase_survives_a_restart() {
+    for phase in Phase::ALL {
+        let mut core = core();
+        set_phase(&mut core, phase, false, 1.0);
+        let snapshot = core.session_snapshot(clock(2.0)).unwrap();
+        let mut restarted = self::core();
+        assert_eq!(
+            restore(&mut restarted, &snapshot, 60.0),
+            Ok(Outcome::Phase(PhaseChange::Set(phase)))
+        );
+        assert_eq!(restarted.display(clock(60.0)).phase.phase, phase);
+    }
+
+    // Im Flug: rollen, abheben, zehn Minuten fliegen.
+    let mut core = start(&library("phase-001-restart"));
+    let mut way = 0.0;
+    drive(&mut core, &mut way, 0, 20, 0.0, 0.0);
+    drive(&mut core, &mut way, 21, 50, 14.0, 0.0);
+    drive(&mut core, &mut way, 51, 70, 50.0, 0.0);
+    let before = drive(&mut core, &mut way, 71, 670, 90.0, 400.0);
+    let flying = before.phase.flight.unwrap();
+    assert_eq!(before.phase.phase, Phase::Fly);
+    assert!(flying.times.airborne);
+    let snapshot = core.session_snapshot(clock(670.0)).unwrap();
+
+    // Fünf Minuten später startet die App neu, noch ohne Position.
+    let mut restarted = start(&library("phase-001-restarted"));
+    assert_eq!(
+        restore(&mut restarted, &snapshot, 970.0),
+        Ok(Outcome::Phase(PhaseChange::Set(Phase::Fly)))
+    );
+    let state = restarted.display(clock(970.0));
+    assert_eq!(state.phase.phase, Phase::Fly);
+    assert!(state.ownship.is_none());
+    // Das Flugzeug gilt weiter als in der Luft: Heraus geht es nur mit
+    // Bestätigung.
+    assert!(state.phase.moving);
+    assert_eq!(
+        set_phase(&mut restarted, Phase::Plan, false, 971.0),
+        PhaseChange::ConfirmationNeeded {
+            wanted: Phase::Plan
+        }
+    );
+    let resumed = state.phase.flight.unwrap();
+    assert!(resumed.times.airborne);
+    assert_eq!(resumed.takeoff, flying.takeoff);
+    assert_eq!(resumed.off_block, flying.off_block);
+    // Die Flugzeit zählt über die Lücke weiter.
+    let gap = resumed.times.flight_time.as_secs_f64() - flying.times.flight_time.as_secs_f64();
+    assert!((gap - 300.0).abs() <= 1.0, "{gap}");
+
+    // Weiterfliegen und landen: Die Zeiten laufen fort, das Aufsetzen wird
+    // erkannt.
+    let mut clock_s = 971;
+    for (seconds, speed, height) in [(120, 90.0, 400.0), (20, 40.0, 0.0), (140, 0.0, 0.0)] {
+        drive(
+            &mut restarted,
+            &mut way,
+            clock_s,
+            clock_s + seconds - 1,
+            speed,
+            height,
+        );
+        clock_s += seconds;
+    }
+    let state = restarted.display(clock(f64::from(clock_s)));
+    let landed = state.phase.flight.unwrap();
+    assert_eq!((landed.times.takeoffs, landed.times.landings), (1, 1));
+    assert!(!landed.times.airborne);
+    let flown = landed.times.flight_time.as_secs_f64() - resumed.times.flight_time.as_secs_f64();
+    assert!((flown - 121.0).abs() <= 4.0, "{flown}");
+    assert!(state.phase.offer_end);
+
+    // Ein Stand von gestern ist kein Neustart im Flug: Die App beginnt mit
+    // Planen, und der Flug von damals steht als beendet da.
+    let mut next_day = self::core();
+    restore(&mut next_day, &snapshot, 670.0 + 7.0 * 3600.0).unwrap();
+    let state = next_day.display(clock(670.0 + 7.0 * 3600.0));
+    assert_eq!(state.phase.phase, Phase::Plan);
+    assert_eq!(state.phase.flight, None);
+    assert!(!state.phase.moving);
+    let old = state.phase.last_flight.unwrap();
+    assert_eq!(old.times.flight_time, flying.times.flight_time);
+    assert!(!old.times.airborne);
+    assert!(old.ended.is_some());
+
+    // Unlesbares wird abgelehnt und ändert nichts.
+    let mut core = self::core();
+    set_phase(&mut core, Phase::Debrief, false, 1.0);
+    for text in [
+        "",
+        "{}",
+        "kein JSON",
+        r#"{"format":99,"phase":"plan","saved_unix":0}"#,
+        r#"{"format":1,"phase":"flug","saved_unix":0}"#,
+    ] {
+        assert!(
+            matches!(
+                restore(&mut core, text, 2.0),
+                Err(CoreError::Snapshot { .. })
+            ),
+            "{text}"
+        );
+        assert_eq!(core.phase(), Phase::Debrief, "{text}");
+    }
+}
+
+/// PHASE-002: Sobald das Flugzeug rollt (über 10 kt für 5 s), wechselt der
+/// Kern nach Fliegen, aus jedem Bereich. Gehen mit dem Gerät und Sprünge
+/// der Ortung im Stand wechseln nichts.
+#[test]
+fn phase_002_rolling_switches_to_fly() {
+    let mut core = start(&library("phase-002"));
+    let mut way = 0.0;
+    // Stehen und mit dem Gerät in der Hand zum Flugzeug gehen.
+    let state = drive(&mut core, &mut way, 0, 60, 0.0, 0.0);
+    assert_eq!(state.phase.phase, Phase::Plan);
+    let state = drive(&mut core, &mut way, 61, 360, 3.5, 0.0);
+    assert_eq!(state.phase.phase, Phase::Plan);
+    assert_eq!(state.phase.flight, None);
+    assert!(!state.phase.moving);
+
+    // Die Ortung springt im Stand: einzelne Fixe 400 m daneben mit 80 kt.
+    for second in 361..=600 {
+        // Der letzte Fix vor dem Losrollen ist ein ruhiger.
+        let jump = second % 15 == 0 && second < 600;
+        let time = f64::from(second);
+        let _ = core.display(clock(time));
+        let shown = fix(
+            time,
+            way + if jump { 400.0 } else { 0.0 },
+            if jump { 80.0 } else { 0.0 },
+            0.0,
+        );
+        done(&mut core, Command::ReportPosition(shown));
+        assert_eq!(core.phase(), Phase::Plan, "{second}");
+    }
+
+    // Losrollen mit 12 kt: nach vier Sekunden noch Planen, nach fünf
+    // Fliegen.
+    let state = drive(&mut core, &mut way, 601, 605, 12.0, 0.0);
+    assert_eq!(state.phase.phase, Phase::Plan);
+    let state = drive(&mut core, &mut way, 606, 606, 12.0, 0.0);
+    assert_eq!(state.phase.phase, Phase::Fly);
+    assert!(state.phase.moving);
+    // Der Flug beginnt mit dem Losrollen, nicht erst mit dem Wechsel.
+    let flight = state.phase.flight.unwrap();
+    assert_eq!(seconds_of(flight.off_block.unwrap()), 601.0);
+    assert_eq!(flight.times.block_time, at(5.0));
+    assert!(!flight.simulated);
+
+    // Auch aus „Nach dem Flug“ heraus: stehen, Flug beenden, wieder rollen.
+    drive(&mut core, &mut way, 607, 640, 0.0, 0.0);
+    assert_eq!(
+        set_phase(&mut core, Phase::Debrief, false, 641.0),
+        PhaseChange::Set(Phase::Debrief)
+    );
+    let state = drive(&mut core, &mut way, 641, 700, 0.0, 0.0);
+    assert_eq!(state.phase.phase, Phase::Debrief);
+    let state = drive(&mut core, &mut way, 701, 720, 15.0, 0.0);
+    assert_eq!(state.phase.phase, Phase::Fly);
+    // Das ist ein neuer Flug.
+    assert_eq!(
+        seconds_of(state.phase.flight.unwrap().off_block.unwrap()),
+        701.0
+    );
+}
+
+/// Was ein simulierter Flug im Kern ergibt, Sekunde für Sekunde.
+struct Recorded {
+    /// Der Stand zu jeder Sekunde ab dem Beginn der Simulation.
+    states: Vec<DisplayState>,
+    /// Wann die Simulation abhebt (`true`) und aufsetzt (`false`), in
+    /// Sekunden.
+    contacts: Vec<(f64, bool)>,
+    /// Wann sie zum Stehen kommt.
+    stopped: f64,
+}
+
+/// Lässt die Simulation eines ganzen Flugs im Kern laufen, `after` Sekunden
+/// über ihr Ende hinaus.
+fn record(core: &mut Core, truth: &SimulatedFlight, after: u32) -> Recorded {
+    let _ = core.display(clock(0.0));
+    done(core, Command::SimulateFlight { time: at(0.0) });
+    let stopped = truth.duration().unwrap().as_secs_f64();
+    let seconds = stopped.ceil() as u32 + after;
+    let states = (0..=seconds)
+        .map(|second| {
+            let time = f64::from(second);
+            done(core, Command::AdvanceSimulation { time: at(time) });
+            core.display(clock(time))
+        })
+        .collect();
+    Recorded {
+        states,
+        contacts: truth
+            .ground_contacts()
+            .into_iter()
+            .map(|(time, liftoff)| (time.as_secs_f64(), liftoff))
+            .collect(),
+        stopped,
+    }
+}
+
+/// Die simulierten Platzrunden in Schönhagen mit Touch-and-go, einmal
+/// gerechnet für alle Nachweise, die sie brauchen.
+fn pattern() -> &'static Recorded {
+    static RUN: OnceLock<Recorded> = OnceLock::new();
+    RUN.get_or_init(|| {
+        let truth =
+            pattern_at_schoenhagen(AltitudeAmsl::from_m(FIELD_M).unwrap(), at(0.0)).unwrap();
+        record(&mut start(&library("phase-pattern")), &truth, 200)
+    })
+}
+
+/// PHASE-003: Zwei Platzrunden mit Touch-and-go. Vom Losrollen an bleibt
+/// die App im Bereich Fliegen, auch am Boden beim Touch-and-go und im
+/// Stand danach. „Flug beenden“ bietet sie erst an, wenn das Flugzeug nach
+/// der Landung zwei Minuten steht.
+#[test]
+fn phase_003_pattern_and_touch_and_go_stay_in_fly() {
+    let run = pattern();
+    assert_eq!(
+        run.contacts.iter().map(|(_, up)| *up).collect::<Vec<_>>(),
+        [true, false, true, false]
+    );
+    let first_fly = run
+        .states
+        .iter()
+        .position(|state| state.phase.phase == Phase::Fly)
+        .unwrap();
+    // Die Simulation steht zehn Sekunden und rollt dann los; fünf Sekunden
+    // über 10 kt später ist die App im Bereich Fliegen.
+    assert!((14..=20).contains(&first_fly), "{first_fly}");
+    assert!(
+        run.states[..first_fly]
+            .iter()
+            .all(|state| state.phase.phase == Phase::Plan)
+    );
+    for (second, state) in run.states.iter().enumerate().skip(first_fly) {
+        assert_eq!(state.phase.phase, Phase::Fly, "{second}");
+    }
+
+    // Kein Angebot vor dem Ende, auch nicht beim Touch-and-go.
+    let offered = run
+        .states
+        .iter()
+        .position(|state| state.phase.offer_end)
+        .unwrap();
+    let expected = run.stopped + STANDSTILL_BEFORE_OFFER.as_secs_f64();
+    assert!(
+        (offered as f64 - expected).abs() <= 8.0,
+        "{offered} statt {expected}"
+    );
+    for (second, state) in run.states.iter().enumerate().skip(offered) {
+        assert!(state.phase.offer_end, "{second}");
+    }
+}
+
+/// PHASE-004: Der Kern erkennt Abheben und Aufsetzen der simulierten
+/// Platzrunden auf 10 s genau. Das Touch-and-go zählt als Landung und
+/// beendet den Flug nicht; Block- und Flugzeit stimmen.
+#[test]
+fn phase_004_takeoff_and_landing_of_the_pattern() {
+    let run = pattern();
+    let [
+        (liftoff, true),
+        (touch, false),
+        (go, true),
+        (landing, false),
+    ] = run.contacts[..]
+    else {
+        panic!("{:?}", run.contacts);
+    };
+    let flight_at = |second: usize| run.states[second].phase.flight.unwrap();
+
+    // Kurz nach dem ersten Abheben.
+    let climbing = flight_at(liftoff as usize + 30);
+    assert!(climbing.times.airborne);
+    assert_eq!((climbing.times.takeoffs, climbing.times.landings), (1, 0));
+    let seen = seconds_of(climbing.takeoff.unwrap());
+    assert!((seen - liftoff).abs() <= 10.0, "{seen} statt {liftoff}");
+
+    // Nach dem Touch-and-go: eine Landung, und derselbe Flug läuft weiter.
+    let again = flight_at(go as usize + 30);
+    assert!(again.times.airborne);
+    assert_eq!((again.times.takeoffs, again.times.landings), (2, 1));
+    let seen = seconds_of(again.landing.unwrap());
+    assert!((seen - touch).abs() <= 10.0, "{seen} statt {touch}");
+    assert_eq!(again.takeoff, climbing.takeoff);
+    assert_eq!(again.off_block, climbing.off_block);
+    // Am Boden war das Flugzeug dabei weniger als eine Viertelminute.
+    assert!(go - touch < 15.0);
+
+    // Am Ende.
+    let end = run.states.last().unwrap().phase.flight.unwrap();
+    assert!(!end.times.airborne && !end.times.takeoff_unseen);
+    assert_eq!((end.times.takeoffs, end.times.landings), (2, 2));
+    let seen = seconds_of(end.landing.unwrap());
+    assert!((seen - landing).abs() <= 10.0, "{seen} statt {landing}");
+    let flown = (touch - liftoff) + (landing - go);
+    let flight_time = end.times.flight_time.as_secs_f64();
+    assert!(
+        (flight_time - flown).abs() <= 20.0,
+        "{flight_time} statt {flown}"
+    );
+    // Blockzeit: vom Losrollen nach zehn Sekunden Stand bis zum Stillstand.
+    let block_time = end.times.block_time.as_secs_f64();
+    let block = run.stopped - 10.0;
+    assert!(
+        (block_time - block).abs() <= 10.0,
+        "{block_time} statt {block}"
+    );
+    let rolled = seconds_of(end.off_block.unwrap());
+    assert!((rolled - 10.0).abs() <= 6.0, "{rolled}");
+    let parked = seconds_of(end.on_block.unwrap());
+    assert!(
+        (parked - run.stopped).abs() <= 10.0,
+        "{parked} statt {}",
+        run.stopped
+    );
+    // Der Flug stammt aus der Simulation, und so steht es da.
+    assert!(end.simulated);
+}
+
+/// Ein Flug mit Zwischenstopp, in der Ablage mit Gelände: von Schönhagen
+/// 20 km nach Osten, fünf Minuten stehen, 20 km weiter. Das erfundene
+/// Gelände steigt auf dem Weg von 30 auf 32 m.
+fn stopover() -> SimulatedFlight {
+    let field = ll(52.2036, 13.1586);
+    let east = |meters: f64| {
+        ofd_geo::direct(
+            field,
+            TrueCourse::from_degrees(90.0).unwrap(),
+            Distance::from_m(meters).unwrap(),
+        )
+        .unwrap()
+    };
+    let step = |meters: f64, knots: f64, altitude: AltitudeAmsl, on_ground: bool| Stage::Move {
+        distance: Distance::from_m(meters).unwrap(),
+        speed: Speed::from_kt(knots).unwrap(),
+        altitude,
+        on_ground,
+    };
+    let hop = |stages: &mut Vec<Stage>, from: AltitudeAmsl, to: AltitudeAmsl| {
+        let cruise = AltitudeAmsl::from_m(to.as_m() + 500.0).unwrap();
+        stages.extend([
+            step(400.0, 60.0, from, true),
+            step(5000.0, 100.0, cruise, false),
+            step(8000.0, 100.0, cruise, false),
+            step(6000.0, 60.0, to, false),
+            step(400.0, 12.0, to, true),
+            step(180.0, 12.0, to, true),
+            step(20.0, 0.0, to, true),
+        ]);
+    };
+    let grounds = [0.0, 20_000.0, 40_000.0].map(|meters| terrain_at(east(meters)).unwrap());
+    assert_eq!(
+        grounds.map(|ground| ground.as_m().round()),
+        [30.0, 31.0, 32.0]
+    );
+    let mut stages = vec![Stage::Hold {
+        duration: Duration::from_secs(20),
+    }];
+    hop(&mut stages, grounds[0], grounds[1]);
+    stages.push(Stage::Hold {
+        duration: Duration::from_secs(300),
+    });
+    hop(&mut stages, grounds[1], grounds[2]);
+    SimulatedFlight::staged(vec![field, east(40_000.0)], grounds[0], &stages, at(0.0)).unwrap()
+}
+
+/// PHASE-003: Ein Zwischenstopp und ein Ausfall der Position ändern den
+/// Bereich nicht. Im Stopp bietet die App nach zwei Minuten „Flug beenden“
+/// an; rollt das Flugzeug weiter, verschwindet das Angebot, und derselbe
+/// Flug läuft weiter. Ohne Position bleibt die App im Bereich Fliegen und
+/// verlangt für den Wechsel eine Bestätigung.
+#[test]
+fn phase_003_stopover_and_position_loss_stay_in_fly() {
+    let flight = stopover();
+    let contacts: Vec<f64> = flight
+        .ground_contacts()
+        .into_iter()
+        .map(|(time, _)| time.as_secs_f64())
+        .collect();
+    let [liftoff, landing, second_liftoff, second_landing] = contacts[..] else {
+        panic!("{contacts:?}");
+    };
+    let end = flight.duration().unwrap().as_secs_f64();
+    let mut core = start(&library("phase-003-stopover"));
+    let mut states = Vec::new();
+    // Zwei Minuten ohne Position mitten im zweiten Flug.
+    let lost = (second_liftoff + 60.0)..(second_liftoff + 180.0);
+    for second in 0..=(end.ceil() as u32 + 150) {
+        let time = f64::from(second);
+        let _ = core.display(clock(time));
+        if lost.contains(&time) {
+            if time == lost.start {
+                done(
+                    &mut core,
+                    Command::ReportPositionUnavailable { time: at(time) },
+                );
+            }
+            // Mitten im Ausfall: kein Wechsel ohne Bestätigung.
+            if time == lost.start + 60.0 {
+                assert!(core.display(clock(time)).ownship.is_none());
+                assert_eq!(
+                    set_phase(&mut core, Phase::Plan, false, time),
+                    PhaseChange::ConfirmationNeeded {
+                        wanted: Phase::Plan
+                    }
+                );
+                assert_eq!(
+                    set_phase(&mut core, Phase::Debrief, false, time),
+                    PhaseChange::ConfirmationNeeded {
+                        wanted: Phase::Debrief
+                    }
+                );
+            }
+        } else {
+            done(
+                &mut core,
+                Command::ReportPosition(flight.fix_at(at(time)).unwrap()),
+            );
+        }
+        states.push(core.display(clock(time)));
+    }
+
+    let first_fly = states
+        .iter()
+        .position(|state| state.phase.phase == Phase::Fly)
+        .unwrap();
+    assert!((24..=30).contains(&first_fly), "{first_fly}");
+    for (second, state) in states.iter().enumerate().skip(first_fly) {
+        assert_eq!(state.phase.phase, Phase::Fly, "{second}");
+    }
+
+    // Das Angebot: nur im Stopp ab zwei Minuten Stillstand und am Ende.
+    let stop_starts = second_liftoff - 300.0 - 400.0 / (30.0 * 1852.0 / 3600.0);
+    let offers: Vec<usize> = states
+        .iter()
+        .enumerate()
+        .filter(|(_, state)| state.phase.offer_end)
+        .map(|(second, _)| second)
+        .collect();
+    let in_stop: Vec<usize> = offers
+        .iter()
+        .copied()
+        .filter(|second| (*second as f64) < second_liftoff)
+        .collect();
+    let first = *in_stop.first().unwrap() as f64;
+    assert!(
+        (first - (stop_starts + 120.0)).abs() <= 15.0,
+        "{first} statt {}",
+        stop_starts + 120.0
+    );
+    // Mit dem Weiterrollen ist es weg, bis zum Stillstand am Ende.
+    let last = *in_stop.last().unwrap() as f64;
+    assert!(last < second_liftoff - 15.0, "{last}");
+    assert!(
+        offers.iter().all(
+            |second| (*second as f64) < second_liftoff - 15.0 || (*second as f64) > end + 110.0
+        )
+    );
+    assert!(states.last().unwrap().phase.offer_end);
+
+    // Ohne Position: kein Flugzeugsymbol, aber weiter Fliegen und weiter
+    // „in Bewegung“.
+    let dark = &states[(lost.start + 60.0) as usize];
+    assert!(dark.ownship.is_none());
+    assert_eq!(dark.phase.phase, Phase::Fly);
+    assert!(dark.phase.moving);
+    assert!(dark.phase.flight.unwrap().times.airborne);
+
+    // Ein Flug, zwei Landungen; die Flugzeit läuft über den Ausfall weiter,
+    // und der Zwischenstopp gehört zur Blockzeit.
+    let flight = states.last().unwrap().phase.flight.unwrap();
+    assert_eq!((flight.times.takeoffs, flight.times.landings), (2, 2));
+    let flown = (landing - liftoff) + (second_landing - second_liftoff);
+    let flight_time = flight.times.flight_time.as_secs_f64();
+    assert!(
+        (flight_time - flown).abs() <= 20.0,
+        "{flight_time} statt {flown}"
+    );
+    let block_time = flight.times.block_time.as_secs_f64();
+    assert!(
+        (block_time - (end - 20.0)).abs() <= 10.0,
+        "{block_time} statt {}",
+        end - 20.0
+    );
+    assert!((seconds_of(flight.takeoff.unwrap()) - liftoff).abs() <= 10.0);
+    assert!((seconds_of(flight.landing.unwrap()) - second_landing).abs() <= 10.0);
+    assert!(!flight.simulated);
+}
+
+/// Ein Fix auf dem Weg von Westen in die Kontrollzone Leipzig: auf 51,42°
+/// Nord mit Kurs Ost und 100 kt, `before_m` Meter vor der Westgrenze der
+/// Zone.
+fn towards_leipzig(before_m: f64, time: f64, altitude_ft: Option<f64>) -> PositionFix {
+    // Die Westgrenze liegt auf dieser Breite bei 11,9845° Ost; ein Grad
+    // Länge sind dort 69 540 m.
+    let lon = 11.9845 - before_m / 69_540.0;
+    PositionFix {
+        position: ll(51.42, lon),
+        gnss_altitude: altitude_ft.map(|feet| AltitudeAmsl::from_ft(feet).unwrap()),
+        track: Some(TrueCourse::from_degrees(90.0).unwrap()),
+        ground_speed: Some(Speed::from_kt(100.0).unwrap()),
+        horizontal_accuracy: Distance::from_m(5.0).unwrap(),
+        time: at(time),
+    }
+}
+
+/// PHASE-005: Dieselbe Folge von Positionen löst in jedem Bereich dieselben
+/// Warnungen zur selben Zeit aus. Position und nächste Zone sind in jedem
+/// Bereich dieselben, und die Zeiten des Flugs laufen beim Planen wie beim
+/// Fliegen. Der Wechsel nach „Nach dem Flug“ ist „Flug beenden“; dort
+/// läuft deshalb kein Flug, die Warnungen aber unverändert.
+#[test]
+fn phase_005_phase_changes_no_warning() {
+    /// Was der Kern in einer Sekunde zeigt, ohne den Bereich.
+    struct Shown {
+        alerts: Vec<(String, AlertLevel, bool, Option<Duration>)>,
+        sounds: u64,
+        position: Option<LatLon>,
+        flight: Option<FlightReport>,
+        next_zone: Option<NextZone>,
+    }
+    let run = |phase: Phase| {
+        let mut core = core();
+        let mut shown = Vec::new();
+        // 20 km vor der Zone beginnen und fünf Minuten in sie hineinfliegen;
+        // nach einer Minute quittiert der Pilot.
+        for second in 0..=700 {
+            let time = f64::from(second);
+            let before = 20_000.0 - time * 100.0 * 1852.0 / 3600.0;
+            done(
+                &mut core,
+                Command::ReportPosition(towards_leipzig(before, time, Some(2000.0))),
+            );
+            // Der Pilot stellt die App in jeder Sekunde in diesen Bereich,
+            // auch nachdem sie beim Losrollen von selbst gewechselt hat.
+            assert_eq!(
+                set_phase(&mut core, phase, true, time),
+                PhaseChange::Set(phase)
+            );
+            if second == 300 {
+                core.execute(Command::AcknowledgeAlerts { airspace: None })
+                    .unwrap();
+            }
+            let state = core.display(clock(time));
+            assert_eq!(state.phase.phase, phase, "{second}");
+            shown.push(Shown {
+                alerts: state
+                    .alerts
+                    .iter()
+                    .map(|display| {
+                        (
+                            display.title.clone(),
+                            display.alert.level,
+                            display.alert.acknowledged,
+                            display.alert.time_to_entry,
+                        )
+                    })
+                    .collect(),
+                sounds: state.alert_sounds,
+                position: state.ownship.map(|ownship| ownship.position),
+                flight: state.phase.flight,
+                next_zone: state.next_zone,
+            });
+        }
+        shown
+    };
+    let planning = run(Phase::Plan);
+    // Der Flug führt wirklich durch alle Stufen bis in die Zone.
+    let levels: Vec<AlertLevel> = planning
+        .iter()
+        .filter_map(|shown| shown.alerts.first().map(|alert| alert.1))
+        .collect();
+    for level in [AlertLevel::Notice, AlertLevel::Caution, AlertLevel::Warning] {
+        assert!(levels.contains(&level), "{level:?}");
+    }
+    assert!(planning.last().unwrap().sounds >= 1);
+    assert!(planning.iter().all(|shown| shown.position.is_some()));
+    // Der Flug läuft auch im Bereich Planen mit.
+    let flight = planning.last().unwrap().flight.unwrap();
+    assert!(flight.times.airborne);
+    assert!(flight.times.flight_time >= at(690.0));
+
+    for phase in [Phase::Fly, Phase::Debrief] {
+        let other = run(phase);
+        assert_eq!(other.len(), planning.len());
+        for (second, (shown, wanted)) in other.iter().zip(&planning).enumerate() {
+            assert_eq!(shown.alerts, wanted.alerts, "{phase} bei {second} s");
+            assert_eq!(shown.sounds, wanted.sounds, "{phase} bei {second} s");
+            assert_eq!(shown.position, wanted.position, "{phase} bei {second} s");
+            assert_eq!(shown.next_zone, wanted.next_zone, "{phase} bei {second} s");
+            if phase == Phase::Fly {
+                assert_eq!(shown.flight, wanted.flight, "{phase} bei {second} s");
+            } else {
+                assert_eq!(shown.flight, None, "{phase} bei {second} s");
+            }
+        }
+    }
+}
+
+/// PHASE-006: Aus dem Bereich Fliegen heraus verlangt der Wechsel eine
+/// Bestätigung, solange sich das Flugzeug bewegt. Im Stand geht er ohne.
+/// Nach einem bestätigten Wechsel im Rollen bleibt die App, wo der Pilot
+/// sie hingestellt hat, bis das Flugzeug neu losrollt.
+#[test]
+fn phase_006_leaving_fly_needs_confirmation_while_moving() {
+    let mut core = start(&library("phase-006"));
+    let mut way = 0.0;
+    drive(&mut core, &mut way, 0, 10, 0.0, 0.0);
+    // Im Stand von Hand nach Fliegen und zurück: ohne Bestätigung.
+    assert_eq!(
+        set_phase(&mut core, Phase::Fly, false, 10.0),
+        PhaseChange::Set(Phase::Fly)
+    );
+    assert_eq!(
+        set_phase(&mut core, Phase::Plan, false, 10.0),
+        PhaseChange::Set(Phase::Plan)
+    );
+
+    let state = drive(&mut core, &mut way, 11, 30, 14.0, 0.0);
+    assert_eq!(state.phase.phase, Phase::Fly);
+    assert!(state.phase.moving);
+    for wanted in [Phase::Plan, Phase::Debrief] {
+        assert_eq!(
+            set_phase(&mut core, wanted, false, 30.0),
+            PhaseChange::ConfirmationNeeded { wanted }
+        );
+        assert_eq!(core.phase(), Phase::Fly);
+    }
+    // Der Flug läuft dabei unverändert weiter.
+    assert!(core.display(clock(30.0)).phase.flight.is_some());
+    assert_eq!(
+        set_phase(&mut core, Phase::Plan, true, 30.0),
+        PhaseChange::Set(Phase::Plan)
+    );
+    // Weiterrollen ist kein neues Losrollen: Die App springt nicht zurück.
+    let state = drive(&mut core, &mut way, 31, 120, 14.0, 0.0);
+    assert_eq!(state.phase.phase, Phase::Plan);
+    assert!(state.phase.moving);
+    // Aus Planen heraus braucht es nie eine Bestätigung.
+    assert_eq!(
+        set_phase(&mut core, Phase::Debrief, false, 120.0),
+        PhaseChange::Set(Phase::Debrief)
+    );
+    assert_eq!(
+        set_phase(&mut core, Phase::Plan, false, 120.0),
+        PhaseChange::Set(Phase::Plan)
+    );
+
+    // Ein kurzer Halt am Rollhalt, dann weiter: immer noch dasselbe Rollen.
+    drive(&mut core, &mut way, 121, 126, 0.0, 0.0);
+    let state = drive(&mut core, &mut way, 127, 160, 14.0, 0.0);
+    assert_eq!(state.phase.phase, Phase::Plan);
+    // Nach einem richtigen Halt ist das nächste Losrollen ein neues.
+    let state = drive(&mut core, &mut way, 161, 200, 0.0, 0.0);
+    assert!(!state.phase.moving);
+    let state = drive(&mut core, &mut way, 201, 220, 14.0, 0.0);
+    assert_eq!(state.phase.phase, Phase::Fly);
+}
+
+fn zone(core: &mut Core, fix: PositionFix) -> Option<NextZone> {
+    let time = fix.time.as_secs_f64();
+    let _ = core.display(clock(time));
+    done(core, Command::ReportPosition(fix));
+    core.display(clock(time)).next_zone
+}
+
+fn flying(lat: f64, lon: f64, track: f64, altitude_ft: f64, time: f64) -> PositionFix {
+    PositionFix {
+        position: ll(lat, lon),
+        gnss_altitude: Some(AltitudeAmsl::from_ft(altitude_ft).unwrap()),
+        track: Some(TrueCourse::from_degrees(track).unwrap()),
+        ground_speed: Some(Speed::from_kt(100.0).unwrap()),
+        horizontal_accuracy: Distance::from_m(5.0).unwrap(),
+        time: at(time),
+    }
+}
+
+/// PHASE-008: Die Zeile nennt den nächsten Luftraum auf Kurs und Flughöhe,
+/// in dem etwas zu tun ist, mit Zeit bis zum Eintritt, Rufname und
+/// Frequenz.
+#[test]
+fn phase_008_next_zone_ahead_with_time_and_frequency() {
+    let mut core = core();
+    // 20 km vor der Kontrollzone Leipzig mit 100 kt: 389 s.
+    let ahead = zone(&mut core, towards_leipzig(20_000.0, 10.0, Some(2000.0))).unwrap();
+    let NextZone::Ahead {
+        airspace,
+        title,
+        time,
+        distance,
+        contact,
+    } = &ahead
+    else {
+        panic!("{ahead:?}");
+    };
+    assert_eq!(title, "CTR LEIPZIG");
+    assert_eq!(airspace.kind, AirspaceKind::Ctr);
+    assert!((distance.as_m() - 20_000.0).abs() < 60.0, "{distance}");
+    assert!((time.as_secs_f64() - 388.8).abs() < 2.0, "{time:?}");
+    assert_eq!(ahead.headline(), "CTR LEIPZIG in 6 min");
+    // Derselbe Turm wie in der Warnung (ALR-010).
+    let contact = contact.clone().unwrap();
+    assert_eq!(contact.callsign, "LEIPZIG TOWER SOUTH");
+    assert_eq!(contact.airport.as_deref(), Some("EDDP"));
+    assert_eq!(
+        ahead.contact_text().as_deref(),
+        Some("LEIPZIG TOWER SOUTH 121,105")
+    );
+    // Zwischen zwei Fixen läuft die Zeit herunter.
+    let later = core.display(clock(11.5)).next_zone.unwrap();
+    let NextZone::Ahead { time: left, .. } = later else {
+        panic!("{later:?}");
+    };
+    assert!((time.as_secs_f64() - left.as_secs_f64() - 1.5).abs() < 1e-6);
+    // Ohne neuen Fix verschwindet die Zeile mit der Position.
+    assert_eq!(core.display(clock(20.0)).next_zone, None);
+
+    // Wird es eng, zeigt das Warnbanner denselben Luftraum mit demselben
+    // Turm.
+    let near = zone(&mut core, towards_leipzig(2500.0, 400.0, Some(2000.0))).unwrap();
+    let state = core.display(clock(400.0));
+    assert_eq!(state.alerts[0].alert.airspace, *near.airspace().unwrap());
+    assert_eq!(state.alerts[0].contact.as_ref(), near.contact());
+    assert_eq!(near.headline(), "CTR LEIPZIG in unter 1 min");
+
+    // Das Beispiel aus dem Vorschlag: die RMZ Bautzen mit ihrer Frequenz am
+    // Luftraum.
+    let rmz = zone(&mut core, flying(51.19, 14.25, 90.0, 2000.0, 500.0)).unwrap();
+    assert_eq!(rmz.headline(), "RMZ EDAB in 2 min");
+    assert_eq!(
+        rmz.contact_text().as_deref(),
+        Some("BAUTZEN INFORMATION 120,605")
+    );
+    assert_eq!(rmz.contact().unwrap().airport, None);
+}
+
+/// PHASE-008: Auf die Flughöhe kommt es an. Deutlich über einem Luftraum
+/// steht er nicht da; ohne Höhe steht da, was in Frage kommt.
+#[test]
+fn phase_008_next_zone_respects_the_altitude() {
+    let mut core = core();
+    // In 2000 ft liegt der Luftraum D über Leipzig (ab 2500 ft) klar
+    // darüber: Die Zeile nennt die Kontrollzone dahinter.
+    let low = zone(&mut core, towards_leipzig(20_000.0, 10.0, Some(2000.0))).unwrap();
+    assert_eq!(low.airspace().unwrap().name, "CTR LEIPZIG");
+    // In 9500 ft liegt alles darunter: keine Zone, also FIS.
+    let high = zone(&mut core, towards_leipzig(20_000.0, 20.0, Some(9500.0))).unwrap();
+    assert!(matches!(high, NextZone::Fis { .. }), "{high:?}");
+    // Ohne Höhe vom Empfänger: der Luftraum D, der zuerst kommt.
+    let unknown = zone(&mut core, towards_leipzig(20_000.0, 30.0, None)).unwrap();
+    assert_eq!(unknown.headline(), "Luftraum D LEIPZIG in 1 min");
+    assert_eq!(
+        unknown.contact_text().as_deref(),
+        Some("MUENCHEN RADAR 126,175")
+    );
+}
+
+/// PHASE-008: Ohne Zone nennt die Zeile die FIS-Frequenz des Sektors, in
+/// dem das Flugzeug fliegt. Fehlt eine Frequenz in den Daten, steht das da,
+/// und es wird keine geraten.
+#[test]
+fn phase_008_fis_frequency_and_missing_frequencies() {
+    let mut core = core();
+    // Über Mecklenburg in 2500 ft: kein Luftraum voraus.
+    let fis = zone(&mut core, flying(53.6, 12.3, 90.0, 2500.0, 10.0)).unwrap();
+    let NextZone::Fis {
+        airspace, contact, ..
+    } = &fis
+    else {
+        panic!("{fis:?}");
+    };
+    assert_eq!(airspace.kind, AirspaceKind::FisSector);
+    assert_eq!(fis.headline(), "FIS LANGEN");
+    assert_eq!(
+        fis.contact_text().as_deref(),
+        Some("LANGEN INFORMATION 132,650")
+    );
+    // Die Frequenz steht in der Quelle an genau diesem Sektor.
+    let contact = contact.clone().unwrap();
+    assert_eq!(contact.origin, airspace.origin);
+    assert!(
+        airspace
+            .frequencies
+            .iter()
+            .any(|frequency| frequency.frequency == contact.frequency)
+    );
+    // Über dem Alpenrand ist es ein anderer Sektor mit anderer Frequenz.
+    let alps = zone(&mut core, flying(47.7, 11.5, 180.0, 6500.0, 20.0)).unwrap();
+    assert_eq!(alps.headline(), "ALPINE AREA FIS LANGEN");
+    assert_eq!(
+        alps.contact_text().as_deref(),
+        Some("LANGEN INFORMATION 126,950")
+    );
+
+    // Der Luftraum C über Frankfurt trägt in der Quelle keine Frequenz, und
+    // zu einem Flugplatz gehört er nicht.
+    let frankfurt = zone(&mut core, flying(50.0, 8.0, 90.0, 2500.0, 30.0)).unwrap();
+    assert_eq!(frankfurt.headline(), "Luftraum C FRANKFURT in 3 min");
+    assert_eq!(frankfurt.contact(), None);
+    assert_eq!(
+        frankfurt.contact_text().as_deref(),
+        Some("Frequenz nicht in den Daten")
+    );
+    // In der Kontrollzone Hamburg liegen zwei Flugplätze mit Turm: keine
+    // Angabe statt einer geratenen.
+    let hamburg = zone(&mut core, flying(53.63, 9.55, 90.0, 1500.0, 40.0)).unwrap();
+    assert_eq!(hamburg.headline(), "CTR HAMBURG in 6 min");
+    assert_eq!(hamburg.contact(), None);
+    assert_eq!(
+        hamburg.contact_text().as_deref(),
+        Some("Frequenz nicht in den Daten")
+    );
+    // Ein Beschränkungsgebiet ohne Frequenz.
+    let kummersdorf = zone(&mut core, flying(52.1, 13.15, 90.0, 2000.0, 50.0)).unwrap();
+    assert_eq!(
+        kummersdorf.headline(),
+        "ED-R56 KUMMERSDORF MON-FRI in 4 min"
+    );
+    assert_eq!(kummersdorf.contact(), None);
+
+    // Außerhalb der Daten gibt es keinen Sektor, und das steht da.
+    let abroad = zone(&mut core, flying(48.85, 2.35, 90.0, 2500.0, 60.0)).unwrap();
+    assert_eq!(abroad, NextZone::NoFis);
+    assert_eq!(abroad.headline(), "Kein FIS-Sektor in den Daten");
+    assert_eq!(abroad.contact_text(), None);
+
+    // Jeder der 13 FIS-Sektoren im Bestand nennt eine Frequenz.
+    let sectors: Vec<_> = germany()
+        .airspaces
+        .iter()
+        .filter(|airspace| airspace.kind == AirspaceKind::FisSector)
+        .collect();
+    assert_eq!(sectors.len(), 13);
+    assert!(sectors.iter().all(|sector| !sector.frequencies.is_empty()));
+}
+
+/// PHASE-008: Im Stand und in einem Luftraum ohne weiteren voraus nennt die
+/// Zeile den Luftraum, in dem das Flugzeug ist. Ohne Position und ohne
+/// Navigationsdaten gibt es keine Zeile.
+#[test]
+fn phase_008_inside_a_zone_and_without_position() {
+    let mut core = core();
+    // Am Boden in Schönhagen, in der RMZ.
+    let mut parked = flying(52.2036, 13.1586, 70.0, 131.0, 10.0);
+    parked.ground_speed = Some(Speed::ZERO);
+    parked.track = None;
+    let inside = zone(&mut core, parked).unwrap();
+    assert!(matches!(inside, NextZone::Inside { .. }), "{inside:?}");
+    assert_eq!(inside.headline(), "In RMZ EDAZ");
+    assert_eq!(
+        inside.contact_text().as_deref(),
+        Some("SCHOENHAGEN INFORMATION 131,155")
+    );
+    // Dieselbe Stelle in 5000 ft, weit über der RMZ: FIS.
+    let above = zone(&mut core, flying(52.2036, 13.1586, 180.0, 5000.0, 20.0)).unwrap();
+    assert!(!matches!(above, NextZone::Inside { .. }), "{above:?}");
+
+    // Der Empfänger meldet sich ab.
+    done(
+        &mut core,
+        Command::ReportPositionUnavailable { time: at(21.0) },
+    );
+    assert_eq!(core.display(clock(21.0)).next_zone, None);
+
+    // Ohne Navigationsdaten.
+    let mut empty = Core::start(&library("phase-008-leer").join("gibt-es-nicht")).unwrap();
+    assert_eq!(
+        zone(&mut empty, flying(52.2036, 13.1586, 90.0, 2000.0, 10.0)),
+        None
+    );
+}
+
+/// PHASE-009: Nach „Flug beenden“ steht der Flug mit Flugzeit und Strecke
+/// da, und ein neuer kann beginnen.
+#[test]
+fn phase_009_summary_after_the_flight() {
+    let run = pattern();
+    let mut core = start(&library("phase-009"));
+    let _ = core.display(clock(0.0));
+    done(&mut core, Command::SimulateFlight { time: at(0.0) });
+    let end = run.states.len() as u32 - 1;
+    for second in 0..=end {
+        done(
+            &mut core,
+            Command::AdvanceSimulation {
+                time: at(f64::from(second)),
+            },
+        );
+    }
+    let time = f64::from(end);
+    let before = core.display(clock(time));
+    assert!(before.phase.offer_end);
+    let running = before.phase.flight.unwrap();
+    // Im Stand braucht „Flug beenden“ keine Bestätigung.
+    assert_eq!(
+        set_phase(&mut core, Phase::Debrief, false, time),
+        PhaseChange::Set(Phase::Debrief)
+    );
+    let state = core.display(clock(time));
+    assert_eq!(state.phase.phase, Phase::Debrief);
+    assert!(state.phase.content.flight_summary);
+    assert_eq!(state.phase.flight, None);
+    assert!(!state.phase.offer_end);
+    let summary = state.phase.last_flight.unwrap();
+    assert_eq!(summary.times, running.times);
+    assert_eq!(seconds_of(summary.ended.unwrap()), time);
+    assert!(summary.simulated);
+    assert_eq!((summary.times.takeoffs, summary.times.landings), (2, 2));
+
+    // Flugzeit und Strecke gegen die Simulation: Zwischen Abheben und
+    // Aufsetzen legt sie zweimal die Platzrunde zurück.
+    let [(liftoff, _), (touch, _), (go, _), (landing, _)] = run.contacts[..] else {
+        panic!("{:?}", run.contacts);
+    };
+    let flown_s = (touch - liftoff) + (landing - go);
+    assert!((summary.times.flight_time.as_secs_f64() - flown_s).abs() <= 20.0);
+    let truth = pattern_at_schoenhagen(AltitudeAmsl::from_m(FIELD_M).unwrap(), at(0.0)).unwrap();
+    let mut flown_m = 0.0;
+    for (from, to) in [(liftoff, touch), (go, landing)] {
+        let mut last = truth.fix_at(at(from)).unwrap().position;
+        let mut second = from;
+        while second < to {
+            second = (second + 1.0).min(to);
+            let position = truth.fix_at(at(second)).unwrap().position;
+            flown_m += ofd_geo::distance(last, position).unwrap().as_m();
+            last = position;
+        }
+    }
+    let shown = summary.times.flown.as_m();
+    assert!(
+        (shown - flown_m).abs() / flown_m < 0.03,
+        "{shown} statt {flown_m}"
+    );
+    // Die Strecke in Bewegung enthält das Rollen und ist länger.
+    assert!(summary.times.moved > summary.times.flown);
+
+    // Ein simulierter Flug wird nicht gesichert.
+    assert_eq!(core.session_snapshot(clock(time)), None);
+    // Nach dem Ausschalten der Simulation steht der Bereich im Stand, der
+    // Flug von eben bleibt bis zum nächsten sichtbar.
+    done(
+        &mut core,
+        Command::SetSimulation {
+            on: false,
+            time: at(time + 1.0),
+        },
+    );
+    let state = core.display(clock(time + 1.0));
+    assert_eq!(state.phase.phase, Phase::Debrief);
+    assert_eq!(state.phase.last_flight, Some(summary));
+}
+
+/// PHASE-009: Ein echter Flug übersteht mit seiner Zusammenfassung einen
+/// Neustart der App.
+#[test]
+fn phase_009_summary_survives_a_restart() {
+    let mut core = start(&library("phase-009-restart"));
+    let mut way = 0.0;
+    drive(&mut core, &mut way, 0, 20, 0.0, 0.0);
+    drive(&mut core, &mut way, 21, 50, 14.0, 0.0);
+    drive(&mut core, &mut way, 51, 70, 50.0, 0.0);
+    drive(&mut core, &mut way, 71, 670, 90.0, 400.0);
+    drive(&mut core, &mut way, 671, 700, 30.0, 0.0);
+    let state = drive(&mut core, &mut way, 701, 900, 0.0, 0.0);
+    assert!(state.phase.offer_end);
+    set_phase(&mut core, Phase::Debrief, false, 900.0);
+    let summary = core.display(clock(900.0)).phase.last_flight.unwrap();
+    assert!(!summary.simulated);
+    assert!((summary.times.flight_time.as_secs_f64() - 600.0).abs() <= 10.0);
+    assert!((summary.times.flown.as_nm() - 15.0).abs() < 0.3);
+
+    let snapshot = core.session_snapshot(clock(901.0)).unwrap();
+    let mut restarted = self::core();
+    restore(&mut restarted, &snapshot, 5000.0).unwrap();
+    let state = restarted.display(clock(5000.0));
+    assert_eq!(state.phase.phase, Phase::Debrief);
+    assert_eq!(state.phase.flight, None);
+    let restored = state.phase.last_flight.unwrap();
+    assert_eq!(restored.times.flight_time, summary.times.flight_time);
+    assert_eq!(restored.times.landings, 1);
+    assert_eq!(restored.takeoff, summary.takeoff);
+    assert_eq!(restored.landing, summary.landing);
+    assert_eq!(restored.ended, summary.ended);
+    assert!((restored.times.flown.as_m() - summary.times.flown.as_m()).abs() < 1e-6);
+}
+
+fn plan(core: &mut Core, waypoints: &[&str]) {
+    let command = Command::PlanRoute(PlanRoute {
+        waypoints: waypoints
+            .iter()
+            .map(|text| WaypointRef::parse(text).unwrap())
+            .collect(),
+    });
+    assert!(matches!(
+        core.execute(command).unwrap(),
+        Outcome::RoutePlanned(_)
+    ));
+}
+
+/// SIM-002: Die Simulation eines ganzen Flugs fliegt die geplante Route von
+/// Stand zu Stand: stehen, rollen, abheben, steigen, Reiseflug, sinken,
+/// aufsetzen, ausrollen, stehen. Der Kern erkennt daran Abheben und
+/// Aufsetzen auf 10 s.
+#[test]
+fn sim_002_whole_flight_along_the_route() {
+    let mut core = start(&library("sim-002"));
+    core.execute(Command::SetPlannedAltitude(Some(
+        AltitudeAmsl::from_ft(3000.0).unwrap(),
+    )))
+    .unwrap();
+    // Von Schönhagen nach Strausberg; beide liegen im erfundenen Gelände.
+    plan(&mut core, &["EDAZ", "EDAY"]);
+    let route = core.route().unwrap().clone();
+    let points = route.route.positions();
+    let (start, goal) = (points[0], points[1]);
+    let truth = whole_flight(
+        points,
+        &terrain_at,
+        AltitudeAmsl::SEA_LEVEL,
+        AltitudeAmsl::SEA_LEVEL,
+        AltitudeAmsl::from_ft(3000.0).unwrap(),
+        Speed::from_kt(100.0).unwrap(),
+        at(0.0),
+    )
+    .unwrap();
+    let run = record(&mut core, &truth, 30);
+    let [(liftoff, true), (landing, false)] = run.contacts[..] else {
+        panic!("{:?}", run.contacts);
+    };
+
+    // Am Anfang steht das Flugzeug am ersten Wegpunkt auf dem Gelände.
+    let first = run.states[5].ownship.unwrap();
+    assert!(first.simulated);
+    assert_eq!(first.position, start);
+    assert_eq!(first.ground_speed, Some(Speed::ZERO));
+    assert_eq!(first.gnss_altitude, terrain_at(start));
+    assert_eq!(run.states[5].phase.phase, Phase::Plan);
+
+    // Im Reiseflug: 100 kt in 3000 ft auf der Route.
+    let middle = (liftoff + landing) as usize / 2;
+    let cruising = run.states[middle].ownship.unwrap();
+    assert!((cruising.ground_speed.unwrap().as_kt() - 100.0).abs() < 1e-6);
+    assert!((cruising.gnss_altitude.unwrap().as_ft() - 3000.0).abs() < 1e-6);
+    let leg = &route.route.legs()[0];
+    let to_start = ofd_geo::distance(start, cruising.position).unwrap().as_m();
+    let to_goal = ofd_geo::distance(cruising.position, goal).unwrap().as_m();
+    assert!((to_start + to_goal - leg.distance.as_m()).abs() < 1.0);
+    assert_eq!(run.states[middle].phase.phase, Phase::Fly);
+
+    // Am Ende steht es am letzten Wegpunkt auf dem Gelände dort.
+    let last = run.states.last().unwrap();
+    let parked = last.ownship.unwrap();
+    assert!(ofd_geo::distance(parked.position, goal).unwrap().as_m() < 0.01);
+    assert_eq!(parked.ground_speed, Some(Speed::ZERO));
+    assert_eq!(parked.gnss_altitude, terrain_at(goal));
+    assert_ne!(terrain_at(goal), terrain_at(start));
+
+    // Der Kern hat den Flug erkannt.
+    let flight = last.phase.flight.unwrap();
+    assert!(flight.simulated);
+    assert_eq!((flight.times.takeoffs, flight.times.landings), (1, 1));
+    let seen = seconds_of(flight.takeoff.unwrap());
+    assert!((seen - liftoff).abs() <= 10.0, "{seen} statt {liftoff}");
+    let seen = seconds_of(flight.landing.unwrap());
+    assert!((seen - landing).abs() <= 10.0, "{seen} statt {landing}");
+    assert!((flight.times.flight_time.as_secs_f64() - (landing - liftoff)).abs() <= 20.0);
+    // Die Höhe ändert sich nie sprunghaft, die Geschwindigkeit auch nicht.
+    for pair in run.states.windows(2) {
+        let (Some(before), Some(after)) = (pair[0].ownship, pair[1].ownship) else {
+            panic!("ohne Position");
+        };
+        let climbed = (after.gnss_altitude.unwrap() - before.gnss_altitude.unwrap()).as_ft();
+        assert!(climbed.abs() <= 13.0, "{climbed} ft in einer Sekunde");
+        let faster = after.ground_speed.unwrap().as_kt() - before.ground_speed.unwrap().as_kt();
+        assert!(faster.abs() <= 3.1, "{faster} kt in einer Sekunde");
+    }
+
+    // Ausschalten nimmt die Simulation und ihren Flug weg.
+    done(
+        &mut core,
+        Command::SetSimulation {
+            on: false,
+            time: at(5000.0),
+        },
+    );
+    let state = core.display(clock(5000.0));
+    assert!(!state.simulating);
+    assert_eq!(state.phase.flight, None);
+    assert_eq!(
+        core.execute(Command::AdvanceSimulation { time: at(5001.0) }),
+        Ok(Outcome::Ignored)
+    );
+}
+
+/// SIM-002: Ohne Route sind es zwei Platzrunden in Schönhagen. Für eine
+/// Route, die für Start und Landung zu kurz ist, gibt es keine Simulation,
+/// und was vorher lief, läuft weiter.
+#[test]
+fn sim_002_pattern_without_route_and_too_short_routes() {
+    let run = pattern();
+    let first = run.states[3].ownship.unwrap();
+    assert!(first.simulated);
+    assert_eq!(first.position, ll(52.2036, 13.1586));
+    // Platzrundenhöhe: 1000 ft über dem Platz.
+    let highest = run
+        .states
+        .iter()
+        .filter_map(|state| state.ownship?.gnss_altitude)
+        .map(AltitudeAmsl::as_ft)
+        .fold(f64::MIN, f64::max);
+    let field_ft = AltitudeAmsl::from_m(FIELD_M).unwrap().as_ft();
+    assert!((highest - field_ft - 1000.0).abs() < 1e-6, "{highest}");
+    // Am Ende steht das Flugzeug 700 m hinter dem Bezugspunkt.
+    let parked = run.states.last().unwrap().ownship.unwrap();
+    let apart = ofd_geo::distance(ll(52.2036, 13.1586), parked.position)
+        .unwrap()
+        .as_m();
+    assert!((apart - 700.0).abs() < 1.0, "{apart}");
+
+    let mut core = core();
+    done(
+        &mut core,
+        Command::SetSimulation {
+            on: true,
+            time: at(1.0),
+        },
+    );
+    plan(&mut core, &["52.2036,13.1586", "52.2040,13.1600"]);
+    assert!(matches!(
+        core.execute(Command::SimulateFlight { time: at(2.0) }),
+        Err(CoreError::Simulation { .. })
+    ));
+    assert!(core.display(clock(2.0)).simulating);
+    done(&mut core, Command::AdvanceSimulation { time: at(2.0) });
+}

@@ -14,7 +14,9 @@ pub mod labels;
 pub mod library;
 pub mod mapstyle;
 pub mod moving_map;
+pub mod next_zone;
 pub mod packages;
+pub mod phase;
 pub mod plan;
 pub mod points;
 pub mod profile;
@@ -26,6 +28,8 @@ pub use alerting::{AlertDisplay, AlertMonitoring, Contact};
 pub use command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 pub use library::{InstalledPackage, Library, PackageId, PackageKind};
 pub use moving_map::{DisplayState, InspectMap, Inspection, Orientation, Theme};
+pub use next_zone::NextZone;
+pub use phase::{FlightReport, Phase, PhaseChange, PhaseContent, PhaseStatus};
 pub use plan::{
     NavlogState, PlannedWaypoint, Planning, RouteHit, RoutePlan, RouteStatus, RouteTerrain,
     WaypointKind,

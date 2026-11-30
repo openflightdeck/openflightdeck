@@ -16,6 +16,7 @@ use ofd_navdata::{Airport, NavdataError, PackageError, Source};
 use ofd_units::{AltitudeAmsl, Distance, Qnh};
 
 use crate::moving_map::{InspectMap, Inspection, Orientation, Theme};
+use crate::phase::{Phase, PhaseChange};
 use crate::plan::{RouteHit, RoutePlan, RouteStatus};
 use crate::points::{NearbyAirport, PointKey, SearchHit};
 use crate::profile::{Profile, ProfileRequest};
@@ -127,6 +128,33 @@ pub enum Command {
     /// Das Vertikalprofil: Gelände, Lufträume und Flughöhe entlang der
     /// Route oder, im Flug, voraus.
     DescribeProfile(ProfileRequest),
+    /// Wechselt den Bereich der App: Planen, Fliegen, Nach dem Flug. Aus
+    /// dem Bereich Fliegen heraus braucht es `confirmed`, solange sich das
+    /// Flugzeug bewegt. Der Wechsel nach „Nach dem Flug“ beendet den
+    /// laufenden Flug („Flug beenden“).
+    SetPhase {
+        /// Der gewünschte Bereich.
+        phase: Phase,
+        /// Ob der Pilot den Wechsel bestätigt hat.
+        confirmed: bool,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Stellt Bereich und Flug nach einem Neustart der App wieder her.
+    RestoreSession {
+        /// Der Text aus [`crate::Core::session_snapshot`].
+        snapshot: String,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Schaltet die Simulation eines ganzen Flugs ein: vom Stand über
+    /// Rollen, Abheben, Reiseflug und Landung bis zum Abstellen, entlang der
+    /// geplanten Route, ohne Route als Platzrunde in Schönhagen mit einem
+    /// Touch-and-go. Ausgeschaltet wird sie mit [`Command::SetSimulation`].
+    SimulateFlight {
+        /// Zeitpunkt auf der monotonen Uhr der App.
+        time: Duration,
+    },
 }
 
 /// Ein Schritt beim Bearbeiten der Route.
@@ -210,7 +238,7 @@ impl RouteEdit {
 impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] stehen an dessen Stelle.
-    pub const IDS: [&'static str; 34] = [
+    pub const IDS: [&'static str; 37] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -245,6 +273,9 @@ impl Command {
         "alerts.settings",
         "alerts.acknowledge",
         "profile.describe",
+        "phase.set",
+        "phase.restore",
+        "position.simulate.flight",
     ];
 
     /// Feste Kennung des Commands, z.B. für Protokolle und den MCP-Kanal.
@@ -275,6 +306,9 @@ impl Command {
             Self::SetAlertSettings(_) => "alerts.settings",
             Self::AcknowledgeAlerts { .. } => "alerts.acknowledge",
             Self::DescribeProfile(_) => "profile.describe",
+            Self::SetPhase { .. } => "phase.set",
+            Self::RestoreSession { .. } => "phase.restore",
+            Self::SimulateFlight { .. } => "position.simulate.flight",
         }
     }
 }
@@ -378,6 +412,8 @@ pub enum Outcome {
     Acknowledged(usize),
     /// Antwort auf [`Command::DescribeProfile`].
     Profile(Box<Profile>),
+    /// Antwort auf [`Command::SetPhase`] und [`Command::RestoreSession`].
+    Phase(PhaseChange),
 }
 
 /// Fehler des Kerns.
@@ -463,7 +499,7 @@ pub enum CoreError {
     NoPosition,
     /// Es gibt keine geplante Route, zu der sich zurückkehren ließe.
     NothingToResume,
-    /// Eine gesicherte Route ist nicht lesbar.
+    /// Eine gesicherte Route oder ein gesicherter Bereich ist nicht lesbar.
     Snapshot {
         /// Was nicht stimmt.
         detail: String,
@@ -522,7 +558,7 @@ impl fmt::Display for CoreError {
             Self::NoPosition => write!(f, "keine eigene Position"),
             Self::NothingToResume => write!(f, "es gibt keine geplante Route zum Fortsetzen"),
             Self::Snapshot { detail } => {
-                write!(f, "gesicherte Route nicht lesbar: {detail}")
+                write!(f, "gesicherter Stand nicht lesbar: {detail}")
             }
             Self::NoProfile => write!(
                 f,
@@ -569,6 +605,7 @@ mod tests {
 
     use super::{Command, CoreError, PlanRoute, RouteEdit, WaypointRef};
     use crate::moving_map::{InspectMap, Orientation, Theme};
+    use crate::phase::Phase;
     use crate::profile::ProfileRequest;
     use crate::time::Clock;
 
@@ -658,6 +695,18 @@ mod tests {
                 reach: Distance::from_nm(30.0).unwrap(),
                 whole_route: false,
             }),
+            Command::SetPhase {
+                phase: Phase::Fly,
+                confirmed: false,
+                clock,
+            },
+            Command::RestoreSession {
+                snapshot: String::new(),
+                clock,
+            },
+            Command::SimulateFlight {
+                time: Duration::ZERO,
+            },
         ];
         let ids: Vec<&str> = commands.iter().map(Command::id).collect();
         assert_eq!(ids, Command::IDS);

@@ -40,9 +40,8 @@ impl Clock {
     /// Fix, der nur seinen Zeitpunkt auf der monotonen Uhr kennt, eine
     /// Uhrzeit.
     pub fn at(&self, monotonic: Duration) -> Result<Self, CoreError> {
-        let unix = days_from_civil(self.utc.date()) as f64 * SECONDS_PER_DAY
-            + f64::from(self.utc.seconds_of_day());
-        let shifted = unix + monotonic.as_secs_f64() - self.monotonic.as_secs_f64();
+        let shifted =
+            unix_seconds(self.utc) + monotonic.as_secs_f64() - self.monotonic.as_secs_f64();
         Ok(Self {
             monotonic,
             utc: utc_from_unix(shifted.floor())?,
@@ -63,8 +62,13 @@ impl Clock {
 
 const SECONDS_PER_DAY: f64 = 86_400.0;
 
+/// Sekunden seit dem 1.1.1970 zu einer Uhrzeit in UTC.
+pub(crate) fn unix_seconds(utc: UtcTime) -> f64 {
+    days_from_civil(utc.date()) as f64 * SECONDS_PER_DAY + f64::from(utc.seconds_of_day())
+}
+
 /// Uhrzeit in UTC zu ganzen Sekunden seit dem 1.1.1970.
-fn utc_from_unix(seconds: f64) -> Result<UtcTime, CoreError> {
+pub(crate) fn utc_from_unix(seconds: f64) -> Result<UtcTime, CoreError> {
     let days = (seconds / SECONDS_PER_DAY).floor();
     let rest = seconds - days * SECONDS_PER_DAY;
     // Bis zum Jahr 9999; alles darüber ist keine Uhrzeit eines Geräts.
