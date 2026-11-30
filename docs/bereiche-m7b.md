@@ -24,7 +24,7 @@ Was ein Bereich zeigt, entscheidet nicht die App: Die Tabelle steht im Kern (`Ph
 
 - **Von Hand** über den Umschalter, dazu „Flug starten“ am Ende der Spalte beim Planen.
 - **Von selbst nach Fliegen,** sobald das Flugzeug rollt: schneller als 10 kt für 5 Sekunden und dabei vom Fleck gekommen. Die Spalte geht dabei zu, der Bildschirm „Daten“ auch.
-- **Nie von selbst heraus.** Steht das Flugzeug nach einer Landung zwei Minuten, erscheint unten ein großer Knopf „Flug beenden“. Erst der Tipp führt zu „Nach dem Flug“.
+- **Nie von selbst heraus.** Steht das Flugzeug nach einer Landung zwei Minuten, erscheint unten links ein großer Knopf „Flug beenden“. Erst der Tipp führt zu „Nach dem Flug“.
 - **In Bewegung mit Rückfrage:** Wer im Rollen oder im Flug nach Planen oder „Nach dem Flug“ tippt, wird gefragt. Ob sich das Flugzeug bewegt, sagt der Kern.
 - **Nach einem Neustart** ist die App wieder in dem Bereich, in dem sie war, im Flug mit den Zeiten des Flugs.
 
@@ -101,7 +101,8 @@ Mit den fünf veröffentlichten Paketen auf einem simulierten iPad Pro 11 Zoll, 
 - Tipp auf „Planen“ im Flug: Rückfrage „Das Flugzeug bewegt sich“; „Abbrechen“ lässt alles, wie es ist.
 - „Navlog“ im Flug öffnet die Spalte ohne Suche und ohne Eingaben.
 - Tipp auf das QNH in der Datenleiste: Eingabe, 1018 gesetzt, steht in der Leiste.
-- Nach der zweiten Landung: „Flug beenden“ erscheint zwei Minuten nach dem Stillstand; der Tipp führt zu „Nach dem Flug“ mit Flugzeit, Blockzeit, Strecke und zwei Landungen.
+- Nach der zweiten Landung: „Flug beenden“ erscheint zwei Minuten nach dem Stillstand; der Tipp führt zu „Nach dem Flug“ mit Flugzeit 0:12 h, Blockzeit 0:14 h, 14,3 NM und zwei Landungen, wie `ofd fly` sie nennt.
+- Ein kurzer Flug mit Route (4,5 km von Schönhagen auf die Kontrollzone Berlin zu): Der nächste Wegpunkt steht unter der Datenleiste; sobald das Warnbanner den Hinweis zur Kontrollzone zeigt, steht die Zeile „Nächste Zone“ nicht mehr da; nach der Landung nennt sie „In RMZ EDAZ“.
 
 ## Was offen ist
 

@@ -67,12 +67,14 @@ struct ContentView: View {
                         }
                         VStack(spacing: Design.gap) {
                             Spacer(minLength: 0)
-                            if phase.offerEnd {
-                                EndFlightButton { model.setPhase(.debrief) }
-                                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                            }
                             HStack(alignment: .bottom, spacing: Design.gap) {
                                 VStack(alignment: .leading, spacing: Design.gap) {
+                                    // Unten links, wo es die Karte um das
+                                    // Flugzeug nicht verdeckt.
+                                    if phase.offerEnd {
+                                        EndFlightButton { model.setPhase(.debrief) }
+                                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                                    }
                                     DataFooter(hud: model.hud)
                                     if model.showsProfile && content.profile {
                                         ProfilePanel(profile: model.profile, problem: model.profileProblem) {
