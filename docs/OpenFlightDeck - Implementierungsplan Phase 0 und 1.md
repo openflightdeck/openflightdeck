@@ -196,7 +196,7 @@ Bis M7 tippt der Pilot beim Planen sieben Zahlen ein: Reisegeschwindigkeit, Verb
 - Ein neuer Flug nimmt das zuletzt benutzte Flugzeug.
 - Die Werte, die vor M7c in der App standen, werden zum ersten Profil.
 - Ohne Flugzeug gibt es Route, Lufträume und Gelände wie bisher, aber kein Navlog. Der Kern erfindet kein Standardflugzeug.
-- Mitgelieferte Zahlen für gängige Muster sind in Stufe 1 nicht vorgesehen, weil ungeprüfte Leistungsdaten nicht in die App gehören; Renes Antwort dazu steht noch aus. Das Profil zeigt, wann seine Angaben zuletzt geändert wurden.
+- Jeder Nutzer legt sein Flugzeug selbst an; die App ist nicht auf bestimmte Muster zugeschnitten (Rene, 30.11.2026). Mitgelieferte Zahlen für gängige Muster gibt es in Stufe 1 nicht, weil ungeprüfte Leistungsdaten nicht in die App gehören. Das Profil zeigt, wann seine Angaben zuletzt geändert wurden.
 - Die Einheit folgt dem Flugzeug: Steht im Profil km/h, zeigt die App für dieses Flugzeug Geschwindigkeiten in km/h. Umgerechnet wird nur über `ofd-units`.
 
 **Stufe 2 (M9)** bleibt, was gegen das Flughandbuch geprüft werden muss: Steig- und Sinkflug im Navlog, Masse und Schwerpunkt mit Hüllkurve, Checklisten pro Flugzeug, die Schwelle für Abheben und Aufsetzen.

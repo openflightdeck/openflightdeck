@@ -170,7 +170,7 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 2. GEO-004 abschließen: Rene prüft die 20 echten Fälle mit dem Prüfbogen gegen die ICAO-Karte; danach wird die Prüfung in `fixtures/geo/route-airspace-de.json` eingetragen.
 3. M7 abnehmen: Pull Request 17 ist seit dem 29.11.2026 in `main` (von Rene freigegeben), die App mit M7 ist auf dem iPad installiert. Es fehlt die Probe auf dem iPad: Ton, Warnung bei gesperrtem Bildschirm, Höhe des echten Empfängers (ALR-009); vorher dort über „Daten“ die Pakete 2026-11-28.3 laden.
 4. M7b, Bereiche nach Flugphase: M7 ist in `main`, der Start wartet auf Renes Wort. PHASE-007 (Frequenz am Luftraum) ist schon mit M7 erledigt.
-5. M7c, Flug und Flugzeug: beginnt, wenn M7b in `main` ist. Vorher bei Rene zu klären: ob Zahlen für gängige Muster als Startwerte mitgeliefert werden (Vorschlag: nein) und welche Flugzeuge er ab dem Frühjahr fliegt; aus deren Flughandbuchwerten entstehen die ersten Testfälle.
+5. M7c, Flug und Flugzeug: beginnt, wenn M7b in `main` ist. Rene am 30.11.2026: Profile legt jeder Nutzer selbst für sein Flugzeug an, die App ist nicht auf bestimmte Muster zugeschnitten (als Beispiel nannte er die VL 3); eine feste Liste von Mustern mit mitgelieferten Zahlen gibt es deshalb nicht. Er selbst fliegt voraussichtlich DA 20, DA 40, Cessna 152 und Cessna 172; daraus entstehen die ersten Testfälle. Zu Beginn von M7c zu klären: die genauen Baureihen (etwa DA 40 mit Avgas oder Diesel) und die Werte aus den Flughandbüchern, die Rene prüft, bevor sie als Testdaten gelten.
 
 Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).
 
