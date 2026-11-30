@@ -144,6 +144,28 @@ Entschieden am 29.11.2026: Die App bekommt drei Bereiche (Planen, Fliegen, Nach 
 
 Für PHASE-008: Bei Kontrollzonen steht die Frequenz des Turms meist am Flugplatz und nicht am Luftraum (im Export für DE nur bei 4 von 63 CTR). Die Regel, die den Flugplatz zuordnet, ist mit M7 gebaut (ALR-010, `ofd_core::alerting::contact_for`). Offen bleibt die Prüfung durch einen Menschen.
 
+## M7c Flug und Flugzeug
+
+Entschieden am 30.11.2026: Reisegeschwindigkeit und Verbrauch werden nicht mehr je Flug getippt, sondern kommen aus einem Flugzeugprofil, das man beim Planen auswählt. Dazu wird der Flug ein eigenes Ding im Kern. Gebaut wird das als M7c direkt nach M7b; die Regeln stehen im Implementierungsplan unter „Flug und Flugzeug“. ACFT-001 stand bis dahin in M9 und nannte auch die Steigleistung; sie steht jetzt als ACFT-002 dort.
+
+| ID | Funktion | Akzeptanzkriterium | Status | Mensch |
+| --- | --- | --- | --- | --- |
+| ACFT-001 | Flugzeugprofil | Ein Flugzeug mit Name, Kennzeichen, Art, Reisegeschwindigkeit (TAS), Verbrauch, ausfliegbarem Tankinhalt, Reserve und Einheit der Geschwindigkeit wird über Commands angelegt, geändert, dupliziert und gelöscht; unbrauchbare Werte werden mit Grund abgelehnt; die Profile überstehen einen Neustart und nennen, wann sie zuletzt geändert wurden | offen | – |
+| ACFT-003 | Flugzeug wählen | Das Navlog rechnet mit den Werten des gewählten Flugzeugs und liefert für dieselben Zahlen dasselbe wie FLT-001; ein Wechsel des Flugzeugs rechnet Navlog und Kraftstoff neu; ohne Flugzeug gibt es kein Navlog und keinen erfundenen Wert; ein neuer Flug nimmt das zuletzt benutzte Flugzeug | offen | – |
+| ACFT-004 | Bisherige Eingaben bleiben | Die vor M7c gesicherten Angaben fürs Navlog werden beim ersten Start zu einem Profil; keine Angabe geht verloren, und nichts wird ergänzt, was nicht eingegeben war | offen | – |
+| ACFT-005 | Einheit folgt dem Flugzeug | Steht im Profil km/h, nennt jede Anzeige zu diesem Flugzeug Geschwindigkeiten in km/h mit Einheit; umgerechnet wird nur über `ofd-units`, und das Navlog ändert sich dadurch nicht | offen | – |
+| PLN-006 | Der Flug | Ein Flug hält Flugzeug, Route, geplante Höhe, Abflugzeit und Kraftstoff an Bord; anlegen, öffnen, duplizieren, umkehren („Rückflug“) und löschen sind Commands; Flüge überstehen einen Neustart und neue Daten wie PLN-004; die Route aus der Zeit vor M7c wird zum ersten Flug | offen | – |
+| PLN-007 | Abflugzeit und Tageslicht | Sonnenuntergang und Ende der bürgerlichen Dämmerung am Ziel stimmen für Orte in DE über ein Jahr auf 1 min mit einer unabhängigen Rechnung überein; liegt die Ankunft danach, steht das als Hinweis da; ohne Abflugzeit oder Navlog wird nichts geraten | offen | nein |
+| PLN-008 | Frequenzen in Flugreihenfolge | Für eine Route nennt der Kern Startplatz, FIS-Sektoren, jeden Luftraum mit Kontakt nach der Regel von ALR-010 und den Zielplatz in der Reihenfolge des Flugs, mit Rufname, Frequenz, Herkunft und Strecke ab Start; fehlt eine Frequenz in den Daten, steht das da und es wird keine geraten | offen | nein |
+| PLN-009 | Zeile zeigt Ort auf der Karte | Für einen Luftraum, Wegpunkt, ein Leg oder eine Frequenzzeile liefert ein Command den Kartenausschnitt und die Fläche oder den Punkt zum Hervorheben; ein Tipp auf die Zeile lässt den Luftraum aufleuchten oder führt die Karte zum Ort. Nachweis im Simulator und auf dem iPad | offen | – |
+| FUEL-001 | Urteil zum Kraftstoff | Aus Kraftstoff an Bord, Verbrauch und Reserve nennt der Kern den Rest bei der Landung als Menge und Zeit und den Rest an jedem Wegpunkt, mit genau einem von drei Ergebnissen: reicht, reicht nur mit Griff in die Reserve, reicht nicht (mit der fehlenden Menge); mehr an Bord, als der Tank fasst, wird abgelehnt; ohne Angabe gilt der volle Tank, und das steht da | offen | – |
+| FUEL-002 | Kraftstoff im Flug | Ab dem Abheben (PHASE-004) nennt die Anzeige die Uhrzeit, bis zu der der Kraftstoff reicht, und die, ab der die Reserve angegriffen wird, als gerechnet gekennzeichnet; ohne Kraftstoffangabe oder ohne erkanntes Abheben steht nichts da | offen | – |
+| BRF-001 | Bereit zum Flug | Die Liste hat die Zeilen Daten aktuell, Abstand zum Gelände, Lufträume mit Freigabe, Kraftstoff und Tageslicht; jede Zeile hat genau einen von vier Zuständen (in Ordnung, Hinweis, Problem, nicht geprüft) mit Grund und Ziel für den Tipp; was sich nicht prüfen lässt, ist „nicht geprüft“ und nie „in Ordnung“; ein Gesamturteil gibt es nicht | offen | – |
+
+Für BRF-001: Jeder spätere Meilenstein fügt seine Zeile hinzu (Wetter mit M8, Masse und Schwerpunkt mit M9, NOTAMs und aktive Sperrgebiete mit M10, Flugplan mit M11) und bekommt dafür eine eigene Zeile in dieser Datei.
+
+Für PLN-007: Die Rechnung für den Sonnenstand gehört am ehesten nach `ofd-geo` und geht dann nicht ohne Renes Durchsicht nach `main`.
+
 ## M8 Wetter und Verkehr
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
@@ -159,7 +181,7 @@ Für PHASE-008: Bei Kontrollzonen steht die Frequenz des Turms meist am Flugplat
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
-| ACFT-001 | Flugzeugprofil | Reisegeschwindigkeit, Verbrauch und Steigleistung je Flugzeug fließen ins Navlog ein | offen | – |
+| ACFT-002 | Steig- und Sinkflug | Steig- und Sinkleistung je Flugzeug fließen ins Navlog und in die Einordnung der Lufträume entlang der Route ein (PLN-005); Reisegeschwindigkeit und Verbrauch kommen seit M7c aus dem Profil (ACFT-001) | offen | nein |
 | WB-001 | Masse und Schwerpunkt | Ergebnis stimmt mit der Handrechnung aus dem Flughandbuch auf 0,1 kg bzw. 1 mm überein, Hüllkurve inkl. UL 600 kg | offen | nein |
 | CHK-001 | Eigene Checklisten | Checklisten pro Flugzeug anlegen und im Flugmodus mit großen Tipps abhaken | offen | – |
 
