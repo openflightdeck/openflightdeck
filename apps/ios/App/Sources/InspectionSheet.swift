@@ -36,24 +36,37 @@ struct InspectionSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    HStack(spacing: 12) {
-                        Button {
-                            if model.directTo(target) { model.clearInspection() }
-                        } label: {
-                            Label("Direct-To", systemImage: "arrow.up.right")
-                                .frame(maxWidth: .infinity, minHeight: 44)
+                    // Direct-To im Flug, „Zur Route“ beim Planen: Was der
+                    // Bereich vorsieht, sagt der Kern.
+                    let content = model.hud.phase.content
+                    if content.directTo || content.routeEditing {
+                        HStack(spacing: 12) {
+                            if content.directTo {
+                                Button {
+                                    if model.directTo(target) { model.clearInspection() }
+                                } label: {
+                                    Label("Direct-To", systemImage: "arrow.up.right")
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            if content.routeEditing {
+                                Button {
+                                    model.appendWaypoint(target)
+                                    model.clearInspection()
+                                } label: {
+                                    Label("Zur Route", systemImage: "plus")
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
-                        Button {
-                            model.appendWaypoint(target)
-                            model.clearInspection()
-                        } label: {
-                            Label("Zur Route", systemImage: "plus")
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                        .buttonStyle(.bordered)
+                        .font(.headline)
+                    } else if inspection.point == nil {
+                        Text("\(decimal(abs(inspection.lat), 4))° \(inspection.lat >= 0 ? "N" : "S"), \(decimal(abs(inspection.lon), 4))° \(inspection.lon >= 0 ? "O" : "W")")
+                            .font(.subheadline)
+                            .monospacedDigit()
                     }
-                    .font(.headline)
                 } header: {
                     Text(inspection.point == nil ? "Dieser Ort" : "Punkt")
                 }

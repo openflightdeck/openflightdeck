@@ -58,11 +58,23 @@ struct DataScreen: View {
 
                 Section {
                     Toggle("Simulation", isOn: $simulation)
-                        .onChange(of: simulation) { _, on in model.setSimulation(on) }
+                        .onChange(of: simulation) { _, on in
+                            // Der Schalter folgt auch dem Stand des Kerns;
+                            // nur ein Tipp ist ein Command.
+                            if on != model.hud.simulating { model.setSimulation(on) }
+                        }
+                    Button {
+                        model.simulateFlight()
+                        dismiss()
+                    } label: {
+                        Label("Ganzen Flug simulieren", systemImage: "airplane.departure")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
                 } header: {
                     Text("Position")
                 } footer: {
-                    Text("Die Simulation fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen. Fixe des Empfängers zählen währenddessen nicht. So lassen sich Warnungen und Profil am Boden ausprobieren.")
+                    Text("Die Simulation fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen. „Ganzen Flug simulieren“ beginnt im Stand am ersten Wegpunkt, rollt, hebt ab, fliegt die Route, landet und stellt ab; ohne Route sind es zwei Platzrunden in Schönhagen mit Touch-and-go. Dabei wechselt die App wie im echten Flug von selbst nach Fliegen. Fixe des Empfängers zählen währenddessen nicht.")
                 }
 
                 AlertSettingsSection(model: model)

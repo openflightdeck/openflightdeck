@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ofd_core::packages::parse_public_key;
 use ofd_core::plan::DEFAULT_RESERVE;
 use ofd_core::sim::{PathPoint, SimulatedFlight};
-use ofd_core::{Clock, Command, Core, Outcome, PlanRoute, WaypointRef};
+use ofd_core::{Clock, Command, Core, Outcome, Phase, PhaseChange, PlanRoute, WaypointRef};
 use ofd_flight::{FuelFlow, Performance, Wind};
 use ofd_geo::LatLon;
 use ofd_units::{AltitudeAmsl, Qnh, Speed, TrueCourse};
@@ -42,6 +42,15 @@ const HELP: &str = "Befehle:
         durch den Kern spielen und jede Luftraumwarnung mit Zeitpunkt
         ausgeben. Ohne --flight alle Flüge der Datei, sonst den mit dieser
         Nummer (ab 1).
+  fly --data <paketordner> [--terrain <paket>] [--altitude <ft>] [--tas <kt>]
+      [<wegpunkt> <wegpunkt> ...]
+        Einen ganzen Flug von Stand zu Stand simulieren: entlang der Route,
+        ohne Wegpunkte zwei Platzrunden in Schönhagen mit Touch-and-go. Gibt
+        aus, wann die App den Bereich wechselt, wann der Kern Abheben und
+        Aufsetzen erkennt, was die Zeile „Nächste Zone“ nennt, jede
+        Luftraumwarnung und am Ende die Zeiten des Flugs. Ohne --terrain
+        entscheidet nur die Geschwindigkeit über Abheben und Aufsetzen; ein
+        Touch-and-go ist dann nicht zu erkennen.
   search --data <paketordner> <text>
         Flugplätze, Funkfeuer und Meldepunkte über Kennung oder Namen suchen.
   nearest --data <paketordner> <breite,länge>
@@ -84,6 +93,7 @@ fn main() -> ExitCode {
             Ok(commands)
         }),
         "replay" => replay(&rest),
+        "fly" => fly(&rest),
         "search" => with_core(&rest, &[], |arguments| {
             if arguments.positional.is_empty() {
                 return Err(Failure::Usage("search braucht einen Suchtext".to_owned()));
@@ -406,7 +416,8 @@ fn with_core(
             | Outcome::Route(_)
             | Outcome::RouteHit(_)
             | Outcome::Acknowledged(_)
-            | Outcome::Profile(_),
+            | Outcome::Profile(_)
+            | Outcome::Phase(_),
         )
         | None => {
             return Err(Failure::Failed(
@@ -503,6 +514,112 @@ fn replay(args: &[String]) -> Result<(), Failure> {
         // Der nächste Flug beginnt deutlich später, damit keine Warnung und
         // keine Quittung des vorigen nachwirkt.
         started += duration + Duration::from_secs(3600);
+    }
+    match core.data() {
+        Some(data) => print!("{}", render::data(data)),
+        None => return Err(Failure::Failed("keine Navigationsdaten geladen".to_owned())),
+    }
+    Ok(())
+}
+
+/// So lange läuft ein simulierter ganzer Flug im CLI höchstens.
+const LONGEST_FLIGHT: u64 = 8 * 3600;
+
+/// `fly`: simuliert einen ganzen Flug durch die Commands des Kerns und gibt
+/// aus, was sich dabei ändert (CLI-007).
+fn fly(args: &[String]) -> Result<(), Failure> {
+    let (packages, arguments) = parse(args, &["--altitude", "--tas", "--qnh"])?;
+    let waypoints = arguments
+        .positional
+        .iter()
+        .map(|text| WaypointRef::parse(text))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| Failure::Usage(err.to_string()))?;
+    if waypoints.len() == 1 {
+        return Err(Failure::Usage(
+            "fly braucht mindestens zwei Wegpunkte oder keinen".to_owned(),
+        ));
+    }
+    let failed = |err: &dyn std::fmt::Display| Failure::Failed(err.to_string());
+    let mut commands = altitude(&arguments)?;
+    if let Some(tas) = arguments.number("--tas", 20.0, 500.0)? {
+        commands.push(Command::SetPlanning {
+            performance: Some(Performance {
+                true_airspeed: Speed::from_kt(tas)
+                    .map_err(|err| Failure::Usage(err.to_string()))?,
+                fuel_flow: None,
+                reserve: DEFAULT_RESERVE,
+            }),
+            wind: None,
+            clock: now()?,
+        });
+    }
+    let named = !waypoints.is_empty();
+    if named {
+        commands.push(Command::PlanRoute(PlanRoute { waypoints }));
+    }
+    let mut core = packages.open()?;
+    for command in commands {
+        core.execute(command).map_err(|err| failed(&err))?;
+    }
+    // Die Uhr zuerst: Die Zeiten des Flugs brauchen eine Uhrzeit.
+    let _ = core.display(clock_at(Duration::ZERO)?);
+    core.execute(Command::SimulateFlight {
+        time: Duration::ZERO,
+    })
+    .map_err(|err| failed(&err))?;
+    println!(
+        "{}",
+        if named {
+            "Simulierter Flug entlang der Route"
+        } else {
+            "Simulierte Platzrunden in Schönhagen (EDAZ) mit Touch-and-go"
+        }
+    );
+    let mut before = None;
+    let mut second = 0;
+    loop {
+        let time = Duration::from_secs(second);
+        core.execute(Command::AdvanceSimulation { time })
+            .map_err(|err| failed(&err))?;
+        let state = core.display(clock_at(time)?);
+        print!(
+            "{}",
+            render::flight_changes(second, before.as_ref(), &state)
+        );
+        let offered = state.phase.offer_end;
+        before = Some(state);
+        if offered {
+            break;
+        }
+        if second >= LONGEST_FLIGHT {
+            return Err(Failure::Failed(
+                "der Flug endet nicht: Der Kern hat keine Landung mit Stillstand erkannt"
+                    .to_owned(),
+            ));
+        }
+        second += 1;
+    }
+    // „Flug beenden“: im Stand ohne Bestätigung.
+    let end = Command::SetPhase {
+        phase: Phase::Debrief,
+        confirmed: false,
+        clock: clock_at(Duration::from_secs(second))?,
+    };
+    match core.execute(end).map_err(|err| failed(&err))? {
+        Outcome::Phase(PhaseChange::Set(phase)) => {
+            println!(
+                "  {}  {:<9} {phase}\n",
+                render::clock_time(second),
+                "Bereich"
+            );
+        }
+        other => return Err(Failure::Failed(format!("unerwartetes Ergebnis: {other:?}"))),
+    }
+    let state = core.display(clock_at(Duration::from_secs(second))?);
+    match state.phase.last_flight {
+        Some(report) => print!("{}", render::flight_summary(&report)),
+        None => return Err(Failure::Failed("kein Flug erkannt".to_owned())),
     }
     match core.data() {
         Some(data) => print!("{}", render::data(data)),

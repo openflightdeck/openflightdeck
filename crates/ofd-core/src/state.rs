@@ -28,7 +28,9 @@ use crate::moving_map::{
     Orientation, Ownship, RouteDisplay, RouteGuidance, RouteOverlay, Theme, from_ownship,
     inspected_airspaces, magnetic_variation, overlay_geojson, position_display, reliable_track,
 };
+use crate::next_zone::{NEXT_ZONE_INTERVAL, NEXT_ZONE_SETTLE, NextZone, ZoneInput, next_zone};
 use crate::packages::trusted_package_keys;
+use crate::phase::Session;
 use crate::plan::{
     PlanContext, PlannedWaypoint, Planning, RoutePlan, RouteState, RouteStatus, altitude_plan,
 };
@@ -37,7 +39,7 @@ use crate::profile::{
     self, DEFAULT_REACH_NM, Profile, ProfileKind, ProfileParts, ProfileRequest, ProfileWaypoint,
     REACH_NM, TerrainSource,
 };
-use crate::sim::{PathPoint, SimulatedFlight};
+use crate::sim::{PathPoint, SimulatedFlight, pattern_at_schoenhagen, whole_flight};
 use crate::time::Clock;
 
 /// Datei mit den Navigationsdaten in einem Paket.
@@ -53,6 +55,14 @@ pub const NEAREST_AIRPORTS: usize = 15;
 /// Empfänger liefern einen Fix je Sekunde; kommt mehr (Simulation, später
 /// externe Empfänger), wird nicht bei jedem Fix neu gerechnet.
 pub const ALERT_INTERVAL: Duration = Duration::from_millis(900);
+
+/// Älter als so darf die Zeile „Nächste Zone“ nicht sein, damit die Anzeige
+/// sie zeigt. Kommt kein Fix mehr, verschwindet sie.
+pub const NEXT_ZONE_MAX_AGE: Duration = Duration::from_secs(10);
+
+/// Platzhöhe von Schönhagen in Fuß, für die simulierte Platzrunde ohne
+/// Geländepaket.
+const SCHOENHAGEN_ELEVATION_FT: f64 = 131.0;
 
 /// Höhe des simulierten Flugs entlang der Route in Fuß, wenn keine Flughöhe
 /// geplant ist.
@@ -150,6 +160,15 @@ pub struct Core {
     /// Wen der Pilot vor einem Luftraum rufen kann, nach der Kennung des
     /// Luftraums; gesucht, sobald zum ersten Mal vor ihm gewarnt wird.
     contacts: HashMap<String, Option<Contact>>,
+    /// Der Bereich der App und der Flug mit seinen Zeiten.
+    session: Session,
+    /// Die Zeile „Nächste Zone“ mit dem Zeitpunkt des Fixes, zu dem sie
+    /// gerechnet wurde.
+    next_zone: Option<(Duration, NextZone)>,
+    /// Zeitpunkt des Fixes, mit dem die Zeile zuletzt gerechnet wurde.
+    next_zone_at: Option<Duration>,
+    /// Was die Rechnung seit wann anders ergibt, als die Zeile zeigt.
+    next_zone_pending: Option<(Duration, NextZone)>,
     /// Die letzte Uhr, die die App genannt hat. Ein Fix kennt nur seinen
     /// Zeitpunkt auf der monotonen Uhr; die Uhrzeit dazu folgt hieraus.
     last_clock: Cell<Option<Clock>>,
@@ -240,6 +259,10 @@ impl Core {
             alerts_at: None,
             alerts_failed: false,
             contacts: HashMap::new(),
+            session: Session::default(),
+            next_zone: None,
+            next_zone_at: None,
+            next_zone_pending: None,
             last_clock: Cell::new(None),
             last_track: TrueCourse::NORTH,
             orientation: Orientation::default(),
@@ -347,6 +370,9 @@ impl Core {
             self.alerts_at = None;
             self.alerts_failed = false;
             self.contacts.clear();
+            self.next_zone = None;
+            self.next_zone_at = None;
+            self.next_zone_pending = None;
             if let Some(package) = navdata {
                 match NavStore::open(&package.directory.join(NAVDATA_FILE)) {
                     Ok(store) => {
@@ -429,28 +455,52 @@ impl Core {
                 if on == self.simulation.is_some() {
                     return Ok(Outcome::Ignored);
                 }
-                // Ein Fix der einen Quelle darf nie als Position der anderen
-                // weitergelten, und eine Warnung der einen nicht für die
-                // andere.
-                self.position = PositionTracker::new();
-                self.alerts.reset();
-                self.alerts_at = None;
-                self.simulation = if on {
+                let flight = if on {
                     Some(self.simulated_flight(time)?)
                 } else {
                     None
                 };
+                self.change_source(flight);
+                Ok(Outcome::Done)
+            }
+            Command::SimulateFlight { time } => {
+                let flight = self.simulated_whole_flight(time)?;
+                self.change_source(Some(flight));
                 Ok(Outcome::Done)
             }
             Command::AdvanceSimulation { time } => {
                 let Some(flight) = &self.simulation else {
                     return Ok(Outcome::Ignored);
                 };
-                let fix = flight.fix_at(time).map_err(|err| CoreError::Simulation {
+                let mut fix = flight.fix_at(time).map_err(|err| CoreError::Simulation {
                     detail: err.to_string(),
                 })?;
+                // Am Boden folgt das simulierte Flugzeug dem Gelände, wie
+                // ein echtes es tut.
+                if flight.on_ground_at(time)
+                    && let Some(ground) = self.ground_at(fix.position)
+                {
+                    fix.gnss_altitude = Some(ground);
+                }
                 self.take_fix(fix)?;
                 Ok(Outcome::Done)
+            }
+            Command::SetPhase {
+                phase,
+                confirmed,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                Ok(Outcome::Phase(
+                    self.session.set_phase(phase, confirmed, &clock),
+                ))
+            }
+            Command::RestoreSession { snapshot, clock } => {
+                self.last_clock.set(Some(clock));
+                self.session = Session::restored(&snapshot, &clock)?;
+                Ok(Outcome::Phase(crate::phase::PhaseChange::Set(
+                    self.session.phase(),
+                )))
             }
             Command::SetOrientation(orientation) => {
                 self.orientation = orientation;
@@ -564,6 +614,74 @@ impl Core {
                 Ok(Outcome::Profile(Box::new(self.profile(&request)?)))
             }
         }
+    }
+
+    /// Wechselt die Quelle der Position: Empfänger, Simulation oder eine
+    /// andere Simulation. Ein Fix der einen Quelle darf nie als Position der
+    /// anderen weitergelten, eine Warnung der einen nicht für die andere,
+    /// und ein Flug der einen ist keiner der anderen.
+    fn change_source(&mut self, simulation: Option<SimulatedFlight>) {
+        self.position = PositionTracker::new();
+        self.alerts.reset();
+        self.alerts_at = None;
+        self.next_zone = None;
+        self.next_zone_at = None;
+        self.next_zone_pending = None;
+        self.session.source_changed();
+        self.simulation = simulation;
+    }
+
+    /// Geländehöhe an `position`, wenn ein Geländepaket geladen ist und den
+    /// Ort abdeckt.
+    fn ground_at(&self, position: LatLon) -> Option<AltitudeAmsl> {
+        self.terrain
+            .as_ref()
+            .and_then(|terrain| terrain.store.elevation_at(position).ok().flatten())
+    }
+
+    /// Der simulierte ganze Flug von Stand zu Stand (SIM-002): entlang der
+    /// geplanten Route, ohne Route zwei Platzrunden in Schönhagen.
+    fn simulated_whole_flight(&self, started: Duration) -> Result<SimulatedFlight, CoreError> {
+        let failed = |err: &dyn std::fmt::Display| CoreError::Simulation {
+            detail: err.to_string(),
+        };
+        let ground = |position: LatLon| self.ground_at(position);
+        let Some(plan) = &self.route.state.plan else {
+            let field = LatLon::new(52.2036, 13.1586).map_err(|err| failed(&err))?;
+            let elevation = match ground(field) {
+                Some(elevation) => elevation,
+                None => {
+                    AltitudeAmsl::from_ft(SCHOENHAGEN_ELEVATION_FT).map_err(|err| failed(&err))?
+                }
+            };
+            return pattern_at_schoenhagen(elevation, started).map_err(|err| failed(&err));
+        };
+        // Ohne Gelände gilt die Platzhöhe aus den Daten, sonst Meereshöhe.
+        let elevation = |waypoint: Option<&PlannedWaypoint>| {
+            waypoint
+                .and_then(|waypoint| waypoint.airport.as_ref())
+                .and_then(|airport| airport.elevation)
+                .unwrap_or(AltitudeAmsl::SEA_LEVEL)
+        };
+        let waypoints = &self.route.state.waypoints;
+        let cruise = match self.planned_altitude {
+            Some(altitude) => altitude,
+            None => AltitudeAmsl::from_ft(SIMULATION_ALTITUDE_FT).map_err(|err| failed(&err))?,
+        };
+        let speed = match self.planning {
+            Some(planning) => planning.performance.true_airspeed,
+            None => Speed::from_kt(SIMULATION_SPEED_KT).map_err(|err| failed(&err))?,
+        };
+        whole_flight(
+            plan.route.positions(),
+            &ground,
+            elevation(waypoints.first()),
+            elevation(waypoints.last()),
+            cruise,
+            speed,
+            started,
+        )
+        .map_err(|err| failed(&err))
     }
 
     /// Der simulierte Flug: entlang der geplanten Route in der geplanten
@@ -826,8 +944,123 @@ impl Core {
                 let _ = self.route.tracker.update(&plan.route, fix.position);
             }
         }
+        // Flugzustand und Zeiten des Flugs laufen mit jedem Fix, gleich in
+        // welchem Bereich die App ist (PHASE-005).
+        let clock = self.last_clock.get();
+        let utc_at = |time: Duration| {
+            clock
+                .and_then(|clock| clock.at(time).ok())
+                .map(|clock| clock.utc)
+        };
+        let ground = self.ground_at(fix.position);
+        self.session
+            .observe(&fix, ground, self.simulation.is_some(), &utc_at);
         self.watch_airspace(&fix);
+        self.watch_next_zone(&fix);
         Ok(())
+    }
+
+    /// Rechnet die Zeile „Nächste Zone“ mit einem Fix neu (PHASE-008).
+    fn watch_next_zone(&mut self, fix: &PositionFix) {
+        if self
+            .next_zone_at
+            .is_some_and(|last| fix.time >= last && fix.time - last < NEXT_ZONE_INTERVAL)
+        {
+            return;
+        }
+        let previous = self.next_zone_at.replace(fix.time);
+        let computed = self.compute_next_zone(fix);
+        let Some(computed) = computed else {
+            // Ohne Daten gibt es keine Zeile; das sagt schon der Hinweis zu
+            // den Daten. Lässt sie sich nicht rechnen, steht auch keine da.
+            self.next_zone = None;
+            self.next_zone_pending = None;
+            return;
+        };
+        // Nach einer Lücke gilt, was jetzt gerechnet ist.
+        let continuous =
+            previous.is_some_and(|last| fix.time.saturating_sub(last) <= NEXT_ZONE_SETTLE);
+        let accept = match &self.next_zone {
+            Some((_, shown)) if continuous => {
+                if matches!(computed, NextZone::Ahead { .. }) || shown.same_subject(&computed) {
+                    true
+                } else {
+                    // Etwas anderes als gezeigt: erst, wenn es eine Weile
+                    // gilt. So flackert die Zeile an einer Grenze nicht.
+                    let since = match &self.next_zone_pending {
+                        Some((since, pending)) if pending.same_subject(&computed) => *since,
+                        _ => fix.time,
+                    };
+                    self.next_zone_pending = Some((since, computed.clone()));
+                    fix.time.saturating_sub(since) >= NEXT_ZONE_SETTLE
+                }
+            }
+            _ => true,
+        };
+        if accept {
+            self.next_zone = Some((fix.time, computed));
+            self.next_zone_pending = None;
+        }
+    }
+
+    fn compute_next_zone(&mut self, fix: &PositionFix) -> Option<NextZone> {
+        let points = self.points().ok()?;
+        let nav = self.nav.as_ref()?;
+        let utc = self
+            .last_clock
+            .get()
+            .and_then(|clock| clock.at(fix.time).ok())
+            .map(|clock| clock.utc);
+        let input = ZoneInput {
+            fix,
+            qnh: self.qnh,
+            utc,
+            settings: self.alerts.settings(),
+        };
+        let ground = |position: LatLon| self.ground_at(position);
+        next_zone(&nav.store, &points, &input, &ground).ok()
+    }
+
+    /// Die Zeile „Nächste Zone“ zum Zeitpunkt `now`: mit der Zeit, die bis
+    /// zum Eintritt noch bleibt. `None` ohne gültige Position und wenn der
+    /// letzte Fix zu lange her ist.
+    fn next_zone_display(&self, has_position: bool, now: Duration) -> Option<NextZone> {
+        let (at, zone) = self.next_zone.as_ref()?;
+        let computed = self.next_zone_at?;
+        if !has_position || now.saturating_sub(computed) > NEXT_ZONE_MAX_AGE {
+            return None;
+        }
+        let elapsed = now.saturating_sub(*at);
+        Some(match zone {
+            NextZone::Ahead {
+                airspace,
+                title,
+                time,
+                distance,
+                contact,
+            } => NextZone::Ahead {
+                airspace: Arc::clone(airspace),
+                title: title.clone(),
+                time: time.saturating_sub(elapsed),
+                distance: *distance,
+                contact: contact.clone(),
+            },
+            other => other.clone(),
+        })
+    }
+
+    /// Sichert Bereich und Flug als Text, den die App ablegt und nach einem
+    /// Neustart mit `phase.restore` wieder übergibt (PHASE-001). `None`,
+    /// solange die Simulation läuft.
+    #[must_use]
+    pub fn session_snapshot(&self, clock: Clock) -> Option<String> {
+        self.session.snapshot(&clock, self.simulation.is_some())
+    }
+
+    /// Der Bereich, in dem die App ist.
+    #[must_use]
+    pub fn phase(&self) -> crate::phase::Phase {
+        self.session.phase()
     }
 
     /// Rechnet die Luftraumwarnungen mit einem Fix neu: Linie der
@@ -1159,7 +1392,20 @@ impl Core {
         data.notices.extend(self.load_problems.iter().cloned());
         let route = self.route_display(position.ownship.as_ref(), &clock);
         let (alerts, alert_monitoring) = self.alert_display(position.ownship.is_some(), &clock);
+        // Wird es eng, übernimmt das Warnbanner: Solange es denselben
+        // Luftraum unquittiert zeigt, tritt die Zeile zurück. Nach dem
+        // Quittieren steht sie mit der Frequenz wieder da.
+        let next_zone = self
+            .next_zone_display(position.ownship.is_some(), clock.monotonic)
+            .filter(|zone| match zone {
+                NextZone::Ahead { airspace, .. } => !alerts.iter().any(|display| {
+                    !display.alert.acknowledged && display.alert.airspace.origin == airspace.origin
+                }),
+                _ => true,
+            });
         DisplayState {
+            phase: self.session.status(clock.monotonic),
+            next_zone,
             overlay_geojson: overlay_geojson(
                 position.ownship.as_ref(),
                 position.last_known,

@@ -172,7 +172,7 @@ Bis M6 stand alles auf einem Bildschirm. Am 29.11.2026 hat Rene entschieden, die
 - **Der Bereich bestimmt nur die Anzeige.** Position, Warnungen und Aufzeichnung laufen unabhängig vom Bereich, sobald sich das Flugzeug bewegt. Eine Warnung erscheint auch, wenn der Pilot im Flug im Bereich Planen ist.
 - Abheben und Aufsetzen erkennt der Kern getrennt vom Bereich, für Flugzeiten und Logbuch. Die Schwelle kommt mit M9 aus dem Flugzeugprofil, bis dahin gilt ein fester Wert.
 
-Der Bereich ist Zustand im Kern (`ofd-core`) und wird über Commands gewechselt; die Erkennung von Rollen, Abheben und Aufsetzen liegt in `ofd-flight`. Die Oberfläche zeigt nur an.
+Der Bereich ist Zustand im Kern (`ofd-core`) und wird über Commands gewechselt; die Erkennung von Rollen, Abheben und Aufsetzen liegt in `ofd-flight`. Die Oberfläche zeigt nur an. Was beim Bauen von M7b dazu festgelegt wurde, steht in `docs/decisions/0007-bereiche-nach-flugphase.md`.
 
 ### Nächste Zone
 
