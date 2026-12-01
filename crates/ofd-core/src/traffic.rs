@@ -56,7 +56,11 @@ impl TrafficStatus {
     pub fn line(&self) -> String {
         let name = self.name.as_deref().unwrap_or("Empfänger");
         if let Some(silent) = self.silent_for {
-            return format!("Verkehr: {name} stumm seit {} s", silent.as_secs());
+            let since = match silent.as_secs() {
+                seconds @ 0..120 => format!("{seconds} s"),
+                seconds => format!("{} min", seconds / 60),
+            };
+            return format!("Verkehr: {name} stumm seit {since}");
         }
         let mut line = match self.targets {
             0 => format!("Verkehr: {name}, kein Ziel"),

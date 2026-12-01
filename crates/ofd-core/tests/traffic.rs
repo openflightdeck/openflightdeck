@@ -254,6 +254,11 @@ fn trf_005_receiver_status() {
     // Der Name bleibt, damit dasteht, wer stumm ist.
     assert_eq!(silent.name.as_deref(), Some("Nachgestellt"));
     assert_eq!(silent.line(), "Verkehr: Nachgestellt stumm seit 11 s");
+    // Nach zwei Minuten zählt die Zeile in Minuten.
+    assert_eq!(
+        core.display(clock(330.0)).traffic.unwrap().line(),
+        "Verkehr: Nachgestellt stumm seit 5 min"
+    );
 
     // Ein FLARM stellt sich nicht vor. Von einem Ziel nennt es nur die
     // Entfernung: Das steht in der Zeile, weil es nicht auf der Karte ist.

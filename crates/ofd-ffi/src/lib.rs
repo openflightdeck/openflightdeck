@@ -204,6 +204,11 @@ pub struct Frame {
     /// Woher das QNH stammt, in Worten: `eingegeben` oder
     /// `von EDDB, 15 NM entfernt, Meldung 12 min alt`.
     pub qnh_source: Option<String>,
+    /// Die Station, von der das QNH stammt, wenn es nicht eingegeben ist.
+    pub qnh_station: Option<String>,
+    /// Quelle und Alter des Wetters, wie sie auf der Karte stehen, solange
+    /// Stationen darauf zu sehen sind; fehlt ohne geladenes Wetter.
+    pub weather_label: Option<String>,
     /// Ändert sich, wann immer sich das Bild der Wetterstationen geändert
     /// haben kann. Dann holt die App [`FlightDeck::weather_geojson`] neu
     /// (WX-007).
@@ -673,6 +678,12 @@ impl From<DisplayState> for Frame {
             }),
             focus: state.focus.map(|focus| focus.title),
             qnh_source: state.qnh_source.as_ref().map(ofd_core::QnhSource::label),
+            qnh_station: match &state.qnh_source {
+                Some(ofd_core::QnhSource::Station { station, .. }) => Some(station.clone()),
+                _ => None,
+            },
+            // Den Stand des Wetters kennt nur der Kern; `frame` trägt ihn nach.
+            weather_label: None,
             weather_stamp: state.weather_stamp,
             radar: state.radar.map(|radar| RadarView {
                 tiles: radar.tiles,
@@ -3060,7 +3071,9 @@ impl FlightDeck {
         core.execute(Command::AdvanceSimulation {
             time: clock.monotonic,
         })?;
-        Ok(core.display(clock).into())
+        let mut frame: Frame = core.display(clock).into();
+        frame.weather_label = core.weather_status(clock).map_label();
+        Ok(frame)
     }
 
     /// Meldet einen Fix des Empfängers.
@@ -5383,6 +5396,7 @@ mod tests {
         let app = app_over_germany();
         let frame = app.frame(0.0, WX_UNIX).unwrap();
         assert_eq!((frame.qnh_hpa, frame.qnh_source), (None, None));
+        assert_eq!(frame.weather_label, None);
         assert_eq!(frame.radar, None);
         let stamp = frame.weather_stamp;
         assert!(!app.weather_status(0.0, WX_UNIX).unwrap().loaded);
@@ -5521,10 +5535,18 @@ mod tests {
             frame.qnh_source.as_deref(),
             Some("von EDDB, 15 NM entfernt, Meldung 17 min alt")
         );
+        assert_eq!(frame.qnh_station.as_deref(), Some("EDDB"));
+        // Solange Stationen auf der Karte stehen, stehen Quelle und Alter
+        // des Wetters dabei.
+        assert_eq!(
+            frame.weather_label.as_deref(),
+            Some("Wetter: aviationweather.gov (NOAA/NWS), Abruf vor 2 min")
+        );
         app.set_qnh(Some(1013.0)).unwrap();
         let frame = app.frame(132.0, WX_UNIX + 132.0).unwrap();
         assert_eq!(frame.qnh_hpa, Some(1013.0));
         assert_eq!(frame.qnh_source.as_deref(), Some("eingegeben"));
+        assert_eq!(frame.qnh_station, None);
         app.set_qnh(None).unwrap();
 
         // Das Radar: das Bild von 06:55, zwölf Minuten alt, mit Quelle.

@@ -353,6 +353,25 @@ impl QnhSource {
     }
 }
 
+impl WeatherStatus {
+    /// Quelle und Alter des Wetters in einer Zeile, wie sie auf der Karte
+    /// steht, solange Stationen darauf zu sehen sind: „Wetter:
+    /// aviationweather.gov (NOAA/NWS), Abruf vor 4 min“. `None`, solange
+    /// keine METAR geladen sind.
+    #[must_use]
+    pub fn map_label(&self) -> Option<String> {
+        if self.metar.reports == 0 {
+            return None;
+        }
+        let age = self.metar.age?;
+        Some(format!(
+            "Wetter: {}, Abruf vor {}",
+            self.source,
+            age_text(age)
+        ))
+    }
+}
+
 impl ReportOrigin {
     /// Die Station in Worten: bei der eigenen Meldung des Platzes nur die
     /// Kennung, sonst mit Name und Entfernung, etwa
