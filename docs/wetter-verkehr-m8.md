@@ -1,6 +1,6 @@
 # M8 Wetter und Verkehr: was gebaut ist und was am Bildschirm geprüft wurde
 
-Stand: 1.12.2026
+Stand: 1.12.2026, in `main` seit dem 1.12.2026 (Pull Request 24)
 
 Abnahmekriterium laut Fahrplan: METAR und TAF auf der Karte, DWD-Radar, Verkehr von Stratux und FLARM mit relativer Höhe. Was sich rechnen lässt, ist mit Tests belegt (`docs/parity.md`, WX-001 bis WX-011, BRF-002, TRF-001 bis TRF-007, CLI-008); die Festlegungen dahinter stehen in [decisions/0009](decisions/0009-wetter-und-verkehr.md). Hier steht, was sich am Bildschirm zeigt und was offen ist.
 
@@ -40,7 +40,7 @@ Von Hand nachgerechnet für Berlin: Wind aus 170° mit 7 kt auf der Piste 06R (0
 
 Ohne Eingabe gilt das QNH der nächsten Station, wenn sie höchstens 50 NM entfernt ist und ihre Meldung nicht veraltet ist. In der Datenleiste steht dann die Kennung der Station über dem Wert („QNH EDDB“); die Eingabe und die Spalte „Planen“ nennen Station, Entfernung und Alter der Meldung. Eine Eingabe geht vor, „Zurücknehmen“ lässt wieder die Station gelten.
 
-Dieses QNH geht wie ein eingegebenes in Warnungen, nächste Zone, Profil und Planung ein. Ob 50 NM und 90 Minuten die richtigen Grenzen sind, ist eine Frage an Rene ([decisions/0009](decisions/0009-wetter-und-verkehr.md), Punkt 15).
+Dieses QNH geht wie ein eingegebenes in Warnungen, nächste Zone, Profil und Planung ein. Die Grenzen von 50 NM und 90 Minuten sind eine erste Setzung; Rene hat sich die Regel am 1.12.2026 erklären lassen und nichts geändert ([decisions/0009](decisions/0009-wetter-und-verkehr.md), Punkt 15).
 
 ## Wetter in „Bereit zum Flug“
 
