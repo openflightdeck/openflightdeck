@@ -57,7 +57,7 @@ Der Knopf „Radar“ legt das Radarbild des Deutschen Wetterdienstes über die 
 Im Bildschirm „Daten“ lässt sich einschalten, dass die App auf einen Empfänger im WLAN hört: GDL90 auf UDP-Port 4000 (etwa Stratux), die NMEA-Sätze eines FLARM auf UDP-Port 10110 oder über TCP an einer Adresse, die der Pilot einträgt. Das iPad muss dazu im WLAN des Empfängers sein und der App den Zugriff auf das lokale Netzwerk erlauben.
 
 - **Ziele auf der Karte:** eine Pfeilspitze in Flugrichtung, darunter die Höhe relativ zum eigenen Flugzeug („+800 ft ↓“), ab Zoomstufe 9 darüber das Rufzeichen. Ein Ziel ohne bekannte Richtung ist eine Raute, eines am Boden blass.
-- **Die relative Höhe ist ehrlich:** genau aus zwei Druckhöhen oder vom FLARM; sonst geschätzt und mit „≈“ bezeichnet; ohne eigene Höhe steht keine da.
+- **Die relative Höhe ist ehrlich:** genau aus zwei Druckhöhen oder vom FLARM; sonst geschätzt und mit „ca.“ bezeichnet (in der Liste mit „≈“); ohne eigene Höhe steht keine da.
 - **Keine eigene Kollisionswarnung.** Nennt der Empfänger eine Warnstufe, steht das Ziel in deren Farbe da.
 - **Ziele mit `NoTrack`** stehen ohne Kennung da. Gespeichert wird Verkehr nie, von keinem Ziel.
 - **Der Empfänger in einer Zeile** unten links: „Verkehr: Stratux, 5 Ziele“. Sendet er fünf Sekunden nichts, steht im Flug ein gelber Hinweis über der Karte („stumm seit 11 s“), bis er sich wieder meldet oder der Pilot den Hinweis antippt.

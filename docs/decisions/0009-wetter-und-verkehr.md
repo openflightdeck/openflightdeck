@@ -78,3 +78,7 @@ Drei Punkte berühren, was fliegerisch stimmen muss, und sind für Renes Blick g
 
 36. **`ofd-ffi` darf `ofd-wx` und `ofd-traffic` benutzen,** um deren Typen in Text für die App zu übersetzen (`LAYERS` in `xtask/src/main.rs`). Beide sind Bibliotheken unter MIT oder Apache-2.0 und hängen nicht von `ofd-core` ab.
 37. **Die App rechnet und deutet nichts.** Sie lädt Adressen, die der Kern nennt, reicht Bytes des Empfängers durch und zeichnet, was der Kern als Text und GeoJSON liefert.
+
+### Schrift der Karte
+
+38. **Auf der Karte stehen nur Zeichen, die die Schrift der Karte mitbringt.** Steht in einer Beschriftung ein Zeichen aus einem Bereich, der nicht im Bündel der App liegt, zeichnet MapLibre kein Symbol der Quelle mehr neu; im Simulator fehlten so am 1.12.2026 die Ziele, und das eigene Flugzeug blieb stehen. Deshalb geht jeder Text, den der Kern auf die Karte schreibt (Höhe und Kennung der Ziele, Namen der Wegpunkte), durch `label_text`: Das Minuszeichen wird zum Halbgeviertstrich („–400 ft“), „≈“ zu „ca.“ („ca. +800 ft ↓“), jedes andere Zeichen außerhalb der Bereiche zu „?“. Die Pfeile für Steigen und Sinken liegen als eigener Bereich bei. In Listen und im Programm `ofd` bleiben Minuszeichen und „≈“.

@@ -19,7 +19,8 @@ use std::path::PathBuf;
 use ofd_core::Theme;
 use ofd_core::mapstyle::{
     AIRSPACES_NOT_DRAWN, FONTS, GLYPH_RANGES, ICONS, SOURCE_AERO, SOURCE_BASE, SOURCE_DRAFT,
-    SOURCE_OVERLAY, SOURCE_RELIEF, SOURCE_WEATHER, StyleInputs, airspace_group, map_style,
+    SOURCE_OVERLAY, SOURCE_RELIEF, SOURCE_WEATHER, StyleInputs, airspace_group, glyph_is_shipped,
+    label_text, map_style,
 };
 use ofd_navdata::{AirspaceClass, AirspaceKind, map_layers};
 use serde_json::{Value, json};
@@ -303,7 +304,7 @@ fn map_006_style_only_reads_what_the_tiles_contain() {
 /// statt einer Karte, die nach Schriften im Netz fragt.
 #[test]
 fn map_006_fonts_and_icons_are_the_ones_the_app_ships() {
-    assert_eq!(GLYPH_RANGES, ["0-255", "256-511", "8192-8447"]);
+    assert_eq!(GLYPH_RANGES, ["0-255", "256-511", "8192-8447", "8448-8703"]);
     let style = map_style(&inputs(Theme::Day));
     let mut used_fonts = BTreeSet::new();
     let mut used_icons = BTreeSet::new();
@@ -356,6 +357,26 @@ fn map_006_fonts_and_icons_are_the_ones_the_app_ships() {
     // Symbole und Flächen bleiben.
     assert!(ids(&style).contains(&"flugplatz".to_owned()));
     assert!(ids(&style).contains(&"luftraum-ctr-grenze".to_owned()));
+}
+
+/// MAP-006: Ein Text, den der Kern auf die Karte schreibt, enthält nur
+/// Zeichen aus den Bereichen, die die App mitbringt. Ein Zeichen aus einem
+/// fehlenden Bereich hielte sonst alle Symbole der Quelle an, auch das eigene
+/// Flugzeug.
+#[test]
+fn map_006_label_text_keeps_to_shipped_glyphs() {
+    // Was die Schriften können, bleibt, wie es ist.
+    for text in ["EDAZ Schönhagen", "Łódź", "N52°12′ E013°09′", "+800 ft ↓"] {
+        assert_eq!(label_text(text), text);
+    }
+    // Minus und „ungefähr“ gibt es in der Schrift der Karte nicht.
+    assert_eq!(label_text("−400 ft ↑"), "–400 ft ↑");
+    assert_eq!(label_text("≈+800 ft"), "ca. +800 ft");
+    // Alles andere außerhalb der Bereiche wird zum Fragezeichen.
+    assert_eq!(label_text("Hof 🏠 Ёж"), "Hof ? ??");
+    assert!(label_text("Hof 🏠 Ёж ≈ − →").chars().all(glyph_is_shipped));
+    assert!(glyph_is_shipped('ß') && glyph_is_shipped('–') && glyph_is_shipped('↓'));
+    assert!(!glyph_is_shipped('−') && !glyph_is_shipped('≈'));
 }
 
 /// MAP-006: Jede Schrift und jeder Zeichenbereich, den der Stil verlangt,

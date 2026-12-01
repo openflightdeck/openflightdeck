@@ -19,6 +19,7 @@ use serde_json::json;
 use crate::alerting::{AlertDisplay, AlertMonitoring};
 use crate::focus::MapFocus;
 use crate::library::{Library, PackageKind};
+use crate::mapstyle::label_text;
 use crate::next_zone::NextZone;
 use crate::phase::PhaseStatus;
 use crate::plan::{PlannedWaypoint, WaypointKind};
@@ -676,7 +677,7 @@ pub(crate) fn overlay_geojson(
             "geometry": point(waypoint.position),
             "properties": {
                 "kind": "route-waypoint",
-                "name": waypoint.name,
+                "name": label_text(&waypoint.name),
                 "active": route.target == Some(index),
                 "passed": route.target.is_some_and(|target| index < target),
             },

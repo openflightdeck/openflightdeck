@@ -24,6 +24,8 @@ use ofd_traffic::{
 use ofd_units::{AltitudeAmsl, Distance, Qnh, TrueCourse};
 use serde_json::{Value, json};
 
+use crate::mapstyle::label_text;
+
 /// Der Empfänger für die Anzeige (TRF-005).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrafficStatus {
@@ -237,10 +239,13 @@ impl Receiver {
     }
 }
 
-/// Die relative Höhe eines Ziels, wie sie auf der Karte steht: auf 100 ft
-/// gerundet mit Vorzeichen, mit `≈` davor, wenn sie geschätzt ist, und mit
-/// einem Pfeil dahinter, wenn das Ziel steigt oder sinkt. Leer, wenn sie
-/// nicht bekannt ist (TRF-007).
+/// Die relative Höhe eines Ziels als Text: auf 100 ft gerundet mit
+/// Vorzeichen, mit `≈` davor, wenn sie geschätzt ist, und mit einem Pfeil
+/// dahinter, wenn das Ziel steigt oder sinkt. Leer, wenn sie nicht bekannt
+/// ist (TRF-007).
+///
+/// So steht sie in Listen. Auf der Karte steht sie in den Zeichen, die die
+/// Schrift der Karte mitbringt, siehe [`label_text`].
 #[must_use]
 pub fn height_label(target: &Target) -> String {
     let Some(relative) = target.relative_vertical else {
@@ -265,7 +270,8 @@ pub fn height_label(target: &Target) -> String {
 /// Jeder Punkt nennt `has_track` und `track` für die Richtung des Symbols,
 /// `height` als Text der relativen Höhe (leer, wenn sie nicht bekannt ist),
 /// `name` (leer bei Zielen ohne Kennung und mit `NoTrack`), `alarm` als
-/// Warnstufe des Empfängers und `on_ground`.
+/// Warnstufe des Empfängers und `on_ground`. Beide Texte enthalten nur
+/// Zeichen, die die Schrift der Karte mitbringt.
 pub(crate) fn traffic_features(targets: &[Target]) -> Vec<Value> {
     targets
         .iter()
@@ -281,8 +287,8 @@ pub(crate) fn traffic_features(targets: &[Target]) -> Vec<Value> {
                     "kind": "traffic",
                     "has_track": target.track.is_some(),
                     "track": target.track.map_or(0.0, TrueCourse::as_degrees),
-                    "height": height_label(target),
-                    "name": target.label.clone().unwrap_or_default(),
+                    "height": label_text(&height_label(target)),
+                    "name": label_text(target.label.as_deref().unwrap_or_default()),
                     "alarm": target.alarm_level,
                     "on_ground": target.on_ground,
                 },

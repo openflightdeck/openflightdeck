@@ -2869,8 +2869,8 @@ pub struct TrafficTargetView {
     pub distance_nm: Option<f64>,
     /// Rechtweisende Peilung vom eigenen Flugzeug in Grad.
     pub bearing_true_deg: Option<f64>,
-    /// Die relative Höhe, wie sie auf der Karte steht: `+800 ft ↓`; leer,
-    /// wenn sie nicht bekannt ist.
+    /// Die relative Höhe als Text für die Liste: `+800 ft ↓`, geschätzt mit
+    /// `≈` davor; leer, wenn sie nicht bekannt ist.
     pub height: String,
     /// Rechtweisender Kurs über Grund in Grad.
     pub track_true_deg: Option<f64>,

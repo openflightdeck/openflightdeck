@@ -30,9 +30,48 @@ pub const FONT_ITALIC: &str = "NotoSans-Italic";
 pub const FONTS: [&str; 3] = [FONT_REGULAR, FONT_MEDIUM, FONT_ITALIC];
 
 /// Zeichenbereiche je Schrift, die im Schriftenordner liegen müssen: Latein
-/// mit Umlauten, erweitertes Latein für Ortsnamen der Nachbarländer und
-/// allgemeine Satzzeichen.
-pub const GLYPH_RANGES: [&str; 3] = ["0-255", "256-511", "8192-8447"];
+/// mit Umlauten, erweitertes Latein für Ortsnamen der Nachbarländer,
+/// allgemeine Satzzeichen und die Pfeile für steigenden und sinkenden
+/// Verkehr.
+pub const GLYPH_RANGES: [&str; 4] = ["0-255", "256-511", "8192-8447", "8448-8703"];
+
+/// Ob der Bereich eines Zeichens im Schriftenordner liegt.
+///
+/// Fehlt der Bereich eines einzigen Zeichens einer Beschriftung, zeichnet
+/// MapLibre kein Symbol der betroffenen Quelle mehr neu; in der Quelle der
+/// App bliebe dann auch das eigene Flugzeug stehen. Deshalb geht jeder Text,
+/// den der Kern auf die Karte schreibt, durch [`label_text`].
+#[must_use]
+pub fn glyph_is_shipped(character: char) -> bool {
+    let code = u32::from(character);
+    GLYPH_RANGES.iter().any(|range| {
+        range
+            .split_once('-')
+            .and_then(|(first, last)| Some(first.parse::<u32>().ok()?..=last.parse::<u32>().ok()?))
+            .is_some_and(|range| range.contains(&code))
+    })
+}
+
+/// Ein Text so, wie er auf der Karte stehen kann: nur aus Zeichen, deren
+/// Bereich im Schriftenordner liegt.
+///
+/// Das Minuszeichen wird zum Halbgeviertstrich und `≈` zu „ca.“, weil die
+/// Schrift der Karte beide nicht mitbringt. Jedes andere Zeichen außerhalb
+/// der Bereiche wird zu `?`, etwa in einem Namen, den ein Empfänger oder
+/// der Pilot liefert.
+#[must_use]
+pub fn label_text(text: &str) -> String {
+    let mut label = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '−' => label.push('–'),
+            '≈' => label.push_str("ca. "),
+            other if glyph_is_shipped(other) => label.push(other),
+            _ => label.push('?'),
+        }
+    }
+    label
+}
 
 /// Quelle der Basiskarte im Stil.
 pub const SOURCE_BASE: &str = "basis";

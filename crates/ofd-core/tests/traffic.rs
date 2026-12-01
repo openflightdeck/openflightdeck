@@ -394,7 +394,9 @@ fn trf_007_targets_on_the_map() {
     let airliner = feature(&features, "DLH4AB");
     assert_eq!(airliner["properties"]["has_track"], true);
     assert_eq!(airliner["properties"]["track"], 225.0);
-    // 975 ft höher, sinkend: auf 100 ft gerundet mit Pfeil.
+    // 975 ft höher, sinkend: auf 100 ft gerundet mit Pfeil. Auf der Karte
+    // steht das Minus als Halbgeviertstrich, weil die Schrift der Karte das
+    // Minuszeichen nicht mitbringt.
     assert_eq!(airliner["properties"]["height"], "+1000 ft ↓");
     assert_eq!(airliner["properties"]["on_ground"], false);
     assert_eq!(airliner["properties"]["alarm"], 0);
@@ -402,11 +404,11 @@ fn trf_007_targets_on_the_map() {
     assert!((position[1].as_f64().unwrap() - 52.2373).abs() < 1e-3);
     assert_eq!(
         feature(&features, "DEXYZ")["properties"]["height"],
-        "−200 ft"
+        "–200 ft"
     );
     assert_eq!(
         feature(&features, "DMXYZ")["properties"]["height"],
-        "−1000 ft ↑"
+        "–1000 ft ↑"
     );
     assert_eq!(
         feature(&features, "FOLLOWME")["properties"]["on_ground"],
@@ -439,6 +441,58 @@ fn trf_007_targets_on_the_map() {
         .unwrap();
     assert!(traffic < ownship);
     assert!(ICONS.contains(&ICON_TRAFFIC) && ICONS.contains(&ICON_TRAFFIC_NO_TRACK));
+}
+
+/// TRF-007, Regression: Was als Schrift auf der Karte steht, besteht nur aus
+/// Zeichen, deren Bereich die App mitbringt. Fehlt der Bereich eines einzigen
+/// Zeichens, zeichnet MapLibre kein Symbol der Quelle mehr neu: Die Ziele
+/// fehlen, und das eigene Flugzeug bleibt stehen. So war es mit dem
+/// Minuszeichen und dem Zeichen für „ungefähr“.
+#[test]
+fn trf_007_map_labels_use_only_shipped_glyphs() {
+    let shipped = |text: &str| text.chars().all(ofd_core::mapstyle::glyph_is_shipped);
+    let mut seen = String::new();
+    for name in ["gdl90-nachgestellt.capture", "flarm-nachgestellt.capture"] {
+        let records = capture(name);
+        let end = records.last().unwrap().time.as_secs_f64();
+        // Einmal mit den eigenen Daten des Empfängers, einmal ohne sie und
+        // dafür mit Höhe vom Gerät und QNH: Dann ist die Höhe geschätzt.
+        for estimated in [false, true] {
+            let records: Vec<Record> = records
+                .iter()
+                .filter(|record| match &record.payload {
+                    Payload::Gdl90(datagram) => {
+                        !estimated || !matches!(datagram.get(1), Some(0x0A | 0x0B))
+                    }
+                    Payload::Nmea(_) => true,
+                })
+                .cloned()
+                .collect();
+            for step in 1..=u32::try_from(end.ceil() as u64 * 2).unwrap() {
+                let at = f64::from(step) / 2.0;
+                let mut core = core();
+                replay(&mut core, &records, at);
+                if estimated {
+                    let fix = device_fix(52.2036, 13.1579, Some(2650.0), at);
+                    core.execute(Command::ReportPosition(fix)).unwrap();
+                    core.execute(Command::SetQnh(Some(Qnh::from_hpa(1013.0).unwrap())))
+                        .unwrap();
+                }
+                for feature in traffic_features(&core, at) {
+                    for key in ["height", "name"] {
+                        let text = feature["properties"][key].as_str().unwrap();
+                        assert!(shipped(text), "{name}, {at} s: {key} = {text:?}");
+                        seen.push_str(text);
+                    }
+                }
+            }
+        }
+    }
+    // Die Mitschnitte decken alles ab, was an einer Höhe stehen kann: beide
+    // Vorzeichen, beide Pfeile und die Kennzeichnung einer Schätzung.
+    for part in ["+", "–", "↑", "↓", "ca. "] {
+        assert!(seen.contains(part), "{part:?} kommt nicht vor");
+    }
 }
 
 /// TRF-007: Ohne eigene Höhe steht keine relative Höhe da. Mit der Höhe vom
@@ -491,6 +545,14 @@ fn trf_007_no_relative_height_without_own_altitude() {
     let features = traffic_features(&core, 2.0);
     assert_eq!(
         feature(&features, "DLH4AB")["properties"]["height"],
-        "≈+800 ft ↓"
+        "ca. +800 ft ↓"
     );
+    // In der Liste steht dieselbe Höhe mit dem Zeichen für „ungefähr“.
+    let picture = picture(&mut core, 2.0).unwrap();
+    let airliner = picture
+        .targets
+        .iter()
+        .find(|target| target.label.as_deref() == Some("DLH4AB"))
+        .unwrap();
+    assert_eq!(height_label(airliner), "≈+800 ft ↓");
 }
