@@ -44,6 +44,29 @@ pub const SOURCE_RELIEF: &str = "relief";
 /// jedem Takt.
 pub const SOURCE_OVERLAY: &str = "overlay";
 
+/// Quelle für die Wetterstationen (WX-007); die Oberfläche setzt ihr
+/// GeoJSON aus `Core::weather_geojson`, wenn sich `weather_stamp` ändert.
+pub const SOURCE_WEATHER: &str = "wetter";
+/// Schicht ohne eigenes Bild, über der die Oberfläche das Niederschlagsradar
+/// einfügt (WX-011): über Land, Gewässern und Straßen, unter Lufträumen,
+/// Schrift und Symbolen.
+pub const LAYER_RADAR_ANCHOR: &str = "radar-anker";
+/// Deckkraft des Radarbilds über der Karte.
+pub const RADAR_OPACITY: f64 = 0.6;
+
+/// Farbe der Flugkategorie VFR an einer Wetterstation. Die vier Farben sind
+/// die in der Fliegerei üblichen.
+pub const CATEGORY_VFR: &str = "#1f9d55";
+/// Farbe der Flugkategorie MVFR.
+pub const CATEGORY_MVFR: &str = "#2f6fd0";
+/// Farbe der Flugkategorie IFR.
+pub const CATEGORY_IFR: &str = "#d6303a";
+/// Farbe der Flugkategorie LIFR.
+pub const CATEGORY_LIFR: &str = "#b5179e";
+/// Farbe einer Station, deren Meldung veraltet ist oder keine Flugkategorie
+/// hergibt.
+pub const CATEGORY_UNKNOWN: &str = "#7a7f87";
+
 /// Farbe einer Warnung der höchsten Stufe auf der Karte. Kräftiges Rot ist
 /// den Warnungen vorbehalten; die gewöhnliche Zeichnung der Lufträume ist
 /// entsättigt.
@@ -84,10 +107,15 @@ pub const ICON_REPORTING_COMPULSORY: &str = "reporting-compulsory";
 pub const ICON_REPORTING_OPTIONAL: &str = "reporting-optional";
 /// Hindernis.
 pub const ICON_OBSTACLE: &str = "obstacle";
+/// Ein Ziel des Verkehrsempfängers mit bekanntem Kurs; die Spitze zeigt im
+/// Bild nach oben. Das Bild darf dem eigenen Flugzeug nicht gleichen.
+pub const ICON_TRAFFIC: &str = "traffic";
+/// Ein Ziel des Verkehrsempfängers ohne Kurs.
+pub const ICON_TRAFFIC_NO_TRACK: &str = "traffic-no-track";
 
 /// Alle Bilder, die der Stil erwartet. Die Oberfläche zeichnet sie je
 /// Farbschema und meldet sie unter diesen Namen bei der Karte an.
-pub const ICONS: [&str; 13] = [
+pub const ICONS: [&str; 15] = [
     ICON_OWNSHIP,
     ICON_OWNSHIP_NO_TRACK,
     ICON_AIRPORT_PAVED,
@@ -101,6 +129,8 @@ pub const ICONS: [&str; 13] = [
     ICON_REPORTING_COMPULSORY,
     ICON_REPORTING_OPTIONAL,
     ICON_OBSTACLE,
+    ICON_TRAFFIC,
+    ICON_TRAFFIC_NO_TRACK,
 ];
 
 /// Arten von Lufträumen, die die Karte nicht zeichnet, weil sie große Teile
@@ -1165,6 +1195,42 @@ fn base_label_layers(l: &mut Layers) {
     ));
 }
 
+/// Die Wetterstationen (WX-007): eine Scheibe in der Farbe der
+/// Flugkategorie unter dem Symbol des Flugplatzes. Eine veraltete Meldung
+/// ist ein leerer grauer Ring: Ihre Kategorie gilt nicht mehr.
+fn weather_layers(l: &mut Layers) {
+    let p = l.palette;
+    let stale = json!(["==", ["get", "stale"], true]);
+    let color = json!([
+        "case",
+        stale.clone(),
+        CATEGORY_UNKNOWN,
+        [
+            "match",
+            ["get", "category"],
+            "vfr",
+            CATEGORY_VFR,
+            "mvfr",
+            CATEGORY_MVFR,
+            "ifr",
+            CATEGORY_IFR,
+            "lifr",
+            CATEGORY_LIFR,
+            CATEGORY_UNKNOWN
+        ],
+    ]);
+    l.push(json!({
+        "id": "wetter-stationen", "type": "circle", "source": SOURCE_WEATHER,
+        "paint": {
+            "circle-radius": by_zoom(&[(5.0, 5.0), (8.0, 11.0), (11.0, 15.0)]),
+            "circle-color": color.clone(),
+            "circle-opacity": ["case", stale, 0.0, 0.85],
+            "circle-stroke-color": ["case", ["==", ["get", "stale"], true], color, p.halo],
+            "circle-stroke-width": 2,
+        },
+    }));
+}
+
 fn overlay_layers(l: &mut Layers) {
     let p = l.palette;
     // Die Route in Magenta, der üblichen Farbe der Kurslinie, mit hellem
@@ -1275,6 +1341,58 @@ fn overlay_layers(l: &mut Layers) {
             "circle-stroke-color": p.label_minor, "circle-stroke-width": 3,
         },
     }));
+    // Der Verkehr (TRF-007): das Symbol in Flugrichtung, darunter die
+    // relative Höhe. Ziele am Boden treten zurück; nennt der Empfänger eine
+    // Warnstufe, trägt das Ziel deren Farbe.
+    let alarm_color = json!([
+        "match",
+        ["get", "alarm"],
+        3,
+        ALERT_WARNING,
+        2,
+        ALERT_WARNING,
+        1,
+        ALERT_CAUTION,
+        p.label,
+    ]);
+    l.push(json!({
+        "id": "verkehr", "type": "symbol", "source": SOURCE_OVERLAY,
+        "filter": is("traffic"),
+        "layout": {
+            "icon-image": ["case", ["==", ["get", "has_track"], true], ICON_TRAFFIC, ICON_TRAFFIC_NO_TRACK],
+            "icon-rotate": ["get", "track"],
+            "icon-rotation-alignment": "map",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+        },
+        "paint": {
+            "icon-opacity": ["case", ["==", ["get", "on_ground"], true], 0.45, 1.0],
+        },
+    }));
+    l.text(json!({
+        "id": "verkehr-hoehe", "type": "symbol", "source": SOURCE_OVERLAY,
+        "filter": ["all", is("traffic"), ["!=", ["get", "height"], ""]],
+        "layout": {
+            "text-field": ["get", "height"], "text-font": [FONT_MEDIUM], "text-size": 14,
+            "text-anchor": "top", "text-offset": [0, 0.9],
+            "text-allow-overlap": true, "text-ignore-placement": true,
+        },
+        "paint": {
+            "text-color": alarm_color, "text-halo-color": p.halo, "text-halo-width": 2,
+            "text-opacity": ["case", ["==", ["get", "on_ground"], true], 0.45, 1.0],
+        },
+    }));
+    l.text(json!({
+        "id": "verkehr-name", "type": "symbol", "source": SOURCE_OVERLAY,
+        "filter": ["all", is("traffic"), ["!=", ["get", "name"], ""]],
+        "minzoom": 9,
+        "layout": {
+            "text-field": ["get", "name"], "text-font": [FONT_REGULAR], "text-size": 12,
+            "text-anchor": "bottom", "text-offset": [0, -0.9],
+            "text-optional": true,
+        },
+        "paint": { "text-color": p.label, "text-halo-color": p.halo, "text-halo-width": 2 },
+    }));
     l.push(json!({
         "id": "flugzeug", "type": "symbol", "source": SOURCE_OVERLAY,
         "filter": ["==", ["get", "kind"], "ownship"],
@@ -1320,7 +1438,7 @@ pub fn map_style(inputs: &StyleInputs) -> Value {
             }),
         );
     }
-    for source in [SOURCE_OVERLAY, SOURCE_DRAFT] {
+    for source in [SOURCE_OVERLAY, SOURCE_DRAFT, SOURCE_WEATHER] {
         sources.insert(
             source.to_owned(),
             json!({ "type": "geojson", "data": { "type": "FeatureCollection", "features": [] } }),
@@ -1345,12 +1463,19 @@ pub fn map_style(inputs: &StyleInputs) -> Value {
     if base {
         water_and_line_layers(&mut l);
     }
+    // Über dieser Schicht fügt die Oberfläche das Niederschlagsradar ein.
+    // Sie selbst zeichnet nichts.
+    l.push(json!({
+        "id": LAYER_RADAR_ANCHOR, "type": "background",
+        "paint": { "background-color": palette.land, "background-opacity": 0 },
+    }));
     if aero {
         airspace_layers(&mut l);
     }
     if base {
         base_label_layers(&mut l);
     }
+    weather_layers(&mut l);
     if aero {
         aero_point_layers(&mut l);
     }

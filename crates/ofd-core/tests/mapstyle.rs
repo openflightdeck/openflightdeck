@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use ofd_core::Theme;
 use ofd_core::mapstyle::{
     AIRSPACES_NOT_DRAWN, FONTS, GLYPH_RANGES, ICONS, SOURCE_AERO, SOURCE_BASE, SOURCE_DRAFT,
-    SOURCE_OVERLAY, SOURCE_RELIEF, StyleInputs, airspace_group, map_style,
+    SOURCE_OVERLAY, SOURCE_RELIEF, SOURCE_WEATHER, StyleInputs, airspace_group, map_style,
 };
 use ofd_navdata::{AirspaceClass, AirspaceKind, map_layers};
 use serde_json::{Value, json};
@@ -259,9 +259,22 @@ fn map_006_style_only_reads_what_the_tiles_contain() {
                             "active",
                             "passed",
                             "level",
-                            "acknowledged"
+                            "acknowledged",
+                            // Die Ziele des Verkehrsempfängers (TRF-007).
+                            "height",
+                            "alarm",
+                            "on_ground"
                         ]
                         .contains(&field.as_str()),
+                        "{id}: Feld {field}"
+                    );
+                }
+            }
+            SOURCE_WEATHER => {
+                // Das GeoJSON der Wetterstationen (WX-007).
+                for field in &read {
+                    assert!(
+                        ["category", "stale"].contains(&field.as_str()),
                         "{id}: Feld {field}"
                     );
                 }
@@ -532,11 +545,15 @@ fn map_006_missing_packages_remove_only_their_layers() {
     let style = map_style(&nothing);
     // Auch ohne jedes Paket bleiben die Hervorhebung einer angetippten
     // Zeile (PLN-009), die Grenzen der Lufträume, vor denen gewarnt wird,
-    // die Route, die Marken und das Flugzeug.
+    // die Route, die Marken und das Flugzeug. Seit M8 kommen die Stelle für
+    // das Niederschlagsradar, die Wetterstationen und der Verkehr dazu: Sie
+    // brauchen kein Paket.
     assert_eq!(
         ids(&style),
         [
             "land",
+            "radar-anker",
+            "wetter-stationen",
             "hervorhebung-flaeche",
             "hervorhebung-rand",
             "hervorhebung-punkt",
@@ -549,10 +566,14 @@ fn map_006_missing_packages_remove_only_their_layers() {
             "route-namen",
             "marke",
             "letzte-position",
+            "verkehr",
+            "verkehr-hoehe",
+            "verkehr-name",
             "flugzeug"
         ]
     );
-    assert_eq!(style["sources"].as_object().unwrap().len(), 2);
+    assert_eq!(style["sources"].as_object().unwrap().len(), 3);
+    assert_eq!(style["sources"][SOURCE_WEATHER]["type"], "geojson");
     assert_eq!(style["sources"][SOURCE_DRAFT]["type"], "geojson");
 
     let mut no_aero = inputs(Theme::Day);

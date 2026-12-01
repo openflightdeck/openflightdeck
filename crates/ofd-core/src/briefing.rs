@@ -7,15 +7,20 @@
 //!
 //! Die Liste nennt nie ein Gesamturteil. Sie sagt, was der Kern geprüft
 //! hat, und ausdrücklich, was er nicht prüfen kann: Was sich nicht prüfen
-//! lässt, ist „nicht geprüft“ und nie „in Ordnung“. Wetter, NOTAMs, Masse
-//! und Schwerpunkt stehen nicht in der Liste, solange der Kern sie nicht
-//! kennt; jeder spätere Meilenstein fügt seine Zeile hinzu.
+//! lässt, ist „nicht geprüft“ und nie „in Ordnung“. NOTAMs, Masse und
+//! Schwerpunkt stehen nicht in der Liste, solange der Kern sie nicht kennt;
+//! jeder spätere Meilenstein fügt seine Zeile hinzu.
+//!
+//! Seit M8 gibt es eine sechste Zeile „Wetter“ (BRF-002): die Flugkategorie
+//! am Start, am Ziel zur Ankunft und an den Stationen entlang der Route. Sie
+//! ersetzt keine Flugwetterberatung und sagt das in jedem Zustand.
 
 use std::fmt;
 
 use ofd_flight::FuelVerdict;
 use ofd_navdata::{CalendarDate, Source};
 
+use crate::daylight::clock_text;
 use crate::flights::FlightStatus;
 use crate::frequencies::FrequencyRole;
 use crate::moving_map::{DataNotice, OUTDATED_AFTER_DAYS};
@@ -23,6 +28,8 @@ use crate::next_zone::contact_line;
 use crate::plan::{FuelGap, FuelState, RoutePlan};
 use crate::state::DataStatus;
 use crate::time::{days_between, german_date};
+use crate::weather::{MetarView, TafView};
+use ofd_wx::{ChangeKind, FlightCategory};
 
 /// Mehr Lufträume nennt die Zeile nicht beim Namen.
 const MAX_NAMED_AIRSPACES: usize = 4;
@@ -40,16 +47,19 @@ pub enum BriefingTopic {
     Fuel,
     /// Liegen Abflug und Ankunft bei Tag?
     Daylight,
+    /// Das Wetter am Start, am Ziel und entlang der Route.
+    Weather,
 }
 
 impl BriefingTopic {
     /// Die Zeilen in der Reihenfolge der Liste.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Data,
         Self::Terrain,
         Self::Airspaces,
         Self::Fuel,
         Self::Daylight,
+        Self::Weather,
     ];
 
     /// Feste Kennung, für die Oberfläche und das CLI.
@@ -61,6 +71,7 @@ impl BriefingTopic {
             Self::Airspaces => "airspaces",
             Self::Fuel => "fuel",
             Self::Daylight => "daylight",
+            Self::Weather => "weather",
         }
     }
 }
@@ -73,6 +84,7 @@ impl fmt::Display for BriefingTopic {
             Self::Airspaces => "Lufträume mit Freigabe",
             Self::Fuel => "Kraftstoff",
             Self::Daylight => "Tageslicht",
+            Self::Weather => "Wetter",
         })
     }
 }
@@ -138,6 +150,8 @@ pub enum BriefingTarget {
     Departure,
     /// Die Route.
     Route,
+    /// Das Wetter am Zielplatz, ohne Zielplatz am Startplatz.
+    Weather,
 }
 
 /// Eine Zeile der Liste.
@@ -177,6 +191,25 @@ pub(crate) struct BriefingInputs<'a> {
     pub flight: &'a FlightStatus,
     /// Sekunden östlich von UTC für Uhrzeiten als Ortszeit.
     pub local_offset_s: Option<i32>,
+    /// Das Wetter zur Route.
+    pub weather: WeatherInputs,
+}
+
+/// Was der Kern vom Wetter zur Route weiß.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct WeatherInputs {
+    /// Ob überhaupt METAR geladen sind.
+    pub loaded: bool,
+    /// Das METAR am Startplatz oder der Station, die ihm am nächsten liegt.
+    pub departure: Option<MetarView>,
+    /// Das METAR am Ziel oder der Station, die ihm am nächsten liegt.
+    pub destination: Option<MetarView>,
+    /// Der TAF am Ziel, gelesen für die Ankunftszeit, wenn es eine gibt.
+    pub arrival: Option<TafView>,
+    /// Ob die Ankunftszeit bekannt ist: Abflugzeit und Navlog.
+    pub arrival_known: bool,
+    /// Die METAR der Stationen entlang der Route, ohne die beiden oben.
+    pub en_route: Vec<MetarView>,
 }
 
 fn row(
@@ -518,6 +551,168 @@ fn daylight_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
     }
 }
 
+/// Der Satz, der in jedem Zustand der Zeile „Wetter“ steht.
+pub const NO_WEATHER_BRIEFING: &str = "Ersetzt keine Flugwetterberatung";
+
+/// Eine Station mit Entfernung, wenn es nicht die des Platzes ist.
+fn station_text(view: &MetarView) -> String {
+    match view.origin.distance {
+        Some(distance) => format!(
+            "{} ({} entfernt)",
+            view.origin.station,
+            nautical_miles(distance.as_nm())
+        ),
+        None => view.origin.station.clone(),
+    }
+}
+
+fn category_text(category: Option<FlightCategory>) -> &'static str {
+    category.map_or("Flugkategorie nicht bestimmbar", FlightCategory::code)
+}
+
+/// Die Zeile „Wetter“ (BRF-002).
+///
+/// Beurteilt wird nach der Flugkategorie der FAA aus Sicht und
+/// Hauptwolkenuntergrenze: am Start und am Ziel aus dem METAR, am Ziel zur
+/// Ankunft aus dem TAF, dazwischen aus den METAR der Stationen entlang der
+/// Route. „In Ordnung“ steht nur da, wenn alles davon vorliegt, aktuell ist
+/// und VFR meldet. IFR oder LIFR irgendwo ist ein Problem, MVFR ein Hinweis.
+/// Fehlt ein Teil, ist es höchstens ein Hinweis, der sagt, was fehlt.
+fn weather_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
+    use BriefingState::{NotChecked, Notice, Ok, Problem};
+    let topic = BriefingTopic::Weather;
+    let done = |state, reason: String| {
+        row(
+            topic,
+            state,
+            format!("{reason}. {NO_WEATHER_BRIEFING}"),
+            BriefingTarget::Weather,
+        )
+    };
+    if inputs.plan.is_none() {
+        return row(
+            topic,
+            NotChecked,
+            format!("Keine Route. {NO_WEATHER_BRIEFING}"),
+            BriefingTarget::Route,
+        );
+    }
+    let weather = &inputs.weather;
+    if !weather.loaded {
+        return done(NotChecked, "Kein Wetter geladen".to_owned());
+    }
+    let current = |view: &&MetarView| !view.stale;
+    let reports: Vec<&MetarView> = weather
+        .departure
+        .iter()
+        .chain(weather.destination.iter())
+        .chain(weather.en_route.iter())
+        .collect();
+    if reports.is_empty() {
+        return done(
+            NotChecked,
+            "Keine Wetterstation in der Nähe der Route".to_owned(),
+        );
+    }
+    if !reports.iter().any(current) {
+        return done(
+            NotChecked,
+            "Das geladene Wetter ist veraltet: Alle Meldungen an der Route sind älter als \
+             90 Minuten"
+                .to_owned(),
+        );
+    }
+
+    let mut parts = Vec::new();
+    let mut categories: Vec<Option<FlightCategory>> = Vec::new();
+    let mut incomplete = false;
+    let mut place = |title: &str, view: Option<&MetarView>| match view {
+        Some(view) if !view.stale => {
+            categories.push(view.category);
+            format!(
+                "{title} {}: {}",
+                station_text(view),
+                category_text(view.category)
+            )
+        }
+        Some(view) => {
+            incomplete = true;
+            format!("{title} {}: Meldung veraltet", station_text(view))
+        }
+        None => {
+            incomplete = true;
+            format!("{title}: keine Station in der Nähe")
+        }
+    };
+    parts.push(place("Start", weather.departure.as_ref()));
+    let mut destination = place("Ziel", weather.destination.as_ref());
+
+    // Die Vorhersage zur Ankunft.
+    let forecast = weather
+        .arrival
+        .as_ref()
+        .and_then(|taf| Some((taf, taf.forecast.as_ref()?)));
+    match (forecast, weather.arrival_known) {
+        (Some((taf, forecast)), true) => {
+            categories.push(forecast.prevailing_category);
+            let mut text = format!(
+                ", zur Ankunft {} laut TAF {} {}",
+                clock_text(forecast.at, inputs.local_offset_s),
+                taf.origin.station,
+                category_text(forecast.prevailing_category)
+            );
+            for (_, category) in &forecast.becoming {
+                categories.push(*category);
+                text.push_str(&format!(", wird {}", category_text(*category)));
+            }
+            for deviation in &forecast.deviations {
+                categories.push(deviation.category);
+                let how = match (deviation.kind, deviation.probability) {
+                    (ChangeKind::Temporary, Some(probability)) => {
+                        format!("mit {probability} % zeitweise")
+                    }
+                    (_, Some(probability)) => format!("mit {probability} %"),
+                    _ => "zeitweise".to_owned(),
+                };
+                text.push_str(&format!(", {how} {}", category_text(deviation.category)));
+            }
+            destination.push_str(&text);
+        }
+        (_, false) => {
+            incomplete = true;
+            destination.push_str(", Vorhersage zur Ankunft nicht geprüft: keine Ankunftszeit");
+        }
+        (None, true) => {
+            incomplete = true;
+            destination.push_str(", keine Vorhersage zur Ankunftszeit");
+        }
+    }
+    parts.push(destination);
+
+    let along: Vec<&MetarView> = weather.en_route.iter().filter(current).collect();
+    if let Some(worst) = along.iter().max_by_key(|view| view.category) {
+        categories.extend(along.iter().map(|view| view.category));
+        parts.push(format!(
+            "Entlang der Route {}, schlechteste {} ({})",
+            match along.len() {
+                1 => "eine Station".to_owned(),
+                count => format!("{count} Stationen"),
+            },
+            category_text(worst.category),
+            worst.origin.station
+        ));
+    }
+
+    let undetermined = categories.iter().any(Option::is_none);
+    let state = match categories.iter().flatten().max() {
+        Some(FlightCategory::Ifr | FlightCategory::Lifr) => Problem,
+        Some(FlightCategory::Mvfr) => Notice,
+        Some(FlightCategory::Vfr) if !incomplete && !undetermined => Ok,
+        _ => Notice,
+    };
+    done(state, parts.join(". "))
+}
+
 /// Stellt die Liste zusammen.
 pub(crate) fn briefing(inputs: &BriefingInputs<'_>) -> Briefing {
     Briefing {
@@ -527,6 +722,7 @@ pub(crate) fn briefing(inputs: &BriefingInputs<'_>) -> Briefing {
             airspaces_row(inputs),
             fuel_row(inputs),
             daylight_row(inputs),
+            weather_row(inputs),
         ],
     }
 }

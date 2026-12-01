@@ -28,6 +28,8 @@ pub mod profile;
 pub mod sim;
 pub mod state;
 pub mod time;
+pub mod traffic;
+pub mod weather;
 
 pub use alerting::{AlertDisplay, AlertMonitoring, Contact};
 pub use briefing::{Briefing, BriefingRow, BriefingState, BriefingTarget, BriefingTopic};
@@ -54,6 +56,12 @@ pub use profile::{
 };
 pub use state::{Core, DataStatus, NAVDATA_FILE};
 pub use time::Clock;
+pub use traffic::{TrafficPicture, TrafficStatus, height_label};
+pub use weather::{
+    AirportWeather, DeviationView, FetchStatus, ForecastMoment, ForecastView, MetarView, QnhSource,
+    ReportOrigin, RunwayWindLine, TafView, WeatherKind, WeatherLoad, WeatherPlan, WeatherRequest,
+    WeatherStatus,
+};
 
 /// Version des Kerns, wie sie in der App und im CLI angezeigt wird.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
