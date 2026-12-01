@@ -99,3 +99,11 @@ Ob eine Warnung zur richtigen Zeit kommt, ist damit gerechnet. Ob die Grenze ein
 
 Der Aufruf läuft wenige Sekunden. Dieselbe Datei spielt `ofd replay --data <paket> fixtures/alerts/flights-de.json` durch den Kern.
 
+## wx/
+
+| Datei | Test-ID | Inhalt | Quelle | Mensch |
+| --- | --- | --- | --- | --- |
+| `aviationweather-2026-12-01/metar.txt` | WX-001, WX-002 | 68 METAR für Deutschland und seine Nachbarn im Wortlaut | aviationweather.gov, abgerufen am 1.12.2026, gemeinfrei | nicht nötig, die Quelle selbst |
+| `aviationweather-2026-12-01/taf.txt` | WX-001 | 55 TAF für dasselbe Gebiet im Wortlaut | aviationweather.gov, abgerufen am 1.12.2026, gemeinfrei | nicht nötig, die Quelle selbst |
+
+Einzelheiten in `wx/aviationweather-2026-12-01/README.md`.

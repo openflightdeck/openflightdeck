@@ -183,6 +183,19 @@ Wo die Nachweise für M7c stehen: `crates/ofd-flight/src/aircraft.rs` und `fuelp
 | TRF-001 | GDL90 | Ownship und Traffic aus aufgezeichneten Stratux-Mitschnitten korrekt dekodiert | offen | – |
 | TRF-002 | FLARM-NMEA | PFLAA/PFLAU aus Mitschnitten korrekt, relative Höhe mit Vorzeichen | offen | – |
 | TRF-003 | NoTrack | Ziele mit NoTrack-Kennung werden nicht angezeigt | offen | – |
+| WX-005 | Wetter laden | Der Kern sagt der App, was sie wann laden soll, und liest die Antwort; nach 429 oder einem Fehler wächst der Abstand bis zum nächsten Versuch, schneller als vorgesehen wird nie geladen; die letzten Meldungen bleiben mit ihrem Alter erhalten, auch über einen Neustart | offen | – |
+| WX-006 | Wetter am Flugplatz | METAR und TAF zu einem Flugplatz im Wortlaut und gelesen, mit Quelle und Alter; hat der Platz keine eigene Meldung, die der nächsten Station mit Entfernung | offen | – |
+| WX-007 | Wetter auf der Karte | Stationen mit METAR stehen als Punkt in der Farbe der Flugkategorie auf der Karte; Meldungen älter als 90 min sind als veraltet gezeichnet | offen | – |
+| WX-008 | QNH aus dem METAR | Ohne Eingabe gilt das QNH der nächsten Station, wenn sie nah genug und ihre Meldung nicht veraltet ist, mit Station und Alter; eine Eingabe von Hand geht vor; sonst bleibt es ohne QNH | offen | – |
+| WX-009 | Wind je Piste | Gegen- und Seitenwind je Pistenrichtung aus dem Wind des METAR, mit Böen; bei umlaufendem Wind keine Komponenten | offen | – |
+| WX-010 | TAF zur Ankunft | Die Vorhersage am Ziel zur geplanten Ankunftszeit: was vorherrscht und was zeitweise oder mit Wahrscheinlichkeit dazukommt, je mit Flugkategorie | offen | – |
+| WX-011 | Niederschlagsradar | Das Radarbild des DWD liegt als Schicht über der Karte, an- und abschaltbar, mit Zeit des Bildes und Quelle | offen | – |
+| BRF-002 | Wetter in „Bereit zum Flug“ | Eine Zeile „Wetter“: Start, Ziel zur Ankunftszeit und Stationen entlang der Route nach Flugkategorie; ohne geladenes oder mit veraltetem Wetter „nicht geprüft“; sie sagt, dass sie keine Flugwetterberatung ersetzt | offen | – |
+| TRF-004 | Ziele | Aus beiden Protokollen entsteht eine Liste der Ziele mit Entfernung, Peilung und Höhe relativ zum eigenen Flugzeug; ein Ziel ohne neue Meldung verschwindet; das eigene Flugzeug steht nicht darin | offen | – |
+| TRF-005 | Empfänger | Die Anzeige sagt, ob ein Empfänger verbunden ist, was er ist und ob er eine Position hat; bleibt er stumm, steht das da | offen | – |
+| TRF-006 | Position vom Empfänger | Liefert der Empfänger eine eigene Position, geht sie der des Geräts vor; fällt sie aus, übernimmt das Gerät | offen | – |
+| TRF-007 | Verkehr auf der Karte | Ziele stehen mit Richtung und relativer Höhe auf der Karte; ohne eigene Höhe steht keine relative Höhe da | offen | – |
+| CLI-008 | Wetter und Verkehr im Programm `ofd` | `ofd wx` liest Meldungen und nennt Flugkategorie und Alter; `ofd traffic` spielt einen Mitschnitt nach und nennt die Ziele | offen | – |
 
 ## M9 Flugzeug und Checklisten
 
