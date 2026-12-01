@@ -1,24 +1,26 @@
 # iOS
 
-Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen, Navlog, Direct-To und Flugplatzinfos (M6), Luftraumwarnungen und Vertikalprofil (M7), gegliedert in die drei Bereiche Planen, Fliegen und Nach dem Flug (M7b), mit Flugzeugen, Flügen, Kraftstoff, Tageslicht, Frequenzen in Flugreihenfolge und der Liste „Bereit zum Flug“ (M7c). Die App zeichnet und liest Sensoren. Was fliegerisch stimmen muss, rechnet der Rust-Kern; er kommt als Swift Package `OFDCore` in die App.
+Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen, Navlog, Direct-To und Flugplatzinfos (M6), Luftraumwarnungen und Vertikalprofil (M7), gegliedert in die drei Bereiche Planen, Fliegen und Nach dem Flug (M7b), mit Flugzeugen, Flügen, Kraftstoff, Tageslicht, Frequenzen in Flugreihenfolge und der Liste „Bereit zum Flug“ (M7c), dazu Wetter, Niederschlagsradar und der Verkehr eines Empfängers im WLAN (M8). Die App zeichnet, liest Sensoren und holt aus dem Netz, was der Kern verlangt. Was fliegerisch stimmen muss, rechnet der Rust-Kern; er kommt als Swift Package `OFDCore` in die App.
 
 | Datei | Aufgabe |
 | --- | --- |
 | `App/Sources/AppModel.swift` | Reicht jede Aktion als Command an den Kern und holt zehnmal je Sekunde den Stand ab |
 | `App/Sources/MapView.swift` | MapLibre mit dem Kartenstil aus dem Kern, Kamera, Tipp auf die Karte |
-| `App/Sources/MapIcons.swift` | Zeichnet die Bilder, die der Kartenstil erwartet (Flugzeug, Flugplätze, Funkfeuer, Meldepunkte, Hindernisse) |
+| `App/Sources/MapIcons.swift` | Zeichnet die Bilder, die der Kartenstil erwartet (Flugzeug, Flugplätze, Funkfeuer, Meldepunkte, Hindernisse, Verkehr) |
 | `App/Sources/LocationSource.swift` | Fixe des eingebauten Empfängers an den Kern |
+| `App/Sources/WeatherLoader.swift` | Lädt METAR und TAF, wann der Kern es verlangt, und meldet ihm Antwort oder Fehler; sichert die letzten Meldungen |
+| `App/Sources/TrafficSource.swift` | Hört im WLAN auf einen Verkehrsempfänger (GDL90 über UDP 4000, NMEA über UDP 10110 oder TCP) und reicht die Bytes an den Kern |
 | `App/Sources/ContentView.swift` | Umschalter zwischen den drei Bereichen und was jeder zeigt: Datenleiste, nächste Zone, Hinweise, Schaltflächen, „Flug beenden“, die Zusammenfassung nach dem Flug und die Zeile mit Quelle und Stand der Daten. Was ein Bereich zeigt, sagt der Kern |
 | `App/Sources/InspectionSheet.swift` | Die Auskunft „Was ist hier“ mit Direct-To und „Zur Route“ |
 | `App/Sources/PlanPanel.swift` | Die Spalte neben der Karte: beim Planen Flugzeug und Flug, Suche, Route, Angaben zum Flug, Navlog, Kraftstoff, Tageslicht, Gelände, Frequenzen in Flugreihenfolge, Lufträume entlang der Route, „Bereit zum Flug“ und „Flug starten“; im Flug dieselbe Spalte nur zum Lesen. Ein Tipp auf eine Zeile zeigt ihren Ort auf der Karte |
 | `App/Sources/FlightSheets.swift` | Die Liste der Flugzeuge mit Anlegen und Ändern, und die Liste „Meine Flüge“ |
 | `App/Sources/NearestSheet.swift` | Die nächsten Flugplätze; ein Tipp ist Direct-To |
-| `App/Sources/AirportSheet.swift` | Flugplatzinfos: Höhe, Pisten, Frequenzen |
+| `App/Sources/AirportSheet.swift` | Flugplatzinfos: Höhe, Pisten, Frequenzen, dazu METAR, Wind je Piste und TAF |
 | `App/Sources/AlertBanner.swift` | Die Luftraumwarnungen in drei Farben; ein Tipp quittiert |
 | `App/Sources/AlertSound.swift` | Der Warnton (in der App erzeugt) und die Mitteilung bei gesperrtem Bildschirm |
 | `App/Sources/ProfilePanel.swift` | Das Vertikalprofil unter der Karte |
 | `App/Sources/Format.swift` | Zahlen in deutscher Schreibweise |
-| `App/Sources/DataScreen.swift`, `PackageDownloads.swift` | Pakete auf dem Gerät mit Quellen, Pakete von der Ablage laden |
+| `App/Sources/DataScreen.swift`, `PackageDownloads.swift` | Pakete auf dem Gerät mit Quellen, Pakete von der Ablage laden; Stand des Wetters; Verkehrsempfänger ein- und ausschalten und was er meldet |
 | `App/Resources/Schriften/` | Schriften der Karte |
 
 Die Karte selbst steckt nicht in der App. Sie kommt aus signierten Datenpaketen, die die App von den Releases auf GitHub lädt und unter `Library/Pakete` ablegt: Basiskarte, Luftfahrtlayer, Navigationsdaten, Gelände und Geländeschummerung.
@@ -57,6 +59,8 @@ Denselben Bau macht die CI (`.github/workflows/ios.yml`), aber nur, wenn sich di
 - **Ganzer Flug:** „Ganzen Flug simulieren“ im Bildschirm „Daten“ beginnt im Stand am ersten Wegpunkt, rollt, hebt ab, fliegt die Route, landet und stellt ab; ohne Route sind es zwei Platzrunden in Schönhagen mit Touch-and-go, rund 14 Minuten. Die App wechselt dabei wie im echten Flug beim Losrollen nach Fliegen und bietet zwei Minuten nach dem Stillstand „Flug beenden“ an. Ausgeschaltet wird beides mit dem Schalter „Simulation“.
 - **Flugzeuge und Flüge** sichert die App als einen Text unter dem Schlüssel `ofdFlights` in ihren Einstellungen; der Kern liest und schreibt ihn (`flights.restore`). Die Schlüssel `ofdPlanning` und `ofdRoute` aus der Zeit vor M7c liest sie nur noch einmal, um daraus das erste Flugzeug und den ersten Flug zu machen.
 - **Startargumente** für Bildschirmfotos und Tests: `-ofdSimulation YES`, `-ofdSimFlight YES` (ganzer Flug), `-ofdNight YES`, `-ofdNorthUp YES`, `-ofdPlan YES` (Spalte offen), `-ofdProfile YES` (Profil offen). Nur im Debug-Build: `-ofdPhase plan`, `fly` oder `debrief` beginnt in diesem Bereich. Nur im Debug-Build: `-ofdTestAltitudeFt 2000` gibt jedem Fix ohne Höhe diese Höhe; der Simulator liefert keine, und ohne Höhe bleibt jede Warnung bei Vorsicht.
+- **Wetter:** Die App lädt METAR und TAF von selbst, sobald es Netz gibt. `-ofdRadar YES` legt das Niederschlagsradar über die Karte (dasselbe wie der Knopf „Radar“; die Wahl bleibt gespeichert, `-ofdRadar NO` nimmt sie zurück). Nur im Debug-Build: `-ofdAirport EDDB` öffnet das Blatt dieses Flugplatzes, sobald Wetter geladen ist, `-ofdData YES` den Bildschirm „Daten“.
+- **Verkehr ohne Empfänger:** `-ofdTraffic YES` schaltet das Hören auf einen Empfänger ein (dasselbe wie der Schalter im Bildschirm „Daten“). `python3 tools/traffic-fixtures/replay.py fixtures/traffic/gdl90-nachgestellt.capture` spielt einen nachgestellten Mitschnitt in einer Schleife an den Simulator auf demselben Mac; mit `--host <Adresse>` an ein iPad im selben WLAN. Das eigene Flugzeug des Mitschnitts fliegt bei Schönhagen. Die Mitschnitte sind erfunden und kein Ersatz für die Probe mit einem echten Gerät.
 - **Warnung im Hintergrund:** `xcrun simctl location <gerät> start --speed=51.4 --interval=1 51.42,11.875 51.42,12.30` fliegt mit 100 kt auf die Kontrollzone Leipzig zu. Mit der App im Hintergrund kommt die Warnung nach rund anderthalb Minuten als Mitteilung.
 - **Mitlesen, was der Empfänger liefert:** `xcrun devicectl device process launch --console --terminate-existing --device <UDID> -- <Bundle-ID> -ofdLogFixes YES` schreibt jeden Fix mit Abstand, Alter und Genauigkeit auf die Konsole. Das iPad muss dafür entsperrt sein.
 - **Position im Simulator:** `xcrun simctl location <gerät> set 52.2036,13.1586` setzt eine Position, `xcrun simctl location <gerät> clear` nimmt sie wieder weg. So lässt sich der Hinweis „Keine Position“ prüfen.
