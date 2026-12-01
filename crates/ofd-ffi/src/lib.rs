@@ -1330,6 +1330,9 @@ pub struct RouteView {
     /// Die geplante Reiseflughöhe in Fuß über dem Meer, wenn die Lufträume
     /// danach beurteilt sind.
     pub cruise_ft: Option<f64>,
+    /// Womit die Planung um Start und Ziel rechnet, wenn sie die Lufträume
+    /// nach der Flughöhe ordnet (PLN-005), in einem Satz.
+    pub climb_assumption: String,
     /// Das QNH in Hektopascal, wenn eines gesetzt ist.
     pub qnh_hpa: Option<f64>,
     /// Das Gelände entlang der Route, wenn ein Geländepaket geladen ist.
@@ -2625,6 +2628,7 @@ fn route_view(
         can_resume: status.can_resume,
         target: status.target.and_then(|target| u32::try_from(target).ok()),
         cruise_ft: plan.and_then(|plan| plan.cruise).map(AltitudeAmsl::as_ft),
+        climb_assumption: ofd_core::climb_assumption(plan.and_then(|plan| plan.navlog.computed())),
         qnh_hpa: status.qnh.map(Qnh::as_hpa),
         terrain: plan.and_then(route_terrain),
         flight: flight.into(),

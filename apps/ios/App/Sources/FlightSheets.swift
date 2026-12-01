@@ -134,21 +134,46 @@ struct AircraftDraft: Identifiable {
     var fuelFlow = ""
     var usableFuel = ""
     var reserve = "30"
+    // Steig- und Sinkflug, Rollen und Überziehen (ACFT-006).
+    var climbRate = ""
+    var climbSpeed = ""
+    var climbFlow = ""
+    var descentRate = ""
+    var descentSpeed = ""
+    var descentFlow = ""
+    var taxiFuel = ""
+    var stallSpeed = ""
+    /// Ob das Flugzeug ein Beladeblatt hat.
+    var hasSheet = false
+    var sheet = LoadSheetDraft()
     /// Unterscheidet zwei Entwürfe für `sheet(item:)`.
     let id = UUID()
 
     init() {}
 
     init(_ aircraft: AircraftView) {
+        let input = aircraft.input
         aircraftId = aircraft.id
-        name = aircraft.input.name
-        registration = aircraft.input.registration ?? ""
-        kind = aircraft.input.kind
-        unit = aircraft.input.speedUnit
-        cruise = Format.input(aircraft.input.cruiseSpeed)
-        fuelFlow = Format.input(aircraft.input.fuelFlowLph)
-        usableFuel = Format.input(aircraft.input.usableFuelL)
-        reserve = Format.input(aircraft.input.reserveMin)
+        name = input.name
+        registration = input.registration ?? ""
+        kind = input.kind
+        unit = input.speedUnit
+        cruise = Format.input(input.cruiseSpeed)
+        fuelFlow = Format.input(input.fuelFlowLph)
+        usableFuel = Format.input(input.usableFuelL)
+        reserve = Format.input(input.reserveMin)
+        climbRate = Format.input(input.climbRateFpm)
+        climbSpeed = Format.input(input.climbSpeed)
+        climbFlow = Format.input(input.climbFuelFlowLph)
+        descentRate = Format.input(input.descentRateFpm)
+        descentSpeed = Format.input(input.descentSpeed)
+        descentFlow = Format.input(input.descentFuelFlowLph)
+        taxiFuel = Format.input(input.taxiFuelL)
+        stallSpeed = Format.input(input.stallSpeed)
+        if let loadSheet = input.loadSheet {
+            hasSheet = true
+            sheet = LoadSheetDraft(loadSheet)
+        }
     }
 }
 
@@ -164,6 +189,56 @@ extension AircraftDraft {
     static func entry(_ text: String) -> Entry {
         if text.trimmingCharacters(in: .whitespaces).isEmpty { return .empty }
         return Format.number(text).map(Entry.value) ?? .unreadable
+    }
+
+    /// Warum sich aus dem Entwurf keine Eingabe für den Kern machen lässt.
+    struct Unreadable: Error {
+        let reason: String
+    }
+
+    /// Liest ein Feld: leer ist „nicht angegeben“, unlesbar ein Fehler mit
+    /// dem Namen des Felds.
+    static func read(_ label: String, _ text: String) throws -> Double? {
+        switch entry(text) {
+        case .empty: return nil
+        case .value(let value): return value
+        case .unreadable: throw Unreadable(reason: "\(label): „\(text)“ ist keine Zahl.")
+        }
+    }
+
+    /// Liest ein Feld, das nicht leer sein darf.
+    static func require(_ label: String, _ text: String) throws -> Double {
+        guard let value = try read(label, text) else {
+            throw Unreadable(reason: "\(label) fehlt.")
+        }
+        return value
+    }
+
+    /// Die Eingabe für den Kern. Was sich nicht als Zahl lesen lässt, wird
+    /// nicht gedeutet.
+    func input() throws -> AircraftInput {
+        let plate = registration.trimmingCharacters(in: .whitespaces)
+        return try AircraftInput(
+            name: name,
+            registration: plate.isEmpty ? nil : plate,
+            kind: kind,
+            cruiseSpeed: Self.read("Reisegeschwindigkeit", cruise),
+            fuelFlowLph: Self.read("Verbrauch", fuelFlow),
+            usableFuelL: Self.read("Tankinhalt", usableFuel),
+            // Ohne Angabe keine Reserve: Das ist dann eine Eingabe, kein
+            // Versehen, und steht im Profil.
+            reserveMin: Self.read("Reserve", reserve) ?? 0,
+            speedUnit: unit,
+            climbRateFpm: Self.read("Steigrate", climbRate),
+            climbSpeed: Self.read("Geschwindigkeit im Steigflug", climbSpeed),
+            climbFuelFlowLph: Self.read("Verbrauch im Steigflug", climbFlow),
+            descentRateFpm: Self.read("Sinkrate", descentRate),
+            descentSpeed: Self.read("Geschwindigkeit im Sinkflug", descentSpeed),
+            descentFuelFlowLph: Self.read("Verbrauch im Sinkflug", descentFlow),
+            taxiFuelL: Self.read("Kraftstoff fürs Rollen", taxiFuel),
+            stallSpeed: Self.read("Überziehgeschwindigkeit", stallSpeed),
+            loadSheet: hasSheet ? sheet.input() : nil
+        )
     }
 }
 
@@ -220,7 +295,67 @@ private struct AircraftEditor: View {
                 } footer: {
                     Text("Außer dem Namen ist jede Angabe freiwillig. Ohne Reisegeschwindigkeit gibt es kein Navlog, ohne Verbrauch keinen Kraftstoff, ohne Tankinhalt keine Vorgabe „voller Tank“. Die App liefert keine Werte mit und prüft deine nicht gegen das Flughandbuch. Die Einheit des Fahrtmessers gilt für alle Geschwindigkeiten zu diesem Flugzeug.")
                 }
+                Section {
+                    number("Steigrate", $draft.climbRate, "ft/min")
+                    number("Geschwindigkeit im Steigflug (TAS)", $draft.climbSpeed, unitLabel)
+                    number("Verbrauch im Steigflug", $draft.climbFlow, "l/h")
+                    number("Sinkrate", $draft.descentRate, "ft/min")
+                    number("Geschwindigkeit im Sinkflug (TAS)", $draft.descentSpeed, unitLabel)
+                    number("Verbrauch im Sinkflug", $draft.descentFlow, "l/h")
+                } header: {
+                    Text("Steig- und Sinkflug")
+                } footer: {
+                    Text("Mit einer Steigrate rechnet das Navlog den Steigflug vom Startplatz auf die Reiseflughöhe ein, mit einer Sinkrate den Sinkflug zum Zielplatz; dafür braucht der Flug eine Flughöhe. Ohne Geschwindigkeit oder Verbrauch gelten die Werte des Reiseflugs. Nimm eine Steigrate, die dein Flugzeug voll beladen bis zur Reiseflughöhe im Mittel sicher erreicht: Sie gilt für den ganzen Steigflug.")
+                }
+                Section {
+                    number("Kraftstoff für Anlassen und Rollen", $draft.taxiFuel, "l")
+                    number("Überziehgeschwindigkeit in Landestellung (VS0)", $draft.stallSpeed, unitLabel)
+                } header: {
+                    Text("Rollen und Überziehen")
+                } footer: {
+                    Text("Der Kraftstoff fürs Rollen ist beim Abheben verbraucht und zählt zum Bedarf. Aus VS0 leitet die App ab, ab welcher Geschwindigkeit sie Abheben und Aufsetzen erkennt; ohne Angabe gelten feste Schwellen, die für ein langsames Flugzeug zu hoch sein können.")
+                }
+                Section {
+                    Toggle("Beladeblatt", isOn: $draft.hasSheet)
+                    if draft.hasSheet {
+                        NavigationLink {
+                            LoadSheetEditor(sheet: $draft.sheet)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Beladeblatt bearbeiten")
+                                Text(draft.sheet.summary)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(minHeight: 48)
+                        }
+                    }
+                } header: {
+                    Text("Masse und Schwerpunkt")
+                } footer: {
+                    Text("Mit dem Beladeblatt rechnet die App für jeden Flug Masse und Schwerpunkt: Leermasse und Schwerpunktlage aus dem Wägebericht, Stationen, Höchstmassen und Hüllkurve aus dem Flughandbuch. Die App liefert keine Zahlen mit und prüft deine nicht gegen das Flughandbuch.")
+                }
+                Section {
+                    if let id = draft.aircraftId {
+                        NavigationLink {
+                            ChecklistManager(model: model, aircraftId: id)
+                        } label: {
+                            LabeledContent("Checklisten") {
+                                Text(checklistSummary(id))
+                            }
+                            .frame(minHeight: 48)
+                        }
+                    } else {
+                        Text("Checklisten lassen sich anlegen, sobald das Flugzeug gesichert ist.")
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Checklisten")
+                } footer: {
+                    Text("Eigene Checklisten für dieses Flugzeug, abgeschrieben aus dem Flughandbuch. Sie sind sofort gesichert, unabhängig von „Sichern“ oben.")
+                }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(draft.aircraftId == nil ? "Flugzeug anlegen" : "Flugzeug ändern")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -249,41 +384,29 @@ private struct AircraftEditor: View {
                 .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
             Text(unit)
                 .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .leading)
+                .frame(width: 58, alignment: .leading)
         }
+    }
+
+    /// Wie viele Checklisten das Flugzeug hat.
+    private func checklistSummary(_ id: UInt64) -> String {
+        let count = model.aircraft.first { $0.id == id }?.checklists.count ?? 0
+        return count == 0 ? "noch keine" : "\(count)"
     }
 
     /// Gibt die Angaben an den Kern. Was sich nicht als Zahl lesen lässt,
     /// wird nicht gedeutet.
     private func save() {
-        var values: [Double?] = []
-        for (label, text) in [
-            ("Reisegeschwindigkeit", draft.cruise),
-            ("Verbrauch", draft.fuelFlow),
-            ("Tankinhalt", draft.usableFuel),
-            ("Reserve", draft.reserve),
-        ] {
-            switch AircraftDraft.entry(text) {
-            case .empty: values.append(nil)
-            case .value(let value): values.append(value)
-            case .unreadable:
-                problem = "\(label): „\(text)“ ist keine Zahl."
-                return
-            }
+        let input: AircraftInput
+        do {
+            input = try draft.input()
+        } catch let unreadable as AircraftDraft.Unreadable {
+            problem = unreadable.reason
+            return
+        } catch {
+            problem = Format.reason(error)
+            return
         }
-        let registration = draft.registration.trimmingCharacters(in: .whitespaces)
-        let input = AircraftInput(
-            name: draft.name,
-            registration: registration.isEmpty ? nil : registration,
-            kind: draft.kind,
-            cruiseSpeed: values[0],
-            fuelFlowLph: values[1],
-            usableFuelL: values[2],
-            // Ohne Angabe keine Reserve: Das ist dann eine Eingabe, kein
-            // Versehen, und steht im Profil.
-            reserveMin: values[3] ?? 0,
-            speedUnit: draft.unit
-        )
         let result = draft.aircraftId.map { model.updateAircraft($0, input) } ?? model.createAircraft(input)
         switch result {
         case .success(let aircraft):

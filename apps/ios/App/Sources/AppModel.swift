@@ -192,6 +192,12 @@ final class AppModel {
     var showsAircraft = false
     /// Ob die Liste „Meine Flüge“ offen ist.
     var showsFlights = false
+    /// Masse und Schwerpunkt des offenen Flugs (WB-003).
+    private(set) var loading: LoadingView?
+    /// Die Checklisten des offenen Flugs mit ihrem Stand (CHK-002).
+    private(set) var checklists: ChecklistBoardView?
+    /// Ob die Checklisten offen sind.
+    var showsChecklists = false
     /// Ob die Spalte mit Route und Navlog neben der Karte steht.
     var showsPlan = false
     /// Ob links neben der Karte eine Spalte steht: Route und Navlog oder die
@@ -879,8 +885,16 @@ final class AppModel {
         guard let core else { return }
         if let current = try? core.route() { route = current }
         aircraft = (try? core.aircraft()) ?? aircraft
+        refreshFlightExtras()
         refreshBriefing()
         refreshProfile()
+    }
+
+    /// Holt Masse und Schwerpunkt und die Checklisten des offenen Flugs neu.
+    private func refreshFlightExtras() {
+        guard let core else { return }
+        loading = core.loading()
+        checklists = try? core.checklists()
     }
 
     /// Die Liste „Bereit zum Flug“ für den offenen Flug (BRF-001).
@@ -898,6 +912,9 @@ final class AppModel {
         do {
             route = try step(core)
             saveFlights()
+            // Ein anderes Flugzeug, eine andere Menge Kraftstoff oder eine
+            // andere Route ändern auch Masse und Schwerpunkt.
+            refreshFlightExtras()
             refreshBriefing()
             refreshProfile()
             return true
@@ -953,6 +970,96 @@ final class AppModel {
         } catch {
             return .failure(.init(reason: Format.reason(error)))
         }
+    }
+
+    // MARK: Masse und Schwerpunkt, Checklisten
+
+    /// Was im offenen Flug an einer Station des Beladeblatts liegt, in der
+    /// Masseneinheit des Beladeblatts; `nil` nimmt die Angabe zurück
+    /// (WB-002).
+    @discardableResult
+    func setStationLoad(_ station: UInt32, _ mass: Double?) -> Bool {
+        guard let core else { return false }
+        do {
+            loading = try core.loadingSet(station: station, mass: mass, unixS: unixNow)
+            saveFlights()
+            refreshBriefing()
+            return true
+        } catch {
+            message = Format.reason(error)
+            return false
+        }
+    }
+
+    /// Legt für ein Flugzeug eine Checkliste an (CHK-001). `text` nennt die
+    /// Punkte, einen je Zeile.
+    func createChecklist(
+        aircraft: UInt64,
+        name: String,
+        kind: ChecklistKindView,
+        text: String
+    ) -> Result<AircraftView, AircraftProblem> {
+        aircraftAction {
+            try $0.checklistCreate(aircraft: aircraft, name: name, kind: kind, text: text, unixS: unixNow)
+        }
+    }
+
+    /// Ändert Name, Art und Punkte einer Checkliste.
+    func updateChecklist(
+        _ id: UInt64,
+        name: String,
+        kind: ChecklistKindView,
+        text: String
+    ) -> Result<AircraftView, AircraftProblem> {
+        aircraftAction {
+            try $0.checklistUpdate(id: id, name: name, kind: kind, text: text, unixS: unixNow)
+        }
+    }
+
+    func deleteChecklist(_ id: UInt64) {
+        if case .failure(let problem) = aircraftAction({ try $0.checklistDelete(id: id, unixS: unixNow) }) {
+            message = problem.reason
+        }
+    }
+
+    /// Stellt eine Checkliste an die Stelle `to` in der Reihenfolge ihres
+    /// Flugzeugs, ab 0.
+    func moveChecklist(_ id: UInt64, to: Int) {
+        if case .failure(let problem) = aircraftAction({
+            try $0.checklistMove(id: id, to: UInt32(max(0, to)), unixS: unixNow)
+        }) {
+            message = problem.reason
+        }
+    }
+
+    /// Führt einen Schritt an den Checklisten des offenen Flugs aus und
+    /// sichert den Stand der Haken (CHK-002).
+    private func checklistAction(_ action: (FlightDeck) throws -> ChecklistBoardView) {
+        guard let core else { return }
+        do {
+            checklists = try action(core)
+            saveFlights()
+        } catch {
+            message = Format.reason(error)
+        }
+    }
+
+    /// Hakt einen Punkt ab oder nimmt den Haken zurück.
+    func checkItem(_ list: UInt64, item: Int, checked: Bool) {
+        checklistAction {
+            try $0.checklistCheck(id: list, item: UInt32(max(0, item)), checked: checked, unixS: unixNow)
+        }
+    }
+
+    /// Bestätigt den nächsten offenen Punkt einer Checkliste.
+    func checkNextItem(_ list: UInt64) {
+        checklistAction { try $0.checklistCheckNext(id: list, unixS: unixNow) }
+    }
+
+    /// Nimmt die Haken einer Checkliste zurück, ohne Angabe die aller
+    /// Checklisten des Flugs.
+    func resetChecklist(_ list: UInt64?) {
+        checklistAction { try $0.checklistReset(id: list, unixS: unixNow) }
     }
 
     /// Die geplante Abflugzeit des offenen Flugs.
@@ -1049,6 +1156,8 @@ final class AppModel {
             route = try step(core)
             // Die Route gehört zum offenen Flug und wird mit ihm gesichert.
             saveFlights()
+            // Mit der Route ändert sich der Kraftstoff bis zur Landung.
+            refreshFlightExtras()
             refreshBriefing()
             refreshProfile()
             return true

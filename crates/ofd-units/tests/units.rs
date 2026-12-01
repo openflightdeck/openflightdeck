@@ -636,14 +636,26 @@ fn units_error_messages() {
 #[test]
 fn units_005_exact_definitions() {
     assert_eq!(Mass::from_lb(1.0).unwrap().as_kg(), 0.453_592_37);
-    assert_relative(Mass::from_kg(1.0).unwrap().as_lb(), 2.204_622_621_848_776, 1e-15);
+    assert_relative(
+        Mass::from_kg(1.0).unwrap().as_lb(),
+        2.204_622_621_848_776,
+        1e-15,
+    );
     assert_eq!(Distance::from_in(1.0).unwrap().as_m(), 0.0254);
     assert_relative(Distance::from_in(1.0).unwrap().as_mm(), 25.4, 1e-15);
     assert_eq!(Distance::from_mm(1.0).unwrap().as_m(), 0.001);
     assert_relative(Distance::from_m(2.5).unwrap().as_mm(), 2500.0, 1e-15);
     assert_relative(Distance::from_ft(1.0).unwrap().as_in(), 12.0, 1e-15);
-    assert_relative(Speed::from_ft_per_min(1000.0).unwrap().as_mps(), 5.08, 1e-15);
-    assert_relative(Speed::from_mps(5.08).unwrap().as_ft_per_min(), 1000.0, 1e-15);
+    assert_relative(
+        Speed::from_ft_per_min(1000.0).unwrap().as_mps(),
+        5.08,
+        1e-15,
+    );
+    assert_relative(
+        Speed::from_mps(5.08).unwrap().as_ft_per_min(),
+        1000.0,
+        1e-15,
+    );
     // 600 ft/min bei 90 kt sind 400 ft je Seemeile.
     let rate = Speed::from_ft_per_min(600.0).unwrap();
     let forward = Speed::from_kt(90.0).unwrap();

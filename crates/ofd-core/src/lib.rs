@@ -52,7 +52,7 @@ pub use next_zone::NextZone;
 pub use phase::{FlightReport, Phase, PhaseChange, PhaseContent, PhaseStatus};
 pub use plan::{
     FuelGap, FuelState, NavlogState, PlannedWaypoint, Planning, RouteHit, RoutePlan, RouteStatus,
-    RouteTerrain, WaypointKind, calculation_basis, vertical_lines,
+    RouteTerrain, WaypointKind, calculation_basis, climb_assumption, vertical_lines,
 };
 pub use points::{NamedPoint, NearbyAirport, PointIndex, PointKey, PointKind, SearchHit};
 pub use profile::{

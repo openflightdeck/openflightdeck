@@ -2,9 +2,9 @@ import OFDCore
 import SwiftUI
 
 /// Die Spalte neben der Karte: Flugzeug und Flug wählen, suchen, die Route
-/// zusammenstellen, die Angaben zum Flug, das Navlog, Kraftstoff,
-/// Tageslicht, die Frequenzen in Flugreihenfolge, die Lufträume entlang der
-/// Route und die Liste „Bereit zum Flug“. Jede Eingabe geht als Command an
+/// zusammenstellen, die Angaben zum Flug, das Navlog, Kraftstoff, Masse und
+/// Schwerpunkt, Tageslicht, die Frequenzen in Flugreihenfolge, die Lufträume
+/// entlang der Route und die Liste „Bereit zum Flug“. Jede Eingabe geht als Command an
 /// den Kern; hier wird nichts gerechnet.
 ///
 /// Jede Zeile, die einen Ort hat, zeigt ihn auf der Karte, wenn man sie
@@ -42,6 +42,7 @@ struct PlanPanel: View {
                     }
                     navlogSection
                     fuelSection
+                    loadingSection
                     daylightSection
                     terrainSection
                     frequencySection
@@ -205,6 +206,31 @@ struct PlanPanel: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            if route?.flight.aircraft != nil {
+                Button {
+                    searching = false
+                    model.showsChecklists = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "checklist")
+                            .font(.system(size: 20, weight: .semibold))
+                            .frame(width: 30)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Checklisten")
+                                .font(.headline)
+                            Text(checklistSummary)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
             Button {
                 searching = false
                 model.refreshFlights()
@@ -227,6 +253,17 @@ struct PlanPanel: View {
         } header: {
             Text("Flugzeug und Flug")
         }
+    }
+
+    /// Wie viele Checklisten das gewählte Flugzeug hat und welche als
+    /// nächste dran ist.
+    private var checklistSummary: String {
+        guard let board = model.checklists, !board.lists.isEmpty else {
+            return "Noch keine angelegt"
+        }
+        let count = board.lists.count == 1 ? "1 Checkliste" : "\(board.lists.count) Checklisten"
+        guard let next = board.lists.first(where: { $0.id == board.next }) else { return count }
+        return "\(count) · als nächste: \(next.name)"
     }
 
     private var routeSection: some View {
@@ -317,7 +354,7 @@ struct PlanPanel: View {
                 Text(route.navlog == nil ? "Legs" : "Navlog")
             } footer: {
                 if route.navlog != nil {
-                    Text("mwK: missweisender Kurs in der Mitte des Legs. mwSK: missweisender Steuerkurs, ohne Deviation. Steht rw davor, ließ sich die Missweisung nicht bestimmen, und die Angabe ist rechtweisend. Ein Wind und eine Geschwindigkeit für die ganze Route; Steig- und Sinkflug, Rollen und Ausweichplatz sind nicht eingerechnet.")
+                    Text("mwK: missweisender Kurs in der Mitte des Legs. mwSK: missweisender Steuerkurs, ohne Deviation. Steht rw davor, ließ sich die Missweisung nicht bestimmen, und die Angabe ist rechtweisend. Ein Wind für die ganze Route. \(route.navlog?.basis ?? "")")
                 } else if route.navlogProblem == nil {
                     Text("\(route.flight.navlogGap ?? "Kein Navlog"). Mit einem Flugzeug und seiner Reisegeschwindigkeit rechnet der Kern das Navlog: Steuerkurs, Zeit und Kraftstoff je Leg.")
                 }
@@ -347,6 +384,12 @@ struct PlanPanel: View {
                             .monospacedDigit()
                     }
                 }
+                if let taxi = fuel.taxiL {
+                    LabeledContent("Davon fürs Rollen") {
+                        Text("\(Format.decimal(taxi, 1)) l")
+                            .monospacedDigit()
+                    }
+                }
                 if let rest = fuel.atLandingL, let time = fuel.timeAtLandingS {
                     LabeledContent("Rest bei der Landung") {
                         // Abgerundet: lieber eine Minute zu wenig als eine
@@ -372,7 +415,7 @@ struct PlanPanel: View {
                 Text("Kraftstoff")
             } footer: {
                 Text(model.hud.fuel == nil
-                    ? "Gerechnet mit dem Verbrauch im Reiseflug über die Flugzeit des Navlogs, nicht gemessen. Rollen, Steigflug und Ausweichplatz sind nicht enthalten."
+                    ? "Gerechnet aus dem Navlog, nicht gemessen. \(route.navlog?.basis ?? "")"
                     : "Uhrzeiten in Ortszeit, gerechnet ab dem Abheben mit dem Verbrauch im Reiseflug und der angegebenen Menge an Bord. Nicht gemessen: Es zählt die Tankuhr.")
             }
         }
@@ -409,8 +452,22 @@ struct PlanPanel: View {
             } header: {
                 Text("Tageslicht")
             } footer: {
-                Text("Ankunft ist Abflugzeit plus Flugzeit des Navlogs, ohne Rollen, Steig- und Sinkflug. Sonnenuntergang und Ende der bürgerlichen Dämmerung sind für den Zielplatz gerechnet, ohne Berge am Horizont.")
+                Text("Ankunft ist Abflugzeit plus Flugzeit des Navlogs, \((route.navlog?.vertical.isEmpty ?? true) ? "ohne Rollen, Steig- und Sinkflug" : "mit Steig- und Sinkflug, ohne Rollen"). Sonnenuntergang und Ende der bürgerlichen Dämmerung sind für den Zielplatz gerechnet, ohne Berge am Horizont.")
             }
+        }
+    }
+
+    /// Masse und Schwerpunkt (WB-003): beim Planen mit der Beladung zum
+    /// Eintragen, im Flug nur das Ergebnis, und nur wenn das Flugzeug ein
+    /// Beladeblatt hat.
+    @ViewBuilder
+    private var loadingSection: some View {
+        if let loading = model.loading, let flight = route?.flight, let aircraft = flight.aircraft,
+           loading.hasSheet || content.planningInputs {
+            LoadingSection(model: model, loading: loading, editing: content.planningInputs)
+                // Ein anderer Flug oder ein geändertes Beladeblatt bringt
+                // andere Stationen und Angaben mit.
+                .id("\(flight.id)-\(aircraft.id)-\(aircraft.modifiedUnixS)")
         }
     }
 
@@ -459,7 +516,7 @@ struct PlanPanel: View {
             } header: {
                 Text("Bereit zum Flug")
             } footer: {
-                Text("Die Liste sagt, was die App geprüft hat, und nennt kein Gesamturteil. Das Wetter ordnet sie nur nach Flugkategorie ein; das ersetzt keine Flugwetterberatung. NOTAMs, Masse und Schwerpunkt prüft sie nicht.")
+                Text("Die Liste sagt, was die App geprüft hat, und nennt kein Gesamturteil. Das Wetter ordnet sie nur nach Flugkategorie ein; das ersetzt keine Flugwetterberatung. NOTAMs prüft sie nicht. Masse und Schwerpunkt rechnet sie aus dem Beladeblatt, das du angelegt hast; maßgeblich bleibt das Flughandbuch.")
             }
         }
     }
@@ -482,9 +539,9 @@ struct PlanPanel: View {
             } else {
                 model.showsData = true
             }
-        // Flughöhe, Kraftstoff und Abflugzeit stehen weiter oben in dieser
-        // Spalte.
-        case .altitude, .fuel, .departure: break
+        // Flughöhe, Kraftstoff, Beladung und Abflugzeit stehen weiter oben
+        // in dieser Spalte.
+        case .altitude, .fuel, .loading, .departure: break
         }
     }
 
@@ -565,7 +622,7 @@ struct PlanPanel: View {
                 altitudeGroup("In Reiseflughöhe durchflogen", local, [.cruise], empty: "Kein Luftraum in der geplanten Flughöhe.")
                 altitudeGroup("Im Steig- oder Sinkflug möglich", local, [.climbOrDescent], empty: nil)
                 altitudeGroup("Nicht sicher zu sagen", local, [.uncertain], empty: nil)
-                altitudeGroup("Darüber oder darunter, nicht berührt", local, [.below, .above], empty: nil, footer: "Steig- und Sinkflug sind noch nicht geplant: An Start- und Zielplatz gilt jeder Luftraum als möglich, den ein Flug mit mindestens 200 ft je NM treffen kann. Ohne QNH gelten Grenzen als Flugfläche für jedes QNH von 950 bis 1050 hPa. Strecken in NM ab dem ersten Wegpunkt.")
+                altitudeGroup("Darüber oder darunter, nicht berührt", local, [.below, .above], empty: nil, footer: "\(route.climbAssumption) Ohne QNH gelten Grenzen als Flugfläche für jedes QNH von 950 bis 1050 hPa. Strecken in NM ab dem ersten Wegpunkt.")
             }
             if !wide.isEmpty {
                 Section("Großräumig (\(wide.count))") {
@@ -1142,8 +1199,14 @@ private struct NavlogTotals: View {
                     .font(.headline)
                     .monospacedDigit()
             }
+            // Steig- und Sinkflug aus dem Flugzeugprofil (ACFT-002).
+            ForEach(totals.vertical, id: \.self) { line in
+                Text(line)
+                    .font(.subheadline)
+                    .monospacedDigit()
+            }
             if let trip = totals.tripFuelL, let reserve = totals.reserveFuelL, let required = totals.requiredFuelL {
-                Text("Kraftstoff: Route \(Format.decimal(trip, 1)) l, Reserve für \(Format.decimal(totals.reserveMin, 0)) min \(Format.decimal(reserve, 1)) l")
+                Text("Kraftstoff: \(totals.taxiFuelL.map { "Rollen \(Format.decimal($0, 1)) l, " } ?? "")Route \(Format.decimal(trip, 1)) l, Reserve für \(Format.decimal(totals.reserveMin, 0)) min \(Format.decimal(reserve, 1)) l")
                     .font(.subheadline)
                 Text("Zusammen \(Format.decimal(required, 1)) l")
                     .font(.headline)

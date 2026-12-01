@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use ofd_alerts::{
     MIN_TERRAIN_CLEARANCE_FT, PlannedCrossing, PlannedFit, QNH_HIGH_HPA, QNH_LOW_HPA,
-    SHALLOWEST_GRADIENT_FT_PER_NM,
 };
 use ofd_core::alerting::level_label;
 use ofd_core::daylight::clock_text;
@@ -20,8 +19,8 @@ use ofd_core::{
     AirportWeather, AlertDisplay, Briefing, ChecklistBoard, DataStatus, DisplayState, FetchStatus,
     FlightReport, FlightStatus, FrequencyRole, FuelState, LoadingState, MetarView, NavlogState,
     NearbyAirport, NextZone, ReadLine, RoutePlan, SearchHit, TafView, TrafficPicture, WeatherKind,
-    WeatherLoad, WeatherStatus, calculation_basis, category_label, conditions_lines,
-    deviation_label, height_label, metar_lines, runway_wind_text, vertical_lines,
+    WeatherLoad, WeatherStatus, calculation_basis, category_label, climb_assumption,
+    conditions_lines, deviation_label, height_label, metar_lines, runway_wind_text, vertical_lines,
 };
 use ofd_flight::{FuelAtWaypoint, FuelVerdict, Navlog};
 use ofd_geo::{LatLon, Traversal, VerticalLimit};
@@ -465,26 +464,7 @@ fn by_altitude(
             );
         }
     }
-    let planned = plan
-        .navlog
-        .computed()
-        .is_some_and(|log| log.vertical.is_some());
-    if planned {
-        let _ = writeln!(
-            text,
-            "Wie Steig- und Sinkflug wirklich verlaufen, ist offen: An Start- und Zielplatz \
-             gilt jeder Luftraum als möglich, den ein Flug mit mindestens \
-             {SHALLOWEST_GRADIENT_FT_PER_NM:.0} ft je NM treffen kann, oder mit dem Steig- und \
-             Sinkflug aus dem Flugzeugprofil, wenn der flacher ist."
-        );
-    } else {
-        let _ = writeln!(
-            text,
-            "Steig- und Sinkflug sind nicht geplant: An Start- und Zielplatz gilt jeder \
-             Luftraum als möglich, den ein Flug mit mindestens \
-             {SHALLOWEST_GRADIENT_FT_PER_NM:.0} ft je NM treffen kann."
-        );
-    }
+    let _ = writeln!(text, "{}", climb_assumption(plan.navlog.computed()));
     let _ = writeln!(
         text,
         "Strecken in NM ab dem ersten Wegpunkt. „Start“ und „Ziel“ heißen: Die Route \

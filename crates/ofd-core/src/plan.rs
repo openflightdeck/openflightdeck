@@ -662,6 +662,29 @@ pub fn calculation_basis(navlog: &Navlog) -> String {
     }
 }
 
+/// Womit die Planung um Start und Ziel rechnet, wenn sie die Lufträume nach
+/// der Flughöhe ordnet (PLN-005), in einem Satz mit Punkt. Mit Steig- und
+/// Sinkflug aus dem Flugzeugprofil macht der geplante Verlauf den Bereich
+/// nie kleiner, nur größer, wenn er flacher ist.
+#[must_use]
+pub fn climb_assumption(navlog: Option<&Navlog>) -> String {
+    let gradient = ofd_alerts::SHALLOWEST_GRADIENT_FT_PER_NM;
+    if navlog.is_some_and(|navlog| navlog.vertical.is_some()) {
+        format!(
+            "Wie Steig- und Sinkflug wirklich verlaufen, ist offen: An Start- und Zielplatz \
+             gilt jeder Luftraum als möglich, den ein Flug mit mindestens {gradient:.0} ft je \
+             NM treffen kann, oder mit dem Steig- und Sinkflug aus dem Flugzeugprofil, wenn \
+             der flacher ist."
+        )
+    } else {
+        format!(
+            "Steig- und Sinkflug sind nicht geplant: An Start- und Zielplatz gilt jeder \
+             Luftraum als möglich, den ein Flug mit mindestens {gradient:.0} ft je NM treffen \
+             kann."
+        )
+    }
+}
+
 /// Der geplante Steig- und Sinkflug in Sätzen (ACFT-002): wie lange und
 /// wie weit der Steigflug dauert, wo der Sinkflug beginnt, und ob die Route
 /// für die Reiseflughöhe reicht. Leer, wenn das Navlog keinen kennt.

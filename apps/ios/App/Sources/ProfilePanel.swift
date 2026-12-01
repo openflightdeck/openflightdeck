@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Das Vertikalprofil unter der Karte (PRF-001, PRF-002): Gelände, die
 /// Lufträume, vor denen gewarnt werden kann, die eigene oder die geplante
-/// Höhe und die Wegpunkte. Gerechnet ist alles im Kern; hier wird gezeichnet.
+/// Höhe, mit Steig- und Sinkflug, wenn das Flugzeug sie nennt, und die
+/// Wegpunkte. Gerechnet ist alles im Kern; hier wird gezeichnet.
 struct ProfilePanel: View {
     let profile: ProfileView?
     /// Warum es gerade kein Profil gibt.
@@ -187,8 +188,17 @@ private struct ProfileChart: View {
                 }
                 context.stroke(line, with: .color(Design.route.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [3, 4]))
             }
-            // Die geplante Flughöhe.
-            if let cruise = profile.cruiseFt {
+            // Der geplante Höhenverlauf mit Steig- und Sinkflug aus dem
+            // Flugzeugprofil (ACFT-002); ohne ihn die geplante Flughöhe als
+            // waagerechte Linie.
+            if profile.planned.count > 1 {
+                var line = Path()
+                for (index, point) in profile.planned.enumerated() {
+                    let place = CGPoint(x: x(point.distanceNm), y: y(point.altitudeFt))
+                    if index == 0 { line.move(to: place) } else { line.addLine(to: place) }
+                }
+                context.stroke(line, with: .color(Design.route), style: StrokeStyle(lineWidth: 2.5, dash: [9, 5]))
+            } else if let cruise = profile.cruiseFt {
                 var line = Path()
                 line.move(to: CGPoint(x: plot.minX, y: y(cruise)))
                 line.addLine(to: CGPoint(x: plot.maxX, y: y(cruise)))
