@@ -587,7 +587,10 @@ dependencies = [
  "ofd-flight",
  "ofd-geo",
  "ofd-navdata",
+ "ofd-traffic",
  "ofd-units",
+ "ofd-wx",
+ "serde_json",
  "uniffi",
 ]
 

@@ -351,7 +351,9 @@ pub struct DisplayState {
     /// Zählt, wie oft bisher ein Warnton fällig wurde. Die Oberfläche
     /// spielt einen Ton, wenn sich der Wert ändert.
     pub alert_sounds: u64,
-    /// Das QNH, wenn der Pilot eines gesetzt hat.
+    /// Das QNH, mit dem gerechnet wird: die Eingabe des Piloten, ohne sie
+    /// das der nächsten Wetterstation (WX-008). Woher es stammt, sagt
+    /// `qnh_source`.
     pub qnh: Option<Qnh>,
     /// Der Bereich der App, was er zeigt, und der Flug mit seinen Zeiten.
     pub phase: PhaseStatus,

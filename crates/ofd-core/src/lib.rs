@@ -60,8 +60,8 @@ pub use traffic::{TrafficPicture, TrafficStatus, height_label};
 pub use weather::{
     AirportWeather, DeviationView, FetchStatus, ForecastMoment, ForecastView, MetarView, QnhSource,
     ReadLine, ReportOrigin, RunwayWindLine, TafView, WeatherKind, WeatherLoad, WeatherPlan,
-    WeatherRequest, WeatherStatus, age_text, conditions_lines, deviation_label, metar_lines,
-    runway_wind_text,
+    WeatherRequest, WeatherStatus, age_text, category_label, conditions_lines, deviation_label,
+    metar_lines, runway_wind_text,
 };
 
 /// Version des Kerns, wie sie in der App und im CLI angezeigt wird.

@@ -333,6 +333,81 @@ pub enum QnhSource {
     },
 }
 
+impl QnhSource {
+    /// Die Herkunft in Worten: „eingegeben“ oder „von EDDB, 15 NM entfernt,
+    /// Meldung 12 min alt“.
+    #[must_use]
+    pub fn label(&self) -> String {
+        match self {
+            Self::Manual => "eingegeben".to_owned(),
+            Self::Station {
+                station,
+                distance,
+                age,
+            } => format!(
+                "von {station}, {:.0} NM entfernt, Meldung {} alt",
+                distance.as_nm(),
+                age_text(*age)
+            ),
+        }
+    }
+}
+
+impl ReportOrigin {
+    /// Die Station in Worten: bei der eigenen Meldung des Platzes nur die
+    /// Kennung, sonst mit Name und Entfernung, etwa
+    /// „EDDB BERLIN-BRANDENBURG, 15,3 NM entfernt“.
+    #[must_use]
+    pub fn label(&self) -> String {
+        match self.distance {
+            None => self.station.clone(),
+            Some(distance) => {
+                let name = self
+                    .name
+                    .as_deref()
+                    .map_or(String::new(), |name| format!(" {name}"));
+                format!(
+                    "{}{name}, {} NM entfernt",
+                    self.station,
+                    format!("{:.1}", distance.as_nm()).replace('.', ",")
+                )
+            }
+        }
+    }
+}
+
+impl MetarView {
+    /// Alter und Zustand der Meldung in Worten: „15 min alt“ oder
+    /// „1 h 35 min alt, veraltet“.
+    #[must_use]
+    pub fn age_label(&self) -> String {
+        match (self.age, self.stale) {
+            (Some(age), false) => format!("{} alt", age_text(age)),
+            (Some(age), true) => format!("{} alt, veraltet", age_text(age)),
+            (None, _) => "Alter unbekannt, veraltet".to_owned(),
+        }
+    }
+}
+
+impl ForecastMoment {
+    /// Der Zeitpunkt in Worten, wie er hinter „Vorhersage für“ steht.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Now => "jetzt",
+            Self::Departure => "den geplanten Abflug",
+            Self::Arrival => "die geplante Ankunft",
+        }
+    }
+}
+
+/// Eine Flugkategorie in Worten; „nicht bestimmbar“, wenn Sicht oder
+/// Wolken fehlen.
+#[must_use]
+pub fn category_label(category: Option<FlightCategory>) -> &'static str {
+    category.map_or("nicht bestimmbar", FlightCategory::code)
+}
+
 /// Wo eine Station liegt.
 #[derive(Debug, Clone, PartialEq)]
 struct Site {

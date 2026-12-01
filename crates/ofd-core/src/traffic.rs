@@ -48,6 +48,35 @@ pub struct TrafficStatus {
     pub alarm_level: u8,
 }
 
+impl TrafficStatus {
+    /// Der Empfänger in einer Zeile, wie sie in der Flugansicht steht
+    /// (TRF-005): wer er ist und wie viele Ziele er meldet, oder seit wann
+    /// er stumm ist.
+    #[must_use]
+    pub fn line(&self) -> String {
+        let name = self.name.as_deref().unwrap_or("Empfänger");
+        if let Some(silent) = self.silent_for {
+            return format!("Verkehr: {name} stumm seit {} s", silent.as_secs());
+        }
+        let mut line = match self.targets {
+            0 => format!("Verkehr: {name}, kein Ziel"),
+            1 => format!("Verkehr: {name}, 1 Ziel"),
+            count => format!("Verkehr: {name}, {count} Ziele"),
+        };
+        if let Some((distance, vertical)) = self.nearest_undirected {
+            let nm = format!("{:.1}", distance.as_nm()).replace('.', ",");
+            line.push_str(&format!(", ohne Richtung in {nm} NM"));
+            if let Some(vertical) = vertical {
+                line.push_str(&format!(" {vertical}"));
+            }
+        }
+        if self.gps_valid == Some(false) {
+            line.push_str(", Empfänger ohne Position");
+        }
+        line
+    }
+}
+
 /// Antwort auf `traffic.describe`: das Verkehrsbild (TRF-004).
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrafficPicture {

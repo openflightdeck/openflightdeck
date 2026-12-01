@@ -18,17 +18,16 @@ use ofd_core::next_zone::contact_line;
 use ofd_core::time::german_date;
 use ofd_core::{
     AirportWeather, AlertDisplay, Briefing, DataStatus, DisplayState, FetchStatus, FlightReport,
-    ForecastMoment, FrequencyRole, FuelState, MetarView, NavlogState, NearbyAirport, NextZone,
-    ReadLine, ReportOrigin, RoutePlan, SearchHit, TafView, TrafficPicture, WeatherKind,
-    WeatherLoad, WeatherStatus, age_text, conditions_lines, deviation_label, height_label,
-    metar_lines, runway_wind_text,
+    FrequencyRole, FuelState, MetarView, NavlogState, NearbyAirport, NextZone, ReadLine, RoutePlan,
+    SearchHit, TafView, TrafficPicture, WeatherKind, WeatherLoad, WeatherStatus, category_label,
+    conditions_lines, deviation_label, height_label, metar_lines, runway_wind_text,
 };
 use ofd_flight::{FuelAtWaypoint, FuelVerdict, Navlog};
 use ofd_geo::{LatLon, Traversal, VerticalLimit};
 use ofd_navdata::{Airport, AirspaceCrossing, CalendarDate, UtcTime};
 use ofd_traffic::{Target, TargetSource};
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed};
-use ofd_wx::{Conditions, FlightCategory};
+use ofd_wx::Conditions;
 
 /// Datum in deutscher Schreibweise.
 fn german(date: CalendarDate) -> String {
@@ -1030,10 +1029,6 @@ fn date_time(time: UtcTime) -> String {
     format!("{} {}", german_date(time.date()), clock_text(time, None))
 }
 
-fn category(category: Option<FlightCategory>) -> &'static str {
-    category.map_or("nicht bestimmbar", FlightCategory::code)
-}
-
 /// Kopf der Ausgabe von `wx`: der Zeitpunkt und was aus den Dateien
 /// gelesen wurde.
 pub(crate) fn weather_header(now: UtcTime, loads: &[WeatherLoad]) -> String {
@@ -1055,16 +1050,6 @@ pub(crate) fn weather_header(now: UtcTime, loads: &[WeatherLoad]) -> String {
     text
 }
 
-/// Alter und Zustand einer Meldung, etwa `15 min alt` oder
-/// `1 h 35 min alt, veraltet`.
-fn age_and_state(view: &MetarView) -> String {
-    match (view.age, view.stale) {
-        (Some(age), false) => format!("{} alt", age_text(age)),
-        (Some(age), true) => format!("{} alt, veraltet", age_text(age)),
-        (None, _) => "Alter unbekannt, veraltet".to_owned(),
-    }
-}
-
 /// Ausgabe von `wx` ohne Kennung: alle METAR mit Flugkategorie und Alter.
 pub(crate) fn weather_list(reports: &[MetarView]) -> String {
     let mut text = String::new();
@@ -1078,32 +1063,13 @@ pub(crate) fn weather_list(reports: &[MetarView]) -> String {
             text,
             "  {:<4}  {:<16}  {}",
             view.origin.station,
-            category(view.category),
-            age_and_state(view)
+            category_label(view.category),
+            view.age_label()
         );
         let _ = writeln!(text, "        {}", view.metar.raw);
     }
     let _ = writeln!(text);
     text
-}
-
-/// Die Station einer Meldung: bei der eigenen nur die Kennung, sonst mit
-/// Name und Entfernung.
-fn origin(origin: &ReportOrigin) -> String {
-    match origin.distance {
-        None => origin.station.clone(),
-        Some(distance) => {
-            let name = origin
-                .name
-                .as_deref()
-                .map_or(String::new(), |name| format!(" {name}"));
-            format!(
-                "{}{name}, {} NM entfernt",
-                origin.station,
-                nautical_miles(distance)
-            )
-        }
-    }
 }
 
 fn read_lines(text: &mut String, indent: &str, lines: &[ReadLine]) {
@@ -1117,7 +1083,7 @@ fn conditions(text: &mut String, indent: &str, conditions: &Conditions) {
 }
 
 fn taf_lines(text: &mut String, view: &TafView) {
-    let mut head = format!("  TAF {}", origin(&view.origin));
+    let mut head = format!("  TAF {}", view.origin.label());
     if let Some(issued) = view.issued {
         let _ = write!(head, ", ausgegeben {}", date_time(issued));
     }
@@ -1136,28 +1102,24 @@ fn taf_lines(text: &mut String, view: &TafView) {
         );
         return;
     };
-    let moment = match forecast.moment {
-        ForecastMoment::Now => "jetzt",
-        ForecastMoment::Departure => "den geplanten Abflug",
-        ForecastMoment::Arrival => "die geplante Ankunft",
-    };
+    let moment = forecast.moment.label();
     let _ = writeln!(
         text,
         "    Vorhersage für {moment} ({}): schlechteste Flugkategorie {}",
         date_time(forecast.at),
-        category(forecast.worst)
+        category_label(forecast.worst)
     );
     let _ = writeln!(
         text,
         "      vorherrschend: {}",
-        category(forecast.prevailing_category)
+        category_label(forecast.prevailing_category)
     );
     conditions(text, "        ", &forecast.prevailing);
     for (becoming, becoming_category) in &forecast.becoming {
         let _ = writeln!(
             text,
             "      stellt sich ein: {}",
-            category(*becoming_category)
+            category_label(*becoming_category)
         );
         conditions(text, "        ", becoming);
     }
@@ -1166,7 +1128,7 @@ fn taf_lines(text: &mut String, view: &TafView) {
             text,
             "      {}: {}",
             deviation_label(deviation.kind, deviation.probability),
-            category(deviation.category)
+            category_label(deviation.category)
         );
         conditions(text, "        ", &deviation.conditions);
     }
@@ -1187,13 +1149,13 @@ pub(crate) fn airport_weather(weather: &AirportWeather) -> String {
     );
     match &weather.metar {
         Some(view) => {
-            let mut head = format!("  METAR {}", origin(&view.origin));
+            let mut head = format!("  METAR {}", view.origin.label());
             if let Some(observed) = view.observed {
                 let _ = write!(head, ", beobachtet {}", date_time(observed));
             }
-            let _ = writeln!(text, "{head}, {}", age_and_state(view));
+            let _ = writeln!(text, "{head}, {}", view.age_label());
             let _ = writeln!(text, "    {}", view.metar.raw);
-            let _ = writeln!(text, "    Flugkategorie: {}", category(view.category));
+            let _ = writeln!(text, "    Flugkategorie: {}", category_label(view.category));
             read_lines(&mut text, "    ", &metar_lines(&view.metar));
         }
         None => {

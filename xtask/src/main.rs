@@ -90,6 +90,8 @@ const LAYERS: &[Layer] = &[
             "ofd-geo",
             "ofd-flight",
             "ofd-navdata",
+            "ofd-wx",
+            "ofd-traffic",
             "ofd-alerts",
         ],
     },

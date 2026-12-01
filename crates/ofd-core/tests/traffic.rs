@@ -237,6 +237,9 @@ fn trf_005_receiver_status() {
     assert_eq!(status.name.as_deref(), Some("Nachgestellt"));
     assert_eq!(status.gps_valid, Some(true));
     assert_eq!(status.targets, 5);
+    // Vier Ziele haben einen Ort; von 4B1A2C kennt der Empfänger nur die
+    // Höhe, nicht einmal die Entfernung.
+    assert_eq!(status.line(), "Verkehr: Nachgestellt, 5 Ziele");
 
     // Der Mitschnitt endet nach 14 Sekunden. Fünf Sekunden ohne ein
     // Lebenszeichen, und der Empfänger gilt als stumm; die Anzeige nennt,
@@ -250,6 +253,16 @@ fn trf_005_receiver_status() {
     assert!(!silent.position_from_receiver);
     // Der Name bleibt, damit dasteht, wer stumm ist.
     assert_eq!(silent.name.as_deref(), Some("Nachgestellt"));
+    assert_eq!(silent.line(), "Verkehr: Nachgestellt stumm seit 11 s");
+
+    // Ein FLARM stellt sich nicht vor. Von einem Ziel nennt es nur die
+    // Entfernung: Das steht in der Zeile, weil es nicht auf der Karte ist.
+    let mut flarm = self::core();
+    replay(&mut flarm, &capture("flarm-nachgestellt.capture"), 1.5);
+    assert_eq!(
+        flarm.display(clock(1.5)).traffic.unwrap().line(),
+        "Verkehr: Empfänger, 5 Ziele, ohne Richtung in 1,3 NM +1000 ft"
+    );
 
     // Unlesbares zählt als abgelehnt und ändert sonst nichts.
     let mut noisy = self::core();
