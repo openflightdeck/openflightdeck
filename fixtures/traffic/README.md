@@ -21,4 +21,6 @@ Erzeugt von `tools/traffic-fixtures/make_captures.py`, unabhängig vom Kern: Die
 .venv/bin/python tools/traffic-fixtures/make_captures.py fixtures/traffic
 ```
 
+`tools/traffic-fixtures/replay.py` spielt einen Mitschnitt über UDP ab (GDL90 an Port 4000, NMEA an Port 10110), damit sich die App ohne Empfänger ausprobieren lässt.
+
 **Was das nachweist und was nicht:** Der Kern liest das Format richtig und rechnet Entfernung, Peilung und relative Höhe richtig. Dass ein echtes Gerät sich genau so verhält, weist es nicht nach. Dafür braucht es Mitschnitte von einem echten Empfänger; die fehlen noch.

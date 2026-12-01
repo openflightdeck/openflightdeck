@@ -120,6 +120,8 @@ Die Pipeline läuft auf einem kleinen Server und erzeugt pro Region versionierte
 
 METAR, TAF und SIGMET kommen aus den Sammeldateien von aviationweather.gov, die der Server minütlich spiegelt; so bleibt die App unter dem Limit der NOAA-API. DWD-Radar wird als Kachelsatz bereitgestellt. Wetter ist online-only und klar als ergänzend gekennzeichnet.
 
+**Stand mit M8 (1.12.2026):** Gebaut ist es ohne den Server. Die App lädt METAR und TAF für ein Rechteck um Deutschland direkt bei aviationweather.gov, in dem Takt, den der Kern vorgibt (METAR alle 10, TAF alle 30 Minuten, nach Fehlern und nach der Antwort 429 seltener), und das Radarbild als Kacheln direkt beim Kartendienst des DWD. Die letzten Meldungen bleiben mit ihrem Alter auf dem Gerät, auch ohne Netz. SIGMET sind nicht gebaut. Der Server bleibt für die Beta vorgemerkt; die Festlegungen stehen in [decisions/0009](decisions/0009-wetter-und-verkehr.md).
+
 ### Kosten und Betrieb
 
 Für das MVP reicht ein kleiner VPS plus statischer Speicher (z.B. ein S3-kompatibler Bucket). Grobe Größenordnung: niedriger zweistelliger Euro-Betrag pro Monat (Schätzung). Alle Attributionen (openAIP, open flightmaps, OSM, Copernicus/DLR/Airbus, DWD, NOAA) erscheinen in einem Credits-Bildschirm.
