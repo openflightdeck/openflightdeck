@@ -530,12 +530,16 @@ fn map_006_missing_packages_remove_only_their_layers() {
     nothing.aero_layer = None;
     nothing.relief = None;
     let style = map_style(&nothing);
-    // Auch ohne jedes Paket bleiben die Grenzen der Lufträume, vor denen
-    // gewarnt wird, die Route, die Marken und das Flugzeug.
+    // Auch ohne jedes Paket bleiben die Hervorhebung einer angetippten
+    // Zeile (PLN-009), die Grenzen der Lufträume, vor denen gewarnt wird,
+    // die Route, die Marken und das Flugzeug.
     assert_eq!(
         ids(&style),
         [
             "land",
+            "hervorhebung-flaeche",
+            "hervorhebung-rand",
+            "hervorhebung-punkt",
             "warnung-luftraum-rand",
             "warnung-luftraum",
             "route-rand",

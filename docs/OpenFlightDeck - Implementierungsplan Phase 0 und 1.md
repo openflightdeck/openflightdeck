@@ -176,7 +176,7 @@ Der Bereich ist Zustand im Kern (`ofd-core`) und wird über Commands gewechselt;
 
 ### Nächste Zone
 
-Im Bereich Fliegen steht unter dem nächsten Wegpunkt eine ruhige Zeile mit dem nächsten Luftraum auf dem Kurs und in der Flughöhe, in dem der Pilot etwas tun muss: Zeit bis zum Eintritt, Rufname der Stelle und Frequenz. Wird es eng, übernimmt das Warnbanner aus M7. Steht keine Zone an, nennt die Zeile die FIS-Frequenz des Sektors, in dem das Flugzeug fliegt. Kurz vor dem Ziel wechselt sie auf den Zielplatz mit Frequenz, Pisten und Platzhöhe. Voraussetzung ist die Frequenz am Luftraum im Datenmodell: openAIP liefert sie, der Import übernimmt sie bis M7 noch nicht.
+Im Bereich Fliegen steht unter dem nächsten Wegpunkt eine ruhige Zeile mit dem nächsten Luftraum auf dem Kurs und in der Flughöhe, in dem der Pilot etwas tun muss: Zeit bis zum Eintritt, Rufname der Stelle und Frequenz. Wird es eng, übernimmt das Warnbanner aus M7. Steht keine Zone an, nennt die Zeile die FIS-Frequenz des Sektors, in dem das Flugzeug fliegt. Kurz vor dem Ziel wechselt sie auf den Zielplatz mit Frequenz, Pisten und Platzhöhe. (Gebaut mit M7c: näher als zehn Seemeilen am Zielplatz.) Voraussetzung ist die Frequenz am Luftraum im Datenmodell: openAIP liefert sie, der Import übernimmt sie bis M7 noch nicht.
 
 ### Flug und Flugzeug
 
@@ -213,7 +213,7 @@ Bis M7 tippt der Pilot beim Planen sieben Zahlen ein: Reisegeschwindigkeit, Verb
 
 **Zeile und Karte hängen zusammen.** Jede Zeile, die einen Ort hat, zeigt ihn auf der Karte, wenn man sie antippt: Ein Luftraum leuchtet auf, bei einem Wegpunkt oder Leg springt die Karte dorthin. Das gilt überall gleich.
 
-Flugzeuge und Flüge sind Zustand im Kern (`ofd-core`) und werden über Commands angelegt, geändert und gewählt; die Typen und die Rechnung liegen in `ofd-flight`. Gespeichert wird auf dem Gerät, ohne Konto.
+Flugzeuge und Flüge sind Zustand im Kern (`ofd-core`) und werden über Commands angelegt, geändert und gewählt; die Typen und die Rechnung liegen in `ofd-flight`. Gespeichert wird auf dem Gerät, ohne Konto. Was beim Bauen von M7c dazu festgelegt wurde, steht in `docs/decisions/0008-flug-und-flugzeug.md`; der Sonnenstand für das Tageslicht liegt in `ofd-geo`.
 
 Der Vorschlag mit allen Ideen und ihrer Einordnung: <https://claude.ai/artifact/TnbRdvkGF6hKTBd1FeEM1o>. Für die Meilensteine nach M7c vorgeschlagen, aber noch nicht beschlossen: QNH aus dem Wetter und Wind je Piste am Ziel (M8); Checklisten, die zur Flugphase von selbst angeboten werden, Wahl der Höhe im Profilbild und Plätze, die zum Flugzeug passen (M9); ein Profil, das aus den Flügen lernt (M11).
 

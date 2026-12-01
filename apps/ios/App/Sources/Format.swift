@@ -1,4 +1,5 @@
 import Foundation
+import OFDCore
 
 /// Zahlen für die Anzeige, in deutscher Schreibweise. Hier wird nur
 /// formatiert; die Werte kommen fertig gerechnet aus dem Kern.
@@ -31,6 +32,34 @@ enum Format {
     static func hoursMinutes(_ seconds: Double) -> String {
         let minutes = Int((seconds / 60).rounded())
         return String(format: "%d:%02d", minutes / 60, minutes % 60)
+    }
+
+    /// Uhrzeit in der Ortszeit des Geräts, z.B. `14:32`.
+    static func clock(_ unixSeconds: Double) -> String {
+        Date(timeIntervalSince1970: unixSeconds)
+            .formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(german))
+    }
+
+    /// Uhrzeit in UTC, z.B. `13:32 UTC`.
+    static func utcClock(_ unixSeconds: Double) -> String {
+        var style = Date.FormatStyle(locale: german).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
+        style.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        return Date(timeIntervalSince1970: unixSeconds).formatted(style) + " UTC"
+    }
+
+    /// Tag und Uhrzeit in der Ortszeit des Geräts, z.B. `Sa., 5.12., 14:30`.
+    static func dayAndClock(_ unixSeconds: Double) -> String {
+        Date(timeIntervalSince1970: unixSeconds)
+            .formatted(.dateTime.weekday(.abbreviated).day().month(.defaultDigits).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(german))
+    }
+
+    /// Was dem Piloten zu einem Fehler gesagt wird: bei einem Fehler des
+    /// Kerns dessen eigener Satz, sonst die Beschreibung des Systems. Die
+    /// erzeugte Brücke nennt als Beschreibung den Namen des Typs samt
+    /// Klammern; das gehört nicht auf den Bildschirm.
+    static func reason(_ error: Error) -> String {
+        if case AppError.Failed(let message) = error { return message }
+        return error.localizedDescription
     }
 
     /// Liest eine Zahl, wie sie im Deutschen getippt wird: mit Komma oder

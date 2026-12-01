@@ -41,6 +41,15 @@ impl FuelVolume {
     pub fn as_liters(self) -> f64 {
         self.liters
     }
+
+    /// Was von dieser Menge bleibt, wenn `used` verbraucht ist; null, wenn
+    /// mehr verbraucht wird, als da ist.
+    #[must_use]
+    pub fn saturating_sub(self, used: Self) -> Self {
+        Self {
+            liters: (self.liters - used.liters).max(0.0),
+        }
+    }
 }
 
 impl Add for FuelVolume {
@@ -89,6 +98,16 @@ impl FuelFlow {
         FuelVolume {
             liters: (self.liters_per_hour * time.as_secs_f64() / SECONDS_PER_HOUR).min(f64::MAX),
         }
+    }
+}
+
+impl FuelFlow {
+    /// Zeit, für die `volume` bei diesem Verbrauch reicht.
+    #[must_use]
+    pub fn time_for(self, volume: FuelVolume) -> Duration {
+        // Der Verbrauch ist größer als null, die Menge nicht negativ.
+        Duration::try_from_secs_f64(volume.liters / self.liters_per_hour * SECONDS_PER_HOUR)
+            .unwrap_or(Duration::MAX)
     }
 }
 

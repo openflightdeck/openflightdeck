@@ -11,15 +11,20 @@ use ofd_alerts::{
     AltitudePlan, CorridorSample, Ground, PlannedCrossing, TerrainClearance, planned_crossing,
     sample_corridor, terrain_clearance, terrain_range,
 };
-use ofd_flight::{Navlog, NavlogError, Performance, Route, RouteError, Waypoint, Wind};
+use ofd_flight::{
+    FuelError, FuelPlan, FuelVolume, Navlog, NavlogError, Performance, Route, RouteError,
+    SpeedUnit, Waypoint, Wind, fuel_plan,
+};
 use ofd_geo::{LatLon, direct, inverse};
 use ofd_navdata::{
-    Airport, AirspaceCrossing, CalendarDate, NavStore, Origin, Source, TerrainStore,
+    Airport, AirspaceCrossing, CalendarDate, NavStore, Origin, Source, TerrainStore, UtcTime,
 };
 use ofd_units::{AltitudeAmsl, Distance, Qnh};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{CoreError, WaypointRef};
+use crate::daylight::{FlightDaylight, flight_daylight};
+use crate::frequencies::{FrequencyEntry, frequency_plan};
 use crate::moving_map::magnetic_variation;
 use crate::points::{NamedPoint, PointIndex, PointKey, PointKind};
 use crate::state::DataStatus;
@@ -134,16 +139,88 @@ impl PlannedWaypoint {
     }
 }
 
-/// Womit das Navlog rechnet.
+/// Womit das Navlog rechnet. Seit M7c kommen Geschwindigkeit, Verbrauch und
+/// Reserve aus dem gewählten Flugzeug, der Wind aus dem Flug.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Planning {
     /// Geschwindigkeit, Verbrauch und Reserve.
     pub performance: Performance,
     /// Wind für die ganze Route; `None` heißt Windstille.
     pub wind: Option<Wind>,
-    /// Der Zeitpunkt, zu dem die Angaben gemacht wurden. Sein Datum
-    /// bestimmt die Missweisung im Navlog.
+    /// Der Zeitpunkt, für den geplant wird: die Abflugzeit, sonst der
+    /// Augenblick der letzten Angabe. Sein Datum bestimmt die Missweisung im
+    /// Navlog.
     pub clock: Clock,
+}
+
+/// Warum der Kraftstoff nicht beurteilt ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FuelGap {
+    /// Es gibt kein Navlog: kein Flugzeug gewählt, keine
+    /// Reisegeschwindigkeit, oder der Wind lässt die Route nicht zu.
+    NoNavlog,
+    /// Das Flugzeug nennt keinen Verbrauch.
+    NoFuelFlow,
+    /// Der Pilot hat nicht angegeben, was an Bord ist, und das Flugzeug
+    /// nennt keinen Tankinhalt.
+    NoAmount,
+}
+
+impl std::fmt::Display for FuelGap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NoNavlog => "ohne Navlog keine Flugzeit",
+            Self::NoFuelFlow => "das Flugzeug nennt keinen Verbrauch",
+            Self::NoAmount => "weder Kraftstoff an Bord angegeben noch ein Tankinhalt im Flugzeug",
+        })
+    }
+}
+
+/// Der Kraftstoff eines geplanten Flugs (FUEL-001).
+#[derive(Debug, Clone, PartialEq)]
+pub enum FuelState {
+    /// Nicht beurteilt, mit dem Grund.
+    NotAssessed(FuelGap),
+    /// Beurteilt.
+    Assessed(FuelPlan),
+    /// Die Angabe passt nicht zum Flugzeug: mehr an Bord, als der Tank
+    /// fasst.
+    Rejected(FuelError),
+}
+
+impl FuelState {
+    /// Das Ergebnis in einem Satz, z.B. `Reicht` oder `Reicht nicht: Bis zum
+    /// Ziel fehlen 5 l, mit Reserve 26 l`. Fehlende Mengen sind auf ganze
+    /// Liter aufgerundet.
+    #[must_use]
+    pub fn headline(&self) -> String {
+        let up = |volume: FuelVolume| format!("{:.0} l", volume.as_liters().ceil());
+        match self {
+            Self::NotAssessed(gap) => format!("Nicht beurteilt: {gap}"),
+            Self::Rejected(err) => format!("Nicht beurteilt: {err}"),
+            Self::Assessed(plan) => match plan.verdict {
+                ofd_flight::FuelVerdict::Sufficient => "Reicht".to_owned(),
+                ofd_flight::FuelVerdict::IntoReserve { .. } => format!(
+                    "Reicht nur mit Griff in die Reserve: für die volle Reserve fehlen {}",
+                    up(plan.short_of_reserve)
+                ),
+                ofd_flight::FuelVerdict::Insufficient { missing } => format!(
+                    "Reicht nicht: Bis zum Ziel fehlen {}, mit Reserve {}",
+                    up(missing),
+                    up(plan.short_of_reserve)
+                ),
+            },
+        }
+    }
+
+    /// Das Urteil, wenn es eines gibt.
+    #[must_use]
+    pub fn assessed(&self) -> Option<&FuelPlan> {
+        match self {
+            Self::Assessed(plan) => Some(plan),
+            Self::NotAssessed(_) | Self::Rejected(_) => None,
+        }
+    }
 }
 
 /// Das Navlog einer geplanten Route.
@@ -186,6 +263,12 @@ pub struct RoutePlan {
     pub airspaces: Vec<AirspaceCrossing>,
     /// Das Navlog, wenn Angaben dafür vorliegen.
     pub navlog: NavlogState,
+    /// Das Urteil zum Kraftstoff (FUEL-001).
+    pub fuel: FuelState,
+    /// Die Einheit, in der Geschwindigkeiten zu diesem Plan stehen
+    /// (ACFT-005): die des gewählten Flugzeugs, ohne Flugzeug Knoten. Das
+    /// Navlog selbst hängt nicht von ihr ab.
+    pub speed_unit: SpeedUnit,
     /// Die geplante Reiseflughöhe, wenn eine angegeben ist.
     pub cruise: Option<AltitudeAmsl>,
     /// Das QNH, mit dem Grenzen als Flugfläche verglichen sind, wenn eines
@@ -197,6 +280,12 @@ pub struct RoutePlan {
     pub altitudes: Option<Vec<PlannedCrossing>>,
     /// Das Gelände entlang der Route, wenn ein Geländepaket geladen ist.
     pub terrain: Option<RouteTerrain>,
+    /// Abflug und Ankunft gegen das Tageslicht (PLN-007). `None` ohne
+    /// Abflugzeit und ohne Navlog.
+    pub daylight: Option<FlightDaylight>,
+    /// Die Frequenzen in Flugreihenfolge (PLN-008): Startplatz,
+    /// FIS-Sektoren, Lufträume mit Kontakt, Zielplatz.
+    pub frequencies: Vec<FrequencyEntry>,
     /// Aus welchen Daten das Ergebnis stammt.
     pub data: DataStatus,
 }
@@ -267,7 +356,15 @@ pub(crate) struct PlanContext<'a> {
     pub nav: &'a NavStore,
     pub points: &'a PointIndex,
     pub data: &'a DataStatus,
-    pub planning: Option<&'a Planning>,
+    pub planning: Option<Planning>,
+    /// Kraftstoff an Bord, wenn der Pilot ihn angegeben hat.
+    pub fuel_on_board: Option<FuelVolume>,
+    /// Ausfliegbarer Tankinhalt des gewählten Flugzeugs.
+    pub usable_fuel: Option<FuelVolume>,
+    /// Die geplante Abflugzeit.
+    pub departure: Option<UtcTime>,
+    /// Die Einheit der Geschwindigkeit des gewählten Flugzeugs.
+    pub speed_unit: SpeedUnit,
     /// Geöffnetes Gelände, wenn ein Geländepaket geladen ist.
     pub terrain: Option<&'a TerrainStore>,
     /// Die geplante Reiseflughöhe.
@@ -361,6 +458,17 @@ impl PlanContext<'_> {
                 }
             }
         };
+        let fuel = match navlog.computed() {
+            None => FuelState::NotAssessed(FuelGap::NoNavlog),
+            Some(navlog) if navlog.performance.fuel_flow.is_none() => {
+                FuelState::NotAssessed(FuelGap::NoFuelFlow)
+            }
+            Some(navlog) => match fuel_plan(navlog, self.fuel_on_board, self.usable_fuel) {
+                Ok(Some(plan)) => FuelState::Assessed(plan),
+                Ok(None) => FuelState::NotAssessed(FuelGap::NoAmount),
+                Err(err) => FuelState::Rejected(err),
+            },
+        };
         let terrain = self.terrain.and_then(|store| {
             let model = |position: LatLon| store.elevation_at(position).ok().flatten();
             // Lässt sich das Gelände nicht abtasten, gibt es keine Angabe
@@ -375,7 +483,7 @@ impl PlanContext<'_> {
                 as_of: store.as_of(),
             })
         });
-        let altitudes = self.altitude.map(|cruise| {
+        let altitudes: Option<Vec<PlannedCrossing>> = self.altitude.map(|cruise| {
             let plan = altitude_plan(cruise, waypoints, route.total_distance(), self.terrain);
             let ground = |from: Distance, to: Distance| {
                 terrain.as_ref().map_or(Ground::Unknown, |terrain| {
@@ -387,8 +495,29 @@ impl PlanContext<'_> {
                 .map(|crossing| planned_crossing(crossing, &plan, self.qnh, &ground))
                 .collect()
         });
+        let daylight = match (self.departure, navlog.computed()) {
+            (Some(departure), Some(navlog)) => {
+                let positions = route.positions();
+                match (positions.first(), positions.last()) {
+                    (Some(from), Some(to)) => {
+                        flight_daylight(departure, navlog.total_time, *from, *to)
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let frequencies = frequency_plan(
+            waypoints,
+            &airspaces,
+            altitudes.as_deref(),
+            route.total_distance(),
+            self.points,
+        );
         Ok(RoutePlan {
             route,
+            daylight,
+            frequencies,
             airports: waypoints
                 .iter()
                 .map(|waypoint| waypoint.airport.as_deref().cloned())
@@ -396,6 +525,8 @@ impl PlanContext<'_> {
             waypoints: waypoints.to_vec(),
             airspaces,
             navlog,
+            fuel,
+            speed_unit: self.speed_unit,
             cruise: self.altitude,
             qnh: self.qnh,
             altitudes,
@@ -724,6 +855,26 @@ fn route_lines(route: &Route) -> Result<Vec<Vec<LatLon>>, CoreError> {
     Ok(lines)
 }
 
+/// Bezeichnung und Zahl der Wegpunkte einer gesicherten Route, für die
+/// Liste der Flüge: erster und letzter Wegpunkt, z.B. `EDAZ → EDDC`. `None`,
+/// wenn der Text nicht lesbar ist oder keine Wegpunkte hat.
+pub(crate) fn snapshot_title(snapshot: &str) -> Option<(String, usize)> {
+    let saved: Snapshot = serde_json::from_str(snapshot).ok()?;
+    let first = saved.waypoints.first()?;
+    let title = match saved.waypoints.last() {
+        Some(last) if saved.waypoints.len() > 1 => format!("{} → {}", first.name, last.name),
+        _ => first.name.clone(),
+    };
+    Some((title, saved.waypoints.len()))
+}
+
+/// Dieselbe gesicherte Route in umgekehrter Richtung, für den Rückflug.
+pub(crate) fn snapshot_reversed(snapshot: &str) -> Option<String> {
+    let mut saved: Snapshot = serde_json::from_str(snapshot).ok()?;
+    saved.waypoints.reverse();
+    serde_json::to_string(&saved).ok()
+}
+
 /// Die gesicherte Route.
 #[derive(Debug, Serialize, Deserialize)]
 struct Snapshot {
@@ -744,6 +895,5 @@ struct SnapshotWaypoint {
     record: Option<String>,
 }
 
-/// Reserve, mit der das Navlog rechnet, wenn nichts anderes angegeben ist:
-/// 30 Minuten.
-pub const DEFAULT_RESERVE: Duration = Duration::from_secs(30 * 60);
+/// Reserve, die ein neues Flugzeugprofil vorschlägt: 30 Minuten.
+pub const DEFAULT_RESERVE: Duration = ofd_flight::DEFAULT_RESERVE;

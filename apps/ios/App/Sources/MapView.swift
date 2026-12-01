@@ -57,6 +57,9 @@ struct MapView: UIViewRepresentable {
         model.onShowRoute = { [weak coordinator = context.coordinator] waypoints in
             coordinator?.show(waypoints)
         }
+        model.onFocus = { [weak coordinator = context.coordinator] focus in
+            coordinator?.show(focus)
+        }
         return mapView
     }
 
@@ -85,6 +88,10 @@ struct MapView: UIViewRepresentable {
         /// Ob die Karte nach dem ersten Fix schon einmal auf einen
         /// Flugmaßstab gezoomt hat.
         private var zoomedToOwnship = false
+        /// Bis zu diesem Zeitpunkt fährt die Karte zu einem gezeigten Ort;
+        /// solange fasst der Anzeigetakt die Kamera nicht an, sonst bliebe
+        /// die Fahrt auf halbem Weg stehen.
+        private var movingUntil: CFTimeInterval = 0
 
         init(model: AppModel) { self.model = model }
 
@@ -217,7 +224,41 @@ struct MapView: UIViewRepresentable {
                 edgePadding: UIEdgeInsets(top: 300, left: 50, bottom: 190, right: 130)
             )
             camera.heading = mapView.camera.heading
-            mapView.setCamera(camera, animated: true)
+            move(to: camera)
+        }
+
+        /// Bringt die Karte zu einem Ausschnitt: gleitend, oder mit einem
+        /// Sprung, wenn sich im selben Augenblick die Anzeige ändert. Eine
+        /// Fahrt bliebe dann nach dem ersten Stück stehen.
+        private func move(to camera: MLNMapCamera, gliding: Bool = true) {
+            guard let mapView else { return }
+            guard gliding else {
+                mapView.setCamera(camera, animated: false)
+                return
+            }
+            let duration = 0.6
+            movingUntil = CACurrentMediaTime() + duration + 0.2
+            mapView.setCamera(camera, withDuration: duration, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+        }
+
+        /// Bringt den Ort einer angetippten Zeile in den sichtbaren Teil der
+        /// Karte (PLN-009). Den Ausschnitt nennt der Kern; was hervorgehoben
+        /// wird, zeichnet er ins Overlay.
+        func show(_ focus: FocusView) {
+            guard let mapView else { return }
+            model.setFollow(false)
+            let bounds = MLNCoordinateBounds(
+                sw: CLLocationCoordinate2D(latitude: focus.south, longitude: focus.west),
+                ne: CLLocationCoordinate2D(latitude: focus.north, longitude: focus.east)
+            )
+            let camera = mapView.cameraThatFitsCoordinateBounds(
+                bounds,
+                edgePadding: UIEdgeInsets(top: 300, left: 50, bottom: 190, right: 130)
+            )
+            camera.heading = mapView.camera.heading
+            // Mit dem Tipp erscheint die Hervorhebung auf der Karte; die
+            // Karte springt deshalb, statt zu gleiten.
+            move(to: camera, gliding: false)
         }
 
         /// Übernimmt den Stand eines Takts: Flugzeugsymbol, Marke und Kamera.
@@ -240,9 +281,14 @@ struct MapView: UIViewRepresentable {
                 mapView.setContentInset(UIEdgeInsets(top: ahead, left: beside, bottom: 0, right: 0), animated: false, completionHandler: nil)
             }
 
+            // Während die Karte zu einem gezeigten Ort fährt, bleibt die
+            // Kamera in Ruhe.
+            guard CACurrentMediaTime() >= movingUntil else { return }
             let camera = mapView.camera
             var changed = false
-            if abs(camera.heading - frame.mapBearingTrueDeg) > 0.05 {
+            // Über Nord hinweg sind 359,99° und 0° dieselbe Richtung.
+            let turn = abs(camera.heading - frame.mapBearingTrueDeg).truncatingRemainder(dividingBy: 360)
+            if min(turn, 360 - turn) > 0.05 {
                 camera.heading = frame.mapBearingTrueDeg
                 changed = true
             }

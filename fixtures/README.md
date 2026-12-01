@@ -13,6 +13,7 @@ Testdaten, gegen die der Kern rechnet. Jede Datei nennt im Kopf ihre Quelle, das
 | `magvar-noaa-de.json` | GEO-002 | Missweisung für 12 Orte in Deutschland an 4 Tagen | NOAA/NCEI Magnetic Field Calculator, abgerufen am 28.11.2026, gemeinfrei | nicht nötig, amtliche Werte |
 | `route-airspace.json` | GEO-004 | 20 erfundene Lufträume mit Route und erwarteten Ein- und Austrittspunkten | unabhängig vom Kern gerechnet, siehe unten | nicht möglich, erfunden |
 | `route-airspace-de.json` | GEO-004 | 20 Routen zwischen echten Flugplätzen durch echte Lufträume in Deutschland | Lufträume und Flugplätze von openAIP (CC BY-NC 4.0, Stand 28.11.2026); Punkte unabhängig vom Kern gerechnet | **offen** |
+| `sun-de.json` | PLN-007 | Dämmerung, Sonnenaufgang und Sonnenuntergang für acht Orte in Deutschland an 75 Tagen von Dezember 2026 bis Dezember 2027 | PyEphem 4.2.1 (VSOP87), unabhängig vom Kern gerechnet | nicht nötig, Rechenwerte; gegen eine amtliche Tafel hat sie niemand gehalten |
 
 ### route-airspace.json
 
@@ -34,9 +35,18 @@ python3 -m venv .venv && .venv/bin/pip install geographiclib
 .venv/bin/python tools/geo-fixtures/magvar_noaa.py > fixtures/geo/magvar-noaa-de.json
 .venv/bin/python tools/geo-fixtures/route_airspace_reference.py > fixtures/geo/route-airspace.json
 .venv/bin/python tools/geo-fixtures/route_airspace_de.py > fixtures/geo/route-airspace-de.json
+.venv/bin/pip install ephem && .venv/bin/python tools/geo-fixtures/sun_reference.py > fixtures/geo/sun-de.json
 ```
 
 Die beiden letzten Skripte laufen rund drei und rund acht Minuten.
+
+## aircraft/
+
+| Datei | Test-ID | Inhalt | Quelle | Mensch |
+| --- | --- | --- | --- | --- |
+| `profiles-vorschlag.json` | ACFT-001 | Vier Flugzeugprofile als erste Testfälle: DA 20-A1, DA 40-180, Cessna 152, Cessna 172 N, je mit Reisegeschwindigkeit, Verbrauch, ausfliegbarem Tankinhalt und Reserve | Vorschlag des Agenten vom 1.12.2026: runde Planungswerte, ohne Flughandbuch aufgeschrieben | **offen** |
+
+Die Zahlen sind ein Vorschlag und nicht aus den Flughandbüchern abgelesen. Rene prüft sie gegen die Handbücher seiner Flugzeuge und trägt je Profil in `verification` ein, wer wann gegen welches Handbuch geprüft hat. Erst dann setzt ein Mensch `human_verified` auf `true`; Agenten tun das nie selbst. Die App liefert diese Werte nicht mit: Jeder Nutzer legt sein Flugzeug selbst an. Der Test dazu prüft nur, dass der Kern die Profile annimmt und die Zahlen unverändert behält.
 
 ## openaip/
 

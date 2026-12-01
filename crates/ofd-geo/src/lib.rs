@@ -13,6 +13,7 @@
 //! | Punkt in Luftraum | [`AirspaceVolume::contains`] |
 //! | Schnitt Route–Luftraum | [`Ring::traversals`] |
 //! | Vertikalprofil | [`vertical_profile`] |
+//! | Sonnenuntergang und Dämmerung | [`sun_day`], [`daylight`] |
 //!
 //! # Genauigkeit
 //!
@@ -34,6 +35,7 @@ mod position;
 mod profile;
 mod ring;
 mod route;
+mod sun;
 mod vector;
 mod vertical;
 
@@ -47,4 +49,8 @@ pub use ring::{
     ARC_RADIUS_TOLERANCE_M, ARC_TOLERANCE_M, ArcDirection, BoundaryElement, MAX_SEGMENT_M, Ring,
 };
 pub use route::{Traversal, TraversalPoint};
+pub use sun::{
+    CIVIL_TWILIGHT_ALTITUDE_DEG, Daylight, SUNRISE_ALTITUDE_DEG, SunDay, daylight,
+    solar_elevation_deg, sun_day,
+};
 pub use vertical::{ResolvedBounds, VerticalBounds, VerticalDatum, VerticalLimit};

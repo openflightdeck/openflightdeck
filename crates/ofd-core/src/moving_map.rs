@@ -10,13 +10,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ofd_alerts::AlertLevel;
-use ofd_flight::{LossReason, PositionFix, PositionState};
+use ofd_flight::{FuelVolume, LossReason, PositionFix, PositionState, SpeedUnit};
 use ofd_geo::{LatLon, MagneticModel, VerticalLimit};
-use ofd_navdata::{Airport, Airspace, CalendarDate, PackageSource};
+use ofd_navdata::{Airport, Airspace, CalendarDate, PackageSource, UtcTime};
 use ofd_units::{AltitudeAmsl, Distance, MagneticCourse, Qnh, Speed, TrueCourse};
 use serde_json::json;
 
 use crate::alerting::{AlertDisplay, AlertMonitoring};
+use crate::focus::MapFocus;
 use crate::library::{Library, PackageKind};
 use crate::next_zone::NextZone;
 use crate::phase::PhaseStatus;
@@ -356,11 +357,34 @@ pub struct DisplayState {
     /// etwas zu tun ist, sonst der FIS-Sektor. `None` ohne gültige Position
     /// und ohne Navigationsdaten.
     pub next_zone: Option<NextZone>,
+    /// Kraftstoff im Flug (FUEL-002): bis wann er reicht und ab wann die
+    /// Reserve angegriffen wird. `None` vor dem Abheben, ohne Angabe zum
+    /// Kraftstoff an Bord und ohne Verbrauch.
+    pub fuel: Option<FuelInFlight>,
+    /// Die Einheit, in der Geschwindigkeiten zum offenen Flug stehen
+    /// (ACFT-005).
+    pub speed_unit: SpeedUnit,
+    /// Was eine angetippte Zeile auf der Karte hervorhebt (PLN-009).
+    pub focus: Option<MapFocus>,
     /// GeoJSON für die Karte: die Route mit ihren Wegpunkten, die Grenzen
     /// der Lufträume, vor denen gewarnt wird, das Flugzeugsymbol, die Marke
     /// der letzten bekannten Position und die Marke am Ort der Auskunft.
     /// Ohne gültige Position enthält es kein Flugzeugsymbol.
     pub overlay_geojson: String,
+}
+
+/// Kraftstoff im Flug (FUEL-002). Gerechnet und nicht gemessen: ab dem
+/// ersten Abheben mit dem Verbrauch im Reiseflug aus dem Flugzeugprofil und
+/// der Menge, die der Pilot als getankt angegeben hat. Rollen und Steigflug
+/// sind nicht eingerechnet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FuelInFlight {
+    /// Bis zu dieser Uhrzeit reicht der Kraftstoff.
+    pub dry_at: UtcTime,
+    /// Ab dieser Uhrzeit wird die Reserve angegriffen.
+    pub reserve_at: UtcTime,
+    /// Die Menge beim Start, mit der gerechnet wurde.
+    pub on_board: FuelVolume,
 }
 
 /// Die Route in der Anzeige im Flug.
@@ -519,6 +543,9 @@ pub(crate) fn level_code(level: AlertLevel) -> &'static str {
 /// `alert-airspace` mit ihrer Stufe (`level`) und der Angabe, ob die Warnung
 /// quittiert ist (`acknowledged`).
 ///
+/// Die Hervorhebung einer angetippten Zeile (PLN-009) ist eine Fläche der
+/// Art `focus-area`, eine Linie `focus-line` oder ein Punkt `focus-point`.
+///
 /// Die Legs der Route sind Linien der Art `route`; `active` kennzeichnet das
 /// Leg zum nächsten Wegpunkt, `passed` die Legs davor. Die Wegpunkte sind
 /// Punkte der Art `route-waypoint` mit ihrem Namen; die eigene Position am
@@ -529,9 +556,12 @@ pub(crate) fn overlay_geojson(
     inspected: Option<LatLon>,
     route: &RouteOverlay<'_>,
     alerts: &[AlertDisplay],
+    focus: Option<&MapFocus>,
 ) -> String {
     let point = |position: LatLon| json!({ "type": "Point", "coordinates": [position.lon(), position.lat()] });
     let mut features = Vec::new();
+    // Die Hervorhebung einer angetippten Zeile liegt unter allem anderen.
+    features.extend(focus.map(MapFocus::feature));
     // Die schwächste Stufe zuerst, damit die stärkste oben liegt.
     for display in alerts.iter().rev() {
         let corners = display.alert.airspace.shape.corners();

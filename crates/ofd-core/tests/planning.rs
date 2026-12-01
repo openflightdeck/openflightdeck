@@ -30,7 +30,9 @@ use ofd_core::{
     Clock, Command, Core, CoreError, DataStatus, NamedPoint, NavlogState, Outcome, PlanRoute,
     PointKind, RouteEdit, RouteHit, RoutePlan, RouteStatus, SearchHit, WaypointKind, WaypointRef,
 };
-use ofd_flight::{FuelFlow, NavlogError, Performance, PositionFix, RouteError, Wind};
+use ofd_flight::{
+    AircraftProfile, FuelFlow, NavlogError, Performance, PositionFix, RouteError, Wind,
+};
 use ofd_geo::{LatLon, MagneticModel, direct, inverse};
 use ofd_navdata::{
     AirportKind, CalendarDate, FrequencyKind, NavData, NavStore, PackageSource, RunwayStatus,
@@ -119,6 +121,36 @@ fn fix(position: LatLon, track: f64, speed_kt: f64, time_s: f64) -> PositionFix 
         ground_speed: Some(kt(speed_kt)),
         horizontal_accuracy: meters(5.0),
         time: Duration::from_secs_f64(time_s),
+    }
+}
+
+/// Legt fest, womit das Navlog rechnet. Seit M7c geht das über ein
+/// Flugzeug: Aus `performance` wird ein Profil, das der offene Flug wählt;
+/// ohne `performance` hat der Flug kein Flugzeug. Der Wind gehört zum Flug.
+fn set_planning(
+    core: &mut Core,
+    performance: Option<Performance>,
+    wind: Option<Wind>,
+    clock: Clock,
+) -> RouteStatus {
+    let aircraft = performance.map(|performance| {
+        let mut profile = AircraftProfile::named("Testflugzeug");
+        profile.cruise_speed = Some(performance.true_airspeed);
+        profile.fuel_flow = performance.fuel_flow;
+        profile.reserve = performance.reserve;
+        match core
+            .execute(Command::CreateAircraft { profile, clock })
+            .unwrap()
+        {
+            Outcome::Hangar(hangar) => hangar.changed.unwrap(),
+            other => panic!("{other:?}"),
+        }
+    });
+    core.execute(Command::SetFlightAircraft { aircraft, clock })
+        .unwrap();
+    match core.execute(Command::SetWind { wind, clock }).unwrap() {
+        Outcome::Route(status) => *status,
+        other => panic!("{other:?}"),
     }
 }
 
@@ -211,12 +243,7 @@ fn flt_001_navlog_matches_the_independent_calculation() {
             ),
             reserve: Duration::from_secs_f64(number(&case["reserve_min"]) * 60.0),
         };
-        core.execute(Command::SetPlanning {
-            performance: Some(performance),
-            wind,
-            clock: now,
-        })
-        .unwrap();
+        set_planning(&mut core, Some(performance), wind, now);
         let waypoints: Vec<&str> = case["waypoints"]
             .as_array()
             .unwrap()
@@ -321,17 +348,8 @@ fn flt_001_navlog_needs_parameters_and_flyable_wind() {
         from: TrueCourse::from_degrees(250.0).unwrap(),
         speed: kt(70.0),
     };
-    let set = |core: &mut Core, performance, wind| {
-        let command = Command::SetPlanning {
-            performance,
-            wind,
-            clock: clock(0.0),
-        };
-        match core.execute(command).unwrap() {
-            Outcome::Route(status) => *status,
-            other => panic!("{other:?}"),
-        }
-    };
+    let set =
+        |core: &mut Core, performance, wind| set_planning(core, performance, wind, clock(0.0));
     // Neue Angaben rechnen die vorhandene Route neu.
     let status = set(&mut core, Some(slow), Some(storm));
     let plan = status.plan.unwrap();
@@ -519,16 +537,16 @@ fn pln_001_reporting_points_are_told_apart() {
 #[test]
 fn pln_002_route_is_built_step_by_step() {
     let mut core = core();
-    core.execute(Command::SetPlanning {
-        performance: Some(Performance {
+    set_planning(
+        &mut core,
+        Some(Performance {
             true_airspeed: kt(100.0),
             fuel_flow: Some(FuelFlow::from_liters_per_hour(20.0).unwrap()),
             reserve: DEFAULT_RESERVE,
         }),
-        wind: None,
-        clock: clock(0.0),
-    })
-    .unwrap();
+        None,
+        clock(0.0),
+    );
     assert_eq!(
         core.execute(Command::DescribeRoute).unwrap(),
         Outcome::Route(Box::default())
@@ -576,13 +594,12 @@ fn pln_002_route_is_built_step_by_step() {
 
     // Dieselbe Route in einem Zug: dieselben Legs, Lufträume und Zeiten.
     let mut other = core_with(germany());
-    other
-        .execute(Command::SetPlanning {
-            performance: via.navlog.computed().map(|navlog| navlog.performance),
-            wind: None,
-            clock: clock(0.0),
-        })
-        .unwrap();
+    set_planning(
+        &mut other,
+        via.navlog.computed().map(|navlog| navlog.performance),
+        None,
+        clock(0.0),
+    );
     let at_once = match other
         .execute(Command::PlanRoute(PlanRoute {
             waypoints: vec![

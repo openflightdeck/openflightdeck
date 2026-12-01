@@ -53,9 +53,18 @@ struct ContentView: View {
                                         GuidanceBar(guidance: guidance) { model.endDirectTo() }
                                     }
                                     if content.nextZone, let zone = model.hud.nextZone {
-                                        NextZoneBar(zone: zone)
-                                            // Unter der Zeile „bis zum Ziel“.
-                                            .padding(.top, model.hud.guidance?.remaining == nil ? 0 : 18)
+                                        NextZoneBar(zone: zone) {
+                                            // Ein Tipp zeigt den Luftraum
+                                            // auf der Karte (PLN-009).
+                                            if let source = zone.source, let record = zone.recordId {
+                                                model.focus(.airspace(source: source, recordId: record))
+                                            }
+                                        }
+                                        // Unter der Zeile „bis zum Ziel“.
+                                        .padding(.top, model.hud.guidance?.remaining == nil ? 0 : 18)
+                                    }
+                                    if let focus = model.hud.focus {
+                                        FocusChip(title: focus) { model.clearFocus() }
                                     }
                                 }
                                 Spacer(minLength: 0)
@@ -98,6 +107,14 @@ struct ContentView: View {
         }
         .sheet(isPresented: $model.showsData) {
             DataScreen(model: model)
+                .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        }
+        .sheet(isPresented: $model.showsAircraft) {
+            AircraftSheet(model: model)
+                .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        }
+        .sheet(isPresented: $model.showsFlights) {
+            FlightsSheet(model: model)
                 .presentationBackground(Color(uiColor: .systemGroupedBackground))
         }
         .sheet(item: $model.nearest) { list in
@@ -225,16 +242,42 @@ private struct SimulationBadge: View {
 /// Frequenz; sonst der FIS-Sektor. Was dasteht, formuliert der Kern.
 private struct NextZoneBar: View {
     let zone: NextZoneView
+    /// Zeigt den Luftraum der Zeile auf der Karte.
+    let show: () -> Void
 
     private var label: String {
         switch zone.kind {
         case .ahead: "NÄCHSTE ZONE"
         case .inside: "ZONE"
         case .fis, .unknown: "FIS"
+        case .destination: "ZIELPLATZ"
         }
     }
 
     var body: some View {
+        Button(action: show) {
+            VStack(alignment: .leading, spacing: 4) {
+                line
+                // Kurz vor dem Ziel: Pisten und Platzhöhe.
+                if let detail = zone.detail {
+                    Text(detail)
+                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(zone.origin.map { "Quelle: \($0)" } ?? "")
+    }
+
+    private var line: some View {
         HStack(alignment: .firstTextBaseline, spacing: 18) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
@@ -260,11 +303,31 @@ private struct NextZoneBar: View {
                 }
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(zone.origin.map { "Quelle: \($0)" } ?? "")
+    }
+}
+
+/// Was eine angetippte Zeile gerade auf der Karte hervorhebt, mit der
+/// Möglichkeit, es zurückzunehmen (PLN-009).
+private struct FocusChip: View {
+    let title: String
+    let clear: () -> Void
+
+    var body: some View {
+        Button(action: clear) {
+            HStack(spacing: 8) {
+                Image(systemName: "scope")
+                Text(title)
+                    .lineLimit(1)
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(size: 17, weight: .semibold))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Hervorhebung \(title) zurücknehmen")
     }
 }
 
@@ -414,6 +477,12 @@ private struct DataBar: View {
             // Die Flugzeit, sobald das Flugzeug in der Luft war.
             if wide, let flight = hud.phase.flight, flight.takeoff != nil || flight.airborne {
                 value("FLUGZEIT", flight.flightTime, wide: wide)
+            }
+            // Ab dem Abheben: bis wann der Kraftstoff reicht (FUEL-002).
+            // Gerechnet, nicht gemessen, und so bezeichnet.
+            if wide, let fuel = hud.fuel {
+                value("RESERVE AB · GER.", fuel.reserveAt, wide: wide)
+                value("LEER · GERECHNET", fuel.dryAt, wide: wide)
             }
             if hud.simulating {
                 // Wo der Platz nicht reicht, die Kurzform statt eines

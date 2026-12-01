@@ -17,6 +17,7 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -26,15 +27,20 @@ use ofd_core::install::{self, InstallStep, Release};
 use ofd_core::library::compare_versions;
 use ofd_core::moving_map::{DataLine, InspectedAirspace};
 use ofd_core::next_zone::contact_line;
-use ofd_core::time::german_date;
+use ofd_core::time::{german_date, unix_seconds, utc_from_unix};
 use ofd_core::{
-    AlertDisplay, Clock, Command, Core, CoreError, DataStatus, DisplayState, FlightReport,
-    InspectMap, Inspection, Library, NamedPoint, NavlogState, NearbyAirport, NextZone, Orientation,
-    Outcome, PackageId, Phase, PhaseChange, PhaseContent, PhaseStatus, PlannedWaypoint, PointKey,
-    PointKind, Profile, ProfileKind, ProfileRequest, RouteEdit, RouteHit, RoutePlan, RouteStatus,
-    SearchHit, Theme, WaypointKind, WaypointRef, labels,
+    AircraftId, AlertDisplay, BriefingRow, BriefingState, BriefingTarget, Clock, Command, Core,
+    CoreError, DataStatus, DisplayState, FlightEntry, FlightId, FlightReport, FlightStatus,
+    FocusTarget, FrequencyEntry, FrequencyRole, FuelState, InspectMap, Inspection, LegacyPlanning,
+    Library, MapFocus, NamedPoint, NavlogState, NearbyAirport, NextZone, Orientation, Outcome,
+    PackageId, Phase, PhaseChange, PhaseContent, PhaseStatus, PlannedWaypoint, PointKey, PointKind,
+    Profile, ProfileKind, ProfileRequest, RouteEdit, RouteHit, RoutePlan, RouteStatus, SearchHit,
+    StoredAircraft, Theme, WaypointKind, WaypointRef, labels,
 };
-use ofd_flight::{FuelFlow, Performance, PositionFix, Wind};
+use ofd_flight::{
+    AircraftKind, AircraftProfile, FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, PositionFix,
+    SpeedUnit, Wind,
+};
 use ofd_geo::LatLon;
 use ofd_navdata::{Airport, AirspaceCrossing, FileCheck, Origin, Source, UtcTime};
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
@@ -119,6 +125,9 @@ pub struct OwnshipView {
     pub track_magnetic_deg: Option<f64>,
     /// Geschwindigkeit über Grund in Knoten.
     pub ground_speed_kt: Option<f64>,
+    /// Dieselbe Geschwindigkeit als Text in der Einheit des gewählten
+    /// Flugzeugs, z.B. `185 km/h` (ACFT-005).
+    pub ground_speed_text: Option<String>,
     /// Höhe aus dem Satellitenempfänger in Fuß über dem Meer; keine
     /// barometrische Höhe.
     pub gnss_altitude_ft: Option<f64>,
@@ -177,6 +186,25 @@ pub struct Frame {
     /// Die Zeile „Nächste Zone“. Fehlt ohne gültige Position und ohne
     /// Navigationsdaten.
     pub next_zone: Option<NextZoneView>,
+    /// Kraftstoff im Flug (FUEL-002): bis wann er reicht. Fehlt vor dem
+    /// Abheben und ohne Angabe zum Kraftstoff an Bord.
+    pub fuel: Option<FuelInFlightView>,
+    /// Bezeichnung dessen, was eine angetippte Zeile auf der Karte
+    /// hervorhebt (PLN-009); fehlt, wenn nichts hervorgehoben ist.
+    pub focus: Option<String>,
+}
+
+/// Kraftstoff im Flug: gerechnet ab dem ersten Abheben mit dem Verbrauch im
+/// Reiseflug, nicht gemessen.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FuelInFlightView {
+    /// Bis zu dieser Uhrzeit reicht der Kraftstoff, in Sekunden seit 1970.
+    pub dry_at_unix_s: f64,
+    /// Ab dieser Uhrzeit wird die Reserve angegriffen, in Sekunden seit
+    /// 1970.
+    pub reserve_at_unix_s: f64,
+    /// Die Menge beim Start in Litern, mit der gerechnet wurde.
+    pub on_board_l: f64,
 }
 
 /// Ein Bereich der App.
@@ -367,6 +395,8 @@ pub enum NextZoneKind {
     Fis,
     /// Kein solcher Luftraum, und kein eindeutiger FIS-Sektor.
     Unknown,
+    /// Kurz vor dem Ziel: der Zielplatz.
+    Destination,
 }
 
 /// Die Zeile „Nächste Zone“ im Flug.
@@ -384,6 +414,14 @@ pub struct NextZoneView {
     /// Quelle und Datenstand des Luftraums oder, wenn die Frequenz von
     /// einem Flugplatz stammt, des Flugplatzes.
     pub origin: Option<String>,
+    /// Beim Zielplatz: Pisten und Platzhöhe, z.B. `04/22 Asphalt 2850 m ·
+    /// Platzhöhe 755 ft`.
+    pub detail: Option<String>,
+    /// Kürzel der Quelle des Luftraums, wenn die Zeile einen nennt; mit
+    /// `record_id` zeigt ein Tipp ihn auf der Karte.
+    pub source: Option<String>,
+    /// Kennung des Luftraums in der Quelle.
+    pub record_id: Option<String>,
 }
 
 impl From<&NextZone> for NextZoneView {
@@ -394,7 +432,15 @@ impl From<&NextZone> for NextZoneView {
                 NextZone::Inside { .. } => NextZoneKind::Inside,
                 NextZone::Fis { .. } => NextZoneKind::Fis,
                 NextZone::FisUnclear { .. } | NextZone::NoFis => NextZoneKind::Unknown,
+                NextZone::Destination { .. } => NextZoneKind::Destination,
             },
+            detail: zone.detail_text(),
+            source: zone
+                .airspace()
+                .map(|airspace| airspace.origin.source.code().to_owned()),
+            record_id: zone
+                .airspace()
+                .map(|airspace| airspace.origin.record_id.clone()),
             headline: zone.headline(),
             contact: zone.contact_text(),
             has_frequency: zone.contact().is_some(),
@@ -511,6 +557,9 @@ impl From<DisplayState> for Frame {
                 track_true_deg: ownship.track.map(TrueCourse::as_degrees),
                 track_magnetic_deg: ownship.magnetic_track.map(|track| track.as_degrees()),
                 ground_speed_kt: ownship.ground_speed.map(Speed::as_kt),
+                ground_speed_text: ownship
+                    .ground_speed
+                    .map(|speed| state.speed_unit.text(speed)),
                 gnss_altitude_ft: ownship.gnss_altitude.map(AltitudeAmsl::as_ft),
                 accuracy_m: ownship.accuracy.as_m(),
                 poor_accuracy: ownship.poor_accuracy,
@@ -536,6 +585,12 @@ impl From<DisplayState> for Frame {
             qnh_hpa: state.qnh.map(Qnh::as_hpa),
             phase: state.phase.into(),
             next_zone: state.next_zone.as_ref().map(Into::into),
+            fuel: state.fuel.map(|fuel| FuelInFlightView {
+                dry_at_unix_s: unix_seconds(fuel.dry_at),
+                reserve_at_unix_s: unix_seconds(fuel.reserve_at),
+                on_board_l: fuel.on_board.as_liters(),
+            }),
+            focus: state.focus.map(|focus| focus.title),
             route: state.route.map(|route| {
                 let guidance = route.guidance;
                 RouteFrameView {
@@ -583,6 +638,11 @@ pub struct AirspaceView {
     pub wide_area: bool,
     /// Quelle und Datenstand, z.B. `openAIP, Stand 28.11.2026`.
     pub origin: String,
+    /// Kürzel der Quelle; mit `record_id` zeigt ein Tipp den Luftraum auf
+    /// der Karte (PLN-009).
+    pub source: String,
+    /// Kennung des Luftraums in der Quelle.
+    pub record_id: String,
 }
 
 impl From<&InspectedAirspace> for AirspaceView {
@@ -599,6 +659,8 @@ impl From<&InspectedAirspace> for AirspaceView {
             frequencies: labels::airspace_frequencies(airspace),
             valid_now: entry.valid_now,
             wide_area: entry.wide_area,
+            source: airspace.origin.source.code().to_owned(),
+            record_id: airspace.origin.record_id.clone(),
             origin: format!(
                 "{}, Stand {}",
                 airspace.origin.source,
@@ -927,12 +989,18 @@ pub struct RouteLegView {
     pub magnetic_heading_deg: Option<f64>,
     /// Geschwindigkeit über Grund in Knoten; nur mit Navlog.
     pub ground_speed_kt: Option<f64>,
+    /// Dieselbe Geschwindigkeit in der Einheit des gewählten Flugzeugs
+    /// (ACFT-005); die Einheit nennt [`FlightView::speed_unit_label`].
+    pub ground_speed: Option<f64>,
     /// Flugzeit für das Leg in Sekunden; nur mit Navlog.
     pub time_s: Option<f64>,
     /// Flugzeit vom ersten Wegpunkt bis zum Ende des Legs in Sekunden.
     pub elapsed_s: Option<f64>,
     /// Kraftstoff für das Leg in Litern, wenn ein Verbrauch angegeben ist.
     pub fuel_l: Option<f64>,
+    /// Rest im Tank am Ende des Legs in Litern, wenn der Kraftstoff
+    /// beurteilt ist; negativ, wenn er vorher ausgeht: So viel fehlt dann.
+    pub fuel_left_l: Option<f64>,
 }
 
 /// Summen des Navlogs.
@@ -997,6 +1065,11 @@ pub struct RouteAirspaceView {
     /// Die höchste Stufe, die eine Warnung vor diesem Luftraum erreichen
     /// kann; fehlt, wenn er nie warnt.
     pub alert_level: Option<AlertLevelView>,
+    /// Kürzel der Quelle; mit `record_id` zeigt ein Tipp den Luftraum auf
+    /// der Karte (PLN-009).
+    pub source: String,
+    /// Kennung des Luftraums in der Quelle.
+    pub record_id: String,
 }
 
 /// Wie die geplante Flughöhe zu einem Luftraum entlang der Route liegt.
@@ -1098,6 +1171,8 @@ impl From<&AirspaceCrossing> for RouteAirspaceView {
             altitude: None,
             altitude_text: None,
             alert_level: ofd_alerts::highest_level(airspace).map(Into::into),
+            source: airspace.origin.source.code().to_owned(),
+            record_id: airspace.origin.record_id.clone(),
         }
     }
 }
@@ -1136,81 +1211,698 @@ pub struct RouteView {
     pub qnh_hpa: Option<f64>,
     /// Das Gelände entlang der Route, wenn ein Geländepaket geladen ist.
     pub terrain: Option<RouteTerrainView>,
+    /// Der offene Flug: Flugzeug, Abflugzeit, Kraftstoff an Bord, Reserve
+    /// und Wind.
+    pub flight: FlightView,
+    /// Das Urteil zum Kraftstoff (FUEL-001); fehlt ohne Legs.
+    pub fuel: Option<FuelView>,
+    /// Abflug und Ankunft gegen das Tageslicht (PLN-007); fehlt ohne
+    /// Abflugzeit und ohne Navlog.
+    pub daylight: Option<DaylightView>,
+    /// Die Frequenzen in Flugreihenfolge (PLN-008).
+    pub frequencies: Vec<RouteFrequencyView>,
 }
 
-impl From<RouteStatus> for RouteView {
-    fn from(status: RouteStatus) -> Self {
-        let plan = status.plan.as_ref();
-        let navlog = plan.and_then(|plan| plan.navlog.computed());
-        let names: Vec<&str> = status.waypoints.iter().map(|w| w.name.as_str()).collect();
-        let legs = plan.map_or_else(Vec::new, |plan| {
-            plan.route
-                .legs()
+/// Einheit der Geschwindigkeit eines Flugzeugs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SpeedUnitView {
+    /// Knoten.
+    Knots,
+    /// Kilometer je Stunde.
+    KilometersPerHour,
+}
+
+impl From<SpeedUnit> for SpeedUnitView {
+    fn from(unit: SpeedUnit) -> Self {
+        match unit {
+            SpeedUnit::Knots => Self::Knots,
+            SpeedUnit::KilometersPerHour => Self::KilometersPerHour,
+        }
+    }
+}
+
+impl From<SpeedUnitView> for SpeedUnit {
+    fn from(unit: SpeedUnitView) -> Self {
+        match unit {
+            SpeedUnitView::Knots => Self::Knots,
+            SpeedUnitView::KilometersPerHour => Self::KilometersPerHour,
+        }
+    }
+}
+
+/// Art eines Flugzeugs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AircraftKindView {
+    /// Motorflugzeug.
+    Aeroplane,
+    /// Ultraleichtflugzeug.
+    Microlight,
+    /// Motorsegler.
+    MotorGlider,
+}
+
+impl From<AircraftKind> for AircraftKindView {
+    fn from(kind: AircraftKind) -> Self {
+        match kind {
+            AircraftKind::Aeroplane => Self::Aeroplane,
+            AircraftKind::Microlight => Self::Microlight,
+            AircraftKind::MotorGlider => Self::MotorGlider,
+        }
+    }
+}
+
+impl From<AircraftKindView> for AircraftKind {
+    fn from(kind: AircraftKindView) -> Self {
+        match kind {
+            AircraftKindView::Aeroplane => Self::Aeroplane,
+            AircraftKindView::Microlight => Self::Microlight,
+            AircraftKindView::MotorGlider => Self::MotorGlider,
+        }
+    }
+}
+
+/// Die Angaben zu einem Flugzeug, wie der Pilot sie eingibt (ACFT-001).
+/// Außer dem Namen ist jede Angabe freiwillig.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AircraftInput {
+    /// Name, unter dem der Pilot das Flugzeug auswählt.
+    pub name: String,
+    /// Kennzeichen.
+    pub registration: Option<String>,
+    /// Art des Flugzeugs.
+    pub kind: Option<AircraftKindView>,
+    /// Reisegeschwindigkeit (TAS) in der Einheit `speed_unit`.
+    pub cruise_speed: Option<f64>,
+    /// Verbrauch im Reiseflug in Litern je Stunde.
+    pub fuel_flow_lph: Option<f64>,
+    /// Ausfliegbarer Tankinhalt in Litern.
+    pub usable_fuel_l: Option<f64>,
+    /// Reserve in Minuten.
+    pub reserve_min: f64,
+    /// Einheit der Geschwindigkeit, wie auf dem Fahrtmesser.
+    pub speed_unit: SpeedUnitView,
+}
+
+impl TryFrom<AircraftInput> for AircraftProfile {
+    type Error = AppError;
+
+    fn try_from(input: AircraftInput) -> Result<Self, AppError> {
+        let unit = SpeedUnit::from(input.speed_unit);
+        Ok(Self {
+            name: input.name,
+            registration: input.registration,
+            kind: input.kind.map(Into::into),
+            cruise_speed: input
+                .cruise_speed
+                .map(|value| unit.speed(value))
+                .transpose()
+                .map_err(failed)?,
+            fuel_flow: input
+                .fuel_flow_lph
+                .map(FuelFlow::from_liters_per_hour)
+                .transpose()
+                .map_err(failed)?,
+            usable_fuel: input
+                .usable_fuel_l
+                .map(FuelVolume::from_liters)
+                .transpose()
+                .map_err(failed)?,
+            reserve: seconds(input.reserve_min * 60.0)?,
+            speed_unit: unit,
+        })
+    }
+}
+
+/// Ein angelegtes Flugzeug.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AircraftView {
+    /// Die Kennung im Kern.
+    pub id: u64,
+    /// Die Angaben, wie sie eingegeben wurden.
+    pub input: AircraftInput,
+    /// Name mit Kennzeichen, z.B. `DA 40 (D-EABC)`.
+    pub title: String,
+    /// Die Zahlen in einer Zeile, z.B. `110 kt · 28 l/h · 150 l · UL`; was
+    /// fehlt, steht nicht da.
+    pub summary: String,
+    /// Was fehlt und was daraus folgt, z.B. `Ohne Reisegeschwindigkeit kein
+    /// Navlog`.
+    pub gaps: Vec<String>,
+    /// Kürzel der Einheit, z.B. `km/h`.
+    pub speed_unit_label: String,
+    /// Wann die Angaben zuletzt geändert wurden, in Sekunden seit 1970.
+    pub modified_unix_s: f64,
+}
+
+impl From<&StoredAircraft> for AircraftView {
+    fn from(aircraft: &StoredAircraft) -> Self {
+        let profile = &aircraft.profile;
+        let unit = profile.speed_unit;
+        let decimal = |value: f64| {
+            if (value - value.round()).abs() < 0.05 {
+                format!("{value:.0}")
+            } else {
+                format!("{value:.1}").replace('.', ",")
+            }
+        };
+        let mut summary = Vec::new();
+        summary.extend(profile.cruise_speed.map(|speed| unit.text(speed)));
+        summary.extend(
+            profile
+                .fuel_flow
+                .map(|flow| format!("{} l/h", decimal(flow.as_liters_per_hour()))),
+        );
+        summary.extend(
+            profile
+                .usable_fuel
+                .map(|fuel| format!("{} l", decimal(fuel.as_liters()))),
+        );
+        summary.extend(profile.kind.map(|kind| kind.to_string()));
+        let mut gaps = Vec::new();
+        if profile.cruise_speed.is_none() {
+            gaps.push("Ohne Reisegeschwindigkeit kein Navlog".to_owned());
+        }
+        if profile.fuel_flow.is_none() {
+            gaps.push("Ohne Verbrauch kein Kraftstoff".to_owned());
+        }
+        if profile.usable_fuel.is_none() {
+            gaps.push("Ohne Tankinhalt keine Vorgabe „voller Tank“".to_owned());
+        }
+        Self {
+            id: aircraft.id.0,
+            input: AircraftInput {
+                name: profile.name.clone(),
+                registration: profile.registration.clone(),
+                kind: profile.kind.map(Into::into),
+                cruise_speed: profile.cruise_speed.map(|speed| unit.value(speed)),
+                fuel_flow_lph: profile.fuel_flow.map(FuelFlow::as_liters_per_hour),
+                usable_fuel_l: profile.usable_fuel.map(FuelVolume::as_liters),
+                reserve_min: profile.reserve.as_secs_f64() / 60.0,
+                speed_unit: unit.into(),
+            },
+            title: profile.title(),
+            summary: summary.join(" · "),
+            gaps,
+            speed_unit_label: unit.label().to_owned(),
+            modified_unix_s: unix_seconds(aircraft.modified),
+        }
+    }
+}
+
+/// Der offene Flug.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FlightView {
+    /// Die Kennung im Kern.
+    pub id: u64,
+    /// Das gewählte Flugzeug.
+    pub aircraft: Option<AircraftView>,
+    /// Warum es kein Navlog gibt, wenn das am Flugzeug liegt: Es ist keines
+    /// gewählt, oder es nennt keine Reisegeschwindigkeit.
+    pub navlog_gap: Option<String>,
+    /// Die geplante Abflugzeit in Sekunden seit 1970.
+    pub departure_unix_s: Option<f64>,
+    /// Kraftstoff an Bord in Litern, wenn der Pilot ihn angegeben hat.
+    pub fuel_on_board_l: Option<f64>,
+    /// Die Reserve in Minuten, mit der gerechnet wird.
+    pub reserve_min: Option<f64>,
+    /// Die eigene Reserve des Flugs in Minuten, wenn sie von der Vorgabe des
+    /// Flugzeugs abweicht.
+    pub own_reserve_min: Option<f64>,
+    /// Richtung, aus der der Wind kommt, rechtweisend in Grad.
+    pub wind_from_deg: Option<f64>,
+    /// Windgeschwindigkeit in Knoten.
+    pub wind_speed_kt: Option<f64>,
+    /// Die geplante Reiseflughöhe in Fuß über dem Meer.
+    pub altitude_ft: Option<f64>,
+    /// Kürzel der Einheit, in der Geschwindigkeiten zu diesem Flug stehen.
+    pub speed_unit_label: String,
+    /// Flugzeit des geflogenen Flugs in Sekunden, wenn er beendet ist.
+    pub flown_time_s: Option<f64>,
+}
+
+impl From<&FlightStatus> for FlightView {
+    fn from(flight: &FlightStatus) -> Self {
+        let setup = &flight.setup;
+        Self {
+            id: flight.id.0,
+            aircraft: flight.aircraft.as_ref().map(Into::into),
+            navlog_gap: match &flight.aircraft {
+                None => Some("Kein Flugzeug gewählt".to_owned()),
+                Some(aircraft) if aircraft.profile.cruise_speed.is_none() => {
+                    Some("Das Flugzeug nennt keine Reisegeschwindigkeit".to_owned())
+                }
+                Some(_) => None,
+            },
+            departure_unix_s: setup.departure.map(unix_seconds),
+            fuel_on_board_l: setup.fuel_on_board.map(FuelVolume::as_liters),
+            reserve_min: flight.reserve.map(|reserve| reserve.as_secs_f64() / 60.0),
+            own_reserve_min: setup.reserve.map(|reserve| reserve.as_secs_f64() / 60.0),
+            wind_from_deg: setup.wind.map(|wind| wind.from.as_degrees()),
+            wind_speed_kt: setup.wind.map(|wind| wind.speed.as_kt()),
+            altitude_ft: setup.altitude.map(AltitudeAmsl::as_ft),
+            speed_unit_label: flight.speed_unit.label().to_owned(),
+            flown_time_s: flight.flown.map(|flown| flown.flight_time.as_secs_f64()),
+        }
+    }
+}
+
+/// Wie das Urteil zum Kraftstoff ausfällt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FuelVerdictView {
+    /// Es reicht, und die Reserve bleibt unangetastet.
+    Sufficient,
+    /// Es reicht nur mit Griff in die Reserve.
+    IntoReserve,
+    /// Es reicht nicht bis zum Ziel.
+    Insufficient,
+    /// Nicht beurteilt: Eine Angabe fehlt.
+    NotAssessed,
+    /// Nicht beurteilt: Die Angabe passt nicht zum Flugzeug.
+    Rejected,
+}
+
+/// Das Urteil zum Kraftstoff (FUEL-001). Gerechnet, nicht gemessen.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FuelView {
+    /// Das Ergebnis.
+    pub verdict: FuelVerdictView,
+    /// Das Ergebnis in einem Satz.
+    pub headline: String,
+    /// Kraftstoff an Bord beim Start in Litern, mit dem gerechnet wurde.
+    pub on_board_l: Option<f64>,
+    /// Ob das der volle Tank aus dem Profil ist, weil nichts angegeben ist.
+    pub assumed_full: bool,
+    /// Rest bei der Landung in Litern.
+    pub at_landing_l: Option<f64>,
+    /// Wie lange der Rest im Reiseflug reicht, in Sekunden.
+    pub time_at_landing_s: Option<f64>,
+    /// Was fehlt, damit bei der Landung die volle Reserve da ist, in Litern.
+    pub short_of_reserve_l: Option<f64>,
+}
+
+impl From<&FuelState> for FuelView {
+    fn from(state: &FuelState) -> Self {
+        let plan = state.assessed();
+        Self {
+            verdict: match state {
+                FuelState::NotAssessed(_) => FuelVerdictView::NotAssessed,
+                FuelState::Rejected(_) => FuelVerdictView::Rejected,
+                FuelState::Assessed(plan) => match plan.verdict {
+                    FuelVerdict::Sufficient => FuelVerdictView::Sufficient,
+                    FuelVerdict::IntoReserve { .. } => FuelVerdictView::IntoReserve,
+                    FuelVerdict::Insufficient { .. } => FuelVerdictView::Insufficient,
+                },
+            },
+            headline: state.headline(),
+            on_board_l: plan.map(|plan| plan.on_board.as_liters()),
+            assumed_full: plan.is_some_and(|plan| plan.assumed_full),
+            at_landing_l: plan.map(|plan| plan.at_landing.as_liters()),
+            time_at_landing_s: plan.map(|plan| plan.time_at_landing.as_secs_f64()),
+            short_of_reserve_l: plan.map(|plan| plan.short_of_reserve.as_liters()),
+        }
+    }
+}
+
+/// Abflug und Ankunft gegen das Tageslicht (PLN-007).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DaylightView {
+    /// Die Ankunft in Sekunden seit 1970: Abflugzeit plus Flugzeit des
+    /// Navlogs.
+    pub arrival_unix_s: f64,
+    /// Sonnenuntergang am Ziel am Tag der Ankunft, in Sekunden seit 1970.
+    pub sunset_unix_s: Option<f64>,
+    /// Ende der bürgerlichen Dämmerung am Ziel, in Sekunden seit 1970.
+    pub civil_dusk_unix_s: Option<f64>,
+    /// Ob Abflug und Ankunft bei Tag liegen.
+    pub in_daylight: bool,
+    /// Ankunft und Sonnenuntergang in einem Satz.
+    pub summary: String,
+    /// Was dem Piloten gesagt werden muss, wenn Abflug oder Ankunft nicht
+    /// bei Tag liegen.
+    pub notices: Vec<String>,
+}
+
+/// Eine Zeile der Frequenzen in Flugreihenfolge (PLN-008).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RouteFrequencyView {
+    /// Die Rolle in einem Wort: `Start`, `FIS`, `Zone` oder `Ziel`.
+    pub role: String,
+    /// Bezeichnung, z.B. `EDAZ SCHOENHAGEN` oder `CTR DRESDEN`.
+    pub title: String,
+    /// Rufname und Frequenz, z.B. `DRESDEN TOWER 122,930`, oder der Satz,
+    /// dass die Daten keine Frequenz nennen.
+    pub contact: String,
+    /// Ob die Daten eine Frequenz nennen.
+    pub has_frequency: bool,
+    /// Der Flugplatz, von dem die Frequenz eines Luftraums stammt, wenn sie
+    /// nicht am Luftraum selbst steht.
+    pub from_airport: Option<String>,
+    /// Strecke ab dem ersten Wegpunkt in Seemeilen.
+    pub distance_nm: f64,
+    /// Quelle und Datenstand des Datensatzes, an dem die Frequenz steht,
+    /// sonst des Flugplatzes oder Luftraums.
+    pub origin: String,
+    /// Der Flugplatz, wenn die Zeile einer ist, für die Flugplatzinfos.
+    pub airport: Option<PointKeyView>,
+}
+
+impl From<&FrequencyEntry> for RouteFrequencyView {
+    fn from(entry: &FrequencyEntry) -> Self {
+        Self {
+            role: match entry.role {
+                FrequencyRole::Departure => "Start",
+                FrequencyRole::Fis => "FIS",
+                FrequencyRole::Airspace => "Zone",
+                FrequencyRole::Destination => "Ziel",
+            }
+            .to_owned(),
+            title: entry.title.clone(),
+            contact: entry
+                .contact
+                .as_ref()
+                .map_or_else(|| "Frequenz nicht in den Daten".to_owned(), contact_line),
+            has_frequency: entry.contact.is_some(),
+            from_airport: entry
+                .contact
+                .as_ref()
+                .filter(|_| entry.airport.is_none())
+                .and_then(|contact| contact.airport.clone()),
+            distance_nm: entry.distance.as_nm(),
+            origin: origin_text(
+                entry
+                    .contact
+                    .as_ref()
+                    .map_or(&entry.origin, |contact| &contact.origin),
+            ),
+            airport: entry.airport.as_deref().map(airport_key),
+        }
+    }
+}
+
+/// Ein Flug in der Liste „Meine Flüge“.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FlightEntryView {
+    /// Die Kennung im Kern.
+    pub id: u64,
+    /// Bezeichnung aus der Route, z.B. `EDAZ → EDDC`.
+    pub title: String,
+    /// Zahl der Wegpunkte.
+    pub waypoints: u32,
+    /// Name des Flugzeugs, wenn eines gewählt ist.
+    pub aircraft: Option<String>,
+    /// Die geplante Abflugzeit in Sekunden seit 1970.
+    pub departure_unix_s: Option<f64>,
+    /// Wann zuletzt etwas geändert wurde, in Sekunden seit 1970.
+    pub modified_unix_s: Option<f64>,
+    /// Ob der Flug geflogen ist.
+    pub flown: bool,
+    /// Flugzeit in Sekunden, wenn der Flug geflogen ist.
+    pub flight_time_s: Option<f64>,
+    /// Zahl der Landungen, wenn der Flug geflogen ist.
+    pub landings: Option<u32>,
+    /// Wann der Flug beendet wurde, in Sekunden seit 1970.
+    pub ended_unix_s: Option<f64>,
+    /// Ob das der offene Flug ist.
+    pub current: bool,
+}
+
+impl From<&FlightEntry> for FlightEntryView {
+    fn from(entry: &FlightEntry) -> Self {
+        Self {
+            id: entry.id.0,
+            title: entry.title.clone(),
+            waypoints: u32::try_from(entry.waypoints).unwrap_or(u32::MAX),
+            aircraft: entry.aircraft.clone(),
+            departure_unix_s: entry.setup.departure.map(unix_seconds),
+            modified_unix_s: entry.modified.map(unix_seconds),
+            flown: entry.flown.is_some(),
+            flight_time_s: entry.flown.map(|flown| flown.flight_time.as_secs_f64()),
+            landings: entry.flown.map(|flown| flown.landings),
+            ended_unix_s: entry.flown.and_then(|flown| flown.ended).map(unix_seconds),
+            current: entry.current,
+        }
+    }
+}
+
+/// Der Zustand einer Zeile der Liste „Bereit zum Flug“.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BriefingStateView {
+    /// Geprüft und in Ordnung.
+    Ok,
+    /// Geprüft; der Pilot muss etwas wissen oder tun.
+    Notice,
+    /// Geprüft; so geht es nicht.
+    Problem,
+    /// Nicht geprüft.
+    NotChecked,
+}
+
+/// Wohin ein Tipp auf eine Zeile der Liste „Bereit zum Flug“ führt.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum BriefingTargetView {
+    /// Der Bildschirm „Daten“.
+    Data,
+    /// Das Vertikalprofil.
+    Profile,
+    /// Die Eingabe der Flughöhe.
+    Altitude,
+    /// Ein Luftraum auf der Karte.
+    Airspace {
+        /// Kürzel der Quelle.
+        source: String,
+        /// Kennung des Luftraums.
+        record_id: String,
+    },
+    /// Die Eingabe des Kraftstoffs an Bord.
+    Fuel,
+    /// Die Auswahl des Flugzeugs.
+    Aircraft,
+    /// Die Eingabe der Abflugzeit.
+    Departure,
+    /// Die Route.
+    Route,
+}
+
+/// Eine Zeile der Liste „Bereit zum Flug“ (BRF-001).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BriefingRowView {
+    /// Worum es geht, z.B. `Kraftstoff`.
+    pub topic: String,
+    /// Der Zustand.
+    pub state: BriefingStateView,
+    /// Der Zustand in Worten, z.B. `nicht geprüft`.
+    pub state_label: String,
+    /// Der Grund in einem Satz.
+    pub reason: String,
+    /// Wohin ein Tipp führt.
+    pub target: BriefingTargetView,
+}
+
+impl From<&BriefingRow> for BriefingRowView {
+    fn from(row: &BriefingRow) -> Self {
+        Self {
+            topic: row.topic.to_string(),
+            state: match row.state {
+                BriefingState::Ok => BriefingStateView::Ok,
+                BriefingState::Notice => BriefingStateView::Notice,
+                BriefingState::Problem => BriefingStateView::Problem,
+                BriefingState::NotChecked => BriefingStateView::NotChecked,
+            },
+            state_label: row.state.to_string(),
+            reason: row.reason.clone(),
+            target: match &row.target {
+                BriefingTarget::Data => BriefingTargetView::Data,
+                BriefingTarget::Profile => BriefingTargetView::Profile,
+                BriefingTarget::Altitude => BriefingTargetView::Altitude,
+                BriefingTarget::Airspace { source, record_id } => BriefingTargetView::Airspace {
+                    source: source.code().to_owned(),
+                    record_id: record_id.clone(),
+                },
+                BriefingTarget::Fuel => BriefingTargetView::Fuel,
+                BriefingTarget::Aircraft => BriefingTargetView::Aircraft,
+                BriefingTarget::Departure => BriefingTargetView::Departure,
+                BriefingTarget::Route => BriefingTargetView::Route,
+            },
+        }
+    }
+}
+
+/// Welche Zeile angetippt wurde (PLN-009).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FocusInput {
+    /// Ein Luftraum über Quelle und Kennung.
+    Airspace {
+        /// Kürzel der Quelle.
+        source: String,
+        /// Kennung des Luftraums.
+        record_id: String,
+    },
+    /// Ein Wegpunkt der Route.
+    Waypoint {
+        /// Seine Nummer, ab 0.
+        index: u32,
+    },
+    /// Ein Leg der Route.
+    Leg {
+        /// Seine Nummer, ab 0.
+        index: u32,
+    },
+    /// Eine Zeile der Frequenzliste.
+    Frequency {
+        /// Ihre Nummer, ab 0.
+        index: u32,
+    },
+}
+
+/// Der Kartenausschnitt zu einer angetippten Zeile. Was hervorgehoben wird,
+/// steht im Overlay der Karte.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FocusView {
+    /// Was die Zeile meint, z.B. `CTR DRESDEN`.
+    pub title: String,
+    /// Südrand des Ausschnitts in Grad Breite.
+    pub south: f64,
+    /// Westrand in Grad Länge.
+    pub west: f64,
+    /// Nordrand in Grad Breite.
+    pub north: f64,
+    /// Ostrand in Grad Länge.
+    pub east: f64,
+}
+
+impl From<MapFocus> for FocusView {
+    fn from(focus: MapFocus) -> Self {
+        Self {
+            title: focus.title,
+            south: focus.south_west.lat(),
+            west: focus.south_west.lon(),
+            north: focus.north_east.lat(),
+            east: focus.north_east.lon(),
+        }
+    }
+}
+
+/// Was die App vor M7c fürs Navlog gesichert hat (ACFT-004).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LegacyPlanningInput {
+    /// Wahre Eigengeschwindigkeit im Reiseflug in Knoten.
+    pub true_airspeed_kt: Option<f64>,
+    /// Richtung, aus der der Wind kommt, rechtweisend in Grad.
+    pub wind_from_deg: Option<f64>,
+    /// Windgeschwindigkeit in Knoten.
+    pub wind_speed_kt: Option<f64>,
+    /// Verbrauch im Reiseflug in Litern je Stunde.
+    pub fuel_flow_lph: Option<f64>,
+    /// Reserve in Minuten.
+    pub reserve_min: f64,
+    /// Geplante Reiseflughöhe in Fuß über dem Meer.
+    pub altitude_ft: Option<f64>,
+    /// Die gesicherte Route.
+    pub route: Option<String>,
+}
+
+/// Baut den Stand der Route für die Oberfläche: die Route selbst, der offene
+/// Flug und was dazu gerechnet ist. `local_offset_s` sind Sekunden östlich
+/// von UTC für Uhrzeiten in Sätzen.
+fn route_view(
+    status: RouteStatus,
+    flight: &FlightStatus,
+    local_offset_s: Option<i32>,
+) -> RouteView {
+    let plan = status.plan.as_ref();
+    let navlog = plan.and_then(|plan| plan.navlog.computed());
+    let names: Vec<&str> = status.waypoints.iter().map(|w| w.name.as_str()).collect();
+    let legs = plan.map_or_else(Vec::new, |plan| {
+        plan.route
+            .legs()
+            .iter()
+            .enumerate()
+            .map(|(index, leg)| {
+                let log = navlog.and_then(|navlog| navlog.legs.get(index));
+                RouteLegView {
+                    from: names.get(index).copied().unwrap_or_default().to_owned(),
+                    to: names.get(index + 1).copied().unwrap_or_default().to_owned(),
+                    distance_nm: leg.distance.as_nm(),
+                    true_course_deg: leg.mid_course.as_degrees(),
+                    magnetic_course_deg: log
+                        .and_then(|log| log.magnetic_course)
+                        .map(|course| course.as_degrees()),
+                    wind_correction_deg: log.map(|log| log.wind_correction_deg),
+                    true_heading_deg: log.map(|log| log.true_heading.as_degrees()),
+                    magnetic_heading_deg: log
+                        .and_then(|log| log.magnetic_heading)
+                        .map(|course| course.as_degrees()),
+                    ground_speed_kt: log.map(|log| log.ground_speed.as_kt()),
+                    ground_speed: log.map(|log| plan.speed_unit.value(log.ground_speed)),
+                    fuel_left_l: plan
+                        .fuel
+                        .assessed()
+                        .and_then(|fuel| fuel.at_waypoints.get(index + 1))
+                        .map(|at| match at {
+                            FuelAtWaypoint::Left(left) => left.as_liters(),
+                            FuelAtWaypoint::Short(short) => -short.as_liters(),
+                        }),
+                    time_s: log.map(|log| log.time.as_secs_f64()),
+                    elapsed_s: log.map(|log| log.elapsed.as_secs_f64()),
+                    fuel_l: log.and_then(|log| log.fuel).map(|fuel| fuel.as_liters()),
+                }
+            })
+            .collect()
+    });
+    RouteView {
+        waypoints: status.waypoints.iter().map(Into::into).collect(),
+        legs,
+        total_distance_nm: plan.map_or(0.0, |plan| plan.route.total_distance().as_nm()),
+        navlog: navlog.map(|navlog| NavlogTotalsView {
+            time_s: navlog.total_time.as_secs_f64(),
+            trip_fuel_l: navlog.trip_fuel.map(|fuel| fuel.as_liters()),
+            reserve_fuel_l: navlog.reserve_fuel.map(|fuel| fuel.as_liters()),
+            required_fuel_l: navlog.required_fuel.map(|fuel| fuel.as_liters()),
+            reserve_min: navlog.performance.reserve.as_secs_f64() / 60.0,
+        }),
+        navlog_problem: plan.and_then(|plan| match &plan.navlog {
+            NavlogState::Failed(err) => Some(err.to_string()),
+            NavlogState::NotRequested | NavlogState::Computed(_) => None,
+        }),
+        airspaces: plan.map_or_else(Vec::new, |plan| {
+            plan.airspaces
                 .iter()
                 .enumerate()
-                .map(|(index, leg)| {
-                    let log = navlog.and_then(|navlog| navlog.legs.get(index));
-                    RouteLegView {
-                        from: names.get(index).copied().unwrap_or_default().to_owned(),
-                        to: names.get(index + 1).copied().unwrap_or_default().to_owned(),
-                        distance_nm: leg.distance.as_nm(),
-                        true_course_deg: leg.mid_course.as_degrees(),
-                        magnetic_course_deg: log
-                            .and_then(|log| log.magnetic_course)
-                            .map(|course| course.as_degrees()),
-                        wind_correction_deg: log.map(|log| log.wind_correction_deg),
-                        true_heading_deg: log.map(|log| log.true_heading.as_degrees()),
-                        magnetic_heading_deg: log
-                            .and_then(|log| log.magnetic_heading)
-                            .map(|course| course.as_degrees()),
-                        ground_speed_kt: log.map(|log| log.ground_speed.as_kt()),
-                        time_s: log.map(|log| log.time.as_secs_f64()),
-                        elapsed_s: log.map(|log| log.elapsed.as_secs_f64()),
-                        fuel_l: log.and_then(|log| log.fuel).map(|fuel| fuel.as_liters()),
-                    }
+                .map(|(index, crossing)| {
+                    let mut view = RouteAirspaceView::from(crossing);
+                    let planned = plan
+                        .altitudes
+                        .as_ref()
+                        .and_then(|altitudes| altitudes.get(index));
+                    view.altitude = planned.map(|planned| planned.fit.into());
+                    view.altitude_text = planned.map(planned_text);
+                    view
                 })
                 .collect()
-        });
-        Self {
-            waypoints: status.waypoints.iter().map(Into::into).collect(),
-            legs,
-            total_distance_nm: plan.map_or(0.0, |plan| plan.route.total_distance().as_nm()),
-            navlog: navlog.map(|navlog| NavlogTotalsView {
-                time_s: navlog.total_time.as_secs_f64(),
-                trip_fuel_l: navlog.trip_fuel.map(|fuel| fuel.as_liters()),
-                reserve_fuel_l: navlog.reserve_fuel.map(|fuel| fuel.as_liters()),
-                required_fuel_l: navlog.required_fuel.map(|fuel| fuel.as_liters()),
-                reserve_min: navlog.performance.reserve.as_secs_f64() / 60.0,
+        }),
+        direct_to: status.direct_to,
+        can_resume: status.can_resume,
+        target: status.target.and_then(|target| u32::try_from(target).ok()),
+        cruise_ft: plan.and_then(|plan| plan.cruise).map(AltitudeAmsl::as_ft),
+        qnh_hpa: status.qnh.map(Qnh::as_hpa),
+        terrain: plan.and_then(route_terrain),
+        flight: flight.into(),
+        fuel: plan.map(|plan| (&plan.fuel).into()),
+        daylight: plan
+            .and_then(|plan| plan.daylight.as_ref())
+            .map(|daylight| DaylightView {
+                arrival_unix_s: unix_seconds(daylight.arrival),
+                sunset_unix_s: daylight.sunset.map(unix_seconds),
+                civil_dusk_unix_s: daylight.civil_dusk.map(unix_seconds),
+                in_daylight: daylight.in_daylight(),
+                summary: daylight.summary(local_offset_s),
+                notices: daylight.notices(local_offset_s),
             }),
-            navlog_problem: plan.and_then(|plan| match &plan.navlog {
-                NavlogState::Failed(err) => Some(err.to_string()),
-                NavlogState::NotRequested | NavlogState::Computed(_) => None,
-            }),
-            airspaces: plan.map_or_else(Vec::new, |plan| {
-                plan.airspaces
-                    .iter()
-                    .enumerate()
-                    .map(|(index, crossing)| {
-                        let mut view = RouteAirspaceView::from(crossing);
-                        let planned = plan
-                            .altitudes
-                            .as_ref()
-                            .and_then(|altitudes| altitudes.get(index));
-                        view.altitude = planned.map(|planned| planned.fit.into());
-                        view.altitude_text = planned.map(planned_text);
-                        view
-                    })
-                    .collect()
-            }),
-            direct_to: status.direct_to,
-            can_resume: status.can_resume,
-            target: status.target.and_then(|target| u32::try_from(target).ok()),
-            cruise_ft: plan.and_then(|plan| plan.cruise).map(AltitudeAmsl::as_ft),
-            qnh_hpa: status.qnh.map(Qnh::as_hpa),
-            terrain: plan.and_then(route_terrain),
-            notices: status.notices,
-            data: plan.map(|plan| data_text(&plan.data)),
-        }
+        frequencies: plan.map_or_else(Vec::new, |plan| {
+            plan.frequencies.iter().map(Into::into).collect()
+        }),
+        notices: status.notices,
+        data: plan.map(|plan| data_text(&plan.data)),
     }
 }
 
@@ -1444,22 +2136,6 @@ impl From<Profile> for ProfileView {
             data: data_text(&profile.data),
         }
     }
-}
-
-/// Womit das Navlog rechnen soll. Ohne Reisegeschwindigkeit gibt es keines.
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct PlanningInput {
-    /// Wahre Eigengeschwindigkeit im Reiseflug in Knoten.
-    pub true_airspeed_kt: Option<f64>,
-    /// Richtung, aus der der Wind kommt, rechtweisend in Grad. Wind gibt es
-    /// nur mit Richtung und Geschwindigkeit; sonst gilt Windstille.
-    pub wind_from_deg: Option<f64>,
-    /// Windgeschwindigkeit in Knoten.
-    pub wind_speed_kt: Option<f64>,
-    /// Verbrauch im Reiseflug in Litern je Stunde.
-    pub fuel_flow_lph: Option<f64>,
-    /// Reserve in Minuten.
-    pub reserve_min: f64,
 }
 
 /// Was beim Antippen der Route getroffen wurde.
@@ -1761,7 +2437,13 @@ pub struct FlightDeck {
     glyphs_dir: Option<PathBuf>,
     /// Die Pakete der Ablage, wie sie zuletzt gelesen wurden.
     releases: Mutex<Vec<Release>>,
+    /// Sekunden östlich von UTC, in denen Uhrzeiten in Sätzen als Ortszeit
+    /// stehen; [`NO_LOCAL_OFFSET`], solange die App keine genannt hat.
+    local_offset_s: AtomicI32,
 }
+
+/// Kennzeichnet, dass die App keine Ortszeit genannt hat.
+const NO_LOCAL_OFFSET: i32 = i32::MIN;
 
 impl FlightDeck {
     /// Ein vergifteter Mutex kann nur nach einem Panic entstehen; der Zustand
@@ -1784,8 +2466,40 @@ impl FlightDeck {
 
     /// Führt einen Schritt an der Route aus und liefert ihren neuen Stand.
     fn edit(&self, edit: RouteEdit) -> Result<RouteView, AppError> {
-        match self.execute(Command::EditRoute(edit))? {
-            Outcome::Route(status) => Ok((*status).into()),
+        self.route_command(Command::EditRoute(edit))
+    }
+
+    fn local_offset(&self) -> Option<i32> {
+        match self.local_offset_s.load(Ordering::Relaxed) {
+            NO_LOCAL_OFFSET => None,
+            offset => Some(offset),
+        }
+    }
+
+    /// Führt einen Command aus, der den Stand der Route liefert, und baut
+    /// daraus die Ansicht samt offenem Flug.
+    fn route_command(&self, command: Command) -> Result<RouteView, AppError> {
+        let mut core = self.core();
+        match core.execute(command)? {
+            Outcome::Route(status) => Ok(route_view(
+                *status,
+                &core.flight_status(),
+                self.local_offset(),
+            )),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Führt einen Command aus, der die Flugzeuge liefert, und nennt das
+    /// angelegte oder geänderte.
+    fn aircraft_command(&self, command: Command) -> Result<AircraftView, AppError> {
+        match self.execute(command)? {
+            Outcome::Hangar(hangar) => hangar
+                .aircraft
+                .iter()
+                .find(|aircraft| Some(aircraft.id) == hangar.changed)
+                .map(Into::into)
+                .ok_or_else(|| failed("das Flugzeug steht nicht in der Liste")),
             other => Err(unexpected(&other)),
         }
     }
@@ -1831,6 +2545,7 @@ impl FlightDeck {
             staging_dir: PathBuf::from(staging_dir),
             glyphs_dir: glyphs_dir.map(PathBuf::from),
             releases: Mutex::new(Vec::new()),
+            local_offset_s: AtomicI32::new(NO_LOCAL_OFFSET),
         }))
     }
 
@@ -1991,24 +2706,215 @@ impl FlightDeck {
         self.execute(Command::ClearInspection).map(|_| ())
     }
 
-    /// Legt fest, womit das Navlog rechnet, und liefert die neu gerechnete
-    /// Route. `unix_s` sind Sekunden seit 1970 in UTC; das Datum bestimmt
-    /// die Missweisung.
-    pub fn set_planning(&self, input: PlanningInput, unix_s: f64) -> Result<RouteView, AppError> {
-        let performance = input
-            .true_airspeed_kt
-            .map(|knots| {
-                Ok::<_, AppError>(Performance {
-                    true_airspeed: Speed::from_kt(knots).map_err(failed)?,
-                    fuel_flow: input
-                        .fuel_flow_lph
-                        .map(FuelFlow::from_liters_per_hour)
-                        .transpose()
-                        .map_err(failed)?,
-                    reserve: seconds(input.reserve_min * 60.0)?,
-                })
-            })
+    /// Nennt die Ortszeit der App: Sekunden östlich von UTC. Uhrzeiten in
+    /// Sätzen stehen danach als Ortszeit mit der Weltzeit dahinter.
+    pub fn set_local_offset(&self, seconds_east: i32) {
+        self.local_offset_s.store(seconds_east, Ordering::Relaxed);
+    }
+
+    // --- Flugzeuge (ACFT-001) ---
+
+    /// Die angelegten Flugzeuge in der Reihenfolge, in der sie angelegt
+    /// wurden.
+    pub fn aircraft(&self) -> Result<Vec<AircraftView>, AppError> {
+        match self.execute(Command::ListAircraft)? {
+            Outcome::Hangar(hangar) => Ok(hangar.aircraft.iter().map(Into::into).collect()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Legt ein Flugzeug an. Unbrauchbare Werte werden mit Grund abgelehnt.
+    pub fn aircraft_create(
+        &self,
+        input: AircraftInput,
+        unix_s: f64,
+    ) -> Result<AircraftView, AppError> {
+        self.aircraft_command(Command::CreateAircraft {
+            profile: input.try_into()?,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Ändert die Angaben eines Flugzeugs. Benutzt der offene Flug es,
+    /// rechnet der Kern Navlog und Kraftstoff neu; die App holt die Route
+    /// danach mit [`FlightDeck::route`].
+    pub fn aircraft_update(
+        &self,
+        id: u64,
+        input: AircraftInput,
+        unix_s: f64,
+    ) -> Result<AircraftView, AppError> {
+        self.aircraft_command(Command::UpdateAircraft {
+            id: AircraftId(id),
+            profile: input.try_into()?,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Legt eine Kopie eines Flugzeugs an.
+    pub fn aircraft_duplicate(&self, id: u64, unix_s: f64) -> Result<AircraftView, AppError> {
+        self.aircraft_command(Command::DuplicateAircraft {
+            id: AircraftId(id),
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Entfernt ein Flugzeug. Flüge, die es benutzt haben, haben danach
+    /// keines.
+    pub fn aircraft_delete(&self, id: u64) -> Result<(), AppError> {
+        self.execute(Command::DeleteAircraft { id: AircraftId(id) })?;
+        Ok(())
+    }
+
+    // --- Der offene Flug (ACFT-003, PLN-006, FUEL-001) ---
+
+    /// Wählt das Flugzeug des offenen Flugs oder nimmt es zurück. Navlog und
+    /// Kraftstoff stehen sofort neu da.
+    pub fn flight_set_aircraft(&self, id: Option<u64>, unix_s: f64) -> Result<RouteView, AppError> {
+        self.route_command(Command::SetFlightAircraft {
+            aircraft: id.map(AircraftId),
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Setzt die geplante Abflugzeit in Sekunden seit 1970 oder nimmt sie
+    /// zurück.
+    pub fn flight_set_departure(
+        &self,
+        departure_unix_s: Option<f64>,
+        unix_s: f64,
+    ) -> Result<RouteView, AppError> {
+        let time = departure_unix_s
+            .map(|unix| utc_from_unix(unix.floor()))
             .transpose()?;
+        self.route_command(Command::SetDeparture {
+            time,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Sagt, wie viele Liter Kraftstoff beim Start an Bord sind, oder nimmt
+    /// die Angabe zurück. Mehr, als der Tank des Flugzeugs fasst, wird
+    /// abgelehnt.
+    pub fn flight_set_fuel(&self, liters: Option<f64>, unix_s: f64) -> Result<RouteView, AppError> {
+        let fuel = liters
+            .map(FuelVolume::from_liters)
+            .transpose()
+            .map_err(failed)?;
+        self.route_command(Command::SetFuelOnBoard {
+            fuel,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Setzt die Reserve des offenen Flugs in Minuten oder nimmt sie zurück;
+    /// dann gilt die Vorgabe des Flugzeugs.
+    pub fn flight_set_reserve(
+        &self,
+        minutes: Option<f64>,
+        unix_s: f64,
+    ) -> Result<RouteView, AppError> {
+        let reserve = minutes.map(|minutes| seconds(minutes * 60.0)).transpose()?;
+        self.route_command(Command::SetFlightReserve {
+            reserve,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Setzt den Wind des offenen Flugs: Richtung, aus der er kommt
+    /// (rechtweisend in Grad), und Geschwindigkeit in Knoten. Wind gibt es
+    /// nur mit beidem; sonst gilt Windstille.
+    pub fn flight_set_wind(
+        &self,
+        from_deg: Option<f64>,
+        speed_kt: Option<f64>,
+        unix_s: f64,
+    ) -> Result<RouteView, AppError> {
+        let wind = match (from_deg, speed_kt) {
+            (Some(from), Some(speed)) => Some(Wind {
+                from: TrueCourse::from_degrees(from).map_err(failed)?,
+                speed: Speed::from_kt(speed).map_err(failed)?,
+            }),
+            _ => None,
+        };
+        self.route_command(Command::SetWind {
+            wind,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    // --- Meine Flüge (PLN-006) ---
+
+    /// Die Flüge, der zuletzt geänderte zuerst.
+    pub fn flights(&self) -> Result<Vec<FlightEntryView>, AppError> {
+        match self.execute(Command::ListFlights)? {
+            Outcome::Flights(list) => Ok(list.flights.iter().map(Into::into).collect()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Legt einen neuen, leeren Flug an und öffnet ihn. Er nimmt das zuletzt
+    /// gewählte Flugzeug.
+    pub fn flight_new(&self, unix_s: f64) -> Result<RouteView, AppError> {
+        self.route_command(Command::NewFlight {
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Öffnet einen Flug aus der Liste.
+    pub fn flight_open(&self, id: u64, unix_s: f64) -> Result<RouteView, AppError> {
+        self.route_command(Command::OpenFlight {
+            id: FlightId(id),
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// „Noch einmal fliegen“: legt eine Kopie an und öffnet sie.
+    pub fn flight_duplicate(&self, id: u64, unix_s: f64) -> Result<RouteView, AppError> {
+        self.route_command(Command::DuplicateFlight {
+            id: FlightId(id),
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// „Rückflug“: legt eine Kopie mit umgekehrter Route an und öffnet sie.
+    pub fn flight_return(&self, id: u64, unix_s: f64) -> Result<RouteView, AppError> {
+        self.route_command(Command::ReturnFlight {
+            id: FlightId(id),
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Löscht einen Flug.
+    pub fn flight_delete(&self, id: u64, unix_s: f64) -> Result<RouteView, AppError> {
+        self.route_command(Command::DeleteFlight {
+            id: FlightId(id),
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Flugzeuge und Flüge als Text, den die App ablegt und nach einem
+    /// Neustart mit [`FlightDeck::flights_restore`] wieder übergibt.
+    pub fn flights_snapshot(&self) -> Option<String> {
+        self.core().flights_snapshot()
+    }
+
+    /// Stellt Flugzeuge und Flüge nach einem Neustart wieder her.
+    pub fn flights_restore(&self, snapshot: String, unix_s: f64) -> Result<RouteView, AppError> {
+        self.route_command(Command::RestoreFlights {
+            snapshot,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Übernimmt, was die App vor M7c fürs Navlog gesichert hat (ACFT-004):
+    /// Daraus wird ein Flugzeug und der erste Flug. Liefert `false`, wenn
+    /// schon etwas angelegt ist; dann ändert sich nichts.
+    pub fn adopt_legacy_planning(
+        &self,
+        input: LegacyPlanningInput,
+        unix_s: f64,
+    ) -> Result<bool, AppError> {
         let wind = match (input.wind_from_deg, input.wind_speed_kt) {
             (Some(from), Some(speed)) => Some(Wind {
                 from: TrueCourse::from_degrees(from).map_err(failed)?,
@@ -2016,15 +2922,72 @@ impl FlightDeck {
             }),
             _ => None,
         };
-        let command = Command::SetPlanning {
-            performance,
+        let legacy = LegacyPlanning {
+            true_airspeed: input
+                .true_airspeed_kt
+                .map(Speed::from_kt)
+                .transpose()
+                .map_err(failed)?,
+            fuel_flow: input
+                .fuel_flow_lph
+                .map(FuelFlow::from_liters_per_hour)
+                .transpose()
+                .map_err(failed)?,
+            reserve: seconds(input.reserve_min * 60.0)?,
             wind,
+            altitude: input
+                .altitude_ft
+                .map(AltitudeAmsl::from_ft)
+                .transpose()
+                .map_err(failed)?,
+            route: input.route,
+        };
+        let command = Command::AdoptLegacyPlanning {
+            legacy,
             clock: Clock::from_seconds(0.0, unix_s)?,
         };
+        Ok(!matches!(self.execute(command)?, Outcome::Ignored))
+    }
+
+    // --- Bereit zum Flug (BRF-001) und Zeile zeigt Ort (PLN-009) ---
+
+    /// Die Liste „Bereit zum Flug“ für den offenen Flug. Ein Gesamturteil
+    /// hat sie nicht.
+    pub fn briefing(&self, unix_s: f64) -> Result<Vec<BriefingRowView>, AppError> {
+        let command = Command::DescribeBriefing {
+            clock: Clock::from_seconds(0.0, unix_s)?,
+            local_offset_s: self.local_offset(),
+        };
         match self.execute(command)? {
-            Outcome::Route(status) => Ok((*status).into()),
+            Outcome::Briefing(briefing) => Ok(briefing.rows.iter().map(Into::into).collect()),
             other => Err(unexpected(&other)),
         }
+    }
+
+    /// Zeigt den Ort einer Zeile auf der Karte: liefert den Kartenausschnitt
+    /// und hebt den Luftraum, Wegpunkt, das Leg oder den Flugplatz im
+    /// Overlay hervor.
+    pub fn focus(&self, target: FocusInput) -> Result<FocusView, AppError> {
+        let target = match target {
+            FocusInput::Airspace { source, record_id } => FocusTarget::Airspace {
+                source: Source::from_code(&source)
+                    .ok_or_else(|| failed(format!("unbekannte Quelle „{source}“")))?,
+                record_id,
+            },
+            FocusInput::Waypoint { index: at } => FocusTarget::Waypoint(index(at)),
+            FocusInput::Leg { index: at } => FocusTarget::Leg(index(at)),
+            FocusInput::Frequency { index: at } => FocusTarget::Frequency(index(at)),
+        };
+        match self.execute(Command::FocusMap(target))? {
+            Outcome::Focus(focus) => Ok((*focus).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Nimmt die Hervorhebung von der Karte.
+    pub fn clear_focus(&self) -> Result<(), AppError> {
+        self.execute(Command::ClearFocus)?;
+        Ok(())
     }
 
     /// Legt die geplante Reiseflughöhe in Fuß über dem Meer fest oder nimmt
@@ -2034,20 +2997,14 @@ impl FlightDeck {
             .map(AltitudeAmsl::from_ft)
             .transpose()
             .map_err(failed)?;
-        match self.execute(Command::SetPlannedAltitude(altitude))? {
-            Outcome::Route(status) => Ok((*status).into()),
-            other => Err(unexpected(&other)),
-        }
+        self.route_command(Command::SetPlannedAltitude(altitude))
     }
 
     /// Setzt das QNH in Hektopascal oder nimmt es zurück, und liefert die neu
     /// beurteilte Route. Es gilt beim Planen und in den Warnungen.
     pub fn set_qnh(&self, qnh_hpa: Option<f64>) -> Result<RouteView, AppError> {
         let qnh = qnh_hpa.map(Qnh::from_hpa).transpose().map_err(failed)?;
-        match self.execute(Command::SetQnh(qnh))? {
-            Outcome::Route(status) => Ok((*status).into()),
-            other => Err(unexpected(&other)),
-        }
+        self.route_command(Command::SetQnh(qnh))
     }
 
     /// Die Schwellen der Luftraumwarnungen.
@@ -2117,10 +3074,7 @@ impl FlightDeck {
 
     /// Der Stand der Route.
     pub fn route(&self) -> Result<RouteView, AppError> {
-        match self.execute(Command::DescribeRoute)? {
-            Outcome::Route(status) => Ok((*status).into()),
-            other => Err(unexpected(&other)),
-        }
+        self.route_command(Command::DescribeRoute)
     }
 
     /// Hängt einen Wegpunkt an die Route an.
@@ -2587,7 +3541,42 @@ mod tests {
             staging_dir: PathBuf::new(),
             glyphs_dir: None,
             releases: Mutex::new(Vec::new()),
+            local_offset_s: AtomicI32::new(NO_LOCAL_OFFSET),
         })
+    }
+
+    /// Womit das Navlog rechnen soll, wie es vor M7c ein einziger Aufruf
+    /// war. Seit M7c entsteht daraus ein Flugzeug, das der offene Flug
+    /// wählt; der Wind gehört zum Flug.
+    #[derive(Clone)]
+    struct PlanningInput {
+        true_airspeed_kt: Option<f64>,
+        wind_from_deg: Option<f64>,
+        wind_speed_kt: Option<f64>,
+        fuel_flow_lph: Option<f64>,
+        reserve_min: f64,
+    }
+
+    fn set_planning(
+        app: &FlightDeck,
+        input: PlanningInput,
+        unix_s: f64,
+    ) -> Result<RouteView, AppError> {
+        let aircraft = app.aircraft_create(
+            AircraftInput {
+                name: "Testflugzeug".to_owned(),
+                registration: None,
+                kind: None,
+                cruise_speed: input.true_airspeed_kt,
+                fuel_flow_lph: input.fuel_flow_lph,
+                usable_fuel_l: None,
+                reserve_min: input.reserve_min,
+                speed_unit: SpeedUnitView::Knots,
+            },
+            unix_s,
+        )?;
+        app.flight_set_aircraft(Some(aircraft.id), unix_s)?;
+        app.flight_set_wind(input.wind_from_deg, input.wind_speed_kt, unix_s)
     }
 
     /// PLN-001, PLN-002, FLT-001 und APT-001 durch die Brücke: suchen, die
@@ -2669,7 +3658,7 @@ mod tests {
             fuel_flow_lph: Some(20.0),
             reserve_min: 30.0,
         };
-        let route = app.set_planning(planning.clone(), unix).unwrap();
+        let route = set_planning(&app, planning.clone(), unix).unwrap();
         let leg = &route.legs[0];
         assert!((leg.true_course_deg - 160.544).abs() < 0.001);
         assert!((leg.wind_correction_deg.unwrap() - 8.480).abs() < 0.001);
@@ -2693,7 +3682,7 @@ mod tests {
             wind_from_deg: Some(250.0),
             ..planning.clone()
         };
-        let route = app.set_planning(storm, unix).unwrap();
+        let route = set_planning(&app, storm, unix).unwrap();
         assert_eq!(route.navlog, None);
         assert!(route.navlog_problem.unwrap().contains("Seitenwind"));
         // Unbrauchbare Eingaben werden abgelehnt.
@@ -2701,8 +3690,8 @@ mod tests {
             fuel_flow_lph: Some(0.0),
             ..planning.clone()
         };
-        assert!(app.set_planning(bad, unix).is_err());
-        app.set_planning(planning, unix).unwrap();
+        assert!(set_planning(&app, bad, unix).is_err());
+        set_planning(&app, planning, unix).unwrap();
 
         // Ein Ort auf der Karte neben dem Funkfeuer Klasdorf rastet ein.
         let route = app
@@ -3312,5 +4301,398 @@ mod tests {
         assert_eq!(app.session_snapshot(90.0, unix + 90.0).unwrap(), None);
         app.set_simulation(false, 91.0).unwrap();
         assert_eq!(app.frame(91.0, unix + 91.0).unwrap().phase.flight, None);
+    }
+
+    /// Hängt den Flugplatz mit der Ortskennung `code` an die Route an, wie
+    /// die App es über die Suche tut.
+    fn append_airport(app: &FlightDeck, code: &str) {
+        let key = app
+            .search(code.to_owned(), None, None, 0.0, 1_795_948_432.0)
+            .unwrap()[0]
+            .key
+            .clone();
+        app.route_append(WaypointInput::Record { key }).unwrap();
+    }
+
+    /// ACFT-001, ACFT-003, ACFT-005, PLN-006 bis PLN-009, FUEL-001 und
+    /// BRF-001 durch die Brücke: ein Flugzeug anlegen und wählen, die
+    /// Einheit der Anzeige, Kraftstoff, Tageslicht, Frequenzen, die Liste
+    /// „Bereit zum Flug“, der Ort einer Zeile auf der Karte, die Liste der
+    /// Flüge und der gesicherte Stand.
+    #[test]
+    fn acft_001_aircraft_and_flights_through_the_bridge() {
+        let app = app_over_germany();
+        let unix = 1_795_948_432.0;
+        assert!(app.aircraft().unwrap().is_empty());
+        for code in ["EDAZ", "EDDC"] {
+            append_airport(&app, code);
+        }
+        // Ohne Flugzeug: kein Navlog, und der Grund steht da.
+        let bare = app.route().unwrap();
+        assert_eq!(bare.navlog, None);
+        assert_eq!(
+            bare.flight.navlog_gap.as_deref(),
+            Some("Kein Flugzeug gewählt")
+        );
+        assert_eq!(bare.flight.speed_unit_label, "kt");
+        assert_eq!(
+            bare.fuel.as_ref().unwrap().verdict,
+            FuelVerdictView::NotAssessed
+        );
+
+        // Ein Flugzeug mit km/h auf dem Fahrtmesser: 200 km/h, 20 l/h, 100 l.
+        let input = AircraftInput {
+            name: " Testflugzeug ".to_owned(),
+            registration: Some("D-MTST".to_owned()),
+            kind: Some(AircraftKindView::Microlight),
+            cruise_speed: Some(200.0),
+            fuel_flow_lph: Some(20.0),
+            usable_fuel_l: Some(100.0),
+            reserve_min: 30.0,
+            speed_unit: SpeedUnitView::KilometersPerHour,
+        };
+        let aircraft = app.aircraft_create(input.clone(), unix).unwrap();
+        assert_eq!(aircraft.title, "Testflugzeug (D-MTST)");
+        assert_eq!(aircraft.summary, "200 km/h · 20 l/h · 100 l · UL");
+        assert!(aircraft.gaps.is_empty());
+        assert_eq!(aircraft.speed_unit_label, "km/h");
+        assert_eq!(aircraft.modified_unix_s, unix);
+        assert!((aircraft.input.cruise_speed.unwrap() - 200.0).abs() < 1e-9);
+        // Unbrauchbare Werte werden mit Grund abgelehnt.
+        let mut bad = input.clone();
+        bad.cruise_speed = Some(5.0);
+        let err = app.aircraft_create(bad, unix).unwrap_err();
+        assert!(err.to_string().contains("Reisegeschwindigkeit"), "{err}");
+        // Ein Profil nur mit Namen sagt, was fehlt.
+        let nameplate = app
+            .aircraft_create(
+                AircraftInput {
+                    name: "Nur ein Name".to_owned(),
+                    registration: None,
+                    kind: None,
+                    cruise_speed: None,
+                    fuel_flow_lph: None,
+                    usable_fuel_l: None,
+                    reserve_min: 30.0,
+                    speed_unit: SpeedUnitView::Knots,
+                },
+                unix,
+            )
+            .unwrap();
+        assert_eq!(nameplate.summary, "");
+        assert_eq!(nameplate.gaps.len(), 3);
+        let copy = app.aircraft_duplicate(aircraft.id, unix + 5.0).unwrap();
+        assert_eq!(copy.input.name, "Testflugzeug (Kopie)");
+        app.aircraft_delete(copy.id).unwrap();
+        assert_eq!(app.aircraft().unwrap().len(), 2);
+
+        // Wählen: Das Navlog steht da, Geschwindigkeiten in km/h.
+        let route = app.flight_set_aircraft(Some(aircraft.id), unix).unwrap();
+        assert_eq!(route.flight.aircraft.as_ref().unwrap().id, aircraft.id);
+        assert_eq!(route.flight.navlog_gap, None);
+        assert_eq!(route.flight.speed_unit_label, "km/h");
+        let leg = &route.legs[0];
+        assert!((leg.ground_speed.unwrap() - 200.0).abs() < 1e-6);
+        assert!((leg.ground_speed_kt.unwrap() - 107.991).abs() < 0.001);
+        // 68,2 NM mit 200 km/h sind knapp 38 Minuten und 12,6 Liter.
+        assert!((leg.time_s.unwrap() - 2272.0).abs() < 1.0);
+        assert!((leg.fuel_l.unwrap() - 12.62).abs() < 0.01);
+        // Ohne Angabe gilt der volle Tank, und das steht da.
+        let fuel = route.fuel.as_ref().unwrap();
+        assert_eq!(fuel.verdict, FuelVerdictView::Sufficient);
+        assert!(fuel.assumed_full);
+        assert_eq!(fuel.on_board_l, Some(100.0));
+        assert_eq!(fuel.headline, "Reicht");
+        assert!((leg.fuel_left_l.unwrap() - (100.0 - 12.62)).abs() < 0.01);
+
+        // Kraftstoff an Bord: reicht nicht, mit der fehlenden Menge; mehr
+        // als der Tank fasst, wird abgelehnt.
+        let short = app.flight_set_fuel(Some(10.0), unix).unwrap();
+        let fuel = short.fuel.as_ref().unwrap();
+        assert_eq!(fuel.verdict, FuelVerdictView::Insufficient);
+        assert_eq!(
+            fuel.headline,
+            "Reicht nicht: Bis zum Ziel fehlen 3 l, mit Reserve 13 l"
+        );
+        assert!(short.legs[0].fuel_left_l.unwrap() < 0.0);
+        assert!(!fuel.assumed_full);
+        let err = app.flight_set_fuel(Some(101.0), unix).unwrap_err();
+        assert!(err.to_string().contains("mehr, als der Tank"), "{err}");
+        let enough = app.flight_set_fuel(Some(40.0), unix).unwrap();
+        assert_eq!(enough.flight.fuel_on_board_l, Some(40.0));
+        assert_eq!(
+            enough.fuel.as_ref().unwrap().verdict,
+            FuelVerdictView::Sufficient
+        );
+        // Die eigene Reserve des Flugs.
+        let reserve = app.flight_set_reserve(Some(90.0), unix).unwrap();
+        assert_eq!(reserve.flight.reserve_min, Some(90.0));
+        assert_eq!(reserve.flight.own_reserve_min, Some(90.0));
+        assert_eq!(
+            reserve.fuel.as_ref().unwrap().verdict,
+            FuelVerdictView::IntoReserve
+        );
+        let reserve = app.flight_set_reserve(None, unix).unwrap();
+        assert_eq!(reserve.flight.reserve_min, Some(30.0));
+        assert_eq!(reserve.flight.own_reserve_min, None);
+
+        // Abflugzeit: Ankunft und Tageslicht am Ziel, mit Ortszeit in den
+        // Sätzen, sobald die App sie nennt. 5.12.2026, 13:30 UTC.
+        assert_eq!(reserve.daylight, None);
+        app.set_local_offset(3600);
+        let departure = 1_796_477_400.0;
+        let day = app.flight_set_departure(Some(departure), unix).unwrap();
+        assert_eq!(day.flight.departure_unix_s, Some(departure));
+        let daylight = day.daylight.as_ref().unwrap();
+        assert!(daylight.in_daylight);
+        assert!((daylight.arrival_unix_s - (departure + 2272.0)).abs() < 2.0);
+        // Sonnenuntergang in Dresden an diesem Tag: 14:59:02 UTC (PyEphem).
+        assert!((daylight.sunset_unix_s.unwrap() - (departure + 5342.0)).abs() < 60.0);
+        assert!(
+            daylight
+                .summary
+                .starts_with("Ankunft 15:07 (14:07 UTC), 51 min vor Sonnenuntergang"),
+            "{}",
+            daylight.summary
+        );
+        assert!(daylight.notices.is_empty());
+        let late = app
+            .flight_set_departure(Some(departure + 2.0 * 3600.0), unix)
+            .unwrap();
+        let daylight = late.daylight.as_ref().unwrap();
+        assert!(!daylight.in_daylight);
+        assert!(
+            daylight.notices[0].ends_with("Nacht"),
+            "{:?}",
+            daylight.notices
+        );
+        app.flight_set_departure(Some(departure), unix).unwrap();
+
+        // Die Frequenzen in Flugreihenfolge.
+        let list = &day.frequencies;
+        let first = list.first().unwrap();
+        assert_eq!(
+            (first.role.as_str(), first.title.as_str()),
+            ("Start", "EDAZ SCHOENHAGEN")
+        );
+        assert_eq!(first.contact, "SCHÖNHAGEN INFORMATION 131,155");
+        assert!(first.airport.is_some());
+        let last = list.last().unwrap();
+        assert_eq!(
+            (last.role.as_str(), last.title.as_str()),
+            ("Ziel", "EDDC DRESDEN")
+        );
+        assert!((last.distance_nm - 68.155).abs() < 0.001);
+        let ctr = list
+            .iter()
+            .find(|entry| entry.title == "CTR DRESDEN")
+            .unwrap();
+        assert_eq!(ctr.contact, "DRESDEN TOWER 122,930");
+        assert_eq!(ctr.from_airport.as_deref(), Some("EDDC"));
+        assert_eq!(ctr.origin, "openAIP, Stand 28.11.2026");
+        let berlin = list
+            .iter()
+            .find(|entry| entry.title == "Luftraum C BERLIN")
+            .unwrap();
+        assert!(!berlin.has_frequency);
+        assert_eq!(berlin.contact, "Frequenz nicht in den Daten");
+        assert!(list.iter().any(|entry| entry.role == "FIS"));
+
+        // Bereit zum Flug: fünf Zeilen, jede mit Zustand, Grund und Ziel.
+        let rows = app.briefing(unix).unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.topic.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Daten aktuell",
+                "Abstand zum Gelände",
+                "Lufträume mit Freigabe",
+                "Kraftstoff",
+                "Tageslicht"
+            ]
+        );
+        assert_eq!(rows[0].state, BriefingStateView::Ok);
+        assert_eq!(rows[1].state, BriefingStateView::NotChecked);
+        assert_eq!(rows[1].state_label, "nicht geprüft");
+        assert_eq!(rows[1].target, BriefingTargetView::Data);
+        assert_eq!(rows[2].state, BriefingStateView::NotChecked);
+        assert_eq!(rows[2].target, BriefingTargetView::Altitude);
+        assert_eq!(rows[3].state, BriefingStateView::Ok);
+        assert!(
+            rows[3]
+                .reason
+                .starts_with("Reicht: Rest bei der Landung 27 l")
+        );
+        assert_eq!(rows[4].state, BriefingStateView::Ok);
+        assert!(
+            rows[4].reason.contains("15:07 (14:07 UTC)"),
+            "{}",
+            rows[4].reason
+        );
+        // Mit Flughöhe führt der Tipp zum ersten Luftraum auf der Karte.
+        app.set_planned_altitude(Some(3500.0)).unwrap();
+        let rows = app.briefing(unix).unwrap();
+        assert_eq!(rows[2].state, BriefingStateView::Notice);
+        let BriefingTargetView::Airspace { source, record_id } = rows[2].target.clone() else {
+            panic!("{:?}", rows[2].target);
+        };
+
+        // Zeile und Karte: Der Luftraum leuchtet auf, und der Ausschnitt
+        // steht da.
+        assert_eq!(app.frame(0.0, unix).unwrap().focus, None);
+        let shown = app
+            .focus(FocusInput::Airspace { source, record_id })
+            .unwrap();
+        assert_eq!(shown.title, "Luftraum C BERLIN");
+        assert!(shown.south < shown.north && shown.west < shown.east);
+        let frame = app.frame(0.0, unix).unwrap();
+        assert_eq!(frame.focus.as_deref(), Some("Luftraum C BERLIN"));
+        assert!(frame.overlay_geojson.contains("focus-area"));
+        let airspace = &day.airspaces[0];
+        let via_row = app
+            .focus(FocusInput::Airspace {
+                source: airspace.source.clone(),
+                record_id: airspace.record_id.clone(),
+            })
+            .unwrap();
+        assert!(!via_row.title.is_empty());
+        let waypoint = app.focus(FocusInput::Waypoint { index: 1 }).unwrap();
+        assert_eq!(waypoint.title, "EDDC");
+        assert!(
+            app.frame(0.0, unix)
+                .unwrap()
+                .overlay_geojson
+                .contains("focus-point")
+        );
+        assert_eq!(
+            app.focus(FocusInput::Leg { index: 0 }).unwrap().title,
+            "EDAZ → EDDC"
+        );
+        // Mit der Flughöhe ist die Liste kürzer geworden.
+        let last_row = u32::try_from(app.route().unwrap().frequencies.len() - 1).unwrap();
+        assert_eq!(
+            app.focus(FocusInput::Frequency { index: last_row })
+                .unwrap()
+                .title,
+            "EDDC DRESDEN"
+        );
+        assert!(app.focus(FocusInput::Waypoint { index: 9 }).is_err());
+        app.clear_focus().unwrap();
+        let frame = app.frame(0.0, unix).unwrap();
+        assert_eq!(frame.focus, None);
+        assert!(!frame.overlay_geojson.contains("focus-"));
+
+        // Meine Flüge: Rückflug, neuer Flug, öffnen, löschen.
+        let first_flight = day.flight.id;
+        let back = app.flight_return(first_flight, unix + 60.0).unwrap();
+        assert_eq!(
+            back.waypoints
+                .iter()
+                .map(|w| w.name.as_str())
+                .collect::<Vec<_>>(),
+            ["EDDC", "EDAZ"]
+        );
+        assert_eq!(back.flight.aircraft.as_ref().unwrap().id, aircraft.id);
+        assert_eq!(back.flight.departure_unix_s, None);
+        assert_eq!(back.flight.altitude_ft, Some(3500.0));
+        let fresh = app.flight_new(unix + 120.0).unwrap();
+        assert!(fresh.waypoints.is_empty());
+        assert_eq!(fresh.flight.aircraft.as_ref().unwrap().id, aircraft.id);
+        let list = app.flights().unwrap();
+        assert_eq!(list.len(), 3);
+        assert_eq!(
+            list.iter()
+                .map(|flight| flight.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Ohne Route", "EDDC → EDAZ", "EDAZ → EDDC"]
+        );
+        assert!(list[0].current && !list[1].current);
+        assert_eq!(list[2].departure_unix_s, Some(departure));
+        assert_eq!(list[2].aircraft.as_deref(), Some("Testflugzeug (D-MTST)"));
+        assert!(!list[2].flown);
+        let again = app.flight_duplicate(first_flight, unix + 180.0).unwrap();
+        assert_eq!(again.waypoints.len(), 2);
+        app.flight_delete(again.flight.id, unix + 200.0).unwrap();
+        let opened = app.flight_open(first_flight, unix + 240.0).unwrap();
+        assert_eq!(opened.flight.fuel_on_board_l, Some(40.0));
+        assert_eq!(opened.flight.departure_unix_s, Some(departure));
+        assert!(app.flight_open(999, unix).is_err());
+
+        // Der gesicherte Stand ergibt in einer neuen Brücke dasselbe.
+        let saved = app.flights_snapshot().unwrap();
+        let restarted = app_over_germany();
+        restarted.set_local_offset(3600);
+        let restored = restarted
+            .flights_restore(saved.clone(), unix + 240.0)
+            .unwrap();
+        assert_eq!(restored, opened);
+        assert_eq!(restarted.aircraft().unwrap(), app.aircraft().unwrap());
+        assert_eq!(restarted.flights().unwrap(), app.flights().unwrap());
+        assert!(
+            restarted
+                .flights_restore("kaputt".to_owned(), unix)
+                .is_err()
+        );
+        assert_eq!(restarted.flights_snapshot().unwrap(), saved);
+
+        // Ändert sich das gewählte Flugzeug, steht die Route neu da.
+        let mut faster = input;
+        faster.cruise_speed = Some(240.0);
+        let changed = app
+            .aircraft_update(aircraft.id, faster, unix + 300.0)
+            .unwrap();
+        assert_eq!(changed.modified_unix_s, unix + 300.0);
+        let route = app.route().unwrap();
+        assert!((route.legs[0].ground_speed.unwrap() - 240.0).abs() < 1e-6);
+        // Wird es gelöscht, hat der Flug keines mehr.
+        app.aircraft_delete(aircraft.id).unwrap();
+        let route = app.route().unwrap();
+        assert_eq!(route.flight.aircraft, None);
+        assert_eq!(route.navlog, None);
+    }
+
+    /// ACFT-004 durch die Brücke: Was die App vor M7c gesichert hat, wird
+    /// zu einem Flugzeug und zum ersten Flug, und nur einmal.
+    #[test]
+    fn acft_004_legacy_planning_through_the_bridge() {
+        let old = app_over_germany();
+        let unix = 1_795_948_432.0;
+        for code in ["EDAZ", "EDDC"] {
+            append_airport(&old, code);
+        }
+        let legacy = LegacyPlanningInput {
+            true_airspeed_kt: Some(100.0),
+            wind_from_deg: Some(240.0),
+            wind_speed_kt: Some(15.0),
+            fuel_flow_lph: Some(20.0),
+            reserve_min: 30.0,
+            altitude_ft: Some(3000.0),
+            route: old.route_snapshot(),
+        };
+        let app = app_over_germany();
+        assert!(app.adopt_legacy_planning(legacy.clone(), unix).unwrap());
+        let route = app.route().unwrap();
+        // Dieselben Zahlen wie vorher: 100 kt, Wind 240/15, 20 l/h.
+        let leg = &route.legs[0];
+        assert!((leg.ground_speed_kt.unwrap() - 96.162).abs() < 0.001);
+        assert!((leg.time_s.unwrap() - 2551.5).abs() < 0.1);
+        assert!((leg.fuel_l.unwrap() - 14.175).abs() < 0.001);
+        assert_eq!(route.cruise_ft, Some(3000.0));
+        assert_eq!(route.flight.wind_from_deg, Some(240.0));
+        let aircraft = route.flight.aircraft.unwrap();
+        assert_eq!(aircraft.input.name, "Mein Flugzeug");
+        assert_eq!(aircraft.input.usable_fuel_l, None);
+        assert_eq!(aircraft.input.kind, None);
+        assert_eq!(
+            aircraft.gaps,
+            ["Ohne Tankinhalt keine Vorgabe „voller Tank“"]
+        );
+        // Ohne Tankinhalt und ohne Angabe kein Urteil zum Kraftstoff.
+        assert_eq!(route.fuel.unwrap().verdict, FuelVerdictView::NotAssessed);
+        // Ein zweites Mal ändert nichts.
+        assert!(!app.adopt_legacy_planning(legacy, unix).unwrap());
+        assert_eq!(app.aircraft().unwrap().len(), 1);
+        assert_eq!(app.flights().unwrap().len(), 1);
     }
 }

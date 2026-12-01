@@ -635,3 +635,216 @@ fn cli_007_fly_prints_phases_zones_and_flight_times() {
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).contains("zu kurz"), "{}", stderr(&output));
 }
+
+/// FUEL-001, PLN-007 und PLN-008 am Programm: Mit den Angaben zum Flugzeug
+/// und zum Flug nennt `ofd plan` das Urteil zum Kraftstoff, die Ankunft
+/// gegen das Tageslicht und die Frequenzen in Flugreihenfolge.
+#[test]
+fn fuel_001_plan_prints_fuel_daylight_and_frequencies() {
+    let flight = [
+        "--tas",
+        "100",
+        "--burn",
+        "20",
+        "--tank",
+        "100",
+        "--departure",
+        "2026-12-05T13:30Z",
+    ];
+    let with = |more: &[&str]| {
+        let mut arguments: Vec<&str> = flight.to_vec();
+        arguments.extend_from_slice(more);
+        arguments.extend_from_slice(&["EDAZ", "EDDC"]);
+        ofd_with_data("plan", &arguments)
+    };
+    let output = with(&[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        // Ohne Angabe gilt der volle Tank, und das steht da.
+        "An Bord 100,0 l (voller Tank angenommen, nichts angegeben): reicht.",
+        "Rest bei der Landung 86,4 l, das sind 4:19 h im Reiseflug. Gerechnet, nicht gemessen.",
+        "Rest an den Wegpunkten: EDAZ 100,0 l, EDDC 86,4 l.",
+        // 68,2 NM mit 100 kt sind 41 Minuten; Sonnenuntergang in Dresden am
+        // 5.12.2026 um 14:59 UTC.
+        "Abflug 13:30 UTC. Ankunft 14:10 UTC, 48 min vor Sonnenuntergang am Ziel um 14:59 UTC.",
+        "Ende der bürgerlichen Dämmerung am Ziel 15:38 UTC.",
+        "Frequenzen in Flugreihenfolge:",
+        "    0,0 NM  Start EDAZ SCHOENHAGEN: SCHÖNHAGEN INFORMATION 131,155; openAIP, Stand 28.11.2026",
+        "   64,7 NM  Zone  CTR DRESDEN: DRESDEN TOWER 122,930 (vom Flugplatz EDDC); openAIP",
+        "   68,2 NM  Ziel  EDDC DRESDEN: DRESDEN TOWER 122,930; openAIP, Stand 28.11.2026",
+        "Zone  Luftraum C BERLIN: Frequenz nicht in den Daten",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // Start vor den Zonen, Ziel am Ende.
+    let list = &text[text.find("Frequenzen in Flugreihenfolge:").unwrap()..];
+    assert!(list.find("Start EDAZ").unwrap() < list.find("FIS   FIS LANGEN").unwrap());
+    assert!(list.find("Zone  CTR DRESDEN").unwrap() < list.find("Ziel  EDDC").unwrap());
+
+    // Mit Angabe: Es reicht nur mit Griff in die Reserve, oder gar nicht.
+    let tight = stdout(&with(&["--fuel", "20"]));
+    assert!(
+        tight.contains(
+            "An Bord 20,0 l: reicht nur mit Griff in die Reserve (3,6 l davon gebraucht)."
+        ),
+        "{tight}"
+    );
+    let short = stdout(&with(&["--fuel", "10"]));
+    assert!(
+        short.contains(
+            "An Bord 10,0 l: reicht nicht: Bis zum Ziel fehlen 3,6 l, mit Reserve 13,6 l."
+        ),
+        "{short}"
+    );
+    assert!(short.contains("EDDC leer, es fehlen 3,6 l"), "{short}");
+    // Mehr an Bord, als der Tank fasst, lehnt der Kern ab.
+    let too_much = with(&["--fuel", "101"]);
+    assert_eq!(too_much.status.code(), Some(1));
+    assert!(
+        stderr(&too_much).contains("mehr, als der Tank"),
+        "{}",
+        stderr(&too_much)
+    );
+
+    // Ankunft nach Sonnenuntergang ist ein Hinweis.
+    let late = ofd_with_data(
+        "plan",
+        &[
+            "--tas",
+            "100",
+            "--departure",
+            "2026-12-05T14:30Z",
+            "EDAZ",
+            "EDDC",
+        ],
+    );
+    let text = stdout(&late);
+    assert!(
+        text.contains("Hinweis: Ankunft 11 min nach Sonnenuntergang am Ziel um 14:59 UTC"),
+        "{text}"
+    );
+    // Ohne Verbrauch und ohne Abflugzeit steht davon nichts da.
+    let plain = stdout(&ofd_with_data("plan", &["--tas", "100", "EDAZ", "EDDC"]));
+    assert!(!plain.contains("An Bord") && !plain.contains("Abflug"));
+    // Falsche Angaben sind ein falscher Aufruf.
+    for arguments in [
+        vec!["plan", "--data", "x", "--fuel", "40", "EDAZ", "EDDC"],
+        vec![
+            "plan",
+            "--data",
+            "x",
+            "--tas",
+            "100",
+            "--departure",
+            "morgen",
+            "EDAZ",
+            "EDDC",
+        ],
+        vec![
+            "plan", "--data", "x", "--tas", "100", "--unit", "mph", "EDAZ", "EDDC",
+        ],
+        vec!["plan", "--data", "x", "--tas", "5", "EDAZ", "EDDC"],
+    ] {
+        let output = ofd(&arguments);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+    }
+}
+
+/// ACFT-005 am Programm: Mit km/h als Einheit des Flugzeugs stehen die
+/// Geschwindigkeiten in km/h da; Zeit und Kraftstoff sind dieselben wie mit
+/// derselben Geschwindigkeit in Knoten.
+#[test]
+fn acft_005_plan_speaks_the_unit_of_the_aircraft() {
+    let knots = stdout(&ofd_with_data(
+        "plan",
+        &["--tas", "100", "--burn", "20", "EDAZ", "EDDC"],
+    ));
+    let kmh = stdout(&ofd_with_data(
+        "plan",
+        &[
+            "--tas", "185.2", "--unit", "kmh", "--burn", "20", "EDAZ", "EDDC",
+        ],
+    ));
+    assert!(knots.contains("Navlog: TAS 100 kt, Windstille, Verbrauch 20,0 l/h"));
+    assert!(
+        kmh.contains("Navlog: TAS 185 km/h, Windstille, Verbrauch 20,0 l/h"),
+        "{kmh}"
+    );
+    assert!(knots.contains(
+        "  Leg                        NM  rwK  mwK   Luv rwSK mwSK    GS   Zeit   Liter"
+    ));
+    assert!(
+        kmh.contains(
+            "  Leg                        NM  rwK  mwK   Luv rwSK mwSK  km/h   Zeit   Liter"
+        ),
+        "{kmh}"
+    );
+    assert!(knots.contains(
+        "  EDAZ – EDDC              68,2  161  155    +0  161  155   100   0:41    13,6"
+    ));
+    assert!(
+        kmh.contains(
+            "  EDAZ – EDDC              68,2  161  155    +0  161  155   185   0:41    13,6"
+        ),
+        "{kmh}"
+    );
+}
+
+/// BRF-001 am Programm: `ofd brief` nennt die fünf Zeilen mit Zustand und
+/// Grund und kein Gesamturteil.
+#[test]
+fn brf_001_brief_prints_the_list_without_a_verdict() {
+    let output = ofd_with_data(
+        "brief",
+        &[
+            "--tas",
+            "100",
+            "--burn",
+            "20",
+            "--tank",
+            "100",
+            "--fuel",
+            "60",
+            "--departure",
+            "2026-12-05T14:30Z",
+            "--altitude",
+            "3500",
+            "EDAZ",
+            "EDDC",
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "Bereit zum Flug EDAZ – EDDC: 68,2 NM",
+        "  Daten aktuell            ",
+        "  Abstand zum Gelände      nicht geprüft  Kein Geländepaket geladen",
+        "  Lufträume mit Freigabe   Hinweis        5 Lufträume mit Freigabe oder Auflage in der geplanten Höhe",
+        "  Kraftstoff               in Ordnung     Reicht: Rest bei der Landung 46 l (2:19 h)",
+        "  Tageslicht               Hinweis        Ankunft 11 min nach Sonnenuntergang am Ziel um 14:59 UTC",
+        "Die Liste nennt, was der Kern geprüft hat, und kein Gesamturteil.",
+        // Quelle und Datenstand stehen wie unter jeder Ausgabe.
+        "openAIP, Stand 28.11.2026",
+        "Entwicklungsstand. Nicht für die Navigation.",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // Ohne Angaben ist außer den Daten nichts geprüft, und nichts ist „in
+    // Ordnung“, was nicht geprüft wurde.
+    let bare = stdout(&ofd_with_data("brief", &["EDAZ", "EDDC"]));
+    // (Die Zeile zu den Daten hängt vom heutigen Datum ab und zählt hier
+    // nicht mit.)
+    let rows: Vec<&str> = bare
+        .lines()
+        .filter(|line| line.starts_with("  ") && !line.starts_with("  Daten aktuell"))
+        .take(4)
+        .collect();
+    assert_eq!(rows.len(), 4, "{bare}");
+    for row in rows {
+        assert!(row.contains("nicht geprüft"), "{row}");
+        assert!(!row.contains("in Ordnung"), "{row}");
+    }
+    let usage = ofd(&["brief", "--data", "x"]);
+    assert_eq!(usage.status.code(), Some(2));
+}

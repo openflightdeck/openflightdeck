@@ -10,11 +10,17 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use ofd_alerts::AlertSettings;
-use ofd_flight::{Performance, PositionError, PositionFix, RouteError, Wind};
+use ofd_flight::{
+    AircraftError, AircraftProfile, FuelError, FuelVolume, PositionError, PositionFix, RouteError,
+    Wind,
+};
 use ofd_geo::LatLon;
-use ofd_navdata::{Airport, NavdataError, PackageError, Source};
+use ofd_navdata::{Airport, NavdataError, PackageError, Source, UtcTime};
 use ofd_units::{AltitudeAmsl, Distance, Qnh};
 
+use crate::briefing::Briefing;
+use crate::flights::{AircraftId, FlightId, FlightList, Hangar, LegacyPlanning};
+use crate::focus::{FocusTarget, MapFocus};
 use crate::moving_map::{InspectMap, Inspection, Orientation, Theme};
 use crate::phase::{Phase, PhaseChange};
 use crate::plan::{RouteHit, RoutePlan, RouteStatus};
@@ -64,14 +70,144 @@ pub enum Command {
     InspectMap(InspectMap),
     /// Schließt die Auskunft und nimmt die Marke von der Karte.
     ClearInspection,
-    /// Legt fest, womit das Navlog rechnet: Reisegeschwindigkeit, Verbrauch,
-    /// Reserve und Wind. Ohne `performance` gibt es kein Navlog.
-    SetPlanning {
-        /// Geschwindigkeit, Verbrauch und Reserve.
-        performance: Option<Performance>,
-        /// Wind für die ganze Route; `None` heißt Windstille.
+    /// Zeigt den Ort einer Zeile auf der Karte (PLN-009): liefert den
+    /// Kartenausschnitt und hebt den Luftraum, den Wegpunkt, das Leg oder
+    /// den Flugplatz hervor, bis eine andere Zeile gewählt oder die
+    /// Hervorhebung zurückgenommen wird.
+    FocusMap(FocusTarget),
+    /// Nimmt die Hervorhebung von der Karte.
+    ClearFocus,
+    /// Legt ein Flugzeug an (ACFT-001). Unbrauchbare Werte werden mit Grund
+    /// abgelehnt.
+    CreateAircraft {
+        /// Die Angaben des Piloten.
+        profile: AircraftProfile,
+        /// Jetzt; das Profil nennt, wann es zuletzt geändert wurde.
+        clock: Clock,
+    },
+    /// Ändert die Angaben eines Flugzeugs. Benutzt der offene Flug es,
+    /// stehen Navlog und Kraftstoff danach neu da.
+    UpdateAircraft {
+        /// Das Flugzeug.
+        id: AircraftId,
+        /// Die neuen Angaben.
+        profile: AircraftProfile,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Legt eine Kopie eines Flugzeugs an.
+    DuplicateAircraft {
+        /// Das Vorbild.
+        id: AircraftId,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Entfernt ein Flugzeug. Flüge, die es benutzt haben, haben danach
+    /// keines und damit kein Navlog.
+    DeleteAircraft {
+        /// Das Flugzeug.
+        id: AircraftId,
+    },
+    /// Nennt die angelegten Flugzeuge.
+    ListAircraft,
+    /// Wählt das Flugzeug des offenen Flugs (ACFT-003). Navlog und
+    /// Kraftstoff rechnen sofort neu; `None` nimmt das Flugzeug zurück.
+    SetFlightAircraft {
+        /// Das Flugzeug.
+        aircraft: Option<AircraftId>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Setzt die geplante Abflugzeit des offenen Flugs. Ihr Datum bestimmt
+    /// die Missweisung im Navlog, und mit ihr rechnet der Kern Ankunft und
+    /// Tageslicht. `None` nimmt sie zurück.
+    SetDeparture {
+        /// Die Abflugzeit in UTC.
+        time: Option<UtcTime>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Sagt, wie viel Kraftstoff beim Start an Bord ist. Mehr, als der Tank
+    /// des gewählten Flugzeugs fasst, wird abgelehnt. `None` nimmt die
+    /// Angabe zurück; dann gilt für das Urteil der volle Tank.
+    SetFuelOnBoard {
+        /// Die Menge.
+        fuel: Option<FuelVolume>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Setzt die Reserve des offenen Flugs. `None` nimmt sie zurück; dann
+    /// gilt die Vorgabe des Flugzeugs.
+    SetFlightReserve {
+        /// Die Reservezeit.
+        reserve: Option<Duration>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Setzt den Wind des offenen Flugs für die ganze Route; `None` heißt
+    /// Windstille.
+    SetWind {
+        /// Der Wind.
         wind: Option<Wind>,
-        /// Jetzt; das Datum bestimmt die Missweisung im Navlog.
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Legt einen neuen, leeren Flug an und öffnet ihn. Er nimmt das zuletzt
+    /// gewählte Flugzeug.
+    NewFlight {
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Öffnet einen Flug aus der Liste: Seine Route wird gegen die geladenen
+    /// Daten wiederhergestellt wie bei `route.restore`.
+    OpenFlight {
+        /// Der Flug.
+        id: FlightId,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// „Noch einmal fliegen“: legt eine Kopie eines Flugs an und öffnet sie.
+    /// Flugzeug, Route, Höhe und Reserve kommen mit; Abflugzeit, Kraftstoff
+    /// an Bord und Wind gehören zum Tag und bleiben leer.
+    DuplicateFlight {
+        /// Das Vorbild.
+        id: FlightId,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// „Rückflug“: wie [`Command::DuplicateFlight`], mit der Route in
+    /// umgekehrter Richtung.
+    ReturnFlight {
+        /// Der Hinflug.
+        id: FlightId,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Löscht einen Flug. War es der offene, wird der zuletzt geänderte
+    /// andere geöffnet oder, wenn es keinen gibt, ein neuer angelegt.
+    DeleteFlight {
+        /// Der Flug.
+        id: FlightId,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Nennt die Flüge, der zuletzt geänderte zuerst.
+    ListFlights,
+    /// Stellt Flugzeuge und Flüge nach einem Neustart der App wieder her.
+    RestoreFlights {
+        /// Der Text aus [`crate::Core::flights_snapshot`].
+        snapshot: String,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Übernimmt, was die App vor M7c fürs Navlog gesichert hat (ACFT-004):
+    /// Aus Geschwindigkeit, Verbrauch und Reserve wird ein Flugzeug, aus
+    /// Route, Wind und Flughöhe der erste Flug. Wirkt nur, solange noch kein
+    /// Flugzeug und kein Flug angelegt ist.
+    AdoptLegacyPlanning {
+        /// Die alten Angaben.
+        legacy: LegacyPlanning,
+        /// Jetzt.
         clock: Clock,
     },
     /// Ändert die Route. Nach jedem Schritt stehen Legs, Lufträume und
@@ -146,6 +282,16 @@ pub enum Command {
         snapshot: String,
         /// Jetzt.
         clock: Clock,
+    },
+    /// Die Liste „Bereit zum Flug“ (BRF-001): was der Kern am offenen Flug
+    /// geprüft hat und was er nicht prüfen kann. Ein Gesamturteil gibt es
+    /// nicht.
+    DescribeBriefing {
+        /// Jetzt, für das Alter der Daten.
+        clock: Clock,
+        /// Sekunden östlich von UTC, wenn Uhrzeiten als Ortszeit dastehen
+        /// sollen; sonst stehen sie in UTC da.
+        local_offset_s: Option<i32>,
     },
     /// Schaltet die Simulation eines ganzen Flugs ein: vom Stand über
     /// Rollen, Abheben, Reiseflug und Landung bis zum Abstellen, entlang der
@@ -238,7 +384,7 @@ impl RouteEdit {
 impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] stehen an dessen Stelle.
-    pub const IDS: [&'static str; 37] = [
+    pub const IDS: [&'static str; 57] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -251,7 +397,26 @@ impl Command {
         "display.theme",
         "map.inspect",
         "map.inspect.clear",
-        "plan.parameters",
+        "map.focus",
+        "map.focus.clear",
+        "aircraft.create",
+        "aircraft.update",
+        "aircraft.duplicate",
+        "aircraft.delete",
+        "aircraft.list",
+        "flight.aircraft",
+        "flight.departure",
+        "flight.fuel",
+        "flight.reserve",
+        "flight.wind",
+        "flight.new",
+        "flight.open",
+        "flight.duplicate",
+        "flight.return",
+        "flight.delete",
+        "flight.list",
+        "flights.restore",
+        "flights.adopt-legacy",
         "route.append",
         "route.insert",
         "route.replace",
@@ -275,6 +440,7 @@ impl Command {
         "profile.describe",
         "phase.set",
         "phase.restore",
+        "flight.briefing",
         "position.simulate.flight",
     ];
 
@@ -294,7 +460,26 @@ impl Command {
             Self::SetTheme(_) => "display.theme",
             Self::InspectMap(_) => "map.inspect",
             Self::ClearInspection => "map.inspect.clear",
-            Self::SetPlanning { .. } => "plan.parameters",
+            Self::FocusMap(_) => "map.focus",
+            Self::ClearFocus => "map.focus.clear",
+            Self::CreateAircraft { .. } => "aircraft.create",
+            Self::UpdateAircraft { .. } => "aircraft.update",
+            Self::DuplicateAircraft { .. } => "aircraft.duplicate",
+            Self::DeleteAircraft { .. } => "aircraft.delete",
+            Self::ListAircraft => "aircraft.list",
+            Self::SetFlightAircraft { .. } => "flight.aircraft",
+            Self::SetDeparture { .. } => "flight.departure",
+            Self::SetFuelOnBoard { .. } => "flight.fuel",
+            Self::SetFlightReserve { .. } => "flight.reserve",
+            Self::SetWind { .. } => "flight.wind",
+            Self::NewFlight { .. } => "flight.new",
+            Self::OpenFlight { .. } => "flight.open",
+            Self::DuplicateFlight { .. } => "flight.duplicate",
+            Self::ReturnFlight { .. } => "flight.return",
+            Self::DeleteFlight { .. } => "flight.delete",
+            Self::ListFlights => "flight.list",
+            Self::RestoreFlights { .. } => "flights.restore",
+            Self::AdoptLegacyPlanning { .. } => "flights.adopt-legacy",
             Self::EditRoute(edit) => edit.id(),
             Self::DescribeRoute => "route.describe",
             Self::HitRoute { .. } => "route.hit",
@@ -308,6 +493,7 @@ impl Command {
             Self::DescribeProfile(_) => "profile.describe",
             Self::SetPhase { .. } => "phase.set",
             Self::RestoreSession { .. } => "phase.restore",
+            Self::DescribeBriefing { .. } => "flight.briefing",
             Self::SimulateFlight { .. } => "position.simulate.flight",
         }
     }
@@ -379,8 +565,17 @@ pub enum Outcome {
     /// Antwort auf [`Command::InspectMap`].
     Inspected(Box<Inspection>),
     /// Der Stand der Route nach [`Command::EditRoute`],
-    /// [`Command::SetPlanning`] und [`Command::DescribeRoute`].
+    /// [`Command::DescribeRoute`] und jedem Command, der den offenen Flug
+    /// ändert oder wechselt.
     Route(Box<RouteStatus>),
+    /// Die Flugzeuge nach einem Command, der sie nennt oder ändert.
+    Hangar(Hangar),
+    /// Antwort auf [`Command::ListFlights`].
+    Flights(FlightList),
+    /// Antwort auf [`Command::DescribeBriefing`].
+    Briefing(Briefing),
+    /// Antwort auf [`Command::FocusMap`].
+    Focus(Box<MapFocus>),
     /// Antwort auf [`Command::HitRoute`]; `None`, wenn dort nichts von der
     /// Route liegt.
     RouteHit(Option<RouteHit>),
@@ -507,6 +702,25 @@ pub enum CoreError {
     /// Für ein Vertikalprofil fehlt die Linie: Es gibt keine Route, und das
     /// Flugzeug hat keine Position oder steht.
     NoProfile,
+    /// Die Angaben zu einem Flugzeug sind unbrauchbar.
+    Aircraft(AircraftError),
+    /// Ein Flugzeug mit dieser Kennung gibt es nicht.
+    UnknownAircraft {
+        /// Die Kennung.
+        id: AircraftId,
+    },
+    /// Einen Flug mit dieser Kennung gibt es nicht.
+    UnknownFlight {
+        /// Die Kennung.
+        id: FlightId,
+    },
+    /// Die Kraftstoffangabe passt nicht zum Flugzeug.
+    Fuel(FuelError),
+    /// Die Reserve ist länger, als ein Flugzeugprofil sie zulässt.
+    InvalidReserve,
+    /// Die angetippte Zeile gibt es nicht mehr, oder ihr Ort lässt sich
+    /// nicht bestimmen.
+    NothingToFocus,
 }
 
 impl fmt::Display for CoreError {
@@ -564,6 +778,20 @@ impl fmt::Display for CoreError {
                 f,
                 "kein Profil: Es gibt keine Route, und das Flugzeug fliegt nicht"
             ),
+            Self::Aircraft(err) => write!(f, "{err}"),
+            Self::UnknownAircraft { id } => {
+                write!(f, "ein Flugzeug mit der Kennung {} gibt es nicht", id.0)
+            }
+            Self::UnknownFlight { id } => {
+                write!(f, "einen Flug mit der Kennung {} gibt es nicht", id.0)
+            }
+            Self::Fuel(err) => write!(f, "{err}"),
+            Self::NothingToFocus => write!(f, "zu dieser Zeile gibt es keinen Ort auf der Karte"),
+            Self::InvalidReserve => write!(
+                f,
+                "die Reserve darf höchstens {} Stunden betragen",
+                ofd_flight::MAX_RESERVE.as_secs() / 3600
+            ),
         }
     }
 }
@@ -599,11 +827,13 @@ mod tests {
     use std::time::Duration;
 
     use ofd_alerts::AlertSettings;
-    use ofd_flight::PositionFix;
+    use ofd_flight::{AircraftProfile, PositionFix};
     use ofd_geo::LatLon;
     use ofd_units::Distance;
 
     use super::{Command, CoreError, PlanRoute, RouteEdit, WaypointRef};
+    use crate::flights::{AircraftId, FlightId, LegacyPlanning};
+    use crate::focus::FocusTarget;
     use crate::moving_map::{InspectMap, Orientation, Theme};
     use crate::phase::Phase;
     use crate::profile::ProfileRequest;
@@ -646,9 +876,58 @@ mod tests {
                 clock: Clock::from_seconds(0.0, 0.0).unwrap(),
             }),
             Command::ClearInspection,
-            Command::SetPlanning {
-                performance: None,
-                wind: None,
+            Command::FocusMap(FocusTarget::Waypoint(0)),
+            Command::ClearFocus,
+            Command::CreateAircraft {
+                profile: AircraftProfile::named("Test"),
+                clock,
+            },
+            Command::UpdateAircraft {
+                id: AircraftId(1),
+                profile: AircraftProfile::named("Test"),
+                clock,
+            },
+            Command::DuplicateAircraft {
+                id: AircraftId(1),
+                clock,
+            },
+            Command::DeleteAircraft { id: AircraftId(1) },
+            Command::ListAircraft,
+            Command::SetFlightAircraft {
+                aircraft: None,
+                clock,
+            },
+            Command::SetDeparture { time: None, clock },
+            Command::SetFuelOnBoard { fuel: None, clock },
+            Command::SetFlightReserve {
+                reserve: None,
+                clock,
+            },
+            Command::SetWind { wind: None, clock },
+            Command::NewFlight { clock },
+            Command::OpenFlight {
+                id: FlightId(1),
+                clock,
+            },
+            Command::DuplicateFlight {
+                id: FlightId(1),
+                clock,
+            },
+            Command::ReturnFlight {
+                id: FlightId(1),
+                clock,
+            },
+            Command::DeleteFlight {
+                id: FlightId(1),
+                clock,
+            },
+            Command::ListFlights,
+            Command::RestoreFlights {
+                snapshot: String::new(),
+                clock,
+            },
+            Command::AdoptLegacyPlanning {
+                legacy: LegacyPlanning::default(),
                 clock,
             },
             Command::EditRoute(RouteEdit::Append(here.clone())),
@@ -703,6 +982,10 @@ mod tests {
             Command::RestoreSession {
                 snapshot: String::new(),
                 clock,
+            },
+            Command::DescribeBriefing {
+                clock,
+                local_offset_s: None,
             },
             Command::SimulateFlight {
                 time: Duration::ZERO,

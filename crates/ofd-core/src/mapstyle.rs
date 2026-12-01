@@ -1172,6 +1172,32 @@ fn overlay_layers(l: &mut Layers) {
     // hinter dem Flugzeug liegen, treten zurück.
     let is = |kind: &str| json!(["==", ["get", "kind"], kind]);
     let round = json!({ "line-cap": "round", "line-join": "round" });
+    // Die Hervorhebung einer angetippten Zeile (PLN-009): die Fläche eines
+    // Luftraums leicht gefüllt mit kräftigem Rand, ein Leg als breite
+    // Linie, ein Punkt als Ring. Sie liegt unter Route und Warnungen.
+    l.push(json!({
+        "id": "hervorhebung-flaeche", "type": "fill", "source": SOURCE_OVERLAY,
+        "filter": is("focus-area"),
+        "paint": { "fill-color": p.marker, "fill-opacity": 0.18 },
+    }));
+    l.push(json!({
+        "id": "hervorhebung-rand", "type": "line", "source": SOURCE_OVERLAY,
+        "filter": ["in", ["get", "kind"], ["literal", ["focus-area", "focus-line"]]],
+        "layout": round,
+        "paint": {
+            "line-color": p.marker,
+            "line-width": ["match", ["get", "kind"], "focus-line", 12, 4],
+            "line-opacity": ["match", ["get", "kind"], "focus-line", 0.35, 0.95],
+        },
+    }));
+    l.push(json!({
+        "id": "hervorhebung-punkt", "type": "circle", "source": SOURCE_OVERLAY,
+        "filter": is("focus-point"),
+        "paint": {
+            "circle-radius": 22, "circle-color": p.marker, "circle-opacity": 0.18,
+            "circle-stroke-color": p.marker, "circle-stroke-width": 3,
+        },
+    }));
     // Die Grenze eines Luftraums, vor dem gewarnt wird: kräftig in der Farbe
     // der Stufe über der gewöhnlichen, entsättigten Zeichnung. Quittierte
     // Warnungen treten zurück.
