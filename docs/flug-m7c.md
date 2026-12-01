@@ -103,11 +103,11 @@ ofd brief --data <paket> --tas 200 --unit kmh --burn 28 --tank 150 --departure 2
 
 ## Was offen ist
 
+Rene hat M7c am 1.12.2026 auf dem iPad ausprobiert („ich habe es getestet, sieht alles gut aus“) und Pull Request 22 freigegeben, in dem auch `ofd_geo::sun` liegt. Die einzelnen Punkte hat er nicht eigens bestätigt.
+
 | Punkt | Bei wem |
 | --- | --- |
 | Die vier Testprofile gegen die Flughandbücher halten (`fixtures/aircraft/profiles-vorschlag.json`); erst danach gelten sie als geprüft | Rene |
-| Probe auf dem iPad: Flugzeug anlegen und wählen, Flug planen, Zeilen antippen (PLN-009), „Bereit zum Flug“ | Rene |
-| Durchsicht von `ofd_geo::sun` (Crate mit Review-Pflicht) | Rene |
 | Frequenzen gegen das Luftfahrthandbuch | offen, wie bei ALR-010 und PHASE-008 |
 
 Was beim Bauen aufgefallen ist:
