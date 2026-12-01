@@ -1078,6 +1078,13 @@ impl Core {
         self.weather.geojson(&clock)
     }
 
+    /// Alle METAR im Bestand mit Flugkategorie und Alter, nach Station
+    /// geordnet.
+    #[must_use]
+    pub fn weather_reports(&self, clock: Clock) -> Vec<MetarView> {
+        self.weather.reports(&clock)
+    }
+
     /// Stand der Abrufe des Wetters.
     #[must_use]
     pub fn weather_status(&self, clock: Clock) -> crate::weather::WeatherStatus {

@@ -28,8 +28,8 @@ use crate::next_zone::contact_line;
 use crate::plan::{FuelGap, FuelState, RoutePlan};
 use crate::state::DataStatus;
 use crate::time::{days_between, german_date};
-use crate::weather::{MetarView, TafView};
-use ofd_wx::{ChangeKind, FlightCategory};
+use crate::weather::{MetarView, TafView, deviation_label};
+use ofd_wx::FlightCategory;
 
 /// Mehr Lufträume nennt die Zeile nicht beim Namen.
 const MAX_NAMED_AIRSPACES: usize = 4;
@@ -667,13 +667,7 @@ fn weather_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
             }
             for deviation in &forecast.deviations {
                 categories.push(deviation.category);
-                let how = match (deviation.kind, deviation.probability) {
-                    (ChangeKind::Temporary, Some(probability)) => {
-                        format!("mit {probability} % zeitweise")
-                    }
-                    (_, Some(probability)) => format!("mit {probability} %"),
-                    _ => "zeitweise".to_owned(),
-                };
+                let how = deviation_label(deviation.kind, deviation.probability);
                 text.push_str(&format!(", {how} {}", category_text(deviation.category)));
             }
             destination.push_str(&text);

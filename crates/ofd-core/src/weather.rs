@@ -919,6 +919,17 @@ impl WeatherBook {
         })
     }
 
+    /// Alle METAR im Bestand, nach Station geordnet, auch die von
+    /// Stationen ohne bekannte Lage.
+    #[must_use]
+    pub fn reports(&self, clock: &Clock) -> Vec<MetarView> {
+        let now = now_unix(clock);
+        self.metars
+            .keys()
+            .filter_map(|station| self.metar_view(station, None, now))
+            .collect()
+    }
+
     /// Die Stationen mit METAR und bekannter Lage, mit Flugkategorie und
     /// Alter.
     #[must_use]
@@ -987,6 +998,222 @@ impl Fetch {
     }
 }
 
+/// Eine gelesene Angabe einer Meldung: Bezeichnung und Wert als Klartext.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadLine {
+    /// Was die Zeile nennt, etwa „Wind“.
+    pub label: &'static str,
+    /// Der Wert.
+    pub text: String,
+}
+
+fn hundreds_of_feet(height: ofd_units::HeightAgl) -> String {
+    format!("{:.0} ft", (height.as_ft() / 100.0).round() * 100.0)
+}
+
+fn wind_text(wind: &ofd_wx::SurfaceWind) -> String {
+    let knots = |speed: ofd_units::Speed| format!("{:.0} kt", speed.as_kt());
+    if wind.is_calm() {
+        return "Windstille".to_owned();
+    }
+    let mut text = match wind.direction {
+        Some(WindDirection::From(course)) => {
+            // Nord steht im METAR als 360.
+            let degrees = match course.as_degrees().round() {
+                degrees if degrees < 0.5 => 360.0,
+                degrees => degrees,
+            };
+            format!("aus {degrees:03.0}°")
+        }
+        Some(WindDirection::Variable) => "umlaufend".to_owned(),
+        None => "Richtung nicht gemeldet".to_owned(),
+    };
+    match wind.speed {
+        Some(speed) if wind.speed_is_minimum => {
+            text.push_str(&format!(" mit mehr als {}", knots(speed)));
+        }
+        Some(speed) => text.push_str(&format!(" mit {}", knots(speed))),
+        None => text.push_str(", Geschwindigkeit nicht gemeldet"),
+    }
+    if let Some(gust) = wind.gust {
+        text.push_str(&format!(", in Böen {}", knots(gust)));
+    }
+    if let Some((from, to)) = wind.varying {
+        text.push_str(&format!(
+            ", wechselnd zwischen {:03.0}° und {:03.0}°",
+            from.as_degrees(),
+            to.as_degrees()
+        ));
+    }
+    text
+}
+
+fn visibility_text(visibility: ofd_wx::Visibility) -> String {
+    let meters = visibility.distance.as_m();
+    let value = if meters >= 5000.0 {
+        format!("{:.0} km", meters / 1000.0)
+    } else {
+        format!("{:.0} m", (meters / 50.0).round() * 50.0)
+    };
+    match visibility.bound {
+        ofd_wx::Bound::Exact => value,
+        ofd_wx::Bound::AtLeast => format!("{value} oder mehr"),
+        ofd_wx::Bound::LessThan => format!("weniger als {value}"),
+    }
+}
+
+fn sky_text(group: &ofd_wx::SkyGroup) -> String {
+    use ofd_wx::{CloudKind, SkyGroup};
+    match group {
+        SkyGroup::Layer(layer) => {
+            let mut text = layer
+                .cover
+                .map_or("Wolken", ofd_wx::CloudCover::code)
+                .to_owned();
+            match layer.base {
+                Some(base) => text.push_str(&format!(" in {}", hundreds_of_feet(base))),
+                None => text.push_str(", Untergrenze nicht gemeldet"),
+            }
+            match layer.kind {
+                Some(CloudKind::Cumulonimbus) => text.push_str(" CB"),
+                Some(CloudKind::ToweringCumulus) => text.push_str(" TCU"),
+                None => {}
+            }
+            text
+        }
+        SkyGroup::VerticalVisibility(Some(height)) => {
+            format!(
+                "Himmel nicht erkennbar, Vertikalsicht {}",
+                hundreds_of_feet(*height)
+            )
+        }
+        SkyGroup::VerticalVisibility(None) => "Himmel nicht erkennbar".to_owned(),
+        SkyGroup::NoSignificantCloud => "keine signifikanten Wolken".to_owned(),
+        SkyGroup::NoCloudDetected => "keine Wolken erkannt".to_owned(),
+        SkyGroup::Clear => "wolkenlos".to_owned(),
+    }
+}
+
+/// Wind, Sicht, Wetter und Wolken als Zeilen im Klartext.
+#[must_use]
+pub fn conditions_lines(conditions: &Conditions) -> Vec<ReadLine> {
+    let mut lines = Vec::new();
+    let mut line = |label, text: String| lines.push(ReadLine { label, text });
+    if let Some(wind) = &conditions.wind {
+        line("Wind", wind_text(wind));
+    }
+    if conditions.cavok {
+        line(
+            "Sicht und Wolken",
+            "CAVOK: Sicht 10 km oder mehr, keine Wolken unter 5000 ft, kein CB oder TCU, kein \
+             signifikantes Wetter"
+                .to_owned(),
+        );
+    }
+    if let Some(visibility) = conditions.visibility {
+        let mut text = visibility_text(visibility);
+        if let Some(minimum) = conditions.minimum_visibility {
+            text.push_str(&format!(", in einer Richtung nur {:.0} m", minimum.as_m()));
+        }
+        line("Sicht", text);
+    }
+    if !conditions.weather.is_empty() {
+        let words: Vec<String> = conditions.weather.iter().map(ToString::to_string).collect();
+        line("Wetter", words.join(", "));
+    } else if conditions.no_significant_weather {
+        line("Wetter", "kein signifikantes Wetter mehr".to_owned());
+    }
+    if !conditions.sky.is_empty() {
+        let layers: Vec<String> = conditions.sky.iter().map(sky_text).collect();
+        line("Wolken", layers.join(", "));
+    }
+    lines
+}
+
+/// Ein METAR als Zeilen im Klartext: Wind, Sicht, Wetter, Wolken,
+/// Temperatur, QNH und Trend.
+#[must_use]
+pub fn metar_lines(metar: &Metar) -> Vec<ReadLine> {
+    let mut lines = conditions_lines(&metar.conditions);
+    let mut line = |label, text: String| lines.push(ReadLine { label, text });
+    let celsius = |value: i16| format!("{value} °C").replace('-', "−");
+    match (metar.temperature_c, metar.dew_point_c) {
+        (Some(temperature), Some(dew_point)) => line(
+            "Temperatur",
+            format!("{}, Taupunkt {}", celsius(temperature), celsius(dew_point)),
+        ),
+        (Some(temperature), None) => line("Temperatur", celsius(temperature)),
+        _ => {}
+    }
+    if let Some(qnh) = metar.qnh {
+        line("QNH", format!("{:.0} hPa", qnh.as_hpa()));
+    }
+    if !metar.recent_weather.is_empty() {
+        let words: Vec<String> = metar
+            .recent_weather
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        line("Zuletzt", words.join(", "));
+    }
+    if let Some(trend) = &metar.trend {
+        line(
+            "Trend",
+            match trend.as_str() {
+                "NOSIG" => "keine wesentliche Änderung in den nächsten zwei Stunden".to_owned(),
+                other => other.to_owned(),
+            },
+        );
+    }
+    if metar.auto {
+        line("Art", "automatisch erzeugt, ohne Beobachter".to_owned());
+    }
+    lines
+}
+
+/// Gegen- und Seitenwind an einer Piste in Worten, auf ganze Knoten
+/// gerundet: „Gegenwind 2 kt, Seitenwind 7 kt von rechts“.
+#[must_use]
+pub fn runway_wind_text(wind: RunwayWind) -> String {
+    let along = wind.headwind.as_kt().round();
+    let across = wind.crosswind.as_kt().round();
+    let along = if along < 0.0 {
+        format!("Rückenwind {:.0} kt", -along)
+    } else {
+        format!("Gegenwind {along:.0} kt")
+    };
+    let across = if across == 0.0 {
+        "kein Seitenwind".to_owned()
+    } else if across > 0.0 {
+        format!("Seitenwind {across:.0} kt von rechts")
+    } else {
+        format!("Seitenwind {:.0} kt von links", -across)
+    };
+    format!("{along}, {across}")
+}
+
+/// Wie eine Abweichung der Vorhersage gilt, in Worten: „zeitweise“,
+/// „mit 30 % zeitweise“ oder „mit 40 %“.
+#[must_use]
+pub fn deviation_label(kind: ChangeKind, probability: Option<u8>) -> String {
+    match (kind, probability) {
+        (ChangeKind::Temporary, Some(probability)) => format!("mit {probability} % zeitweise"),
+        (_, Some(probability)) => format!("mit {probability} %"),
+        _ => "zeitweise".to_owned(),
+    }
+}
+
+/// Das Alter einer Meldung in Worten: „15 min“, „1 h 35 min“, „2 Tage“.
+#[must_use]
+pub fn age_text(age: Duration) -> String {
+    let minutes = age.as_secs() / 60;
+    match minutes {
+        0..60 => format!("{minutes} min"),
+        60..2880 => format!("{} h {:02} min", minutes / 60, minutes % 60),
+        _ => format!("{} Tage", minutes / 1440),
+    }
+}
+
 /// Kennung einer Flugkategorie im GeoJSON der Karte.
 #[must_use]
 pub fn category_code(category: FlightCategory) -> &'static str {
@@ -1045,6 +1272,61 @@ mod tests {
         WeatherKind,
     };
     use crate::time::Clock;
+
+    /// WX-006: Eine Meldung steht auch gelesen da, in Worten.
+    #[test]
+    fn wx_006_reports_in_plain_words() {
+        let text = |raw: &str| -> Vec<String> {
+            super::metar_lines(&ofd_wx::Metar::parse(raw).unwrap())
+                .into_iter()
+                .map(|line| format!("{}: {}", line.label, line.text))
+                .collect()
+        };
+        assert_eq!(
+            text("METAR EDDB 010650Z AUTO 17007KT CAVOK M01/M02 Q1030 NOSIG"),
+            [
+                "Wind: aus 170° mit 7 kt",
+                "Sicht und Wolken: CAVOK: Sicht 10 km oder mehr, keine Wolken unter 5000 ft, \
+                 kein CB oder TCU, kein signifikantes Wetter",
+                "Temperatur: −1 °C, Taupunkt −2 °C",
+                "QNH: 1030 hPa",
+                "Trend: keine wesentliche Änderung in den nächsten zwei Stunden",
+                "Art: automatisch erzeugt, ohne Beobachter",
+            ]
+        );
+        assert_eq!(
+            text("METAR EDDH 010720Z 27012G22KT 240V300 4000 -RA BKN008 SCT020CB 06/05 Q1015"),
+            [
+                "Wind: aus 270° mit 12 kt, in Böen 22 kt, wechselnd zwischen 240° und 300°",
+                "Sicht: 4000 m",
+                "Wetter: leichter Regen",
+                "Wolken: BKN in 800 ft, SCT in 2000 ft CB",
+                "Temperatur: 6 °C, Taupunkt 5 °C",
+                "QNH: 1015 hPa",
+            ]
+        );
+        assert_eq!(
+            text("METAR EDDE 010650Z VRB02KT 0200 FZFG VV001 M02/M02 Q1029"),
+            [
+                "Wind: umlaufend mit 2 kt",
+                "Sicht: 200 m",
+                "Wetter: gefrierend Nebel",
+                "Wolken: Himmel nicht erkennbar, Vertikalsicht 100 ft",
+                "Temperatur: −2 °C, Taupunkt −2 °C",
+                "QNH: 1029 hPa",
+            ]
+        );
+        assert_eq!(
+            text("METAR EDHL 010650Z 00000KT 9999 NSC 02/02 Q1026"),
+            [
+                "Wind: Windstille",
+                "Sicht: 10 km oder mehr",
+                "Wolken: keine signifikanten Wolken",
+                "Temperatur: 2 °C, Taupunkt 2 °C",
+                "QNH: 1026 hPa",
+            ]
+        );
+    }
 
     const START: f64 = 1_796_112_000.0;
 
