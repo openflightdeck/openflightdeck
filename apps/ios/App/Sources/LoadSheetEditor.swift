@@ -144,6 +144,7 @@ struct LoadSheetEditor: View {
                 ForEach($sheet.stations) { $station in
                     VStack(alignment: .leading, spacing: 6) {
                         TextField("Name, z.B. Pilot und Fluggast", text: $station.name)
+                            .autocorrectionDisabled()
                             .font(.headline)
                             .frame(minHeight: 44)
                         NumberRow(label: "Hebelarm", text: $station.arm, unit: sheet.armLabel, signed: true)

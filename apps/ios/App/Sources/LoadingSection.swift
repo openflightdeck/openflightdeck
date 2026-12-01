@@ -230,15 +230,30 @@ private struct EnvelopeChart: View {
                 }
                 context.stroke(line, with: .color(ink.opacity(0.6)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
             }
-            for point in loading.points {
-                let place = CGPoint(x: x(point.arm), y: y(point.mass))
+            // Abflug und Landung liegen oft dicht beieinander: Die Schrift rückt
+            // so weit auseinander, dass keine Zeile die andere verdeckt. Die
+            // Punkte selbst bleiben, wo der Kern sie nennt.
+            let places = loading.points.map { CGPoint(x: x($0.arm), y: y($0.mass)) }
+            let lineHeight: CGFloat = 15
+            var labelY = places.map(\.y)
+            let order = places.indices.sorted { places[$0].y < places[$1].y }
+            for (rank, index) in order.enumerated() where rank > 0 {
+                let above = labelY[order[rank - 1]]
+                if labelY[index] - above < lineHeight { labelY[index] = above + lineHeight }
+            }
+            if let last = order.last {
+                let overshoot = labelY[last] - (plot.maxY - lineHeight / 2)
+                if overshoot > 0 { labelY = labelY.map { $0 - overshoot } }
+            }
+            for (index, point) in loading.points.enumerated() {
+                let place = places[index]
                 let color = point.outside ? Color.red : ink
                 let dot = CGRect(x: place.x - 5, y: place.y - 5, width: 10, height: 10)
                 context.fill(Path(ellipseIn: dot), with: .color(color))
                 let right = place.x > plot.maxX - 110
                 context.draw(
                     Text(point.label).font(.system(size: 12, weight: .bold)).foregroundStyle(color),
-                    at: CGPoint(x: place.x + (right ? -8 : 8), y: place.y),
+                    at: CGPoint(x: place.x + (right ? -8 : 8), y: labelY[index]),
                     anchor: right ? .trailing : .leading
                 )
             }

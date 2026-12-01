@@ -314,7 +314,9 @@ private struct ChecklistEditor: View {
     var body: some View {
         Form {
             Section {
+                // Ohne Autokorrektur: Sie machte im Simulator aus „Vor“ ein „For“.
                 TextField("Name, z.B. Vor dem Anlassen", text: $name)
+                    .autocorrectionDisabled()
                 Picker("Art", selection: $kind) {
                     Text("Normal").tag(ChecklistKindView.normal)
                     Text("Notfall").tag(ChecklistKindView.emergency)
