@@ -821,6 +821,9 @@ private struct FlightInputsSection: View {
     @State private var windFrom: String
     @State private var windSpeed: String
     @State private var fuel: String
+    /// Der Kern hat die Menge im Feld abgelehnt, etwa weil sie nicht in den
+    /// Tank passt.
+    @State private var fuelRejected = false
     @State private var reserve: String
     @State private var altitude: String
     @State private var qnh: String
@@ -888,7 +891,7 @@ private struct FlightInputsSection: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
-            field("Kraftstoff an Bord", text: $fuel, unit: "l", .fuel, placeholder: tankPlaceholder)
+            field("Kraftstoff an Bord", text: $fuel, unit: "l", .fuel, placeholder: tankPlaceholder, rejected: fuelRejected)
             field("Reserve", text: $reserve, unit: "min", .reserve, placeholder: reservePlaceholder)
             HStack(spacing: 8) {
                 Text("Wind aus")
@@ -905,16 +908,27 @@ private struct FlightInputsSection: View {
         } footer: {
             Text("Ohne Angabe zum Kraftstoff gilt für das Urteil der volle Tank des Flugzeugs, ohne Reserve die Vorgabe des Flugzeugs. Windrichtung rechtweisend, wie in METAR und Windvorhersage; ohne Wind gilt Windstille. Mit rot umrandeten Eingaben wird nicht gerechnet.")
         }
+        // Für alle Felder gilt: Was leer ist oder rot umrandet, ist nicht
+        // eingegeben. Der Kern rechnet dann nicht mit dem weiter, was beim
+        // Tippen davor im Feld stand.
         .onChange(of: altitude) { _, text in
-            if blank(text) { model.setAltitude(nil) } else if let value = Field.altitude.value(text) { model.setAltitude(value) }
+            model.setAltitude(Field.altitude.value(text))
         }
         .onChange(of: fuel) { _, text in
+            guard let value = Field.fuel.value(text) else {
+                fuelRejected = false
+                model.setFuelOnBoard(nil)
+                return
+            }
             // Lehnt der Kern die Menge ab, etwa weil sie nicht in den Tank
-            // passt, sagt eine Meldung warum.
-            if blank(text) { model.setFuelOnBoard(nil) } else if let value = Field.fuel.value(text) { model.setFuelOnBoard(value) }
+            // passt, sagt eine Meldung warum. Dann gilt auch nicht mehr, was
+            // beim Tippen davor stand („11“ auf dem Weg zu „110“): Die
+            // Angabe ist zurückgenommen und das Feld rot umrandet.
+            fuelRejected = !model.setFuelOnBoard(value)
+            if fuelRejected { model.setFuelOnBoard(nil) }
         }
         .onChange(of: reserve) { _, text in
-            if blank(text) { model.setReserve(nil) } else if let value = Field.reserve.value(text) { model.setReserve(value) }
+            model.setReserve(Field.reserve.value(text))
         }
         .onChange(of: [windFrom, windSpeed]) { _, _ in
             model.setWind(fromDeg: Field.windFrom.value(windFrom), speedKt: Field.windSpeed.value(windSpeed))
@@ -928,7 +942,7 @@ private struct FlightInputsSection: View {
         }
         .onChange(of: qnh) { _, text in
             // Ein halb getipptes QNH („10“) ist noch keines.
-            if blank(text) { model.setQnh(nil) } else if let value = Field.qnh.value(text) { model.setQnh(value) }
+            model.setQnh(Field.qnh.value(text))
         }
     }
 
@@ -941,10 +955,6 @@ private struct FlightInputsSection: View {
             text += " Ohne Eingabe gilt das QNH der nächsten Wetterstation, wenn eine in der Nähe eine aktuelle Meldung hat."
         }
         return text
-    }
-
-    private func blank(_ text: String) -> Bool {
-        text.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     /// Was gilt, solange nichts eingetragen ist: der volle Tank.
@@ -963,19 +973,26 @@ private struct FlightInputsSection: View {
         unit: String,
         _ field: Field,
         width: CGFloat = 64,
-        placeholder: String = "–"
+        placeholder: String = "–",
+        rejected: Bool = false
     ) -> some View {
         HStack(spacing: 8) {
             Text(label)
             Spacer()
-            number(text, width: placeholder.count > 3 ? max(width, 86) : width, field, placeholder: placeholder)
+            number(text, width: placeholder.count > 3 ? max(width, 86) : width, field, placeholder: placeholder, rejected: rejected)
             Text(unit)
                 .foregroundStyle(.secondary)
                 .frame(width: 34, alignment: .leading)
         }
     }
 
-    private func number(_ text: Binding<String>, width: CGFloat, _ field: Field, placeholder: String = "–") -> some View {
+    private func number(
+        _ text: Binding<String>,
+        width: CGFloat,
+        _ field: Field,
+        placeholder: String = "–",
+        rejected: Bool = false
+    ) -> some View {
         TextField(placeholder, text: text)
             .focused($focus, equals: field)
             .keyboardType(.decimalPad)
@@ -987,8 +1004,8 @@ private struct FlightInputsSection: View {
             .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
             // Eine Eingabe, mit der nicht gerechnet wird, ist rot umrandet.
             .overlay {
-                let ignored = !text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty
-                    && field.value(text.wrappedValue) == nil
+                let ignored = rejected || (!text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty
+                    && field.value(text.wrappedValue) == nil)
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(Color.red, lineWidth: ignored ? 2 : 0)
             }
