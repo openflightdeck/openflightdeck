@@ -120,8 +120,8 @@ Was dabei aufgefallen ist:
 
 - **Die Schrift an den Punkten der Hüllkurve lag übereinander,** weil Abflug und Landung dicht beieinanderliegen. Behoben: Die Schrift rückt auseinander, die Punkte bleiben, wo der Kern sie nennt.
 - **Die Autokorrektur machte aus dem Namen „Vor dem Anlassen“ ein „For dem Anlassen“.** Behoben: Namen von Checklisten und Stationen werden wie der Name des Flugzeugs ohne Autokorrektur eingegeben.
-- **Das Blatt des Flugzeugs ist für die vielen neuen Felder klein.** Es zeigt fünf bis sechs Zeilen auf einmal, und bis zu den Checklisten ist es weit zu rollen. Nicht geändert; die Größe stammt aus M7c.
-- **Trägt man mehr Kraftstoff ein, als der Tank fasst,** sagt der Abschnitt „Kraftstoff“ „Nicht beurteilt“, „Masse und Schwerpunkt“ rechnet aber mit der eingetragenen Menge. Das Urteil liegt damit auf der sicheren Seite; nicht geändert.
+- **Das Blatt des Flugzeugs war für die vielen neuen Felder klein.** Es zeigte fünf bis sechs Zeilen auf einmal, und bis zu den Checklisten war es weit zu rollen. Behoben: Ab iOS 18 hat das Blatt die Größe einer Seite.
+- **Stand mehr Kraftstoff an Bord, als der Tank fasst** (etwa nach einem Wechsel des Flugzeugs), sagte der Abschnitt „Kraftstoff“ „Nicht beurteilt“, „Masse und Schwerpunkt“ rechnete aber mit der eingetragenen Menge. Behoben im Kern: Auch Masse und Schwerpunkt sind dann nicht beurteilt, mit dem Grund (`wb_003_more_fuel_than_the_tank_is_not_assessed`).
 - Der Simulator trug vom M8-Test noch einen laufenden Flug in sich. Deshalb fragt die App beim Wechsel von Fliegen nach Planen „Das Flugzeug bewegt sich“. Das ist der Stand aus M7b und hat mit M9 nichts zu tun.
 
 Nicht geprüft: die Einheiten lb, mm und Zoll am Bildschirm, das Umordnen und Löschen von Checklisten, Stationen und Punkten, und alles am echten iPad im Flug.

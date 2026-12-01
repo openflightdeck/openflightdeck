@@ -551,7 +551,7 @@ fn mass_balance_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
                     BriefingTarget::Aircraft
                 }
                 LoadingGap::NoLoading => BriefingTarget::Loading,
-                LoadingGap::NoFuelAmount => BriefingTarget::Fuel,
+                LoadingGap::NoFuelAmount | LoadingGap::MoreFuelThanTank => BriefingTarget::Fuel,
             };
             return row(topic, NotChecked, capitalized(&gap.to_string()), target);
         }

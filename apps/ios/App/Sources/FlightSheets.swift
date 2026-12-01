@@ -84,6 +84,7 @@ struct AircraftSheet: View {
                     // jetzt fliegen will.
                     if draft.aircraftId == nil { model.chooseAircraft(saved.id) }
                 }
+                .pageSized()
             }
         }
     }
@@ -539,5 +540,20 @@ private struct FlightRow: View {
         }
         .frame(minHeight: 56)
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// Ein Blatt mit vielen Feldern bekommt auf dem iPad die Größe einer
+    /// Seite statt der eines Formulars (ab iOS 18; davor bleibt es, wie es
+    /// ist). Das Flugzeug hat seit M9 so viele Angaben, dass im kleinen
+    /// Blatt nur fünf bis sechs Zeilen auf einmal zu sehen waren.
+    @ViewBuilder
+    func pageSized() -> some View {
+        if #available(iOS 18.0, *) {
+            presentationSizing(.page)
+        } else {
+            self
+        }
     }
 }

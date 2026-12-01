@@ -32,6 +32,11 @@ pub enum LoadingGap {
     /// Der Kraftstoff an Bord ist nicht angegeben, und das Flugzeug nennt
     /// keinen Tankinhalt.
     NoFuelAmount,
+    /// An Bord soll mehr Kraftstoff sein, als der Tank des Flugzeugs
+    /// ausfliegbar fasst, etwa nach einem Wechsel des Flugzeugs. Mit einer
+    /// Menge, die es nicht geben kann, wird nicht gerechnet; auch das Urteil
+    /// zum Kraftstoff bleibt dann aus.
+    MoreFuelThanTank,
 }
 
 impl fmt::Display for LoadingGap {
@@ -43,6 +48,9 @@ impl fmt::Display for LoadingGap {
             Self::NoFuelArm => "das Beladeblatt nennt keinen Hebelarm für den Kraftstoff",
             Self::NoFuelAmount => {
                 "weder Kraftstoff an Bord angegeben noch ein Tankinhalt im Flugzeug"
+            }
+            Self::MoreFuelThanTank => {
+                "an Bord ist mehr Kraftstoff angegeben, als der Tank des Flugzeugs fasst"
             }
         })
     }
@@ -237,6 +245,11 @@ pub(crate) fn loading_state(
     let Some(on_board) = fuel_on_board.or(aircraft.profile.usable_fuel) else {
         return LoadingState::NotAssessed(LoadingGap::NoFuelAmount);
     };
+    if let (Some(given), Some(usable)) = (fuel_on_board, aircraft.profile.usable_fuel)
+        && given.as_liters() > usable.as_liters()
+    {
+        return LoadingState::NotAssessed(LoadingGap::MoreFuelThanTank);
+    }
     let taxi_fuel = aircraft.profile.taxi_fuel;
     let at_takeoff = on_board.saturating_sub(taxi_fuel.unwrap_or(FuelVolume::ZERO));
     let result = mass_balance(sheet, &extras.loading, FuelLoad { at_takeoff, trip });

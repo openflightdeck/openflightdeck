@@ -1170,6 +1170,7 @@ fn wb_003_loading_state_follows_fuel_and_navlog() {
         LoadingGap::NoLoading,
         LoadingGap::NoFuelArm,
         LoadingGap::NoFuelAmount,
+        LoadingGap::MoreFuelThanTank,
     ] {
         assert!(!gap.to_string().is_empty());
         assert!(
@@ -1250,6 +1251,50 @@ fn wb_003_loading_state_follows_fuel_and_navlog() {
 // ---------------------------------------------------------------------------
 // BRF-003 Zeile „Masse und Schwerpunkt“
 // ---------------------------------------------------------------------------
+
+/// WB-003: Steht nach einem Wechsel oder einer Änderung des Flugzeugs mehr
+/// Kraftstoff an Bord, als der Tank fasst, gibt es kein Urteil zu Masse und
+/// Schwerpunkt, so wenig wie zum Kraftstoff. Vorher rechnete der Kern mit
+/// der Menge weiter, die es nicht geben kann.
+#[test]
+fn wb_003_more_fuel_than_the_tank_is_not_assessed() {
+    let mut core = core();
+    let aircraft = create(&mut core, two_seater());
+    choose(&mut core, Some(aircraft));
+    load(&mut core, 1, Some(150.0)).unwrap();
+    fuel_on_board(&mut core, Some(100.0));
+    assert!(core.loading_state().assessed().is_some());
+
+    // Derselbe Flug, das Flugzeug fasst jetzt nur noch 80 l.
+    let mut smaller_tank = two_seater();
+    smaller_tank.usable_fuel = Some(liters(80.0));
+    hangar(
+        &mut core,
+        Command::UpdateAircraft {
+            id: aircraft,
+            profile: smaller_tank,
+            clock: clock(10.0),
+        },
+    )
+    .unwrap();
+    let state = core.loading_state();
+    assert_eq!(
+        state,
+        LoadingState::NotAssessed(LoadingGap::MoreFuelThanTank)
+    );
+    assert_eq!(
+        state.headline(),
+        "Nicht beurteilt: an Bord ist mehr Kraftstoff angegeben, als der Tank des Flugzeugs fasst"
+    );
+    let briefing = briefing(&mut core);
+    let (row, _, target) = state_of(&briefing, BriefingTopic::MassBalance);
+    assert_eq!(row, BriefingState::NotChecked);
+    assert_eq!(*target, BriefingTarget::Fuel);
+
+    // Genau der Tankinhalt ist in Ordnung.
+    fuel_on_board(&mut core, Some(80.0));
+    assert!(core.loading_state().assessed().is_some());
+}
 
 /// BRF-003: Die Zeile ist „nicht geprüft“, solange etwas fehlt, und führt
 /// an die Stelle, an der es fehlt; sie ist ein Problem, wenn eine Grenze
