@@ -83,7 +83,26 @@ Das Programm `ofd` liest dieselben Dateien ohne Netz: `ofd traffic <mitschnitt>`
 
 ## Was am Bildschirm geprüft ist
 
-Noch offen; wird nach dem Bau im Simulator ergänzt.
+Am 1.12.2026 im iPad-Simulator (iPad Pro 11 Zoll) auf Renes Mac, mit den vorhandenen Paketen für Deutschland und mit Netz. Die App ließ sich ohne Änderung und ohne Warnung bauen.
+
+| Was | Was zu sehen war |
+| --- | --- |
+| Wetterstationen auf der Karte | Scheiben in der Farbe der Flugkategorie; unten links „Wetter: aviationweather.gov (NOAA/NWS), Abruf vor 1 min“ |
+| Niederschlagsradar | Der Knopf schaltet die Schicht ein und aus. Die Kacheln kamen vom DWD; unten links „Radar 08:30 UTC, 10 min alt · Quelle: Deutscher Wetterdienst“. An dem Morgen fiel kein Niederschlag, das Bild oben ist deshalb leer |
+| Blatt des Flugplatzes | EDDB mit eigenem METAR, Wind je Piste und TAF; EDAZ mit der Meldung der Nachbarstation („EDDB BERLIN-BRANDENBURG, 15,3 NM entfernt“) |
+| QNH aus dem METAR | Ohne Eingabe steht in der Datenleiste „QNH EDDB ✎ 1030“ |
+| Verkehrsempfänger | Mit dem nachgestellten Mitschnitt: die Zeile unten links, die Liste der Ziele im Bildschirm „Daten“, der gelbe Hinweis bei stummem Empfänger; ein Tipp nimmt ihn weg |
+| Verkehr auf der Karte | Nach der Behebung des Fehlers mit den Zeichen (siehe unten) noch nicht wieder angesehen; die Nachprüfung im Simulator steht aus |
+
+Weitere Bilder: [Übersicht der Stationen](img/m8-wetter-uebersicht.jpg), [TAF im Blatt](img/m8-flugplatz-taf.jpg), [Meldung der Nachbarstation](img/m8-flugplatz-nachbarstation.jpg), [QNH mit Station](img/m8-qnh.jpg).
+
+Was dabei aufgefallen ist:
+
+- **Beim ersten Bau fehlten die Ziele auf der Karte, und das eigene Flugzeug blieb stehen.** Die Höhe der Ziele enthielt Zeichen, die die Schrift der Karte nicht mitbringt. Das ist behoben und mit einem Test abgesichert ([decisions/0009](decisions/0009-wetter-und-verkehr.md), Punkt 38).
+- **Weit hineingezoomt verdeckt das Zeichen des Flugplatzes die Wetterscheibe fast ganz;** bei EDDB bleibt nur ein schmaler Rand in der Farbe der Flugkategorie.
+- **Die Zahl der Ziele in der Zeile unten links wechselt zwischen 4 und 5,** wenn der Mitschnitt von vorn beginnt. Das kommt vom Abspielen in Schleife.
+- **Mit dem FLARM-Mitschnitt bleibt im Simulator „Keine Position“ stehen.** Die Position eines FLARM übernimmt die App nicht, weil die Sätze keine Genauigkeit nennen, und der Simulator liefert nur einen einzelnen Fix. Ob das iPad die Position übernimmt, wenn ein Empfänger verstummt, ließ sich deshalb im Simulator nicht prüfen; das gehört zur Probe am Gerät.
+- **Die Pistenrichtung von EDDB steht in den Daten als 064° rechtweisend.** Das passt eher zur missweisenden Richtung der Piste 06R. Der Wind je Piste rechnet mit diesem Wert; der Fehler wäre klein, aber die Angabe „rechtweisend“ wäre falsch. Zu prüfen gegen das Luftfahrthandbuch, zusammen mit den anderen Daten aus openAIP.
 
 ## Was offen ist
 
