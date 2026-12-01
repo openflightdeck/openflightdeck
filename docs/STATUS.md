@@ -27,7 +27,7 @@ Abnahmekriterium: Steig- und Sinkflug aus dem Flugzeugprofil im Navlog, Masse un
 | Eigene Checklisten je Flugzeug, normal und Notfall; Haken je Flug (`ofd_flight::checklist`, `ofd_core::checklists`) | erledigt (CHK-001, CHK-002); am 1.12.2026 im Simulator im Bereich Fliegen abgehakt, **am echten iPad noch nicht gesehen** |
 | Schwellen für Abheben und Aufsetzen aus der Mindestgeschwindigkeit des Flugzeugs | erledigt (PHASE-011) |
 | Programm `ofd`: `plan` und `brief` mit Flugzeugdatei, neue Befehle `wb` und `checklist` | erledigt (CLI-009) |
-| iPad-App: Flugzeug mit Steig- und Sinkflug, Beladeblatt und Checklisten; Abschnitt „Masse und Schwerpunkt“ mit Hüllkurve in der Spalte „Planen“; Checklisten beim Planen und im Flug; geplanter Verlauf im Höhenprofil | gebaut und am 1.12.2026 im Simulator auf Renes Mac geprüft, ohne Übersetzungsfehler; was zu sehen war und was auffiel, steht in [flugzeug-m9.md](flugzeug-m9.md). Dabei behoben: überlappende Schrift in der Hüllkurve, Autokorrektur in den Namen von Checklisten und Stationen |
+| iPad-App: Flugzeug mit Steig- und Sinkflug, Beladeblatt und Checklisten; Abschnitt „Masse und Schwerpunkt“ mit Hüllkurve in der Spalte „Planen“; Checklisten beim Planen und im Flug; geplanter Verlauf im Höhenprofil | gebaut und am 1.12.2026 im Simulator auf Renes Mac geprüft, ohne Übersetzungsfehler; was zu sehen war und was auffiel, steht in [flugzeug-m9.md](flugzeug-m9.md). Dabei behoben: überlappende Schrift in der Hüllkurve, Autokorrektur in den Namen von Checklisten und Stationen. Seit dem 1.12.2026 auf Renes iPad installiert (über die vorhandene App, Flugzeuge und Pakete sind erhalten); dort noch nicht gestartet, weil das iPad gesperrt war |
 
 `cargo xtask ci` ist grün (1.12.2026).
 
