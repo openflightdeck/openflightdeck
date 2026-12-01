@@ -640,6 +640,7 @@ version = "0.0.0"
 dependencies = [
  "ofd-geo",
  "ofd-units",
+ "serde_json",
 ]
 
 [[package]]

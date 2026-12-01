@@ -1,0 +1,245 @@
+{
+ "description": "Nachgestellter GDL90-Mitschnitt, erfunden. Kein echter Empfänger.",
+ "device_name": "Nachgestellt",
+ "checks": [
+  {
+   "time_s": 2.5,
+   "own": {
+    "lat": 52.203598,
+    "lon": 13.1579089,
+    "pressure_altitude_ft": 2500,
+    "altitude_ft": 2650,
+    "track_deg": 90.0,
+    "ground_speed_kt": 100,
+    "age_s": 0.5
+   },
+   "targets": [
+    {
+     "label": "DLH4AB",
+     "relative_ft": 975,
+     "estimate": false,
+     "trend": "descending",
+     "track_deg": 225.0,
+     "ground_speed_kt": 250,
+     "on_ground": false,
+     "age_s": 0.5,
+     "distance_m": 5227.21,
+     "bearing_deg": 44.1987,
+     "lat": 52.2372651,
+     "lon": 13.2112527
+    },
+    {
+     "label": "DEXYZ",
+     "relative_ft": -200,
+     "estimate": false,
+     "trend": "level",
+     "track_deg": 90.0,
+     "ground_speed_kt": 100,
+     "on_ground": false,
+     "age_s": 0.5,
+     "distance_m": 1852.79,
+     "bearing_deg": 180.0,
+     "lat": 52.1869469,
+     "lon": 13.1579089
+    },
+    {
+     "label": "4B1A2C",
+     "relative_ft": 1500,
+     "estimate": false,
+     "trend": "unknown",
+     "track_deg": null,
+     "ground_speed_kt": null,
+     "on_ground": false,
+     "age_s": 0.5,
+     "distance_m": null,
+     "bearing_deg": null,
+     "lat": null,
+     "lon": null
+    },
+    {
+     "label": "DMXYZ",
+     "relative_ft": -1000,
+     "estimate": false,
+     "trend": "climbing",
+     "track_deg": 0.0,
+     "ground_speed_kt": 90,
+     "on_ground": false,
+     "age_s": 0.5,
+     "distance_m": 9363.72,
+     "bearing_deg": 269.9957,
+     "lat": 52.2035122,
+     "lon": 13.0209446
+    },
+    {
+     "label": "FOLLOWME",
+     "relative_ft": -2350,
+     "estimate": false,
+     "trend": "level",
+     "track_deg": null,
+     "ground_speed_kt": 0,
+     "on_ground": true,
+     "age_s": 0.5,
+     "distance_m": 102.69,
+     "bearing_deg": 270.0006,
+     "lat": 52.203598,
+     "lon": 13.1564069
+    }
+   ]
+  },
+  {
+   "time_s": 11.5,
+   "own": {
+    "lat": 52.203598,
+    "lon": 13.1646681,
+    "pressure_altitude_ft": 2500,
+    "altitude_ft": 2650,
+    "track_deg": 90.0,
+    "ground_speed_kt": 100,
+    "age_s": 0.5
+   },
+   "targets": [
+    {
+     "label": "DLH4AB",
+     "relative_ft": 850,
+     "estimate": false,
+     "trend": "descending",
+     "track_deg": 225.0,
+     "ground_speed_kt": 250,
+     "on_ground": false,
+     "age_s": 0.5,
+     "distance_m": 3763.57,
+     "bearing_deg": 38.9285,
+     "lat": 52.2299051,
+     "lon": 13.1992793
+    },
+    {
+     "label": "DEXYZ",
+     "relative_ft": -200,
+     "estimate": false,
+     "trend": "level",
+     "track_deg": 90.0,
+     "ground_speed_kt": 100,
+     "on_ground": false,
+     "age_s": 0.5,
+     "distance_m": 1852.79,
+     "bearing_deg": 180.0,
+     "lat": 52.1869469,
+     "lon": 13.1646681
+    },
+    {
+     "label": "4B1A2C",
+     "relative_ft": 1500,
+     "estimate": false,
+     "trend": "unknown",
+     "track_deg": null,
+     "ground_speed_kt": null,
+     "on_ground": false,
+     "age_s": 0.5,
+     "distance_m": null,
+     "bearing_deg": null,
+     "lat": null,
+     "lon": null
+    },
+    {
+     "label": "DMXYZ",
+     "relative_ft": -1000,
+     "estimate": false,
+     "trend": "climbing",
+     "track_deg": 0.0,
+     "ground_speed_kt": 90,
+     "on_ground": false,
+     "age_s": 9.5,
+     "distance_m": 9825.81,
+     "bearing_deg": 270.0011,
+     "lat": 52.2035122,
+     "lon": 13.0209446
+    },
+    {
+     "label": "FOLLOWME",
+     "relative_ft": -2350,
+     "estimate": false,
+     "trend": "level",
+     "track_deg": null,
+     "ground_speed_kt": 0,
+     "on_ground": true,
+     "age_s": 0.5,
+     "distance_m": 564.79,
+     "bearing_deg": 270.0033,
+     "lat": 52.203598,
+     "lon": 13.1564069
+    }
+   ]
+  },
+  {
+   "time_s": 14.5,
+   "own": {
+    "lat": 52.203598,
+    "lon": 13.1669426,
+    "pressure_altitude_ft": 2500,
+    "altitude_ft": 2650,
+    "track_deg": 90.0,
+    "ground_speed_kt": 100,
+    "age_s": 0.5
+   },
+   "targets": [
+    {
+     "label": "DLH4AB",
+     "relative_ft": 800,
+     "estimate": false,
+     "trend": "descending",
+     "track_deg": 225.0,
+     "ground_speed_kt": 250,
+     "on_ground": false,
+     "age_s": 0.5,
+     "distance_m": 3286.73,
+     "bearing_deg": 36.1066,
+     "lat": 52.227459,
+     "lon": 13.1952882
+    },
+    {
+     "label": "DEXYZ",
+     "relative_ft": -200,
+     "estimate": false,
+     "trend": "level",
+     "track_deg": 90.0,
+     "ground_speed_kt": 100,
+     "on_ground": false,
+     "age_s": 0.5,
+     "distance_m": 1852.79,
+     "bearing_deg": 180.0454,
+     "lat": 52.1869469,
+     "lon": 13.1669211
+    },
+    {
+     "label": "4B1A2C",
+     "relative_ft": 1500,
+     "estimate": false,
+     "trend": "unknown",
+     "track_deg": null,
+     "ground_speed_kt": null,
+     "on_ground": false,
+     "age_s": 0.5,
+     "distance_m": null,
+     "bearing_deg": null,
+     "lat": null,
+     "lon": null
+    },
+    {
+     "label": "FOLLOWME",
+     "relative_ft": -2350,
+     "estimate": false,
+     "trend": "level",
+     "track_deg": null,
+     "ground_speed_kt": 0,
+     "on_ground": true,
+     "age_s": 0.5,
+     "distance_m": 720.28,
+     "bearing_deg": 270.0042,
+     "lat": 52.203598,
+     "lon": 13.1564069
+    }
+   ]
+  }
+ ],
+ "silent_after_s": 30.0
+}

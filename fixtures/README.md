@@ -107,3 +107,12 @@ Der Aufruf läuft wenige Sekunden. Dieselbe Datei spielt `ofd replay --data <pak
 | `aviationweather-2026-12-01/taf.txt` | WX-001 | 55 TAF für dasselbe Gebiet im Wortlaut | aviationweather.gov, abgerufen am 1.12.2026, gemeinfrei | nicht nötig, die Quelle selbst |
 
 Einzelheiten in `wx/aviationweather-2026-12-01/README.md`.
+
+## traffic/
+
+| Datei | Test-ID | Inhalt | Quelle | Mensch |
+| --- | --- | --- | --- | --- |
+| `gdl90-nachgestellt.capture` mit `.expected.json` | TRF-001, TRF-004, TRF-006 | 15 Sekunden GDL90, wie ein Stratux sie sendet, mit den erwarteten Zielen | erfunden, nach der Spezifikation gebaut; erwartete Werte unabhängig vom Kern gerechnet | nicht möglich, erfunden |
+| `flarm-nachgestellt.capture` mit `.expected.json` | TRF-002, TRF-003 | 15 Sekunden NMEA eines FLARM mit den erwarteten Zielen | erfunden, nach der Schnittstellenbeschreibung gebaut; erwartete Werte unabhängig vom Kern gerechnet | nicht möglich, erfunden |
+
+Echte Mitschnitte fehlen noch. Einzelheiten in `traffic/README.md`.
