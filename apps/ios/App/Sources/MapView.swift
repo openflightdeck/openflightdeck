@@ -68,6 +68,7 @@ struct MapView: UIViewRepresentable {
         context.coordinator.styleVersion = styleVersion
         context.coordinator.overlay = nil
         context.coordinator.draft = nil
+        context.coordinator.styleGone()
         if let url = model.writeStyle() {
             mapView.styleURL = url
         }
@@ -84,6 +85,14 @@ struct MapView: UIViewRepresentable {
         /// Was gerade gezogen wird, und die Wegpunkte davor und dahinter.
         private var dragging: (hit: RouteHitView, anchors: [CLLocationCoordinate2D])?
         private var lastOverlay = ""
+        /// Die Quelle der Wetterstationen und der Stand, den sie zeigt.
+        private var weather: MLNShapeSource?
+        private var weatherStamp: UInt64?
+        /// Quelle und Bild des Niederschlagsradars, solange es auf der Karte
+        /// liegt.
+        private var radarSource: MLNRasterTileSource?
+        private var radarFrame: Double?
+        private static let radarLayer = "radar"
         private var night = false
         /// Ob die Karte nach dem ersten Fix schon einmal auf einen
         /// Flugmaßstab gezoomt hat.
@@ -102,6 +111,77 @@ struct MapView: UIViewRepresentable {
             overlay = style.source(withIdentifier: "overlay") as? MLNShapeSource
             draft = style.source(withIdentifier: "entwurf") as? MLNShapeSource
             lastOverlay = ""
+            // Ein neuer Stil kennt weder die Wetterstationen noch das Radar
+            // von vorher; der nächste Takt setzt beides neu.
+            weather = style.source(withIdentifier: "wetter") as? MLNShapeSource
+            weatherStamp = nil
+            radarSource = nil
+            radarFrame = nil
+        }
+
+        /// Der Stil wird neu geladen: Was zum alten gehörte, gilt nicht mehr.
+        func styleGone() {
+            weather = nil
+            weatherStamp = nil
+            radarSource = nil
+            radarFrame = nil
+        }
+
+        /// Die Wetterstationen (WX-007). Der Kern nennt mit einem Zähler,
+        /// wann sich etwas geändert haben kann; nur dann wird neu gesetzt.
+        private func applyWeather(_ stamp: UInt64) {
+            guard stamp != weatherStamp, let weather else { return }
+            guard let json = model.weatherGeojson(), let data = json.data(using: .utf8),
+                  let shape = try? MLNShape(data: data, encoding: String.Encoding.utf8.rawValue) else { return }
+            weather.shape = shape
+            weatherStamp = stamp
+        }
+
+        /// Das Niederschlagsradar des DWD als Schicht über der Karte
+        /// (WX-011). Adresse, Ausschnitt und Deckkraft nennt der Kern; mit
+        /// jedem neuen Bild wird die Quelle ersetzt.
+        private func applyRadar(_ radar: RadarView?) {
+            guard radar?.frameUnixS != radarFrame, let style = mapView?.style else { return }
+            if let layer = style.layer(withIdentifier: Self.radarLayer) {
+                style.removeLayer(layer)
+            }
+            if let source = radarSource {
+                style.removeSource(source)
+            }
+            radarSource = nil
+            radarFrame = nil
+            guard let radar else { return }
+            let bounds = MLNCoordinateBounds(
+                sw: CLLocationCoordinate2D(latitude: radar.south, longitude: radar.west),
+                ne: CLLocationCoordinate2D(latitude: radar.north, longitude: radar.east)
+            )
+            let identifier = "radar-\(Int(radar.frameUnixS))"
+            // Hat der Stil schon eine Quelle dieses Namens, etwa weil er
+            // gerade neu geladen wird, weicht sie der neuen.
+            if let leftover = style.source(withIdentifier: identifier) {
+                style.removeSource(leftover)
+            }
+            let source = MLNRasterTileSource(
+                identifier: identifier,
+                tileURLTemplates: [radar.tiles],
+                options: [
+                    .tileSize: NSNumber(value: radar.tileSize),
+                    .maximumZoomLevel: NSNumber(value: radar.maxZoom),
+                    .coordinateBounds: NSValue(mlnCoordinateBounds: bounds),
+                ]
+            )
+            style.addSource(source)
+            let layer = MLNRasterStyleLayer(identifier: Self.radarLayer, source: source)
+            layer.rasterOpacity = NSExpression(forConstantValue: radar.opacity)
+            // Unter Lufträumen, Route und Beschriftung, über Gelände und
+            // Basiskarte: Die Stelle dafür gibt der Kartenstil vor.
+            if let anchor = style.layer(withIdentifier: radar.aboveLayer) {
+                style.insertLayer(layer, above: anchor)
+            } else {
+                style.addLayer(layer)
+            }
+            radarSource = source
+            radarFrame = radar.frameUnixS
         }
 
         func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
@@ -270,6 +350,8 @@ struct MapView: UIViewRepresentable {
                 overlay.shape = shape
                 lastOverlay = frame.overlayGeojson
             }
+            applyWeather(frame.weatherStamp)
+            applyRadar(frame.radar)
 
             // Bei Kurs oben sitzt das Flugzeug im unteren Drittel: Was vor
             // ihm liegt, ist wichtiger als was hinter ihm liegt.

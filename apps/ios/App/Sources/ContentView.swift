@@ -69,7 +69,7 @@ struct ContentView: View {
                                 }
                                 Spacer(minLength: 0)
                             }
-                            Notices(hud: model.hud, content: content)
+                            Notices(hud: model.hud, content: content) { model.forgetSilentReceiver() }
                             // Warnungen gibt es in jedem Bereich.
                             AlertBanners(alerts: model.hud.alerts) { model.acknowledge($0) }
                             Spacer(minLength: 0)
@@ -84,7 +84,7 @@ struct ContentView: View {
                                         EndFlightButton { model.setPhase(.debrief) }
                                             .transition(.move(edge: .bottom).combined(with: .opacity))
                                     }
-                                    DataFooter(hud: model.hud)
+                                    DataFooter(hud: model.hud, silentReceiverShownAbove: content.positionNotice)
                                     if model.showsProfile && content.profile {
                                         ProfilePanel(profile: model.profile, problem: model.profileProblem) {
                                             model.showsProfile = false
@@ -164,8 +164,20 @@ struct ContentView: View {
             Button("Zurücknehmen", role: .destructive) { model.setQnh(nil) }
             Button("Abbrechen", role: .cancel) {}
         } message: {
-            Text("In Hektopascal. Es gilt für die Warnungen, die nächste Zone und das Profil, wo Grenzen als Flugfläche angegeben sind.")
+            Text(qnhMessage)
         }
+    }
+
+    /// Was die Eingabe des QNH erklärt, und woher das jetzige stammt, wenn
+    /// es nicht eingegeben ist (WX-008).
+    private var qnhMessage: String {
+        var text = "In Hektopascal. Es gilt für die Warnungen, die nächste Zone und das Profil, wo Grenzen als Flugfläche angegeben sind."
+        if model.hud.qnhStation != nil, let source = model.hud.qnhSource {
+            text += " Jetzt gilt \(model.hud.qnh) hPa \(source). Eine Eingabe geht vor."
+        } else if model.hud.qnh != "–" {
+            text += " „Zurücknehmen“ lässt wieder das QNH der nächsten Wetterstation gelten, wenn es eine in der Nähe gibt."
+        }
+        return text
     }
 
     /// Die Auskunft als Blatt; schließt der Pilot es, verschwindet auch die
@@ -466,14 +478,16 @@ private struct DataBar: View {
             value("TRK", hud.track, wide: wide)
             // Höhe aus dem Satellitenempfänger, nicht vom Höhenmesser.
             value("ALT GPS", hud.altitude, wide: wide)
-            // Das QNH, mit dem Grenzen als Flugfläche verglichen werden.
+            // Das QNH, mit dem Grenzen als Flugfläche verglichen werden. Ist
+            // es nicht eingegeben, steht die Station dabei, von der es
+            // stammt (WX-008).
             Button(action: setQnh) {
-                value("QNH ✎", hud.qnh, wide: wide)
+                value(hud.qnhStation.map { "QNH \($0) ✎" } ?? "QNH ✎", hud.qnh, wide: wide)
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("QNH \(hud.qnh), ändern")
+            .accessibilityLabel("QNH \(hud.qnh)\(hud.qnhSource.map { " \($0)" } ?? ""), ändern")
             // Die Flugzeit, sobald das Flugzeug in der Luft war.
             if wide, let flight = hud.phase.flight, flight.takeoff != nil || flight.airborne {
                 value("FLUGZEIT", flight.flightTime, wide: wide)
@@ -588,10 +602,12 @@ private struct GuidanceBar: View {
 }
 
 /// Hinweise, die der Pilot sehen muss: keine Position, ungenaue Position,
-/// fehlende oder veraltete Daten.
+/// fehlende oder veraltete Daten, ein verstummter Verkehrsempfänger.
 private struct Notices: View {
     let hud: Hud
     let content: PhaseContentView
+    /// Nimmt den Hinweis auf den stummen Empfänger weg.
+    let forgetReceiver: () -> Void
 
     var body: some View {
         VStack(spacing: 8) {
@@ -606,6 +622,16 @@ private struct Notices: View {
                 }
                 if let note = hud.alertNotice {
                     banner(note, symbol: "bell.slash.fill", color: Design.caution, text: .black)
+                }
+                // Ein Empfänger, der nichts mehr sendet, zeigt auch keinen
+                // Verkehr mehr: Das muss im Flug dastehen (TRF-005). Ein
+                // Tipp nimmt den Hinweis weg, bis er sich wieder meldet.
+                if let traffic = hud.traffic, !traffic.connected {
+                    Button(action: forgetReceiver) {
+                        banner(traffic.line, symbol: "antenna.radiowaves.left.and.right.slash", color: Design.caution, text: .black)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Tippen nimmt den Hinweis weg")
                 }
             }
             ForEach(hud.dataNotices, id: \.self) { notice in
@@ -627,6 +653,9 @@ private struct Notices: View {
 /// Quelle und Stand der Daten: steht immer auf der Karte.
 private struct DataFooter: View {
     let hud: Hud
+    /// Ob ein stummer Verkehrsempfänger schon als Hinweis über der Karte
+    /// steht; sonst nennt ihn diese Zeile.
+    let silentReceiverShownAbove: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -635,6 +664,20 @@ private struct DataFooter: View {
             if !hud.dataCredits.isEmpty {
                 Text(hud.dataCredits)
                     .font(.system(size: 12))
+            }
+            // Wetter, Radar und Verkehr nennen Quelle und Alter in derselben
+            // Zeile wie die übrigen Daten.
+            if let weather = hud.weatherLabel {
+                Text(weather)
+                    .font(.system(size: 12))
+            }
+            if let radar = hud.radar {
+                Text("\(radar.label) · \(radar.attribution)")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            if let traffic = hud.traffic, traffic.connected || !silentReceiverShownAbove {
+                Text(traffic.line)
+                    .font(.system(size: 12, weight: .semibold))
             }
             Text("Entwicklungsstand. Nicht für die Navigation.")
                 .font(.system(size: 12, weight: .semibold))
@@ -672,6 +715,11 @@ private struct Controls: View {
                 MapButton(symbol: "chart.xyaxis.line", label: "Profil", highlighted: model.showsProfile) {
                     model.showsProfile.toggle()
                 }
+            }
+            // Das Niederschlagsradar liegt über der Karte und muss sich
+            // deshalb in jedem Bereich wegnehmen lassen (WX-011).
+            MapButton(symbol: "cloud.rain", label: "Radar", highlighted: model.hud.radar != nil) {
+                model.setRadar(model.hud.radar == nil)
             }
             MapButton(
                 symbol: model.hud.night ? "sun.max" : "moon",

@@ -31,6 +31,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UIBackgroundModes: [location, audio]
+        # Der Verkehrsempfänger sendet im eigenen WLAN (TRF-004). Ohne diese
+        # Begründung fragt iOS nicht nach dem Zugriff und lässt nichts durch.
+        NSLocalNetworkUsageDescription: "OpenFlightDeck empfängt im WLAN die Daten eines Verkehrsempfängers wie Stratux oder FLARM und zeigt den Verkehr auf der Karte."
     configFiles:
       Debug: Signing.xcconfig
       Release: Signing.xcconfig
