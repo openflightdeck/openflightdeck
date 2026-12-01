@@ -63,7 +63,9 @@ Im Bildschirm „Daten“ lässt sich einschalten, dass die App auf einen Empfä
 - **Der Empfänger in einer Zeile** unten links: „Verkehr: Stratux, 5 Ziele“. Sendet er fünf Sekunden nichts, steht im Flug ein gelber Hinweis über der Karte („stumm seit 11 s“), bis er sich wieder meldet oder der Pilot den Hinweis antippt.
 - **Die Position des Empfängers geht der des iPads vor,** wenn er ihre Genauigkeit nennt (GDL90). Fällt sie aus, übernimmt das iPad.
 
-![Verkehr auf der Karte aus dem nachgestellten Mitschnitt](img/m8-verkehr.jpg)
+![Verkehr auf der Karte aus dem nachgestellten GDL90-Mitschnitt](img/m8-verkehr.jpg)
+
+![Verkehr auf der Karte aus dem nachgestellten FLARM-Mitschnitt, mit einem Ziel ohne Kennung](img/m8-verkehr-flarm.jpg)
 
 ![Der Bildschirm „Daten“ mit Wetter und Verkehrsempfänger](img/m8-daten.jpg)
 
@@ -92,7 +94,7 @@ Am 1.12.2026 im iPad-Simulator (iPad Pro 11 Zoll) auf Renes Mac, mit den vorhand
 | Blatt des Flugplatzes | EDDB mit eigenem METAR, Wind je Piste und TAF; EDAZ mit der Meldung der Nachbarstation („EDDB BERLIN-BRANDENBURG, 15,3 NM entfernt“) |
 | QNH aus dem METAR | Ohne Eingabe steht in der Datenleiste „QNH EDDB ✎ 1030“ |
 | Verkehrsempfänger | Mit dem nachgestellten Mitschnitt: die Zeile unten links, die Liste der Ziele im Bildschirm „Daten“, der gelbe Hinweis bei stummem Empfänger; ein Tipp nimmt ihn weg |
-| Verkehr auf der Karte | Nach der Behebung des Fehlers mit den Zeichen (siehe unten) noch nicht wieder angesehen; die Nachprüfung im Simulator steht aus |
+| Verkehr auf der Karte | Mit dem GDL90-Mitschnitt: Pfeilspitzen in Flugrichtung, darunter „+1000 ft ↓“, „–200 ft“ und „–1000 ft ↑“, darüber DLH4AB, DEXYZ und DMXYZ; das eigene Flugzeug bewegt sich weiter. Mit dem FLARM-Mitschnitt: DD8F12 „–400 ft“, DDB222 „–1300 ft ↓“, 3D5678 „+300 ft ↑“ und ein Ziel mit `NoTrack` als „+100 ft“ ohne Kennung. Die geschätzte Höhe („ca.“) kam dabei nicht vor; sie ist nur durch Tests belegt |
 
 Weitere Bilder: [Übersicht der Stationen](img/m8-wetter-uebersicht.jpg), [TAF im Blatt](img/m8-flugplatz-taf.jpg), [Meldung der Nachbarstation](img/m8-flugplatz-nachbarstation.jpg), [QNH mit Station](img/m8-qnh.jpg).
 
@@ -100,8 +102,9 @@ Was dabei aufgefallen ist:
 
 - **Beim ersten Bau fehlten die Ziele auf der Karte, und das eigene Flugzeug blieb stehen.** Die Höhe der Ziele enthielt Zeichen, die die Schrift der Karte nicht mitbringt. Das ist behoben und mit einem Test abgesichert ([decisions/0009](decisions/0009-wetter-und-verkehr.md), Punkt 38).
 - **Weit hineingezoomt verdeckt das Zeichen des Flugplatzes die Wetterscheibe fast ganz;** bei EDDB bleibt nur ein schmaler Rand in der Farbe der Flugkategorie.
+- **Ein Ziel am Boden auf dem Flugplatz ist kaum zu lesen:** Das nachgestellte Fahrzeug FOLLOWME liegt blass über Zeichen und Namen von Schönhagen. Das gehört zum Aufräumen der Flugansicht.
 - **Die Zahl der Ziele in der Zeile unten links wechselt zwischen 4 und 5,** wenn der Mitschnitt von vorn beginnt. Das kommt vom Abspielen in Schleife.
-- **Mit dem FLARM-Mitschnitt bleibt im Simulator „Keine Position“ stehen.** Die Position eines FLARM übernimmt die App nicht, weil die Sätze keine Genauigkeit nennen, und der Simulator liefert nur einen einzelnen Fix. Ob das iPad die Position übernimmt, wenn ein Empfänger verstummt, ließ sich deshalb im Simulator nicht prüfen; das gehört zur Probe am Gerät.
+- **Mit dem FLARM-Mitschnitt bleibt im Simulator „Keine Position“ stehen.** Die Position eines FLARM übernimmt die App nicht, weil die Sätze keine Genauigkeit nennen, und der Simulator liefert von sich aus nur einen einzelnen Fix. Für das Bild mit den FLARM-Zielen bekam der Simulator deshalb eine laufende Position und eine Höhe von außen. Ob das iPad die Position übernimmt, wenn ein Empfänger verstummt, ließ sich deshalb im Simulator nicht prüfen; das gehört zur Probe am Gerät.
 - **Die Pistenrichtung von EDDB steht in den Daten als 064° rechtweisend.** Das passt eher zur missweisenden Richtung der Piste 06R. Der Wind je Piste rechnet mit diesem Wert; der Fehler wäre klein, aber die Angabe „rechtweisend“ wäre falsch. Zu prüfen gegen das Luftfahrthandbuch, zusammen mit den anderen Daten aus openAIP.
 
 ## Was offen ist
