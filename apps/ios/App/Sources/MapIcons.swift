@@ -12,13 +12,34 @@ enum MapIcons {
         let halo = night ? UIColor(white: 0.06, alpha: 1) : UIColor(white: 0.98, alpha: 1)
         let own = night ? UIColor(red: 0.42, green: 0.66, blue: 1.0, alpha: 1)
                         : UIColor(red: 0.04, green: 0.35, blue: 0.84, alpha: 1)
+        // Fremde Flugzeuge in der Farbe der Schrift: dunkel am Tag, hell in
+        // der Nacht, und damit anders als das eigene.
+        let other = night ? UIColor(white: 0.96, alpha: 1) : UIColor(white: 0.08, alpha: 1)
         return mapIconNames().compactMap { name in
-            draw(name, aero: aero, halo: halo, own: own).map { (name, $0) }
+            draw(name, aero: aero, halo: halo, own: own, other: other).map { (name, $0) }
         }
     }
 
-    private static func draw(_ name: String, aero: UIColor, halo: UIColor, own: UIColor) -> UIImage? {
+    private static func draw(_ name: String, aero: UIColor, halo: UIColor, own: UIColor, other: UIColor) -> UIImage? {
         switch name {
+        case "traffic":
+            return image(40) { _, box in
+                // Schmale Pfeilspitze nach oben; der Stil dreht sie in die
+                // Flugrichtung des Ziels (TRF-007).
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: box.midX, y: box.minY + 4))
+                path.addLine(to: CGPoint(x: box.maxX - 9, y: box.maxY - 6))
+                path.addLine(to: CGPoint(x: box.midX, y: box.maxY - 13))
+                path.addLine(to: CGPoint(x: box.minX + 9, y: box.maxY - 6))
+                path.close()
+                stroke(path, fill: other, line: halo, width: 2.5)
+            }
+        case "traffic-no-track":
+            return image(32) { _, box in
+                // Ohne bekannte Richtung: eine Raute.
+                let diamond = polygon(sides: 4, in: box.insetBy(dx: 5, dy: 5), rotation: -.pi / 2)
+                stroke(diamond, fill: other, line: halo, width: 2.5)
+            }
         case "ownship":
             return image(56) { context, box in
                 // Pfeilspitze nach oben; der Stil dreht sie auf den Kurs.

@@ -555,7 +555,9 @@ dependencies = [
  "ofd-flight",
  "ofd-geo",
  "ofd-navdata",
+ "ofd-traffic",
  "ofd-units",
+ "ofd-wx",
  "serde_json",
 ]
 
@@ -585,7 +587,10 @@ dependencies = [
  "ofd-flight",
  "ofd-geo",
  "ofd-navdata",
+ "ofd-traffic",
  "ofd-units",
+ "ofd-wx",
+ "serde_json",
  "uniffi",
 ]
 
@@ -640,6 +645,7 @@ version = "0.0.0"
 dependencies = [
  "ofd-geo",
  "ofd-units",
+ "serde_json",
 ]
 
 [[package]]

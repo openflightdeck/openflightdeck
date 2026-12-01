@@ -16,3 +16,6 @@ workspace = true
 [dependencies]
 ofd-units.workspace = true
 ofd-geo.workspace = true
+
+[dev-dependencies]
+serde_json = "1"

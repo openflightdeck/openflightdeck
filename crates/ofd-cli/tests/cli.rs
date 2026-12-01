@@ -848,3 +848,244 @@ fn brf_001_brief_prints_the_list_without_a_verdict() {
     let usage = ofd(&["brief", "--data", "x"]);
     assert_eq!(usage.status.code(), Some(2));
 }
+
+fn fixture(path: &str) -> String {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures")
+        .join(path)
+        .to_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// `ofd wx` mit den Meldungen von aviationweather.gov vom 01.12.2026, 07:05
+/// UTC abgerufen (`fixtures/wx/aviationweather-2026-12-01`).
+fn ofd_wx(at: &str, rest: &[&str]) -> Output {
+    let metar = fixture("wx/aviationweather-2026-12-01/metar.txt");
+    let taf = fixture("wx/aviationweather-2026-12-01/taf.txt");
+    let mut args = vec!["--metar", &metar, "--taf", &taf, "--at", at];
+    args.extend_from_slice(rest);
+    ofd_with_data("wx", &args)
+}
+
+const WEATHER_FOOTER: &str = "Wetter: Quelle aviationweather.gov (NOAA/NWS)\n  \
+     METAR: 68 im Bestand, Abruf 01.12.2026 07:05 UTC\n  \
+     TAF: 55 im Bestand, Abruf 01.12.2026 07:05 UTC\n\
+     Ersetzt keine Flugwetterberatung.\n\n\
+     Datenpaket DE 2026-11-28.test, gebaut am 29.11.2026\n";
+
+/// CLI-008: `ofd wx` liest die Meldungen und nennt je Station Flugkategorie
+/// und Alter; eine alte Meldung heißt veraltet. Darunter stehen die Quelle
+/// des Wetters und die der Navigationsdaten.
+#[test]
+fn cli_008_wx_lists_reports_with_category_and_age() {
+    let output = ofd_wx("2026-12-01T07:05Z", &[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "Wetter am 01.12.2026 07:05 UTC\n",
+        // 27 Stationen der Abfrage liegen in den Nachbarländern; das
+        // Testpaket kennt nur Plätze in Deutschland.
+        "  METAR: 68 Meldungen gelesen, 0 nicht lesbar, 27 von Stationen, die das Datenpaket \
+         nicht als Flugplatz kennt\n",
+        "  TAF: 55 Vorhersagen gelesen, 0 nicht lesbar, 20 von Stationen",
+        "METAR: 68. Flugkategorie nach FAA aus Sicht und Hauptwolkenuntergrenze.\n",
+        "  EDDB  VFR               15 min alt\n        \
+         METAR EDDB 010650Z AUTO 17007KT CAVOK M01/M02 Q1030 NOSIG\n",
+        "  EDHL  MVFR              15 min alt\n",
+        "  EDDK  IFR               15 min alt\n        \
+         METAR EDDK 010650Z AUTO 12009KT 090V150 9999 OVC006 01/M00 Q1028 NOSIG\n",
+        "  EDAH  LIFR              15 min alt\n        \
+         METAR EDAH 010650Z AUTO 19009KT 6000 // OVC003/// 00/M00 Q1029\n",
+        WEATHER_FOOTER,
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    assert!(text.ends_with("Entwicklungsstand. Nicht für die Navigation.\n"));
+
+    // Dieselben Meldungen gut anderthalb Stunden später: 100 Minuten alt.
+    let later = ofd_wx("2026-12-01T08:30Z", &[]);
+    assert!(later.status.success(), "{}", stderr(&later));
+    let text = stdout(&later);
+    assert!(
+        text.contains("  EDDB  VFR               1 h 40 min alt, veraltet\n"),
+        "{text}"
+    );
+    assert!(!text.contains("15 min alt"), "{text}");
+}
+
+/// CLI-008: Mit Kennung nennt `ofd wx` das METAR im Wortlaut und gelesen,
+/// den Wind auf den Pisten und den TAF mit der Vorhersage; für einen Platz
+/// ohne eigene Meldung die der nächsten Station mit Entfernung.
+///
+/// Von Hand gerechnet: Wind aus 170° mit 7 kt auf der Piste 06 in Berlin
+/// (064° rechtweisend) sind 7 · cos 106° = −1,9 kt längs (Rückenwind) und
+/// 7 · sin 106° = 6,7 kt von rechts. Schönhagen liegt 15,3 NM von EDDB.
+#[test]
+fn cli_008_wx_describes_airports() {
+    let output = ofd_wx("2026-12-01T07:05Z", &["EDDB", "EDAZ"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "EDDB  BERLIN-BRANDENBURG\n  \
+         METAR EDDB, beobachtet 01.12.2026 06:50 UTC, 15 min alt\n    \
+         METAR EDDB 010650Z AUTO 17007KT CAVOK M01/M02 Q1030 NOSIG\n    \
+         Flugkategorie: VFR\n    \
+         Wind: aus 170° mit 7 kt\n",
+        "    Temperatur: −1 °C, Taupunkt −2 °C\n    QNH: 1030 hPa\n",
+        "  Wind auf den Pisten\n    \
+         06R  064° rechtweisend: Rückenwind 2 kt, Seitenwind 7 kt von rechts\n    \
+         24L  244° rechtweisend: Gegenwind 2 kt, Seitenwind 7 kt von links\n",
+        "  TAF EDDB, ausgegeben 01.12.2026 05:00 UTC, gültig 01.12.2026 06:00 UTC bis \
+         02.12.2026 06:00 UTC\n    \
+         TAF EDDB 010500Z 0106/0206 17007KT 9999 FEW030 TEMPO 0203/0206 BKN003\n    \
+         Vorhersage für jetzt (01.12.2026 07:05 UTC): schlechteste Flugkategorie VFR\n      \
+         vorherrschend: VFR\n",
+        "        Wolken: FEW in 3000 ft\n",
+        "EDAZ  SCHOENHAGEN\n  \
+         METAR EDDB BERLIN-BRANDENBURG, 15,3 NM entfernt, beobachtet 01.12.2026 06:50 UTC, \
+         15 min alt\n",
+        "    07   072° rechtweisend: Rückenwind 1 kt, Seitenwind 7 kt von rechts\n",
+        "  TAF EDDB BERLIN-BRANDENBURG, 15,3 NM entfernt, ausgegeben 01.12.2026 05:00 UTC",
+        WEATHER_FOOTER,
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // Um 07:05 gilt die Abweichung ab 03:00 des Folgetags noch nicht.
+    assert!(!text.contains("zeitweise"), "{text}");
+
+    // Hamburg am Folgetag um 04:48 UTC: Die Meldung ist veraltet, es gibt
+    // keinen Pistenwind mehr, und die Vorhersage nennt, was sich einstellt
+    // und was zeitweise dazukommt.
+    let later = ofd_wx("2026-12-02T04:48Z", &["EDDH"]);
+    assert!(later.status.success(), "{}", stderr(&later));
+    let text = stdout(&later);
+    for expected in [
+        "  METAR EDDH, beobachtet 01.12.2026 06:50 UTC, 21 h 58 min alt, veraltet\n",
+        "    Vorhersage für jetzt (02.12.2026 04:48 UTC): schlechteste Flugkategorie IFR\n      \
+         vorherrschend: VFR\n",
+        "      stellt sich ein: MVFR\n",
+        "        Wolken: BKN in 1200 ft\n",
+        "      mit 30 % zeitweise: IFR\n",
+        "        Sicht: 4000 m\n        Wetter: Regen\n",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    assert!(!text.contains("Wind auf den Pisten"), "{text}");
+
+    // Sylt hat ein METAR, aber im Umkreis keinen TAF.
+    let sylt = ofd_wx("2026-12-01T07:05Z", &["EDXW"]);
+    assert!(
+        stdout(&sylt)
+            .contains("  Kein TAF: keine Station im Umkreis von 50 NM hat eine Vorhersage.\n"),
+        "{}",
+        stdout(&sylt)
+    );
+}
+
+/// CLI-008: `ofd traffic` spielt einen Mitschnitt nach und nennt den
+/// Empfänger und die Ziele mit Entfernung, Peilung und relativer Höhe. Die
+/// Werte sind die aus `fixtures/traffic/*.expected.json`, unabhängig vom
+/// Kern gerechnet: bei GDL90 nach 14,5 s etwa DLH4AB in 3287 m (1,8 NM) und
+/// 36,1°, 800 ft höher und sinkend; bei FLARM nach 9,5 s DD8F12 in 943 m
+/// (0,5 NM) und 122,0°, 394 ft tiefer, mit Warnstufe 2.
+#[test]
+fn cli_008_traffic_replays_a_capture() {
+    let capture = fixture("traffic/gdl90-nachgestellt.capture");
+    let output = ofd(&["traffic", &capture]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "126 von 126 Zeilen gespielt, Stand nach 14,0 s\n",
+        "Empfänger: Nachgestellt, verbunden, hat eine eigene Position\n  \
+         Meldungen gelesen: 126, abgelehnt: 0\n  \
+         Eigene Position auf der Karte: vom Empfänger\n",
+        "Ziele: 4, das nächste zuerst.",
+        "  FOLLOWME        0,4 NM in 270°  −2400 ft, 0 kt, am Boden, Fahrzeug am Boden, GDL90",
+        "  DEXYZ           1,0 NM in 180°  −200 ft, Kurs 090°, 100 kt, leichtes Flugzeug, GDL90",
+        "  DLH4AB          1,8 NM in 036°  +800 ft ↓, Kurs 225°, 250 kt, großes Flugzeug, GDL90",
+        "  4B1A2C        Lage unbekannt  +1500 ft, leichtes Flugzeug, GDL90",
+        "Höchste Warnstufe des Empfängers: keine\n",
+        "Der Kern rechnet keine eigene Kollisionswarnung, zeichnet Verkehr nicht auf und gibt \
+         ihn nicht weiter.\n",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // DMXYZ sendet nach Sekunde 3 nicht mehr und ist nach 14 s verschwunden.
+    assert!(!text.contains("DMXYZ"), "{text}");
+    let early = ofd(&["traffic", "--until", "2.5", &capture]);
+    assert!(
+        stdout(&early).contains("  DMXYZ           5,1 NM in 270°  −1000 ft ↑, Kurs 000°, 90 kt"),
+        "{}",
+        stdout(&early)
+    );
+
+    let capture = fixture("traffic/flarm-nachgestellt.capture");
+    let output = ofd(&["traffic", "--until", "9.5", &capture]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "82 von 122 Zeilen gespielt, Stand nach 9,5 s\n",
+        // FLARM nennt die Genauigkeit seiner Position nicht; sie wird nicht
+        // zur eigenen Position der Karte (TRF-006).
+        "Empfänger: ohne Namen, verbunden, hat eine eigene Position\n  \
+         Meldungen gelesen: 82, abgelehnt: 0\n  \
+         Eigene Position auf der Karte: nicht vom Empfänger\n",
+        // Ein Ziel mit NoTrack steht ohne Kennung da.
+        "  ohne Kennung    0,2 NM in 045°  +100 ft, Kurs 180°, 49 kt, Segelflugzeug oder \
+         Motorsegler, FLARM, will nicht verfolgt werden, vor 0,5 s\n",
+        "  DD8F12          0,5 NM in 122°  −400 ft, Kurs 090°, 58 kt, Segelflugzeug oder \
+         Motorsegler, FLARM, Warnstufe 2, vor 0,5 s\n",
+        "  3D5678          1,3 NM in 307°  +300 ft ↑, Kurs 270°, 107 kt",
+        "  4B1A2C          1,3 NM, Richtung unbekannt  +1000 ft, FLARM, vor 0,5 s\n",
+        "  DDB222          1,6 NM in 182°  −1300 ft ↓, Kurs 045°, 39 kt, Gleitschirm, FLARM, \
+         vor 8,5 s\n",
+        "Höchste Warnstufe des Empfängers: 2\n",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // Die Kennung des Ziels mit NoTrack steht nirgends in der Ausgabe.
+    assert!(!text.contains("DDA111"), "{text}");
+}
+
+/// CLI-008: Falsche Aufrufe von `wx` und `traffic` enden mit 2 und der
+/// Hilfe, unlesbare Dateien mit 1 und Klartext.
+#[test]
+fn cli_008_wx_and_traffic_errors_are_plain() {
+    let metar = fixture("wx/aviationweather-2026-12-01/metar.txt");
+    let capture = fixture("traffic/gdl90-nachgestellt.capture");
+    for args in [
+        vec!["wx", "--data", "x"],
+        vec!["wx", "--data", "x", "--taf", "x"],
+        vec!["wx", "--data", "x", "--metar", &metar, "--at", "morgen"],
+        vec!["wx", "--data", "x", "--metar", &metar, "52.0,13.0"],
+        vec!["wx", "--metar", &metar],
+        vec!["traffic"],
+        vec!["traffic", &capture, &capture],
+        vec!["traffic", "--data", "x", &capture],
+        vec!["traffic", "--until", "bald", &capture],
+    ] {
+        let output = ofd(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(stdout(&output).is_empty(), "{args:?}");
+        assert!(stderr(&output).contains("Befehle:"), "{args:?}");
+    }
+
+    let missing = ofd(&["traffic", "/gibt/es/nicht.capture"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stdout(&missing).is_empty());
+
+    // Eine Datei ohne lesbare Meldung ist ein Fehler und keine leere Liste.
+    let empty = ofd_with_data("wx", &["--metar", &capture]);
+    assert_eq!(empty.status.code(), Some(1));
+    assert!(stdout(&empty).is_empty());
+    assert!(
+        stderr(&empty).contains("Wetter nicht geladen"),
+        "{}",
+        stderr(&empty)
+    );
+
+    let unknown = ofd_wx("2026-12-01T07:05Z", &["XXXX"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(stderr(&unknown).contains("kein Flugplatz mit der Kennung XXXX in den Daten"));
+}

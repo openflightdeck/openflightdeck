@@ -10,16 +10,18 @@ use std::time::Duration;
 use ofd_alerts::{
     AlertMonitor, AlertSettings, Observation, highest_level, lookahead_line, sample_corridor,
 };
-use ofd_flight::{FuelError, PositionFix, PositionTracker, RouteError, RouteTracker};
+use ofd_flight::{
+    FuelError, PositionError, PositionFix, PositionTracker, RouteError, RouteTracker,
+};
 use ofd_geo::LatLon;
 use ofd_navdata::{
-    Airspace, CalendarDate, FileCheck, Manifest, NavStore, PackageError, PackageSource,
+    Airport, Airspace, CalendarDate, FileCheck, Manifest, NavStore, PackageError, PackageSource,
     TerrainStore, open_package,
 };
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
 
 use crate::alerting::{AlertDisplay, AlertMonitoring, Contact, contact_for, describe};
-use crate::briefing::{Briefing, BriefingInputs, briefing};
+use crate::briefing::{Briefing, BriefingInputs, WeatherInputs, briefing};
 use crate::command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 use crate::flights::{
     AircraftId, FlightBook, FlightEntry, FlightId, FlightList, FlightSetup, FlightStatus,
@@ -31,8 +33,9 @@ use crate::mapstyle::{StyleInputs, map_style};
 use crate::moving_map::{
     DataNotice, DataSummary, DisplayState, FuelInFlight, InspectMap, InspectedTerrain, Inspection,
     MAX_INSPECT_AIRPORTS, MAX_INSPECT_RADIUS_M, MIN_INSPECT_RADIUS_M, MIN_TRACK_SPEED_KT,
-    Orientation, Ownship, RouteDisplay, RouteGuidance, RouteOverlay, Theme, from_ownship,
-    inspected_airspaces, magnetic_variation, overlay_geojson, position_display, reliable_track,
+    Orientation, Ownship, RadarDisplay, RouteDisplay, RouteGuidance, RouteOverlay, Theme,
+    from_ownship, inspected_airspaces, magnetic_variation, overlay_geojson, position_display,
+    reliable_track,
 };
 use crate::next_zone::{
     NEXT_ZONE_INTERVAL, NEXT_ZONE_SETTLE, NextZone, ZoneInput, destination_zone, next_zone,
@@ -50,6 +53,11 @@ use crate::profile::{
 };
 use crate::sim::{PathPoint, SimulatedFlight, pattern_at_schoenhagen, whole_flight};
 use crate::time::{Clock, unix_seconds, utc_from_unix};
+use crate::traffic::{OwnState, Receiver, traffic_features};
+use crate::weather::{
+    AirportWeather, ForecastMoment, MetarView, QnhSource, ROUTE_CORRIDOR_NM, StationQnh,
+    WeatherBook,
+};
 
 /// Datei mit den Navigationsdaten in einem Paket.
 pub const NAVDATA_FILE: &str = "navdata.sqlite";
@@ -68,6 +76,10 @@ pub const ALERT_INTERVAL: Duration = Duration::from_millis(900);
 /// Älter als so darf die Zeile „Nächste Zone“ nicht sein, damit die Anzeige
 /// sie zeigt. Kommt kein Fix mehr, verschwindet sie.
 pub const NEXT_ZONE_MAX_AGE: Duration = Duration::from_secs(10);
+
+/// So oft prüft der Kern im Flug, ob die Route noch mit dem geltenden QNH
+/// gerechnet ist.
+pub const QNH_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Platzhöhe von Schönhagen in Fuß, für die simulierte Platzrunde ohne
 /// Geländepaket.
@@ -166,6 +178,15 @@ pub struct Core {
     pending_route: Option<String>,
     /// Das QNH, wenn der Pilot eines gesetzt hat.
     qnh: Option<Qnh>,
+    /// Die Wettermeldungen.
+    weather: WeatherBook,
+    /// Ob das Niederschlagsradar über der Karte liegt.
+    radar: bool,
+    /// Der Verkehrsempfänger und sein Verkehrsbild.
+    receiver: Receiver,
+    /// Zeitpunkt des Fixes, bei dem zuletzt geprüft wurde, ob die Route mit
+    /// dem geltenden QNH gerechnet ist.
+    qnh_checked_at: Option<Duration>,
     position: PositionTracker,
     simulation: Option<SimulatedFlight>,
     /// Die Luftraumwarnungen.
@@ -274,6 +295,10 @@ impl Core {
             plan_clock: None,
             pending_route: None,
             qnh: None,
+            weather: WeatherBook::default(),
+            radar: false,
+            receiver: Receiver::default(),
+            qnh_checked_at: None,
             position: PositionTracker::new(),
             simulation: None,
             alerts: AlertMonitor::default(),
@@ -465,14 +490,27 @@ impl Core {
                 Ok(Outcome::Done)
             }
             Command::ReportPosition(fix) => {
-                if self.simulation.is_some() {
+                // Die Höhe vom Gerät füllt die Lücke, wenn der Empfänger
+                // seine nicht über dem Meer nennt.
+                self.receiver
+                    .note_device_altitude(fix.gnss_altitude, fix.time);
+                // Die Position des Empfängers geht der des Geräts vor
+                // (TRF-006); bleibt sie aus, zählt dieser Fix wieder.
+                if self.simulation.is_some() || self.receiver.leads(fix.time) {
                     return Ok(Outcome::Ignored);
                 }
-                self.take_fix(fix)?;
-                Ok(Outcome::Done)
+                match self.take_fix(fix) {
+                    // Der Fix ist älter als der letzte vom Empfänger.
+                    Err(CoreError::Position(PositionError::OutOfOrder))
+                        if self.receiver.heard(fix.time) =>
+                    {
+                        Ok(Outcome::Ignored)
+                    }
+                    other => other.map(|()| Outcome::Done),
+                }
             }
             Command::ReportPositionUnavailable { time } => {
-                if self.simulation.is_some() {
+                if self.simulation.is_some() || self.receiver.leads(time) {
                     return Ok(Outcome::Ignored);
                 }
                 self.position.report_unavailable(time);
@@ -780,7 +818,277 @@ impl Core {
                 self.last_clock.set(Some(request.clock));
                 Ok(Outcome::Profile(Box::new(self.profile(&request)?)))
             }
+            Command::PlanWeather { clock } => {
+                self.last_clock.set(Some(clock));
+                Ok(Outcome::WeatherPlan(self.weather.plan(&clock)))
+            }
+            Command::IngestWeather { kind, body, clock } => {
+                self.last_clock.set(Some(clock));
+                let points = self.points().ok();
+                let load = self
+                    .weather
+                    .ingest(kind, &body, &clock, points.as_deref())?;
+                self.qnh_may_have_changed();
+                Ok(Outcome::WeatherLoaded(load))
+            }
+            Command::WeatherFailed {
+                kind,
+                status,
+                retry_after,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                self.weather.failed(kind, status, retry_after, &clock);
+                Ok(Outcome::Done)
+            }
+            Command::RestoreWeather { snapshot, clock } => {
+                self.last_clock.set(Some(clock));
+                let points = self.points().ok();
+                self.weather.restore(&snapshot, &clock, points.as_deref())?;
+                self.qnh_may_have_changed();
+                Ok(Outcome::Done)
+            }
+            Command::DescribeWeather { airport, clock } => {
+                self.last_clock.set(Some(clock));
+                let waypoint = self.resolve(&airport)?;
+                let airport = waypoint.airport.ok_or(CoreError::NotAnAirport)?;
+                Ok(Outcome::Weather(Box::new(
+                    self.airport_weather(airport, &clock),
+                )))
+            }
+            Command::SetRadar { on } => {
+                self.radar = on;
+                Ok(Outcome::Done)
+            }
+            Command::IngestGdl90 { datagram, time } => {
+                self.receiver.ingest_gdl90(&datagram, time);
+                self.take_receiver_fix(time);
+                Ok(Outcome::Done)
+            }
+            Command::IngestNmea { bytes, time } => {
+                self.receiver.ingest_nmea(&bytes, time);
+                self.take_receiver_fix(time);
+                Ok(Outcome::Done)
+            }
+            Command::DescribeTraffic { clock } => {
+                self.last_clock.set(Some(clock));
+                let own = self.own_state(&clock);
+                Ok(Outcome::Traffic(
+                    self.receiver.picture(&own, clock.monotonic).map(Box::new),
+                ))
+            }
+            Command::ClearTraffic => {
+                self.receiver.clear();
+                Ok(Outcome::Done)
+            }
         }
+    }
+
+    /// Macht die Position des Empfängers zur eigenen, wenn er eine neue
+    /// liefert (TRF-006). Läuft die Simulation, bleibt es bei ihr.
+    fn take_receiver_fix(&mut self, now: Duration) {
+        if self.simulation.is_some() {
+            return;
+        }
+        if let Some(fix) = self.receiver.next_fix(now) {
+            // Ein Fix, der sich nicht annehmen lässt, etwa weil er älter
+            // ist als der letzte, wird übergangen; der nächste kommt gleich.
+            let _ = self.take_fix(fix);
+        }
+    }
+
+    /// Was der Kern selbst über das eigene Flugzeug weiß, als Bezug für
+    /// Entfernung und relative Höhe der Ziele.
+    fn own_state(&self, clock: &Clock) -> OwnState {
+        let ownship = self.ownship(clock);
+        OwnState {
+            position: ownship.as_ref().map(|ownship| ownship.position),
+            altitude: ownship.as_ref().and_then(|ownship| ownship.gnss_altitude),
+            qnh: self.effective_qnh(),
+        }
+    }
+
+    /// Das QNH der nächsten Station, wenn es eines gibt (WX-008). Bezugsort
+    /// ist die eigene Position, ohne sie der erste Wegpunkt der Route.
+    fn station_qnh(&self) -> Option<StationQnh> {
+        let clock = self.last_clock.get()?;
+        let position = self
+            .ownship(&clock)
+            .map(|ownship| ownship.position)
+            .or_else(|| {
+                self.route
+                    .state
+                    .waypoints
+                    .first()
+                    .map(|waypoint| waypoint.position)
+            })?;
+        let now = ofd_wx::UnixTime::from_seconds(unix_seconds(clock.utc).floor() as i64);
+        self.weather.qnh_near(position, now)
+    }
+
+    /// Das QNH, mit dem gerechnet wird: die Eingabe des Piloten, ohne sie
+    /// das der nächsten Station (WX-008).
+    fn effective_qnh(&self) -> Option<Qnh> {
+        self.qnh
+            .or_else(|| self.station_qnh().map(|station| station.qnh))
+    }
+
+    /// Woher das geltende QNH stammt.
+    fn qnh_source(&self, clock: &Clock) -> Option<QnhSource> {
+        if self.qnh.is_some() {
+            return Some(QnhSource::Manual);
+        }
+        let station = self.station_qnh()?;
+        let now = ofd_wx::UnixTime::from_seconds(unix_seconds(clock.utc).floor() as i64);
+        Some(QnhSource::Station {
+            station: station.station,
+            distance: station.distance,
+            age: station.observed.age_at(now),
+        })
+    }
+
+    /// Rechnet die Route neu, wenn sie mit einem anderen QNH gerechnet ist
+    /// als dem, das jetzt gilt: nach neuem Wetter und wenn im Flug eine
+    /// andere Station die nächste wird.
+    fn qnh_may_have_changed(&mut self) {
+        let planned = match &self.route.state.plan {
+            Some(plan) => plan.qnh,
+            None => return,
+        };
+        if planned != self.effective_qnh() {
+            // Scheitert das Rechnen, bleibt die Route, wie sie war.
+            let _ = self.replan();
+        }
+    }
+
+    /// Das Wetter zu einem Flugplatz. Die Vorhersage wird für die Ankunft
+    /// gelesen, wenn der Platz das Ziel der Route ist und die Ankunftszeit
+    /// bekannt ist; für den Abflug, wenn er ihr Startplatz ist und eine
+    /// Abflugzeit gesetzt ist; sonst für jetzt.
+    fn airport_weather(&self, airport: Arc<Airport>, clock: &Clock) -> AirportWeather {
+        let same = |waypoint: Option<&PlannedWaypoint>| {
+            waypoint
+                .and_then(|waypoint| waypoint.airport.as_ref())
+                .is_some_and(|other| other.origin == airport.origin)
+        };
+        let waypoints = &self.route.state.waypoints;
+        let arrival = self
+            .route
+            .state
+            .plan
+            .as_ref()
+            .and_then(|plan| plan.daylight)
+            .map(|daylight| daylight.arrival);
+        let (at, moment) = match (arrival, self.flight.departure) {
+            (Some(arrival), _) if waypoints.len() > 1 && same(waypoints.last()) => {
+                (arrival, ForecastMoment::Arrival)
+            }
+            (_, Some(departure)) if same(waypoints.first()) => {
+                (departure, ForecastMoment::Departure)
+            }
+            _ => (clock.utc, ForecastMoment::Now),
+        };
+        self.weather.describe(airport, at, moment, clock)
+    }
+
+    /// Das Wetter zur Route für die Liste „Bereit zum Flug“ (BRF-002).
+    fn weather_inputs(&self, clock: &Clock) -> WeatherInputs {
+        let state = &self.route.state;
+        let (Some(plan), Some(first), Some(last)) =
+            (&state.plan, state.waypoints.first(), state.waypoints.last())
+        else {
+            return WeatherInputs::default();
+        };
+        let at_waypoint = |waypoint: &PlannedWaypoint| match &waypoint.airport {
+            Some(airport) => self.weather.metar_for(airport, clock),
+            None => self.weather.metar_near(waypoint.position, clock),
+        };
+        let departure = at_waypoint(first);
+        let destination = at_waypoint(last);
+        let arrival_time = plan.daylight.map(|daylight| daylight.arrival);
+        let arrival = last.airport.as_ref().and_then(|airport| {
+            self.weather.taf_for(
+                airport,
+                arrival_time.unwrap_or(clock.utc),
+                ForecastMoment::Arrival,
+                clock,
+            )
+        });
+        // Stützstellen alle fünf Seemeilen entlang der Legs; eine Station
+        // zählt, wenn sie einer davon nah genug ist.
+        let mut samples = Vec::new();
+        for pair in state.waypoints.windows(2) {
+            let [from, to] = pair else { continue };
+            samples.push(from.position);
+            let Ok(line) = ofd_geo::inverse(from.position, to.position) else {
+                continue;
+            };
+            let mut along = 5.0;
+            while along < line.distance.as_nm() {
+                if let Some(position) = Distance::from_nm(along)
+                    .ok()
+                    .and_then(|step| ofd_geo::direct(from.position, line.initial_course, step).ok())
+                {
+                    samples.push(position);
+                }
+                along += 5.0;
+            }
+            samples.push(to.position);
+        }
+        let taken = |view: &MetarView| {
+            [&departure, &destination]
+                .into_iter()
+                .flatten()
+                .any(|other| other.origin.station == view.origin.station)
+        };
+        let en_route = self
+            .weather
+            .stations(clock)
+            .into_iter()
+            .filter(|(position, view)| {
+                !taken(view)
+                    && samples.iter().any(|sample| {
+                        ofd_geo::distance(*sample, *position)
+                            .is_ok_and(|apart| apart.as_nm() <= ROUTE_CORRIDOR_NM)
+                    })
+            })
+            .map(|(_, view)| view)
+            .collect();
+        WeatherInputs {
+            loaded: self.weather.has_metars(),
+            departure,
+            destination,
+            arrival,
+            arrival_known: arrival_time.is_some(),
+            en_route,
+        }
+    }
+
+    /// Sichert das Wetter als Text, den die App ablegt und nach einem
+    /// Neustart mit `weather.restore` wieder übergibt (WX-005).
+    #[must_use]
+    pub fn weather_snapshot(&self) -> Option<String> {
+        self.weather.snapshot()
+    }
+
+    /// Die Wetterstationen als GeoJSON für die Karte (WX-007). Die Anzeige
+    /// nennt mit `weather_stamp`, wann es sich geändert haben kann.
+    #[must_use]
+    pub fn weather_geojson(&self, clock: Clock) -> String {
+        self.weather.geojson(&clock)
+    }
+
+    /// Alle METAR im Bestand mit Flugkategorie und Alter, nach Station
+    /// geordnet.
+    #[must_use]
+    pub fn weather_reports(&self, clock: Clock) -> Vec<MetarView> {
+        self.weather.reports(&clock)
+    }
+
+    /// Stand der Abrufe des Wetters.
+    #[must_use]
+    pub fn weather_status(&self, clock: Clock) -> crate::weather::WeatherStatus {
+        self.weather.status(&clock)
     }
 
     /// Wechselt die Quelle der Position: Empfänger, Simulation oder eine
@@ -925,7 +1233,7 @@ impl Core {
                 .unwrap_or_default(),
             terrain: self.terrain.as_ref().map(|terrain| &terrain.store),
             altitude: self.flight.altitude,
-            qnh: self.qnh,
+            qnh: self.effective_qnh(),
         };
         work(&context, self)
     }
@@ -1313,7 +1621,7 @@ impl Core {
             can_resume: self.suspended.is_some(),
             target: state.plan.as_ref().map(|_| self.route.tracker.target()),
             notices: state.notices.clone(),
-            qnh: self.qnh,
+            qnh: self.effective_qnh(),
         }
     }
 
@@ -1356,6 +1664,15 @@ impl Core {
             .observe(&fix, ground, self.simulation.is_some(), &utc_at);
         self.watch_airspace(&fix);
         self.watch_next_zone(&fix);
+        // Im Flug wird eine andere Station die nächste; ihr QNH gilt dann
+        // auch für die Route.
+        if self
+            .qnh_checked_at
+            .is_none_or(|last| fix.time < last || fix.time - last >= QNH_CHECK_INTERVAL)
+        {
+            self.qnh_checked_at = Some(fix.time);
+            self.qnh_may_have_changed();
+        }
         Ok(())
     }
 
@@ -1412,7 +1729,7 @@ impl Core {
             .map(|clock| clock.utc);
         let input = ZoneInput {
             fix,
-            qnh: self.qnh,
+            qnh: self.effective_qnh(),
             utc,
             settings: self.alerts.settings(),
         };
@@ -1545,6 +1862,7 @@ impl Core {
             has_terrain: self.terrain.is_some(),
             flight: &self.flight_status(),
             local_offset_s,
+            weather: self.weather_inputs(clock),
         })
     }
 
@@ -1661,7 +1979,7 @@ impl Core {
             track: fix.track,
             ground_speed: fix.ground_speed,
             altitude: fix.gnss_altitude,
-            qnh: self.qnh,
+            qnh: self.effective_qnh(),
             utc,
         };
         let crossings = lookahead_line(&observation, self.alerts.settings())
@@ -1755,6 +2073,13 @@ impl Core {
         self.qnh
     }
 
+    /// Das QNH, mit dem gerechnet wird: die Eingabe des Piloten, ohne sie
+    /// das der nächsten Wetterstation (WX-008).
+    #[must_use]
+    pub fn qnh_in_use(&self) -> Option<Qnh> {
+        self.effective_qnh()
+    }
+
     /// Die geplante Reiseflughöhe.
     #[must_use]
     pub fn planned_altitude(&self) -> Option<AltitudeAmsl> {
@@ -1811,7 +2136,7 @@ impl Core {
                         .cruise
                         .map(|cruise| altitude_plan(cruise, &plan.waypoints, length, terrain)),
                     terrain_source,
-                    qnh: self.qnh,
+                    qnh: self.effective_qnh(),
                     utc: request.clock.utc,
                     columns: request.columns,
                     data: nav.data.clone(),
@@ -1889,7 +2214,7 @@ impl Core {
             cruise: self.flight.altitude,
             altitude_plan: None,
             terrain_source,
-            qnh: self.qnh,
+            qnh: self.effective_qnh(),
             utc: request.clock.utc,
             columns: request.columns,
             data: nav.data.clone(),
@@ -1976,7 +2301,27 @@ impl Core {
                 _ => true,
             });
         let phase = self.session.status(clock.monotonic);
+        let own = OwnState {
+            position: position.ownship.as_ref().map(|ownship| ownship.position),
+            altitude: position
+                .ownship
+                .as_ref()
+                .and_then(|ownship| ownship.gnss_altitude),
+            qnh: self.effective_qnh(),
+        };
+        let targets = self.receiver.targets(&own, clock.monotonic);
+        let now = ofd_wx::UnixTime::from_seconds(unix_seconds(clock.utc).floor() as i64);
         DisplayState {
+            qnh_source: self.qnh_source(&clock),
+            // Der Bestand zählt mit jeder Änderung hoch; dazu kommt die
+            // Minute, weil eine Meldung mit der Zeit veraltet.
+            weather_stamp: self
+                .weather
+                .revision()
+                .wrapping_mul(100_000)
+                .wrapping_add((now.as_seconds() / 60).rem_euclid(100_000).unsigned_abs()),
+            radar: self.radar.then(|| RadarDisplay::at(now)).flatten(),
+            traffic: self.receiver.status(&targets, clock.monotonic),
             fuel: self.fuel_in_flight(&phase),
             speed_unit: self
                 .flight_aircraft()
@@ -1996,11 +2341,12 @@ impl Core {
                 },
                 &alerts,
                 self.focus.as_ref(),
+                traffic_features(&targets),
             ),
             alerts,
             alert_monitoring,
             alert_sounds: self.alerts.sounds(),
-            qnh: self.qnh,
+            qnh: self.effective_qnh(),
             route,
             last_known: position.last_known,
             ownship: position.ownship,

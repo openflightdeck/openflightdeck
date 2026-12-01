@@ -17,10 +17,12 @@ use ofd_core::plan::DEFAULT_RESERVE;
 use ofd_core::sim::{PathPoint, SimulatedFlight};
 use ofd_core::{
     AircraftId, Clock, Command, Core, Outcome, Phase, PhaseChange, PlanRoute, WaypointRef,
+    WeatherKind,
 };
 use ofd_flight::{AircraftProfile, FuelFlow, FuelVolume, SpeedUnit, Wind};
 use ofd_geo::LatLon;
 use ofd_navdata::UtcTime;
+use ofd_traffic::capture::{Payload, parse_capture};
 use ofd_units::{AltitudeAmsl, Qnh, Speed, TrueCourse};
 
 const HELP: &str = "Befehle:
@@ -75,6 +77,22 @@ const HELP: &str = "Befehle:
         Pisten, Frequenzen und Höhe eines Flugplatzes.
   data --data <paketordner>
         Zeigen, welche Daten das Paket enthält: Quellen, Datenstand, Lizenz.
+  wx --data <paketordner> [--metar <datei>] [--taf <datei>] [--at <zeit>]
+     [<kennung> ...]
+        Wettermeldungen aus Dateien lesen, wie aviationweather.gov sie als
+        Text liefert (eine Meldung je Zeile). Ohne Kennung alle METAR mit
+        Flugkategorie und Alter. Mit Kennungen je Flugplatz das METAR im
+        Wortlaut und gelesen, den Wind auf den Pisten und den TAF mit der
+        Vorhersage; hat der Platz keine eigene Meldung, die der nächsten
+        Station im Umkreis von 50 NM mit Entfernung.
+          --at <zeit>   Zeitpunkt des Abrufs in UTC, JJJJ-MM-TTThh:mmZ; für
+                        ihn gelten Alter und Vorhersage (sonst jetzt)
+  traffic [--until <sekunden>] <mitschnitt>
+        Den Mitschnitt eines Verkehrsempfängers (GDL90 oder NMEA eines
+        FLARM, Format wie in fixtures/traffic) durch den Kern spielen und
+        den Empfänger und die Ziele nennen: Entfernung, Peilung, relative
+        Höhe. Mit --until nur bis zu dieser Sekunde des Mitschnitts.
+        Braucht kein Datenpaket.
 
 Optionen:
   --data <paketordner>   Navigationsdatenpaket mit navdata.sqlite, manifest.json
@@ -143,6 +161,8 @@ fn main() -> ExitCode {
                 )),
             }
         }),
+        "wx" => wx(&rest),
+        "traffic" => traffic(&rest),
         "data" => with_core(&rest, &[], |arguments| match arguments.positional.first() {
             Some(unexpected) => Err(Failure::Usage(format!(
                 "unerwartetes Argument „{unexpected}“"
@@ -267,13 +287,19 @@ fn noon(text: &str) -> Result<Clock, Failure> {
 
 /// Abflugzeit aus `JJJJ-MM-TTThh:mmZ` (wahlweise mit Sekunden).
 fn departure(text: &str) -> Result<UtcTime, Failure> {
+    utc_time("--departure", text)
+}
+
+/// Wert der Option `name` als Zeitpunkt aus `JJJJ-MM-TTThh:mmZ` (wahlweise
+/// mit Sekunden).
+fn utc_time(name: &str, text: &str) -> Result<UtcTime, Failure> {
     let full = match text.len() {
         17 => text.replacen('Z', ":00Z", 1),
         _ => text.to_owned(),
     };
     UtcTime::parse(&full).map_err(|_| {
         Failure::Usage(format!(
-            "--departure erwartet JJJJ-MM-TTThh:mmZ in UTC, nicht „{text}“"
+            "{name} erwartet JJJJ-MM-TTThh:mmZ in UTC, nicht „{text}“"
         ))
     })
 }
@@ -424,6 +450,31 @@ impl Packages {
     }
 }
 
+/// Liest die Optionen eines Befehls, der kein Datenpaket braucht.
+fn parse_without_packages(args: &[String], known: &[&str]) -> Result<Arguments, Failure> {
+    let mut arguments = Arguments {
+        positional: Vec::new(),
+        options: Vec::new(),
+    };
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            option if known.contains(&option) => {
+                let text = iter
+                    .next()
+                    .cloned()
+                    .ok_or_else(|| Failure::Usage(format!("Wert für {option} fehlt")))?;
+                arguments.options.push((option.to_owned(), text));
+            }
+            option if option.starts_with("--") => {
+                return Err(Failure::Usage(format!("unbekannte Option {option}")));
+            }
+            _ => arguments.positional.push(arg.clone()),
+        }
+    }
+    Ok(arguments)
+}
+
 /// Liest die gemeinsamen Optionen und die in `known` genannten Optionen des
 /// Befehls.
 fn parse(args: &[String], known: &[&str]) -> Result<(Packages, Arguments), Failure> {
@@ -520,7 +571,11 @@ fn with_core(
             | Outcome::Phase(_)
             | Outcome::Hangar(_)
             | Outcome::Flights(_)
-            | Outcome::Focus(_),
+            | Outcome::Focus(_)
+            | Outcome::WeatherPlan(_)
+            | Outcome::WeatherLoaded(_)
+            | Outcome::Weather(_)
+            | Outcome::Traffic(_),
         )
         | None => {
             return Err(Failure::Failed(
@@ -528,6 +583,136 @@ fn with_core(
             ));
         }
     }
+    Ok(())
+}
+
+/// `wx`: liest Wettermeldungen aus Dateien durch die Commands des Kerns und
+/// gibt aus, was er daraus liest (CLI-008).
+fn wx(args: &[String]) -> Result<(), Failure> {
+    let (packages, arguments) = parse(args, &["--metar", "--taf", "--at"])?;
+    let clock = match arguments.option("--at") {
+        Some(text) => {
+            let time = utc_time("--at", text)?;
+            Clock::from_seconds(0.0, ofd_core::time::unix_seconds(time))
+                .map_err(|err| Failure::Usage(err.to_string()))?
+        }
+        None => now()?,
+    };
+    let files: Vec<(WeatherKind, &str)> = [
+        (WeatherKind::Metar, arguments.option("--metar")),
+        (WeatherKind::Taf, arguments.option("--taf")),
+    ]
+    .into_iter()
+    .filter_map(|(kind, file)| Some((kind, file?)))
+    .collect();
+    if files.is_empty() {
+        return Err(Failure::Usage(
+            "wx braucht --metar oder --taf mit einer Datei".to_owned(),
+        ));
+    }
+    let mut airports = Vec::new();
+    for code in &arguments.positional {
+        match WaypointRef::parse(code) {
+            Ok(reference @ WaypointRef::Airport(_)) => airports.push(reference),
+            _ => {
+                return Err(Failure::Usage(format!(
+                    "„{code}“ ist keine ICAO-Ortskennung"
+                )));
+            }
+        }
+    }
+    if airports.is_empty() && arguments.option("--metar").is_none() {
+        return Err(Failure::Usage(
+            "ohne Kennung listet wx die METAR und braucht dafür --metar".to_owned(),
+        ));
+    }
+
+    let mut core = packages.open()?;
+    let failed = |err: ofd_core::CoreError| Failure::Failed(err.to_string());
+    let mut loads = Vec::new();
+    for (kind, file) in files {
+        let body = std::fs::read_to_string(file)
+            .map_err(|err| Failure::Failed(format!("{file}: {err}")))?;
+        match core
+            .execute(Command::IngestWeather { kind, body, clock })
+            .map_err(|err| Failure::Failed(format!("{file}: {err}")))?
+        {
+            Outcome::WeatherLoaded(load) => loads.push(load),
+            other => return Err(Failure::Failed(format!("unerwartetes Ergebnis: {other:?}"))),
+        }
+    }
+    print!("{}", render::weather_header(clock.utc, &loads));
+    if airports.is_empty() {
+        print!("{}", render::weather_list(&core.weather_reports(clock)));
+    }
+    for airport in airports {
+        match core
+            .execute(Command::DescribeWeather { airport, clock })
+            .map_err(failed)?
+        {
+            Outcome::Weather(weather) => print!("{}", render::airport_weather(&weather)),
+            other => return Err(Failure::Failed(format!("unerwartetes Ergebnis: {other:?}"))),
+        }
+    }
+    print!("{}", render::weather_footer(&core.weather_status(clock)));
+    match core.data() {
+        Some(data) => print!("{}", render::data(data)),
+        None => return Err(Failure::Failed("keine Navigationsdaten geladen".to_owned())),
+    }
+    Ok(())
+}
+
+/// `traffic`: spielt den Mitschnitt eines Verkehrsempfängers durch die
+/// Commands des Kerns und nennt den Empfänger und die Ziele (CLI-008).
+fn traffic(args: &[String]) -> Result<(), Failure> {
+    let arguments = parse_without_packages(args, &["--until"])?;
+    let [file] = arguments.positional.as_slice() else {
+        return Err(Failure::Usage(
+            "traffic braucht genau einen Mitschnitt".to_owned(),
+        ));
+    };
+    let until = arguments
+        .number("--until", 0.0, 86_400.0)?
+        .map(Duration::from_secs_f64);
+    let text =
+        std::fs::read_to_string(file).map_err(|err| Failure::Failed(format!("{file}: {err}")))?;
+    let records = parse_capture(&text).map_err(|err| Failure::Failed(format!("{file}: {err}")))?;
+    let Some(last) = records.iter().map(|record| record.time).max() else {
+        return Err(Failure::Failed(format!("{file}: der Mitschnitt ist leer")));
+    };
+    let end = until.unwrap_or(last);
+
+    // Verkehr braucht keine Navigationsdaten: ein Kern ohne Paketablage.
+    let failed = |err: ofd_core::CoreError| Failure::Failed(err.to_string());
+    let mut core =
+        Core::start(&std::env::temp_dir().join("ofd-ohne-paketablage")).map_err(failed)?;
+    let mut played = 0_usize;
+    for record in records.iter().filter(|record| record.time <= end) {
+        let command = match &record.payload {
+            Payload::Gdl90(datagram) => Command::IngestGdl90 {
+                datagram: datagram.clone(),
+                time: record.time,
+            },
+            Payload::Nmea(sentence) => Command::IngestNmea {
+                bytes: format!("{sentence}\r\n").into_bytes(),
+                time: record.time,
+            },
+        };
+        core.execute(command).map_err(failed)?;
+        played += 1;
+    }
+    let clock = clock_at(end)?;
+    let picture = match core
+        .execute(Command::DescribeTraffic { clock })
+        .map_err(failed)?
+    {
+        Outcome::Traffic(picture) => picture,
+        other => return Err(Failure::Failed(format!("unerwartetes Ergebnis: {other:?}"))),
+    };
+    print!(
+        "{}",
+        render::traffic(file, played, records.len(), end, picture.as_deref())
+    );
     Ok(())
 }
 

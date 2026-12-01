@@ -43,12 +43,14 @@ struct AirportLoader: View {
 }
 
 /// Was die Daten über einen Flugplatz sagen: Höhe, Pisten, Frequenzen
-/// (APT-001). Dazu Direct-To und „Zur Route“.
+/// (APT-001), dazu das Wetter (WX-006) und Direct-To und „Zur Route“.
 struct AirportDetail: View {
     let model: AppModel
     let airport: AirportDetailView
     /// Schließt die Ansicht nach einer Aktion.
     let done: () -> Void
+    /// METAR, Wind je Piste und TAF, wie der Kern sie zum Platz nennt.
+    @State private var weather: AirportWeatherView?
 
     var body: some View {
         List {
@@ -91,6 +93,10 @@ struct AirportDetail: View {
                     }
                     .font(.headline)
                 }
+            }
+
+            if let weather {
+                WeatherSections(weather: weather)
             }
 
             Section("Pisten") {
@@ -163,6 +169,14 @@ struct AirportDetail: View {
         }
         .navigationTitle([airport.icao, airport.name].compactMap { $0 }.joined(separator: "  "))
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: airport.key.recordId) {
+            // Solange das Blatt offen ist, altert die Meldung, und es kann
+            // eine neue kommen.
+            while !Task.isCancelled {
+                weather = model.airportWeather(airport.key)
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
     }
 
     private func dimensions(_ runway: RunwayView) -> String {
@@ -174,5 +188,152 @@ struct AirportDetail: View {
         }
         parts.append(runway.surface)
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Das Wetter zu einem Flugplatz: METAR im Wortlaut und gelesen, Wind je
+/// Piste, TAF mit der Vorhersage zum geplanten Zeitpunkt, und woher das
+/// alles stammt (WX-006, WX-009, WX-010). Gelesen und gerechnet hat der Kern.
+private struct WeatherSections: View {
+    let weather: AirportWeatherView
+
+    var body: some View {
+        Section {
+            if let metar = weather.metar {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    CategoryBadge(category: metar.stale ? "unknown" : metar.category, label: metar.categoryLabel)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(metar.station)
+                            .font(.subheadline.weight(.semibold))
+                        // Eine veraltete Meldung fällt auf: Ihre Kategorie
+                        // gilt nicht mehr.
+                        Text(metar.observed.map { "\($0) · \(metar.age)" } ?? metar.age)
+                            .font(.subheadline.weight(metar.stale ? .bold : .regular))
+                            .foregroundStyle(metar.stale ? Design.caution : Color.secondary)
+                    }
+                }
+                Text(metar.raw)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+                ForEach(metar.lines, id: \.self) { line in
+                    LabeledContent(line.label, value: line.text)
+                }
+            } else {
+                Text(weather.status.loaded
+                    ? "Kein METAR für diesen Platz und keine Station in der Nähe."
+                    : "Noch kein Wetter geladen.")
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Wetter jetzt (METAR)")
+        }
+
+        if !weather.runwayWinds.isEmpty || weather.runwayWindNote != nil {
+            Section {
+                ForEach(weather.runwayWinds, id: \.self) { wind in
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Text(wind.designator)
+                            .font(.title3.weight(.bold))
+                            .monospacedDigit()
+                            .frame(width: 52, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(wind.text)
+                                .font(.body.weight(.semibold))
+                            if let gust = wind.gustText {
+                                Text("in Böen \(gust)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if let note = weather.runwayWindNote {
+                    Text(note)
+                        .font(.subheadline)
+                }
+            } header: {
+                Text("Wind je Piste")
+            } footer: {
+                if let metar = weather.metar, metar.fromOtherStation {
+                    Text("Gerechnet mit dem Wind von \(metar.station), nicht mit dem am Platz.")
+                } else {
+                    Text("Gerechnet aus dem Wind des METAR und der Richtung der Piste.")
+                }
+            }
+        }
+
+        if let taf = weather.taf {
+            Section {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(taf.station)
+                        .font(.subheadline.weight(.semibold))
+                    if let valid = taf.valid {
+                        Text(taf.expired ? "Gültig \(valid), abgelaufen" : "Gültig \(valid)")
+                            .font(.subheadline.weight(taf.expired ? .bold : .regular))
+                            .foregroundStyle(taf.expired ? Design.caution : Color.secondary)
+                    }
+                }
+                Text(taf.raw)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+                if let title = taf.forecastTitle {
+                    Text(title)
+                        .font(.subheadline.weight(.bold))
+                }
+                ForEach(Array(taf.parts.enumerated()), id: \.offset) { _, part in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            CategoryBadge(category: part.category, label: part.categoryLabel)
+                            Text(part.title)
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        ForEach(part.lines, id: \.self) { line in
+                            LabeledContent(line.label, value: line.text)
+                                .font(.subheadline)
+                        }
+                    }
+                }
+            } header: {
+                Text("Vorhersage (TAF)")
+            }
+        }
+
+        Section {
+            ForEach(weather.status.lines, id: \.self) { line in
+                Text(line)
+                    .font(.caption)
+            }
+            Text(weather.status.disclaimer)
+                .font(.caption.weight(.semibold))
+        } header: {
+            Text("Wetter: \(weather.status.source)")
+        }
+    }
+}
+
+/// Die Flugkategorie als Wort auf ihrer Farbe. Die Farben sind die der
+/// Stationen auf der Karte.
+struct CategoryBadge: View {
+    /// Kennung aus dem Kern: `vfr`, `mvfr`, `ifr`, `lifr` oder `unknown`.
+    let category: String
+    let label: String
+
+    private var color: Color {
+        switch category {
+        case "vfr": Color(red: 0.12, green: 0.62, blue: 0.33)
+        case "mvfr": Color(red: 0.18, green: 0.44, blue: 0.82)
+        case "ifr": Color(red: 0.84, green: 0.19, blue: 0.23)
+        case "lifr": Color(red: 0.71, green: 0.09, blue: 0.62)
+        default: Color(red: 0.48, green: 0.50, blue: 0.53)
+        }
+    }
+
+    var body: some View {
+        Text(label)
+            .font(.caption.weight(.heavy))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .foregroundStyle(.white)
+            .background(color, in: RoundedRectangle(cornerRadius: 6))
     }
 }

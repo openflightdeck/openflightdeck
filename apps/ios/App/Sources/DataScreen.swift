@@ -8,6 +8,10 @@ struct DataScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var installed: [InstalledPackageView] = []
     @State private var simulation = false
+    /// Quelle und Stand des Wetters, einmal je Sekunde neu geholt.
+    @State private var weather: WeatherStatusView?
+    /// Das Verkehrsbild, einmal je Sekunde neu geholt.
+    @State private var traffic: TrafficView?
 
     private var downloads: PackageDownloads { model.downloads }
 
@@ -77,6 +81,24 @@ struct DataScreen: View {
                     Text("Die Simulation fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen. „Ganzen Flug simulieren“ beginnt im Stand am ersten Wegpunkt, rollt, hebt ab, fliegt die Route, landet und stellt ab; ohne Route sind es zwei Platzrunden in Schönhagen mit Touch-and-go. Dabei wechselt die App wie im echten Flug von selbst nach Fliegen. Fixe des Empfängers zählen währenddessen nicht.")
                 }
 
+                if let weather {
+                    Section {
+                        ForEach(weather.lines, id: \.self) { line in
+                            Text(line)
+                                .font(.subheadline)
+                                .monospacedDigit()
+                        }
+                    } header: {
+                        Text("Wetter")
+                    } footer: {
+                        Text("METAR und TAF lädt die App von \(weather.source), sobald es Netz gibt; ohne Netz bleiben die letzten Meldungen mit ihrem Alter stehen. Das Niederschlagsradar kommt vom Deutschen Wetterdienst und braucht Netz. \(weather.disclaimer)")
+                    }
+                }
+
+                if let source = model.traffic {
+                    TrafficSection(source: source, picture: traffic)
+                }
+
                 AlertSettingsSection(model: model)
 
                 Section("Über") {
@@ -97,6 +119,15 @@ struct DataScreen: View {
                 await downloads.refresh()
             }
             .onChange(of: model.styleVersion) { _, _ in reload() }
+            // Wetter und Verkehr ändern sich, während der Bildschirm offen
+            // ist.
+            .task {
+                while !Task.isCancelled {
+                    weather = model.weatherStatus()
+                    traffic = model.trafficPicture()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
         }
     }
 
@@ -202,6 +233,112 @@ private struct AvailableRow: View {
     private func isFailed(_ progress: PackageDownloads.Progress) -> Bool {
         if case .failed = progress.phase { return true }
         return false
+    }
+}
+
+/// Der Verkehrsempfänger (TRF-005): ein- und ausschalten, und was er
+/// gerade meldet. Was die Sätze des Empfängers bedeuten, liest der Kern.
+private struct TrafficSection: View {
+    let source: TrafficSource
+    let picture: TrafficView?
+    @State private var address = ""
+    @FocusState private var editsAddress: Bool
+
+    var body: some View {
+        Section {
+            Toggle("Auf einen Empfänger im WLAN hören", isOn: Binding(
+                get: { source.isOn },
+                set: { source.setOn($0) }
+            ))
+            .onAppear { address = source.streamAddress }
+            .onChange(of: editsAddress) { _, editing in
+                // Auch ohne die Eingabetaste gilt, was im Feld steht.
+                if !editing { source.setStreamAddress(address) }
+            }
+            if source.isOn {
+                HStack(spacing: 8) {
+                    Text("FLARM über TCP")
+                    Spacer()
+                    TextField("keine Adresse", text: $address)
+                        .focused($editsAddress)
+                        .keyboardType(.numbersAndPunctuation)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .frame(minWidth: 180, minHeight: 44)
+                        .onSubmit { source.setStreamAddress(address) }
+                }
+                if let state = source.streamState {
+                    Text(state)
+                        .font(.subheadline)
+                }
+                if let problem = source.problem {
+                    Text(problem)
+                        .font(.subheadline)
+                        .foregroundStyle(.red)
+                }
+                if let picture {
+                    Text(picture.status.line)
+                        .font(.subheadline.weight(.semibold))
+                    Text("\(picture.messages) Meldungen gelesen, \(picture.rejected) abgelehnt")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    ForEach(Array(picture.targets.enumerated()), id: \.offset) { _, target in
+                        TrafficTargetRow(target: target)
+                    }
+                } else {
+                    Text("Noch nichts empfangen.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Verkehrsempfänger")
+        } footer: {
+            Text("Das iPad muss im WLAN des Empfängers sein und der App den Zugriff auf das lokale Netzwerk erlauben. Die App hört auf GDL90 (UDP-Port \(String(TrafficSource.gdl90Port)), etwa von einem Stratux) und auf die NMEA-Sätze eines FLARM (UDP-Port \(String(TrafficSource.nmeaPort))). Bietet ein Gerät seine NMEA-Sätze nur über TCP an, gehört seine Adresse in das Feld, etwa 192.168.1.1:\(String(TrafficSource.nmeaStreamPort)). Gezeigt wird, was der Empfänger meldet, samt seiner Warnstufe; die App rechnet keine eigene Kollisionswarnung und zeichnet Verkehr nicht auf. Flugzeuge ohne Transponder und ohne FLARM sieht kein Empfänger: Der Blick nach draußen bleibt maßgeblich.")
+        }
+    }
+}
+
+/// Ein Ziel in der Liste des Empfängers.
+private struct TrafficTargetRow: View {
+    let target: TrafficTargetView
+
+    private var detail: String {
+        var parts: [String] = []
+        if let distance = target.distanceNm { parts.append(Format.nauticalMiles(distance)) }
+        if let bearing = target.bearingTrueDeg { parts.append("\(Format.degrees(bearing)) rw") }
+        if !target.height.isEmpty { parts.append(target.height) }
+        if target.onGround { parts.append("am Boden") }
+        parts.append(target.source)
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                // Ziele, die nicht verfolgt werden wollen, nennt der Kern
+                // ohne Kennung (TRF-003).
+                Text(target.label ?? "ohne Kennung")
+                    .font(.body.weight(.semibold))
+                if let kind = target.kind {
+                    Text(kind)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if target.alarmLevel > 0 {
+                    Text("Warnstufe \(target.alarmLevel)")
+                        .font(.caption.weight(.heavy))
+                        .foregroundStyle(target.alarmLevel > 1 ? Color.red : Design.caution)
+                }
+            }
+            Text(detail)
+                .font(.subheadline)
+                .monospacedDigit()
+        }
     }
 }
 

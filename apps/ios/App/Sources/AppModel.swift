@@ -26,8 +26,21 @@ struct Hud: Equatable {
     /// Hinweis, dass die Lufträume nicht überwacht werden, wenn das nicht
     /// schon aus der fehlenden Position folgt.
     var alertNotice: String?
-    /// Das gesetzte QNH für die Datenleiste.
+    /// Das QNH, mit dem gerechnet wird, für die Datenleiste: das
+    /// eingegebene oder das der nächsten Wetterstation.
     var qnh = "–"
+    /// Die Station, von der das QNH stammt, wenn es nicht eingegeben ist
+    /// (WX-008).
+    var qnhStation: String?
+    /// Woher das QNH stammt, in Worten.
+    var qnhSource: String?
+    /// Quelle und Alter des Wetters auf der Karte; fehlt ohne Meldungen.
+    var weatherLabel: String?
+    /// Das Niederschlagsradar, solange es eingeschaltet ist: Zeit und Alter
+    /// des Bildes und die Quelle (WX-011).
+    var radar: RadarHud?
+    /// Der Verkehrsempfänger, sobald einer gehört wurde (TRF-005).
+    var traffic: TrafficHud?
     /// Der Bereich der App und der Flug, wie der Kern sie nennt.
     var phase = PhaseHud()
     /// Die Zeile „Nächste Zone“, wenn der Kern eine nennt.
@@ -37,6 +50,20 @@ struct Hud: Equatable {
     var fuel: FuelHud?
     /// Was eine angetippte Zeile gerade auf der Karte hervorhebt.
     var focus: String?
+}
+
+/// Das Radarbild in der Zeile mit Quelle und Stand.
+struct RadarHud: Equatable {
+    var label = ""
+    var attribution = ""
+}
+
+/// Der Verkehrsempfänger in der Anzeige.
+struct TrafficHud: Equatable {
+    /// Wer er ist und wie viele Ziele er meldet, oder seit wann er stumm
+    /// ist.
+    var line = ""
+    var connected = false
 }
 
 /// Kraftstoff im Flug: gerechnet, nicht gemessen.
@@ -197,6 +224,9 @@ final class AppModel {
 
     @ObservationIgnored let core: FlightDeck?
     @ObservationIgnored let downloads: PackageDownloads
+    /// Hört auf den Verkehrsempfänger; fehlt, wenn der Kern nicht läuft.
+    @ObservationIgnored let traffic: TrafficSource?
+    @ObservationIgnored private let weather: WeatherLoader?
     /// Bekommt in jedem Takt den Stand für Kamera und Overlay.
     @ObservationIgnored var onFrame: ((Frame) -> Void)?
     /// Nennt die Mitte der Karte, als Bezugsort für die Suche.
@@ -254,6 +284,8 @@ final class AppModel {
             message = "Der Kern startet nicht: \(Format.reason(error))"
         }
         downloads = PackageDownloads(core: core)
+        traffic = core.map { TrafficSource(core: $0) }
+        weather = core.map { WeatherLoader(core: $0) }
         downloads.onInstalled = { [weak self] in self?.dataChanged() }
     }
 
@@ -282,6 +314,13 @@ final class AppModel {
         if arguments.bool(forKey: "ofdNorthUp") { try? core.setTrackUp(trackUp: false) }
         restoreFlights()
         restoreSession()
+        // Das Wetter von zuletzt steht mit seinem Alter gleich wieder da;
+        // neues kommt, sobald es Netz gibt. Mit ihm kann sich das QNH
+        // ändern, und damit Navlog und „Bereit zum Flug“.
+        weather?.onChanged = { [weak self] in self?.reloadRoute() }
+        weather?.start()
+        if arguments.bool(forKey: Self.radarKey) { try? core.setRadar(on: true) }
+        traffic?.restore()
         // Beim Planen steht die Spalte mit Route und Navlog neben der Karte.
         if let frame = try? core.frame(monotonicS: CACurrentMediaTime(), unixS: Date().timeIntervalSince1970) {
             hud = Self.hud(from: frame)
@@ -297,6 +336,20 @@ final class AppModel {
         if let wanted = arguments.string(forKey: "ofdPhase") {
             let phase: PhaseKind? = ["plan": .plan, "fly": .fly, "debrief": .debrief][wanted]
             if let phase { confirmPhase(phase) }
+        }
+        // Nur für Bildschirmfotos: den Bildschirm „Daten“ oder das Blatt
+        // eines Flugplatzes öffnen, dieses erst, wenn das Wetter da ist.
+        if arguments.bool(forKey: "ofdData") { showsData = true }
+        if let code = arguments.string(forKey: "ofdAirport") {
+            Task { [weak self] in
+                for _ in 0..<60 {
+                    if self?.weatherStatus()?.loaded == true { break }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                if let key = self?.search(code).first(where: { $0.isAirport })?.key {
+                    self?.showAirport(key)
+                }
+            }
         }
         #endif
 
@@ -420,6 +473,11 @@ final class AppModel {
             }
         }
         hud.qnh = frame.qnhHpa.map { String(format: "%.0f", $0) } ?? "–"
+        hud.qnhStation = frame.qnhStation
+        hud.qnhSource = frame.qnhSource
+        hud.weatherLabel = frame.weatherLabel
+        hud.radar = frame.radar.map { RadarHud(label: $0.label, attribution: $0.attribution) }
+        hud.traffic = frame.traffic.map { TrafficHud(line: $0.line, connected: $0.connected) }
         hud.phase = PhaseHud(
             phase: frame.phase.phase,
             label: frame.phase.label,
@@ -663,6 +721,44 @@ final class AppModel {
         } catch {
             message = Format.reason(error)
         }
+    }
+
+    // MARK: Wetter und Verkehr
+
+    private static let radarKey = "ofdRadar"
+
+    /// Legt das Niederschlagsradar über die Karte oder nimmt es weg
+    /// (WX-011). Die Wahl bleibt über einen Neustart erhalten.
+    func setRadar(_ on: Bool) {
+        run { try $0.setRadar(on: on) }
+        UserDefaults.standard.set(on, forKey: Self.radarKey)
+    }
+
+    /// Die Wetterstationen für die Karte, als GeoJSON (WX-007).
+    func weatherGeojson() -> String? {
+        try? core?.weatherGeojson(monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// METAR, Wind je Piste und TAF zu einem Flugplatz (WX-006).
+    func airportWeather(_ key: PointKeyView) -> AirportWeatherView? {
+        try? core?.airportWeather(key: key, monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// Quelle und Stand der Abrufe, für den Bildschirm „Daten“.
+    func weatherStatus() -> WeatherStatusView? {
+        try? core?.weatherStatus(monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// Das Verkehrsbild mit allen Zielen; `nil`, solange kein Empfänger
+    /// gehört wurde.
+    func trafficPicture() -> TrafficView? {
+        try? core?.traffic(monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// Nimmt den Hinweis auf einen stummen Empfänger weg: Der Kern vergisst
+    /// ihn, bis er sich wieder meldet.
+    func forgetSilentReceiver() {
+        run { try $0.trafficClear() }
     }
 
     // MARK: Profil

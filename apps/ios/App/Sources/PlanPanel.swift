@@ -459,7 +459,7 @@ struct PlanPanel: View {
             } header: {
                 Text("Bereit zum Flug")
             } footer: {
-                Text("Die Liste sagt, was die App geprüft hat, und nennt kein Gesamturteil. Wetter, NOTAMs, Masse und Schwerpunkt prüft sie nicht.")
+                Text("Die Liste sagt, was die App geprüft hat, und nennt kein Gesamturteil. Das Wetter ordnet sie nur nach Flugkategorie ein; das ersetzt keine Flugwetterberatung. NOTAMs, Masse und Schwerpunkt prüft sie nicht.")
             }
         }
     }
@@ -473,6 +473,15 @@ struct PlanPanel: View {
         case .airspace(let source, let recordId): model.focus(.airspace(source: source, recordId: recordId))
         case .aircraft: model.showsAircraft = true
         case .route: model.showRouteOnMap()
+        case .weather:
+            // METAR und TAF stehen im Blatt des Flugplatzes: Es öffnet sich
+            // das zum Ziel, sonst das zum Start.
+            let airports = (model.route?.waypoints ?? []).filter { $0.kind == "airport" }
+            if let key = airports.last?.key {
+                model.showAirport(key)
+            } else {
+                model.showsData = true
+            }
         // Flughöhe, Kraftstoff und Abflugzeit stehen weiter oben in dieser
         // Spalte.
         case .altitude, .fuel, .departure: break
@@ -804,11 +813,13 @@ private struct FlightInputsSection: View {
     var body: some View {
         Section {
             field("Flughöhe (über dem Meer)", text: $altitude, unit: "ft", .altitude, width: 76)
-            field("QNH", text: $qnh, unit: "hPa", .qnh)
+            // Ohne Eingabe steht das QNH der nächsten Wetterstation als
+            // Vorgabe im Feld (WX-008).
+            field("QNH", text: $qnh, unit: "hPa", .qnh, placeholder: model.hud.qnhStation == nil ? "–" : model.hud.qnh)
         } header: {
             Text("Flughöhe")
         } footer: {
-            Text("Mit der Flughöhe ordnet der Kern die Lufträume entlang der Route und nennt den Abstand zum Gelände. Das QNH braucht es für Grenzen als Flugfläche, beim Planen und in den Warnungen; es gilt, bis die App beendet wird.")
+            Text(altitudeFooter)
         }
         Section {
             Toggle("Abflugzeit", isOn: $hasDeparture)
@@ -862,6 +873,17 @@ private struct FlightInputsSection: View {
             // Ein halb getipptes QNH („10“) ist noch keines.
             if blank(text) { model.setQnh(nil) } else if let value = Field.qnh.value(text) { model.setQnh(value) }
         }
+    }
+
+    /// Wozu Flughöhe und QNH dienen, und welches QNH ohne Eingabe gilt.
+    private var altitudeFooter: String {
+        var text = "Mit der Flughöhe ordnet der Kern die Lufträume entlang der Route und nennt den Abstand zum Gelände. Das QNH braucht es für Grenzen als Flugfläche, beim Planen und in den Warnungen; eine Eingabe gilt, bis die App beendet wird."
+        if model.hud.qnhStation != nil, let source = model.hud.qnhSource {
+            text += " Ohne Eingabe gilt das QNH \(source)."
+        } else {
+            text += " Ohne Eingabe gilt das QNH der nächsten Wetterstation, wenn eine in der Nähe eine aktuelle Meldung hat."
+        }
+        return text
     }
 
     private func blank(_ text: String) -> Bool {

@@ -2155,8 +2155,9 @@ fn brf_001_nothing_unchecked_is_ever_ok() {
         "{reason}"
     );
 
-    // Ein Gesamturteil gibt es nicht: nur die fünf Zeilen.
-    assert_eq!(briefing(&mut core).rows.len(), 5);
+    // Ein Gesamturteil gibt es nicht: nur die Zeilen, seit M8 mit der
+    // Zeile „Wetter“ (BRF-002) sechs.
+    assert_eq!(briefing(&mut core).rows.len(), 6);
     // Ohne Navlog wird aus dem Tageslicht wieder „nicht geprüft“.
     choose(&mut core, None);
     let without = briefing(&mut core);

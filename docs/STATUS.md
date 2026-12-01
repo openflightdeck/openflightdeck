@@ -10,6 +10,29 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Flug und Flugzeug (30.11.2026):** Rene will Reisegeschwindigkeit und Verbrauch nicht mehr je Flug eintippen, sondern ein benanntes Flugzeug auswählen. Er hat entschieden, das als neuen Meilenstein M7c direkt nach M7b und vor M8 zu bauen. M7c bringt das Flugzeugprofil in seiner ersten Stufe, den Flug als eigenes Ding im Kern (Flugzeug, Route, Höhe, Abflugzeit, Kraftstoff an Bord), ein Urteil zum Kraftstoff, Abflugzeit mit Tageslicht, die Liste „Bereit zum Flug“, die Frequenzen in Flugreihenfolge und den Tipp auf eine Zeile, der den Ort auf der Karte zeigt. Steigleistung, Masse und Schwerpunkt und Checklisten bleiben in M9. Die Regeln stehen im Implementierungsplan unter „Flug und Flugzeug“, die Zeilen in `parity.md` unter M7c (ACFT-001, ACFT-003 bis 005, PLN-006 bis 009, FUEL-001 und 002, BRF-001). Der Vorschlag mit allen Ideen: <https://claude.ai/artifact/TnbRdvkGF6hKTBd1FeEM1o>. Gebaut am 1.12.2026, siehe unten.
 
+## M8 Wetter und Verkehr (gebaut am 1.12.2026, Pull Request offen, Probe mit echtem Empfänger offen)
+
+Abnahmekriterium: METAR und TAF auf der Karte, DWD-Radar, Verkehr von Stratux und FLARM mit relativer Höhe. Gebaut im Kern, im Programm `ofd` und in der App; was am Bildschirm zu sehen ist und was offen bleibt, steht in [wetter-verkehr-m8.md](wetter-verkehr-m8.md), die Festlegungen in [decisions/0009](decisions/0009-wetter-und-verkehr.md). `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Durchsicht durch Rene braucht das QNH aus dem METAR, weil es in Warnungen und Planung eingeht.
+
+| Punkt | Stand |
+| --- | --- |
+| METAR und TAF lesen, auch verstümmelte, ohne Absturz (`ofd-wx`) | erledigt (WX-001): alle 68 METAR und 55 TAF vom 1.12.2026 ohne unbekannte Gruppe |
+| Flugkategorie nach FAA, Alter der Meldung, veraltet nach 90 Minuten | erledigt (WX-002, WX-003) |
+| Wetter laden: Der Kern sagt, was wann zu laden ist, und wartet nach Fehlern und nach 429 länger; die letzten Meldungen überstehen einen Neustart (`ofd_core::weather`) | erledigt (WX-005) |
+| Wetter am Flugplatz im Wortlaut und gelesen, sonst die nächste Station bis 50 NM | erledigt (WX-006) |
+| Stationen auf der Karte in der Farbe der Flugkategorie | erledigt im Kern (WX-007), in der App gebaut |
+| QNH aus dem METAR der nächsten Station, Eingabe geht vor | erledigt im Kern (WX-008); **Durchsicht durch Rene offen** |
+| Gegen- und Seitenwind je Piste, TAF zur geplanten Ankunft | erledigt (WX-009, WX-010) |
+| Niederschlagsradar des DWD als Schicht mit Zeit und Quelle | erledigt im Kern (WX-011), in der App gebaut und im Simulator gesehen |
+| Zeile „Wetter“ in „Bereit zum Flug“ | erledigt (BRF-002) |
+| GDL90 und FLARM-NMEA lesen (`ofd-traffic`) | in Arbeit (TRF-001, TRF-002): nach Spezifikation und an nachgestellten Mitschnitten grün; **echte Mitschnitte fehlen** |
+| Ziele mit `NoTrack`: gezeigt ohne Kennung, nie gespeichert | in Arbeit (TRF-003): weicht vom Kriterium ab; **Renes Antwort offen** |
+| Verkehrsbild mit Entfernung, Peilung, relativer Höhe; Empfänger mit Zustand; Position vom Empfänger; Ziele auf der Karte | erledigt im Kern (TRF-004 bis TRF-007), in der App gebaut und im Simulator mit den nachgestellten Mitschnitten gesehen |
+| Programm `ofd`: `wx` und `traffic` | erledigt (CLI-008) |
+| iPad-App: Wetter laden, Stationen und Radar auf der Karte, Wetter im Blatt des Flugplatzes, QNH mit Station, Empfänger im WLAN, Ziele auf der Karte, Abschnitte „Wetter“ und „Verkehrsempfänger“ im Bildschirm „Daten“ | gebaut und am 1.12.2026 im Simulator auf Renes Mac geprüft; was zu sehen war und was auffiel, steht in [wetter-verkehr-m8.md](wetter-verkehr-m8.md). Am iPad noch nicht geprüft |
+
+Was M8 bewusst nicht hat: eine eigene Kollisionswarnung, SIGMET, einen eigenen Server für das Wetter, Wetter außerhalb des Rechtecks um Deutschland, die Druckhöhe des Empfängers in den Luftraumwarnungen.
+
 ## M7c Flug und Flugzeug (in `main` seit dem 1.12.2026, Pull Request 22, von Rene am selben Tag auf dem iPad ausprobiert)
 
 Abnahmekriterium: Ein Flug lässt sich mit einem gewählten Flugzeug planen, ohne eine Leistungszahl zu tippen; die App sagt, ob Kraftstoff und Tageslicht reichen; ein Wechsel des Flugzeugs rechnet alles neu; die bisherigen Eingaben sind als erstes Profil erhalten. Gebaut und im Simulator geprüft; Bilder und Ergebnisse stehen in [flug-m7c.md](flug-m7c.md), die Festlegungen in [decisions/0008](decisions/0008-flug-und-flugzeug.md). `ofd-geo` hat ein neues Modul `sun`, eine Crate mit Review-Pflicht; Rene hat Pull Request 22 am 1.12.2026 freigegeben. `ofd-units` und `ofd-alerts` sind unverändert.
@@ -215,13 +238,23 @@ Abnahmekriterium: Repo, AGENTS.md, parity.md, `cargo xtask ci` grün in CI; Doma
 3. M7 ist in `main` und am 30.11.2026 von Rene auf dem iPad geprobt (Ton, Warnung bei gesperrtem Bildschirm, mit dem simulierten Flug). Offen bleibt die Probe in Bewegung mit dem echten Empfänger, bei Gelegenheit im Auto oder im Flug.
 4. M7b, Bereiche nach Flugphase: gebaut am 30.11.2026, Pull Request 21 von Rene am selben Tag freigegeben, nachdem er den simulierten Flug ausprobiert hat. Offen bleibt die Probe in Bewegung, bei Gelegenheit im Auto oder im Flug: Wechselt die App beim Losrollen, stimmen Abheben und Aufsetzen? Dazu Renes Antwort auf drei Fragen: ob die Zeile „Nächste Zone“ mit Route der Route folgen soll, ob die Route im Flug mit Bestätigung bearbeitbar sein soll, und ob der Wechsel der Zeile auf den Zielplatz mit M7c kommt.
 5. M7c, Flug und Flugzeug: in `main` seit dem 1.12.2026 (Pull Request 22), von Rene nach seiner Probe auf dem iPad freigegeben. Bei Rene liegt noch die Prüfung der vier Testprofile gegen die Flughandbücher. Die Baureihen hat er am 30.11.2026 genannt: DA 20 A1, DA 40-180, Cessna 172 N, dazu die Cessna 152. Profile legt jeder Nutzer selbst an; eine Liste von Mustern mit mitgelieferten Zahlen gibt es nicht.
-6. Danach M8, Wetter und Verkehr, auf Renes Wort.
+6. M8, Wetter und Verkehr: gebaut am 1.12.2026 auf Renes Wort, Pull Request offen. Bei Rene liegen: die Durchsicht des QNH aus dem METAR, die Antwort zu Zielen mit `NoTrack`, und die Probe mit einem echten Empfänger, sobald er einen hat. Von der Probe braucht es Mitschnitte für TRF-001 und TRF-002.
+7. Danach M9, Flugzeug und Checklisten, auf Renes Wort.
 
 Bei Rene liegt die Prüfung für GEO-004; die ICAO-Karten sind als Papiersatz bestellt. Der Signaturschlüssel der Pipeline ist in seinem Passwortmanager gesichert (Meldung vom 29.11.2026).
 
 Vor der Beta (M12) zu entscheiden: unter welchem Apple-Entwicklerkonto die App erscheint. Rene will sie nicht über die Think Digital GmbH laufen lassen; eine eigene Mitgliedschaft als Einzelperson wäre nötig, weil TestFlight und App Store mit dem kostenlosen Konto nicht gehen. Offen ist dabei die Frage der Haftung des Herausgebers. Bis dahin reicht das kostenlose persönliche Team in `apps/ios/Local.xcconfig` (Builds laufen 7 Tage).
 
 ## Offene Punkte
+
+- **Verkehr ist nur an nachgestellten Mitschnitten geprüft** (M8). Ein echter Stratux und ein echtes FLARM können sich anders verhalten: andere Ports, Rundsendungen statt gezielter Datagramme, eigene Sätze. Die Probe am Gerät klärt das; dabei auch, ob die App für den Empfang von Rundsendungen die Multicast-Berechtigung von Apple braucht und ob iOS den Zugriff auf das lokale Netzwerk wie erwartet erfragt.
+- Das QNH aus dem METAR gilt bis 50 NM Entfernung und 90 Minuten Alter der Meldung und geht in Warnungen und Planung ein ([decisions/0009](decisions/0009-wetter-und-verkehr.md), Punkte 12 bis 15). Die Grenzen sind eine erste Setzung.
+- Die Druckhöhe eines Verkehrsempfängers wäre die barometrische Quelle für die Luftraumwarnungen, die seit M7 fehlt. Sie geht noch nicht ein; das berührt `ofd-alerts`.
+- Das Wetter kommt ohne eigenen Server direkt von aviationweather.gov, das Radarbild direkt vom Kartendienst des DWD. Für die Beta mit vielen Geräten ist neu zu prüfen, ob das reicht. SIGMET fehlen. Das Rechteck der Abfrage ist fest um Deutschland gelegt; Stationen der Nachbarländer stehen nicht auf der Karte, solange ihre Flugplätze nicht in den Paketen sind.
+- Zu den NMEA-Sätzen von FLARM, nachgelesen am 1.12.2026: FLARM kennzeichnet seine Schnittstellenbeschreibung als vertraulich und bittet Entwickler, die seine Sätze lesen, um eine formlose Mitteilung. Gelesen werden nur die Sätze `PFLAU` und `PFLAA`, die öffentlich breit beschrieben sind. Ob Rene FLARM anschreibt, ist offen.
+- Aus der Prüfung im Simulator (M8): Weit hineingezoomt verdeckt das Zeichen des Flugplatzes die Wetterscheibe fast ganz. Die Pistenrichtung von EDDB steht in den Daten als 064° rechtweisend, was eher zur missweisenden Richtung passt; zu prüfen gegen das Luftfahrthandbuch, weil der Wind je Piste damit rechnet. Ob das iPad die Position übernimmt, wenn ein Empfänger verstummt, ließ sich im Simulator nicht prüfen. Die geschätzte relative Höhe („ca.“) war auf der Karte nicht zu sehen, weil sie in den Mitschnitten nur ohne die eigenen Daten des Empfängers entsteht; sie ist durch Tests belegt.
+- Der Test `nav_005_germany_what_is_here` misst Zeit: Die langsamste von 900 Abfragen muss unter 5 ms bleiben. Am 1.12.2026 war er im Cloud-Container in einem von sechs Läufen rot (5,4 ms), in den anderen grün. An M8 liegt das nicht, der Test und `ofd-navdata` sind unverändert; auf einer ausgelasteten Maschine kann er aber auch in der CI einmal rot werden. Ob die Grenze so bleibt oder der Test anders misst, ist zu entscheiden.
+- Im Flug ist mit M8 ein Knopf („Radar“) und bis zu drei kleine Zeilen (Wetter, Radar, Verkehr) dazugekommen. Das gehört zum Aufräumen der Flugansicht.
 
 - **UX-Aufräumen, später und unbedingt** (Rene, 30.11.2026, nach dem simulierten Flug mit M7b): Im Flug liegen zu viele Elemente auf der Karte, und das Wichtigste, die Karte selbst, kommt zu kurz. Er nennt: oben den Umschalter zwischen Planen, Fliegen und Nach dem Flug; darunter die Leiste mit den Flugwerten; darunter Ziel, Distanz, Peilung und Zeit; darunter die nächste Zone; dazu die Warnungen; unten rechts die Knöpfe; unten das Höhenprofil, das er „sehr cool und wichtig“ findet; und die Zeile mit den Quellen und Rechten. Das alles soll sinnvoll angeordnet und aufgeräumt werden. Auch die Simulation soll sich später anders einschalten und darstellen lassen. Jetzt gehen die Funktionen vor; das Aufräumen hat noch keinen Meilenstein und keine Zeile in `parity.md`. Was dabei nicht verschwinden darf: Warnungen, der Hinweis auf fehlende Position und Quelle und Stand der Daten (AGENTS.md, „Datenalter und Quelle sind immer sichtbar“).
 

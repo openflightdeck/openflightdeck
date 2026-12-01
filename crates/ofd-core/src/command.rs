@@ -28,6 +28,8 @@ use crate::points::{NearbyAirport, PointKey, SearchHit};
 use crate::profile::{Profile, ProfileRequest};
 use crate::state::DataStatus;
 use crate::time::Clock;
+use crate::traffic::TrafficPicture;
+use crate::weather::{AirportWeather, WeatherKind, WeatherLoad, WeatherPlan};
 
 /// Eine Aktion, die der Kern ausführt.
 #[derive(Debug, Clone, PartialEq)]
@@ -301,6 +303,79 @@ pub enum Command {
         /// Zeitpunkt auf der monotonen Uhr der App.
         time: Duration,
     },
+    /// Fragt, welches Wetter jetzt zu laden ist (WX-005). Die App lädt, was
+    /// die Antwort nennt, und meldet das Ergebnis mit
+    /// [`Command::IngestWeather`] oder [`Command::WeatherFailed`].
+    PlanWeather {
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Liest, was die Quelle geantwortet hat.
+    IngestWeather {
+        /// Was geladen wurde.
+        kind: WeatherKind,
+        /// Der Text der Antwort.
+        body: String,
+        /// Jetzt; der Zeitpunkt des Abrufs.
+        clock: Clock,
+    },
+    /// Ein Abruf des Wetters ist gescheitert. Der Abstand bis zum nächsten
+    /// Versuch wächst.
+    WeatherFailed {
+        /// Was geladen werden sollte.
+        kind: WeatherKind,
+        /// Der HTTP-Status, wenn es eine Antwort gab.
+        status: Option<u16>,
+        /// Die Wartezeit, die die Quelle verlangt (`Retry-After`).
+        retry_after: Option<Duration>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Stellt das Wetter nach einem Neustart der App wieder her.
+    RestoreWeather {
+        /// Der Text aus [`crate::Core::weather_snapshot`].
+        snapshot: String,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Das Wetter zu einem Flugplatz (WX-006): METAR und TAF im Wortlaut
+    /// und gelesen, mit Quelle und Alter, dazu der Wind je Piste.
+    DescribeWeather {
+        /// Der Flugplatz.
+        airport: WaypointRef,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Schaltet das Niederschlagsradar über der Karte ein oder aus
+    /// (WX-011).
+    SetRadar {
+        /// Ein oder aus.
+        on: bool,
+    },
+    /// Ein GDL90-Datagramm vom Verkehrsempfänger.
+    IngestGdl90 {
+        /// Die Bytes des Datagramms.
+        datagram: Vec<u8>,
+        /// Zeitpunkt des Empfangs auf der monotonen Uhr der App.
+        time: Duration,
+    },
+    /// Ein Stück aus dem NMEA-Strom eines FLARM. Zeilen dürfen über mehrere
+    /// Stücke gehen.
+    IngestNmea {
+        /// Die Bytes.
+        bytes: Vec<u8>,
+        /// Zeitpunkt des Empfangs auf der monotonen Uhr der App.
+        time: Duration,
+    },
+    /// Das Verkehrsbild (TRF-004): der Empfänger und die Ziele mit
+    /// Entfernung, Peilung und relativer Höhe.
+    DescribeTraffic {
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Vergisst Empfänger und Ziele, etwa wenn der Pilot die Verbindung
+    /// trennt.
+    ClearTraffic,
 }
 
 /// Ein Schritt beim Bearbeiten der Route.
@@ -384,7 +459,7 @@ impl RouteEdit {
 impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] stehen an dessen Stelle.
-    pub const IDS: [&'static str; 57] = [
+    pub const IDS: [&'static str; 67] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -442,6 +517,16 @@ impl Command {
         "phase.restore",
         "flight.briefing",
         "position.simulate.flight",
+        "weather.plan",
+        "weather.ingest",
+        "weather.failed",
+        "weather.restore",
+        "weather.describe",
+        "weather.radar",
+        "traffic.gdl90",
+        "traffic.nmea",
+        "traffic.describe",
+        "traffic.clear",
     ];
 
     /// Feste Kennung des Commands, z.B. für Protokolle und den MCP-Kanal.
@@ -495,6 +580,16 @@ impl Command {
             Self::RestoreSession { .. } => "phase.restore",
             Self::DescribeBriefing { .. } => "flight.briefing",
             Self::SimulateFlight { .. } => "position.simulate.flight",
+            Self::PlanWeather { .. } => "weather.plan",
+            Self::IngestWeather { .. } => "weather.ingest",
+            Self::WeatherFailed { .. } => "weather.failed",
+            Self::RestoreWeather { .. } => "weather.restore",
+            Self::DescribeWeather { .. } => "weather.describe",
+            Self::SetRadar { .. } => "weather.radar",
+            Self::IngestGdl90 { .. } => "traffic.gdl90",
+            Self::IngestNmea { .. } => "traffic.nmea",
+            Self::DescribeTraffic { .. } => "traffic.describe",
+            Self::ClearTraffic => "traffic.clear",
         }
     }
 }
@@ -609,6 +704,15 @@ pub enum Outcome {
     Profile(Box<Profile>),
     /// Antwort auf [`Command::SetPhase`] und [`Command::RestoreSession`].
     Phase(PhaseChange),
+    /// Antwort auf [`Command::PlanWeather`].
+    WeatherPlan(WeatherPlan),
+    /// Antwort auf [`Command::IngestWeather`].
+    WeatherLoaded(WeatherLoad),
+    /// Antwort auf [`Command::DescribeWeather`].
+    Weather(Box<AirportWeather>),
+    /// Antwort auf [`Command::DescribeTraffic`]; `None`, solange nie etwas
+    /// von einem Empfänger kam.
+    Traffic(Option<Box<TrafficPicture>>),
 }
 
 /// Fehler des Kerns.
@@ -721,6 +825,11 @@ pub enum CoreError {
     /// Die angetippte Zeile gibt es nicht mehr, oder ihr Ort lässt sich
     /// nicht bestimmen.
     NothingToFocus,
+    /// Die Antwort der Wetterquelle ließ sich nicht verwenden.
+    Weather {
+        /// Was nicht stimmt.
+        detail: String,
+    },
 }
 
 impl fmt::Display for CoreError {
@@ -792,6 +901,7 @@ impl fmt::Display for CoreError {
                 "die Reserve darf höchstens {} Stunden betragen",
                 ofd_flight::MAX_RESERVE.as_secs() / 3600
             ),
+            Self::Weather { detail } => write!(f, "Wetter nicht geladen: {detail}"),
         }
     }
 }
@@ -838,6 +948,7 @@ mod tests {
     use crate::phase::Phase;
     use crate::profile::ProfileRequest;
     use crate::time::Clock;
+    use crate::weather::WeatherKind;
 
     /// CLI-002: Jeder Command hat eine feste, eindeutige Kennung.
     #[test]
@@ -990,6 +1101,37 @@ mod tests {
             Command::SimulateFlight {
                 time: Duration::ZERO,
             },
+            Command::PlanWeather { clock },
+            Command::IngestWeather {
+                kind: WeatherKind::Metar,
+                body: String::new(),
+                clock,
+            },
+            Command::WeatherFailed {
+                kind: WeatherKind::Taf,
+                status: None,
+                retry_after: None,
+                clock,
+            },
+            Command::RestoreWeather {
+                snapshot: String::new(),
+                clock,
+            },
+            Command::DescribeWeather {
+                airport: WaypointRef::Airport("EDAZ".to_owned()),
+                clock,
+            },
+            Command::SetRadar { on: true },
+            Command::IngestGdl90 {
+                datagram: Vec::new(),
+                time: Duration::ZERO,
+            },
+            Command::IngestNmea {
+                bytes: Vec::new(),
+                time: Duration::ZERO,
+            },
+            Command::DescribeTraffic { clock },
+            Command::ClearTraffic,
         ];
         let ids: Vec<&str> = commands.iter().map(Command::id).collect();
         assert_eq!(ids, Command::IDS);

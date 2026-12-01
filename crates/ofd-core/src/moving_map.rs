@@ -19,12 +19,15 @@ use serde_json::json;
 use crate::alerting::{AlertDisplay, AlertMonitoring};
 use crate::focus::MapFocus;
 use crate::library::{Library, PackageKind};
+use crate::mapstyle::label_text;
 use crate::next_zone::NextZone;
 use crate::phase::PhaseStatus;
 use crate::plan::{PlannedWaypoint, WaypointKind};
 use crate::points::NamedPoint;
 use crate::state::DataStatus;
 use crate::time::{Clock, days_between, german_date};
+use crate::traffic::TrafficStatus;
+use crate::weather::QnhSource;
 
 /// Wie die Karte ausgerichtet ist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -349,7 +352,9 @@ pub struct DisplayState {
     /// Zählt, wie oft bisher ein Warnton fällig wurde. Die Oberfläche
     /// spielt einen Ton, wenn sich der Wert ändert.
     pub alert_sounds: u64,
-    /// Das QNH, wenn der Pilot eines gesetzt hat.
+    /// Das QNH, mit dem gerechnet wird: die Eingabe des Piloten, ohne sie
+    /// das der nächsten Wetterstation (WX-008). Woher es stammt, sagt
+    /// `qnh_source`.
     pub qnh: Option<Qnh>,
     /// Der Bereich der App, was er zeigt, und der Flug mit seinen Zeiten.
     pub phase: PhaseStatus,
@@ -371,6 +376,66 @@ pub struct DisplayState {
     /// der letzten bekannten Position und die Marke am Ort der Auskunft.
     /// Ohne gültige Position enthält es kein Flugzeugsymbol.
     pub overlay_geojson: String,
+    /// Woher das QNH stammt, mit dem gerechnet wird (WX-008): vom Piloten
+    /// oder aus dem METAR einer Station, dann mit Station, Entfernung und
+    /// Alter. `None` ohne QNH.
+    pub qnh_source: Option<QnhSource>,
+    /// Ändert sich, wann immer sich das Bild der Wetterstationen geändert
+    /// haben kann: Dann holt die Oberfläche das GeoJSON der Stationen neu
+    /// (WX-007).
+    pub weather_stamp: u64,
+    /// Das Niederschlagsradar, wenn es eingeschaltet ist (WX-011).
+    pub radar: Option<RadarDisplay>,
+    /// Der Verkehrsempfänger (TRF-005); `None`, solange nie etwas von einem
+    /// kam.
+    pub traffic: Option<TrafficStatus>,
+}
+
+/// Das Niederschlagsradar des DWD als Schicht über der Karte (WX-011).
+///
+/// Die Oberfläche legt eine Rasterquelle mit `tiles` an und zeichnet sie
+/// über der Schicht [`crate::mapstyle::LAYER_RADAR_ANCHOR`]. Ändert sich
+/// `frame`, ersetzt sie die Quelle. Zeit des Bildes und Quelle stehen immer
+/// dabei.
+///
+/// Verlangt wird ein Bild, das mindestens zehn Minuten alt ist. Der Dienst
+/// des DWD führt unter demselben Namen auch die Vorhersage der nächsten zwei
+/// Stunden; mit dem Abstand ist das Bild gemessen und nicht vorhergesagt.
+/// Liefert der DWD verspätet, kann die Oberfläche das dem Bild nicht
+/// ansehen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RadarDisplay {
+    /// Adresse der Kacheln mit dem Platzhalter `{bbox-epsg-3857}`.
+    pub tiles: String,
+    /// Zeitpunkt des Bildes.
+    pub frame: UtcTime,
+    /// Wie alt das Bild ist.
+    pub age: Duration,
+    /// Die Quelle, wie sie auf der Karte stehen muss.
+    pub attribution: &'static str,
+    /// Kantenlänge einer Kachel in Pixeln.
+    pub tile_size: u16,
+    /// Tiefste Zoomstufe, für die Kacheln geladen werden.
+    pub max_zoom: u8,
+    /// Der Bereich, den das Radar abdeckt: West, Süd, Ost, Nord in Grad.
+    pub bounds: [f64; 4],
+}
+
+impl RadarDisplay {
+    /// Das Bild, das zum Zeitpunkt `now` gezeigt wird.
+    #[must_use]
+    pub fn at(now: ofd_wx::UnixTime) -> Option<Self> {
+        let frame = ofd_wx::radar::frame_at(now);
+        Some(Self {
+            tiles: ofd_wx::radar::tile_url_template(frame),
+            frame: crate::time::utc_from_unix(frame.as_seconds() as f64).ok()?,
+            age: frame.age_at(now),
+            attribution: ofd_wx::radar::DWD_ATTRIBUTION,
+            tile_size: ofd_wx::radar::TILE_SIZE_PX,
+            max_zoom: ofd_wx::radar::MAX_ZOOM,
+            bounds: ofd_wx::radar::BOUNDS_DEG,
+        })
+    }
 }
 
 /// Kraftstoff im Flug (FUEL-002). Gerechnet und nicht gemessen: ab dem
@@ -550,6 +615,9 @@ pub(crate) fn level_code(level: AlertLevel) -> &'static str {
 /// Leg zum nächsten Wegpunkt, `passed` die Legs davor. Die Wegpunkte sind
 /// Punkte der Art `route-waypoint` mit ihrem Namen; die eigene Position am
 /// Anfang eines Direct-To bekommt keinen.
+///
+/// Die Ziele des Verkehrsempfängers sind Punkte der Art `traffic`, siehe
+/// [`crate::traffic`].
 pub(crate) fn overlay_geojson(
     ownship: Option<&Ownship>,
     last_known: Option<LatLon>,
@@ -557,6 +625,7 @@ pub(crate) fn overlay_geojson(
     route: &RouteOverlay<'_>,
     alerts: &[AlertDisplay],
     focus: Option<&MapFocus>,
+    traffic: Vec<serde_json::Value>,
 ) -> String {
     let point = |position: LatLon| json!({ "type": "Point", "coordinates": [position.lon(), position.lat()] });
     let mut features = Vec::new();
@@ -608,12 +677,14 @@ pub(crate) fn overlay_geojson(
             "geometry": point(waypoint.position),
             "properties": {
                 "kind": "route-waypoint",
-                "name": waypoint.name,
+                "name": label_text(&waypoint.name),
                 "active": route.target == Some(index),
                 "passed": route.target.is_some_and(|target| index < target),
             },
         }));
     }
+    // Der Verkehr liegt über der Route und unter dem eigenen Flugzeug.
+    features.extend(traffic);
     if let Some(ownship) = ownship {
         features.push(json!({
             "type": "Feature",

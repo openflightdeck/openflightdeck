@@ -15,14 +15,19 @@ use ofd_core::labels::{
     frequency_kind, is_wide_area, runway_status, surface,
 };
 use ofd_core::next_zone::contact_line;
+use ofd_core::time::german_date;
 use ofd_core::{
-    AlertDisplay, Briefing, DataStatus, DisplayState, FlightReport, FrequencyRole, FuelState,
-    NavlogState, NearbyAirport, NextZone, RoutePlan, SearchHit,
+    AirportWeather, AlertDisplay, Briefing, DataStatus, DisplayState, FetchStatus, FlightReport,
+    FrequencyRole, FuelState, MetarView, NavlogState, NearbyAirport, NextZone, ReadLine, RoutePlan,
+    SearchHit, TafView, TrafficPicture, WeatherKind, WeatherLoad, WeatherStatus, category_label,
+    conditions_lines, deviation_label, height_label, metar_lines, runway_wind_text,
 };
 use ofd_flight::{FuelAtWaypoint, FuelVerdict, Navlog};
 use ofd_geo::{LatLon, Traversal, VerticalLimit};
-use ofd_navdata::{Airport, AirspaceCrossing, CalendarDate};
+use ofd_navdata::{Airport, AirspaceCrossing, CalendarDate, UtcTime};
+use ofd_traffic::{Target, TargetSource};
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed};
+use ofd_wx::Conditions;
 
 /// Datum in deutscher Schreibweise.
 fn german(date: CalendarDate) -> String {
@@ -1016,5 +1021,344 @@ pub(crate) fn airport(airport: &Airport, status: &DataStatus) -> String {
     );
     let _ = writeln!(text);
     data_footer(&mut text, status);
+    text
+}
+
+/// Datum und Uhrzeit in UTC, etwa `01.12.2026 06:50 UTC`.
+fn date_time(time: UtcTime) -> String {
+    format!("{} {}", german_date(time.date()), clock_text(time, None))
+}
+
+/// Kopf der Ausgabe von `wx`: der Zeitpunkt und was aus den Dateien
+/// gelesen wurde.
+pub(crate) fn weather_header(now: UtcTime, loads: &[WeatherLoad]) -> String {
+    let mut text = String::new();
+    let _ = writeln!(text, "Wetter am {}", date_time(now));
+    for load in loads {
+        let (name, unit) = match load.kind {
+            WeatherKind::Metar => ("METAR", "Meldungen"),
+            WeatherKind::Taf => ("TAF", "Vorhersagen"),
+        };
+        let _ = writeln!(
+            text,
+            "  {name}: {} {unit} gelesen, {} nicht lesbar, {} von Stationen, die das Datenpaket \
+             nicht als Flugplatz kennt",
+            load.reports, load.rejected, load.unplaced
+        );
+    }
+    let _ = writeln!(text);
+    text
+}
+
+/// Ausgabe von `wx` ohne Kennung: alle METAR mit Flugkategorie und Alter.
+pub(crate) fn weather_list(reports: &[MetarView]) -> String {
+    let mut text = String::new();
+    let _ = writeln!(
+        text,
+        "METAR: {}. Flugkategorie nach FAA aus Sicht und Hauptwolkenuntergrenze.",
+        reports.len()
+    );
+    for view in reports {
+        let _ = writeln!(
+            text,
+            "  {:<4}  {:<16}  {}",
+            view.origin.station,
+            category_label(view.category),
+            view.age_label()
+        );
+        let _ = writeln!(text, "        {}", view.metar.raw);
+    }
+    let _ = writeln!(text);
+    text
+}
+
+fn read_lines(text: &mut String, indent: &str, lines: &[ReadLine]) {
+    for line in lines {
+        let _ = writeln!(text, "{indent}{}: {}", line.label, line.text);
+    }
+}
+
+fn conditions(text: &mut String, indent: &str, conditions: &Conditions) {
+    read_lines(text, indent, &conditions_lines(conditions));
+}
+
+fn taf_lines(text: &mut String, view: &TafView) {
+    let mut head = format!("  TAF {}", view.origin.label());
+    if let Some(issued) = view.issued {
+        let _ = write!(head, ", ausgegeben {}", date_time(issued));
+    }
+    if let Some((from, to)) = view.valid {
+        let _ = write!(head, ", gültig {} bis {}", date_time(from), date_time(to));
+    }
+    if view.expired {
+        head.push_str(", abgelaufen");
+    }
+    let _ = writeln!(text, "{head}");
+    let _ = writeln!(text, "    {}", view.taf.raw);
+    let Some(forecast) = &view.forecast else {
+        let _ = writeln!(
+            text,
+            "    Keine Vorhersage für den gefragten Zeitpunkt: Er liegt außerhalb der Gültigkeit."
+        );
+        return;
+    };
+    let moment = forecast.moment.label();
+    let _ = writeln!(
+        text,
+        "    Vorhersage für {moment} ({}): schlechteste Flugkategorie {}",
+        date_time(forecast.at),
+        category_label(forecast.worst)
+    );
+    let _ = writeln!(
+        text,
+        "      vorherrschend: {}",
+        category_label(forecast.prevailing_category)
+    );
+    conditions(text, "        ", &forecast.prevailing);
+    for (becoming, becoming_category) in &forecast.becoming {
+        let _ = writeln!(
+            text,
+            "      stellt sich ein: {}",
+            category_label(*becoming_category)
+        );
+        conditions(text, "        ", becoming);
+    }
+    for deviation in &forecast.deviations {
+        let _ = writeln!(
+            text,
+            "      {}: {}",
+            deviation_label(deviation.kind, deviation.probability),
+            category_label(deviation.category)
+        );
+        conditions(text, "        ", &deviation.conditions);
+    }
+}
+
+/// Ausgabe von `weather.describe`: das Wetter zu einem Flugplatz.
+pub(crate) fn airport_weather(weather: &AirportWeather) -> String {
+    let mut text = String::new();
+    let airport = &weather.airport;
+    let _ = writeln!(
+        text,
+        "{}",
+        [airport.icao.as_deref(), Some(airport.name.as_str())]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("  ")
+    );
+    match &weather.metar {
+        Some(view) => {
+            let mut head = format!("  METAR {}", view.origin.label());
+            if let Some(observed) = view.observed {
+                let _ = write!(head, ", beobachtet {}", date_time(observed));
+            }
+            let _ = writeln!(text, "{head}, {}", view.age_label());
+            let _ = writeln!(text, "    {}", view.metar.raw);
+            let _ = writeln!(text, "    Flugkategorie: {}", category_label(view.category));
+            read_lines(&mut text, "    ", &metar_lines(&view.metar));
+        }
+        None => {
+            let _ = writeln!(
+                text,
+                "  Kein METAR: keine Station im Umkreis von 50 NM hat eine Meldung."
+            );
+        }
+    }
+    if !weather.runway_winds.is_empty() {
+        let _ = writeln!(text, "  Wind auf den Pisten");
+        for line in &weather.runway_winds {
+            let mut row = format!(
+                "    {:<4} {}° rechtweisend: {}",
+                line.designator,
+                degrees(line.heading.as_degrees()),
+                runway_wind_text(line.wind)
+            );
+            if let Some(gust) = line.gust {
+                let _ = write!(row, "; in Böen {}", runway_wind_text(gust));
+            }
+            let _ = writeln!(text, "{row}");
+        }
+    } else if let Some(note) = &weather.runway_wind_note {
+        let _ = writeln!(text, "  Wind auf den Pisten: {note}");
+    }
+    match &weather.taf {
+        Some(view) => taf_lines(&mut text, view),
+        None => {
+            let _ = writeln!(
+                text,
+                "  Kein TAF: keine Station im Umkreis von 50 NM hat eine Vorhersage."
+            );
+        }
+    }
+    let _ = writeln!(text);
+    text
+}
+
+fn fetch_line(text: &mut String, name: &str, status: &FetchStatus) {
+    match status.fetched {
+        Some(fetched) => {
+            let _ = writeln!(
+                text,
+                "  {name}: {} im Bestand, Abruf {}",
+                status.reports,
+                date_time(fetched)
+            );
+        }
+        None => {
+            let _ = writeln!(text, "  {name}: nicht geladen");
+        }
+    }
+}
+
+/// Fuß der Ausgabe von `wx`: Quelle und Stand des Wetters.
+pub(crate) fn weather_footer(status: &WeatherStatus) -> String {
+    let mut text = String::new();
+    let _ = writeln!(text, "Wetter: Quelle {}", status.source);
+    fetch_line(&mut text, "METAR", &status.metar);
+    fetch_line(&mut text, "TAF", &status.taf);
+    let _ = writeln!(text, "{}.", ofd_core::briefing::NO_WEATHER_BRIEFING);
+    let _ = writeln!(text);
+    text
+}
+
+fn seconds(time: Duration) -> String {
+    format!("{} s", one_decimal(time.as_secs_f64()))
+}
+
+fn target_line(target: &Target) -> String {
+    let name = target.label.as_deref().unwrap_or("ohne Kennung");
+    let mut line = format!("  {name:<12}");
+    match (target.distance, target.bearing) {
+        (Some(distance), Some(bearing)) => {
+            let _ = write!(
+                line,
+                "  {:>5} NM in {}°",
+                nautical_miles(distance),
+                degrees(bearing.as_degrees())
+            );
+        }
+        (Some(distance), None) => {
+            let _ = write!(
+                line,
+                "  {:>5} NM, Richtung unbekannt",
+                nautical_miles(distance)
+            );
+        }
+        _ => line.push_str("  Lage unbekannt"),
+    }
+    let height = height_label(target);
+    let _ = write!(
+        line,
+        "  {}",
+        if height.is_empty() {
+            "Höhe unbekannt"
+        } else {
+            &height
+        }
+    );
+    if let Some(track) = target.track {
+        let _ = write!(line, ", Kurs {}°", degrees(track.as_degrees()));
+    }
+    if let Some(speed) = target.ground_speed {
+        let _ = write!(line, ", {:.0} kt", speed.as_kt());
+    }
+    if target.on_ground {
+        line.push_str(", am Boden");
+    }
+    if let Some(kind) = target.kind {
+        let _ = write!(line, ", {kind}");
+    }
+    let _ = write!(
+        line,
+        ", {}",
+        match target.source {
+            TargetSource::Gdl90 => "GDL90",
+            TargetSource::Flarm => "FLARM",
+        }
+    );
+    if target.no_track {
+        line.push_str(", will nicht verfolgt werden");
+    }
+    if target.alarm_level > 0 {
+        let _ = write!(line, ", Warnstufe {}", target.alarm_level);
+    }
+    let _ = write!(line, ", vor {}", seconds(target.age));
+    line
+}
+
+/// Ausgabe von `traffic`: der Empfänger und die Ziele am Ende des
+/// Mitschnitts.
+pub(crate) fn traffic(
+    file: &str,
+    played: usize,
+    total: usize,
+    end: Duration,
+    picture: Option<&TrafficPicture>,
+) -> String {
+    let mut text = String::new();
+    let _ = writeln!(
+        text,
+        "Mitschnitt {file}: {played} von {total} Zeilen gespielt, Stand nach {}",
+        seconds(end)
+    );
+    let Some(picture) = picture else {
+        let _ = writeln!(text, "Kein Empfänger: Im Mitschnitt war nichts zu lesen.");
+        return text;
+    };
+    let status = &picture.status;
+    let mut receiver = format!(
+        "Empfänger: {}",
+        status.name.as_deref().unwrap_or("ohne Namen")
+    );
+    match status.silent_for {
+        Some(silent) => {
+            let _ = write!(receiver, ", stumm seit {}", seconds(silent));
+        }
+        None => receiver.push_str(", verbunden"),
+    }
+    receiver.push_str(match status.gps_valid {
+        Some(true) => ", hat eine eigene Position",
+        Some(false) => ", hat keine eigene Position",
+        None => ", nennt den Zustand seines GPS nicht",
+    });
+    let _ = writeln!(text, "{receiver}");
+    let _ = writeln!(
+        text,
+        "  Meldungen gelesen: {}, abgelehnt: {}",
+        picture.receiver.messages, picture.receiver.rejected
+    );
+    let _ = writeln!(
+        text,
+        "  Eigene Position auf der Karte: {}",
+        if status.position_from_receiver {
+            "vom Empfänger"
+        } else {
+            "nicht vom Empfänger"
+        }
+    );
+    let _ = writeln!(
+        text,
+        "Ziele: {}, das nächste zuerst. Peilung und Kurs rechtweisend, Höhe relativ zum eigenen \
+         Flugzeug.",
+        picture.targets.len()
+    );
+    for target in &picture.targets {
+        let _ = writeln!(text, "{}", target_line(target));
+    }
+    let _ = writeln!(
+        text,
+        "Höchste Warnstufe des Empfängers: {}",
+        match status.alarm_level {
+            0 => "keine".to_owned(),
+            level => level.to_string(),
+        }
+    );
+    let _ = writeln!(
+        text,
+        "Der Kern rechnet keine eigene Kollisionswarnung, zeichnet Verkehr nicht auf und gibt ihn \
+         nicht weiter."
+    );
+    let _ = writeln!(text, "Entwicklungsstand. Nicht für die Navigation.");
     text
 }

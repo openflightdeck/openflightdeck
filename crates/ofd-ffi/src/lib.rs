@@ -28,6 +28,7 @@ use ofd_core::library::compare_versions;
 use ofd_core::moving_map::{DataLine, InspectedAirspace};
 use ofd_core::next_zone::contact_line;
 use ofd_core::time::{german_date, unix_seconds, utc_from_unix};
+use ofd_core::weather::category_code;
 use ofd_core::{
     AircraftId, AlertDisplay, BriefingRow, BriefingState, BriefingTarget, Clock, Command, Core,
     CoreError, DataStatus, DisplayState, FlightEntry, FlightId, FlightReport, FlightStatus,
@@ -37,13 +38,20 @@ use ofd_core::{
     Profile, ProfileKind, ProfileRequest, RouteEdit, RouteHit, RoutePlan, RouteStatus, SearchHit,
     StoredAircraft, Theme, WaypointKind, WaypointRef, labels,
 };
+use ofd_core::{
+    AirportWeather, FetchStatus, MetarView, ReadLine, TafView, TrafficPicture, TrafficStatus,
+    WeatherKind, WeatherStatus, age_text, category_label, conditions_lines, deviation_label,
+    height_label, metar_lines, runway_wind_text,
+};
 use ofd_flight::{
     AircraftKind, AircraftProfile, FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, PositionFix,
     SpeedUnit, Wind,
 };
 use ofd_geo::LatLon;
 use ofd_navdata::{Airport, AirspaceCrossing, FileCheck, Origin, Source, UtcTime};
+use ofd_traffic::{Target, TargetSource};
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
+use ofd_wx::{Conditions, FlightCategory};
 
 uniffi::setup_scaffolding!();
 
@@ -179,7 +187,8 @@ pub struct Frame {
     /// Zählt, wie oft bisher ein Warnton fällig wurde. Die App spielt einen
     /// Ton, wenn sich der Wert ändert.
     pub alert_sounds: u64,
-    /// Das QNH in Hektopascal, wenn der Pilot eines gesetzt hat.
+    /// Das QNH in Hektopascal, mit dem gerechnet wird: die Eingabe des
+    /// Piloten, ohne sie das der nächsten Wetterstation (WX-008).
     pub qnh_hpa: Option<f64>,
     /// Der Bereich der App, was er zeigt, und der Flug mit seinen Zeiten.
     pub phase: PhaseView,
@@ -192,6 +201,83 @@ pub struct Frame {
     /// Bezeichnung dessen, was eine angetippte Zeile auf der Karte
     /// hervorhebt (PLN-009); fehlt, wenn nichts hervorgehoben ist.
     pub focus: Option<String>,
+    /// Woher das QNH stammt, in Worten: `eingegeben` oder
+    /// `von EDDB, 15 NM entfernt, Meldung 12 min alt`.
+    pub qnh_source: Option<String>,
+    /// Die Station, von der das QNH stammt, wenn es nicht eingegeben ist.
+    pub qnh_station: Option<String>,
+    /// Quelle und Alter des Wetters, wie sie auf der Karte stehen, solange
+    /// Stationen darauf zu sehen sind; fehlt ohne geladenes Wetter.
+    pub weather_label: Option<String>,
+    /// Ändert sich, wann immer sich das Bild der Wetterstationen geändert
+    /// haben kann. Dann holt die App [`FlightDeck::weather_geojson`] neu
+    /// (WX-007).
+    pub weather_stamp: u64,
+    /// Das Niederschlagsradar, wenn es eingeschaltet ist (WX-011).
+    pub radar: Option<RadarView>,
+    /// Der Verkehrsempfänger (TRF-005); fehlt, solange nie etwas von einem
+    /// kam.
+    pub traffic: Option<TrafficStatusView>,
+}
+
+/// Das Niederschlagsradar des DWD als Rasterebene der Karte (WX-011).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RadarView {
+    /// Adresse der Kacheln mit dem Platzhalter `{bbox-epsg-3857}`.
+    pub tiles: String,
+    /// Zeitpunkt des Bildes in Sekunden seit 1970. Ändert er sich, ersetzt
+    /// die App die Quelle der Ebene.
+    pub frame_unix_s: f64,
+    /// Zeit und Alter des Bildes, wie sie auf der Karte stehen:
+    /// `Radar 06:55 UTC, 12 min alt`.
+    pub label: String,
+    /// Die Quelle, wie sie auf der Karte stehen muss.
+    pub attribution: String,
+    /// Kantenlänge einer Kachel in Pixeln.
+    pub tile_size: u32,
+    /// Tiefste Zoomstufe, für die Kacheln geladen werden.
+    pub max_zoom: u32,
+    /// Westrand des Bereichs in Grad.
+    pub west: f64,
+    /// Südrand des Bereichs in Grad.
+    pub south: f64,
+    /// Ostrand des Bereichs in Grad.
+    pub east: f64,
+    /// Nordrand des Bereichs in Grad.
+    pub north: f64,
+    /// Deckkraft der Ebene, 0 bis 1.
+    pub opacity: f64,
+    /// Name der Schicht des Kartenstils, über der die Ebene eingefügt wird.
+    pub above_layer: String,
+}
+
+/// Der Verkehrsempfänger in der Anzeige (TRF-005).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TrafficStatusView {
+    /// In den letzten fünf Sekunden kam etwas vom Empfänger.
+    pub connected: bool,
+    /// Der Empfänger in einer Zeile: wer er ist und wie viele Ziele er
+    /// meldet, oder seit wann er stumm ist.
+    pub line: String,
+    /// Zahl der Ziele.
+    pub targets: u32,
+    /// Höchste Warnstufe unter den Zielen: 0 keine, 1 bis 3 steigend
+    /// dringend. Sie stammt vom Empfänger, nicht vom Kern.
+    pub alarm_level: u8,
+    /// Die eigene Position auf der Karte stammt vom Empfänger (TRF-006).
+    pub position_from_receiver: bool,
+}
+
+impl From<&TrafficStatus> for TrafficStatusView {
+    fn from(status: &TrafficStatus) -> Self {
+        Self {
+            connected: status.connected,
+            line: status.line(),
+            targets: u32::try_from(status.targets).unwrap_or(u32::MAX),
+            alarm_level: status.alarm_level,
+            position_from_receiver: status.position_from_receiver,
+        }
+    }
 }
 
 /// Kraftstoff im Flug: gerechnet ab dem ersten Abheben mit dem Verbrauch im
@@ -591,6 +677,33 @@ impl From<DisplayState> for Frame {
                 on_board_l: fuel.on_board.as_liters(),
             }),
             focus: state.focus.map(|focus| focus.title),
+            qnh_source: state.qnh_source.as_ref().map(ofd_core::QnhSource::label),
+            qnh_station: match &state.qnh_source {
+                Some(ofd_core::QnhSource::Station { station, .. }) => Some(station.clone()),
+                _ => None,
+            },
+            // Den Stand des Wetters kennt nur der Kern; `frame` trägt ihn nach.
+            weather_label: None,
+            weather_stamp: state.weather_stamp,
+            radar: state.radar.map(|radar| RadarView {
+                tiles: radar.tiles,
+                frame_unix_s: unix_seconds(radar.frame),
+                label: format!(
+                    "Radar {}, {} alt",
+                    ofd_core::daylight::clock_text(radar.frame, None),
+                    age_text(radar.age)
+                ),
+                attribution: radar.attribution.to_owned(),
+                tile_size: u32::from(radar.tile_size),
+                max_zoom: u32::from(radar.max_zoom),
+                west: radar.bounds[0],
+                south: radar.bounds[1],
+                east: radar.bounds[2],
+                north: radar.bounds[3],
+                opacity: ofd_core::mapstyle::RADAR_OPACITY,
+                above_layer: ofd_core::mapstyle::LAYER_RADAR_ANCHOR.to_owned(),
+            }),
+            traffic: state.traffic.as_ref().map(Into::into),
             route: state.route.map(|route| {
                 let guidance = route.guidance;
                 RouteFrameView {
@@ -1681,6 +1794,8 @@ pub enum BriefingTargetView {
     Departure,
     /// Die Route.
     Route,
+    /// Das Wetter zu Start und Ziel.
+    Weather,
 }
 
 /// Eine Zeile der Liste „Bereit zum Flug“ (BRF-001).
@@ -1722,6 +1837,7 @@ impl From<&BriefingRow> for BriefingRowView {
                 BriefingTarget::Aircraft => BriefingTargetView::Aircraft,
                 BriefingTarget::Departure => BriefingTargetView::Departure,
                 BriefingTarget::Route => BriefingTargetView::Route,
+                BriefingTarget::Weather => BriefingTargetView::Weather,
             },
         }
     }
@@ -2428,6 +2544,403 @@ pub struct InstallStepView {
     pub total_bytes: u64,
 }
 
+/// Ein Abruf, den die App jetzt ausführen soll (WX-005).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WeatherRequestView {
+    /// Was geladen wird: `metar` oder `taf`. Mit dieser Kennung meldet die
+    /// App das Ergebnis.
+    pub kind: String,
+    /// Die Adresse.
+    pub url: String,
+}
+
+/// Was die App vom Wetter jetzt laden soll und wann sie wieder fragt.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct WeatherPlanView {
+    /// Was jetzt zu laden ist; leer, wenn nichts fällig ist.
+    pub requests: Vec<WeatherRequestView>,
+    /// In wie vielen Sekunden die App frühestens wieder fragen soll.
+    pub next_check_s: f64,
+}
+
+/// Was aus einer Antwort der Quelle geworden ist.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WeatherLoadView {
+    /// Gelesene Meldungen.
+    pub reports: u32,
+    /// Meldungen, die sich nicht lesen ließen.
+    pub rejected: u32,
+    /// Meldungen von Stationen, deren Lage die Navigationsdaten nicht
+    /// kennen; sie stehen nicht auf der Karte.
+    pub unplaced: u32,
+}
+
+/// Eine gelesene Angabe einer Meldung: Bezeichnung und Wert im Klartext.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReadLineView {
+    /// Was die Zeile nennt, etwa `Wind`.
+    pub label: String,
+    /// Der Wert.
+    pub text: String,
+}
+
+fn read_lines(lines: Vec<ReadLine>) -> Vec<ReadLineView> {
+    lines
+        .into_iter()
+        .map(|line| ReadLineView {
+            label: line.label.to_owned(),
+            text: line.text,
+        })
+        .collect()
+}
+
+/// Kennung einer Flugkategorie für die Farbe: `vfr`, `mvfr`, `ifr`, `lifr`
+/// oder `unknown`.
+fn category_key(category: Option<FlightCategory>) -> String {
+    category.map_or("unknown", category_code).to_owned()
+}
+
+/// Datum und Uhrzeit in UTC, etwa `01.12.2026 06:50 UTC`. Wetter steht in
+/// UTC da, wie in den Meldungen selbst.
+fn date_time(time: UtcTime) -> String {
+    format!(
+        "{} {}",
+        german_date(time.date()),
+        ofd_core::daylight::clock_text(time, None)
+    )
+}
+
+/// Ein METAR im Wortlaut und gelesen (WX-006).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MetarDetailView {
+    /// Die Station: bei der eigenen Meldung des Platzes nur die Kennung,
+    /// sonst mit Name und Entfernung.
+    pub station: String,
+    /// Die Meldung stammt von einer anderen Station als dem Platz selbst.
+    pub from_other_station: bool,
+    /// Die Meldung im Wortlaut.
+    pub raw: String,
+    /// Kennung der Flugkategorie für die Farbe.
+    pub category: String,
+    /// Die Flugkategorie in Worten.
+    pub category_label: String,
+    /// Zeitpunkt der Beobachtung, wenn er sich bestimmen lässt.
+    pub observed: Option<String>,
+    /// Alter und Zustand in Worten: `15 min alt` oder
+    /// `1 h 35 min alt, veraltet`.
+    pub age: String,
+    /// Älter als 90 Minuten oder von unbekanntem Alter.
+    pub stale: bool,
+    /// Die Meldung Zeile für Zeile im Klartext.
+    pub lines: Vec<ReadLineView>,
+}
+
+impl From<&MetarView> for MetarDetailView {
+    fn from(view: &MetarView) -> Self {
+        Self {
+            station: view.origin.label(),
+            from_other_station: view.origin.distance.is_some(),
+            raw: view.metar.raw.clone(),
+            category: category_key(view.category),
+            category_label: category_label(view.category).to_owned(),
+            observed: view.observed.map(date_time),
+            age: view.age_label(),
+            stale: view.stale,
+            lines: read_lines(metar_lines(&view.metar)),
+        }
+    }
+}
+
+/// Der Wind auf einer Pistenrichtung (WX-009).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RunwayWindView {
+    /// Bezeichnung der Piste.
+    pub designator: String,
+    /// Ihre rechtweisende Richtung in Grad.
+    pub heading_true_deg: f64,
+    /// Gegen- und Seitenwind in Worten.
+    pub text: String,
+    /// Dasselbe in Böen, wenn die Meldung Böen nennt.
+    pub gust_text: Option<String>,
+    /// Der Anteil längs der Piste in Knoten; positiv ist Gegenwind.
+    pub headwind_kt: f64,
+    /// Der Anteil quer zur Piste in Knoten; positiv kommt von rechts.
+    pub crosswind_kt: f64,
+}
+
+/// Ein Teil der Vorhersage zu einem Zeitpunkt: was vorherrscht, was sich
+/// einstellt oder was zeitweise dazukommt.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ForecastPartView {
+    /// Wie der Teil gilt: `vorherrschend`, `stellt sich ein`,
+    /// `mit 30 % zeitweise`.
+    pub title: String,
+    /// Kennung der Flugkategorie für die Farbe.
+    pub category: String,
+    /// Die Flugkategorie in Worten.
+    pub category_label: String,
+    /// Wind, Sicht, Wetter und Wolken im Klartext.
+    pub lines: Vec<ReadLineView>,
+}
+
+fn forecast_part(
+    title: String,
+    conditions: &Conditions,
+    category: Option<FlightCategory>,
+) -> ForecastPartView {
+    ForecastPartView {
+        title,
+        category: category_key(category),
+        category_label: category_label(category).to_owned(),
+        lines: read_lines(conditions_lines(conditions)),
+    }
+}
+
+/// Ein TAF im Wortlaut und mit der Vorhersage zu einem Zeitpunkt (WX-010).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TafDetailView {
+    /// Die Station, wie beim METAR.
+    pub station: String,
+    /// Die Vorhersage im Wortlaut.
+    pub raw: String,
+    /// Zeitpunkt der Ausgabe.
+    pub issued: Option<String>,
+    /// Die Gültigkeit in Worten.
+    pub valid: Option<String>,
+    /// Die Gültigkeit ist abgelaufen.
+    pub expired: bool,
+    /// Für welchen Zeitpunkt die Vorhersage gelesen ist, etwa
+    /// `Vorhersage für die geplante Ankunft (01.12.2026 11:18 UTC)`. Fehlt,
+    /// wenn der Zeitpunkt außerhalb der Gültigkeit liegt.
+    pub forecast_title: Option<String>,
+    /// Kennung der schlechtesten Flugkategorie der Vorhersage.
+    pub worst_category: String,
+    /// Die schlechteste Flugkategorie in Worten.
+    pub worst_category_label: String,
+    /// Die Teile der Vorhersage: was vorherrscht, was sich einstellt, was
+    /// zeitweise dazukommt.
+    pub parts: Vec<ForecastPartView>,
+}
+
+impl From<&TafView> for TafDetailView {
+    fn from(view: &TafView) -> Self {
+        let forecast = view.forecast.as_ref();
+        let mut parts = Vec::new();
+        if let Some(forecast) = forecast {
+            parts.push(forecast_part(
+                "vorherrschend".to_owned(),
+                &forecast.prevailing,
+                forecast.prevailing_category,
+            ));
+            for (conditions, category) in &forecast.becoming {
+                parts.push(forecast_part(
+                    "stellt sich ein".to_owned(),
+                    conditions,
+                    *category,
+                ));
+            }
+            for deviation in &forecast.deviations {
+                parts.push(forecast_part(
+                    deviation_label(deviation.kind, deviation.probability),
+                    &deviation.conditions,
+                    deviation.category,
+                ));
+            }
+        }
+        let worst = forecast.and_then(|forecast| forecast.worst);
+        Self {
+            station: view.origin.label(),
+            raw: view.taf.raw.clone(),
+            issued: view.issued.map(date_time),
+            valid: view
+                .valid
+                .map(|(from, to)| format!("{} bis {}", date_time(from), date_time(to))),
+            expired: view.expired,
+            forecast_title: forecast.map(|forecast| {
+                format!(
+                    "Vorhersage für {} ({})",
+                    forecast.moment.label(),
+                    date_time(forecast.at)
+                )
+            }),
+            worst_category: category_key(worst),
+            worst_category_label: category_label(worst).to_owned(),
+            parts,
+        }
+    }
+}
+
+/// Stand des Wetters für die Anzeige: Quelle und Abrufe.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WeatherStatusView {
+    /// Die Quelle der Meldungen.
+    pub source: String,
+    /// Ob METAR geladen sind.
+    pub loaded: bool,
+    /// Je Art eine Zeile: wie viele Meldungen, wann abgerufen, was beim
+    /// letzten Versuch schiefging.
+    pub lines: Vec<String>,
+    /// Der feste Hinweis, dass die Anzeige keine Flugwetterberatung ersetzt.
+    pub disclaimer: String,
+}
+
+fn fetch_line(name: &str, status: &FetchStatus) -> String {
+    let mut line = match (status.fetched, status.age) {
+        (Some(fetched), Some(age)) => format!(
+            "{name}: {} im Bestand, Abruf {}, vor {}",
+            status.reports,
+            date_time(fetched),
+            age_text(age)
+        ),
+        (Some(fetched), None) => format!(
+            "{name}: {} im Bestand, Abruf {}",
+            status.reports,
+            date_time(fetched)
+        ),
+        (None, _) => format!("{name}: nicht geladen"),
+    };
+    if let Some(problem) = &status.problem {
+        line.push_str(&format!(". Letzter Versuch gescheitert: {problem}"));
+    }
+    line
+}
+
+impl From<&WeatherStatus> for WeatherStatusView {
+    fn from(status: &WeatherStatus) -> Self {
+        Self {
+            source: status.source.to_owned(),
+            loaded: status.metar.reports > 0,
+            lines: vec![
+                fetch_line("METAR", &status.metar),
+                fetch_line("TAF", &status.taf),
+            ],
+            disclaimer: format!("{}.", ofd_core::briefing::NO_WEATHER_BRIEFING),
+        }
+    }
+}
+
+/// Das Wetter zu einem Flugplatz (WX-006, WX-009, WX-010).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AirportWeatherView {
+    /// Das METAR des Platzes oder der nächsten Station im Umkreis.
+    pub metar: Option<MetarDetailView>,
+    /// Der Wind je Pistenrichtung; leer ohne aktuelles METAR.
+    pub runway_winds: Vec<RunwayWindView>,
+    /// Warum es keine Komponenten gibt, wenn es ein aktuelles METAR gibt.
+    pub runway_wind_note: Option<String>,
+    /// Der TAF des Platzes oder der nächsten Station im Umkreis.
+    pub taf: Option<TafDetailView>,
+    /// Quelle und Stand der Abrufe.
+    pub status: WeatherStatusView,
+}
+
+impl From<&AirportWeather> for AirportWeatherView {
+    fn from(weather: &AirportWeather) -> Self {
+        Self {
+            metar: weather.metar.as_ref().map(Into::into),
+            runway_winds: weather
+                .runway_winds
+                .iter()
+                .map(|line| RunwayWindView {
+                    designator: line.designator.clone(),
+                    heading_true_deg: line.heading.as_degrees(),
+                    text: runway_wind_text(line.wind),
+                    gust_text: line.gust.map(runway_wind_text),
+                    headwind_kt: line.wind.headwind.as_kt(),
+                    crosswind_kt: line.wind.crosswind.as_kt(),
+                })
+                .collect(),
+            runway_wind_note: weather.runway_wind_note.clone(),
+            taf: weather.taf.as_ref().map(Into::into),
+            status: (&weather.status).into(),
+        }
+    }
+}
+
+/// Ein Ziel im Verkehrsbild (TRF-004).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TrafficTargetView {
+    /// Rufzeichen oder Adresse; fehlt bei Zielen ohne Kennung und bei
+    /// Zielen, die nicht verfolgt werden wollen.
+    pub label: Option<String>,
+    /// Art des Luftfahrzeugs in Worten, wenn bekannt.
+    pub kind: Option<String>,
+    /// Entfernung in Seemeilen.
+    pub distance_nm: Option<f64>,
+    /// Rechtweisende Peilung vom eigenen Flugzeug in Grad.
+    pub bearing_true_deg: Option<f64>,
+    /// Die relative Höhe als Text für die Liste: `+800 ft ↓`, geschätzt mit
+    /// `≈` davor; leer, wenn sie nicht bekannt ist.
+    pub height: String,
+    /// Rechtweisender Kurs über Grund in Grad.
+    pub track_true_deg: Option<f64>,
+    /// Geschwindigkeit über Grund in Knoten.
+    pub ground_speed_kt: Option<f64>,
+    /// Warnstufe des Empfängers: 0 keine, 1 bis 3 steigend dringend.
+    pub alarm_level: u8,
+    /// Das Ziel meldet sich als am Boden.
+    pub on_ground: bool,
+    /// Woher es stammt: `GDL90` oder `FLARM`.
+    pub source: String,
+    /// Wie lange die letzte Meldung her ist, in Sekunden.
+    pub age_s: f64,
+}
+
+impl From<&Target> for TrafficTargetView {
+    fn from(target: &Target) -> Self {
+        Self {
+            label: target.label.clone(),
+            kind: target.kind.map(str::to_owned),
+            distance_nm: target.distance.map(Distance::as_nm),
+            bearing_true_deg: target.bearing.map(TrueCourse::as_degrees),
+            height: height_label(target),
+            track_true_deg: target.track.map(TrueCourse::as_degrees),
+            ground_speed_kt: target.ground_speed.map(Speed::as_kt),
+            alarm_level: target.alarm_level,
+            on_ground: target.on_ground,
+            source: match target.source {
+                TargetSource::Gdl90 => "GDL90",
+                TargetSource::Flarm => "FLARM",
+            }
+            .to_owned(),
+            age_s: target.age.as_secs_f64(),
+        }
+    }
+}
+
+/// Das Verkehrsbild: der Empfänger und die Ziele, das nächste zuerst
+/// (TRF-004).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TrafficView {
+    /// Der Empfänger.
+    pub status: TrafficStatusView,
+    /// Gelesene Meldungen und Sätze seit dem Start.
+    pub messages: u64,
+    /// Abgelehnte Rahmen und Sätze seit dem Start.
+    pub rejected: u64,
+    /// Die Ziele.
+    pub targets: Vec<TrafficTargetView>,
+}
+
+impl From<&TrafficPicture> for TrafficView {
+    fn from(picture: &TrafficPicture) -> Self {
+        Self {
+            status: (&picture.status).into(),
+            messages: picture.receiver.messages,
+            rejected: picture.receiver.rejected,
+            targets: picture.targets.iter().map(Into::into).collect(),
+        }
+    }
+}
+
+fn weather_kind(kind: &str) -> Result<WeatherKind, AppError> {
+    WeatherKind::from_code(kind).ok_or_else(|| failed(format!("unbekannte Art von Wetter: {kind}")))
+}
+
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
 /// Die Brücke zwischen App und Kern.
 #[derive(Debug, uniffi::Object)]
 pub struct FlightDeck {
@@ -2558,7 +3071,9 @@ impl FlightDeck {
         core.execute(Command::AdvanceSimulation {
             time: clock.monotonic,
         })?;
-        Ok(core.display(clock).into())
+        let mut frame: Frame = core.display(clock).into();
+        frame.weather_label = core.weather_status(clock).map_label();
+        Ok(frame)
     }
 
     /// Meldet einen Fix des Empfängers.
@@ -3359,6 +3874,168 @@ impl FlightDeck {
         self.core().adopt_library(library);
         Ok(())
     }
+
+    /// Was die App vom Wetter jetzt laden soll (WX-005). Die App lädt jede
+    /// genannte Adresse und meldet das Ergebnis mit
+    /// [`FlightDeck::weather_ingest`] oder [`FlightDeck::weather_failed`].
+    /// Öfter als der Kern es verlangt, lädt sie nicht.
+    pub fn weather_plan(&self, monotonic_s: f64, unix_s: f64) -> Result<WeatherPlanView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        match self.execute(Command::PlanWeather { clock })? {
+            Outcome::WeatherPlan(plan) => Ok(WeatherPlanView {
+                requests: plan
+                    .requests
+                    .into_iter()
+                    .map(|request| WeatherRequestView {
+                        kind: request.kind.code().to_owned(),
+                        url: request.url,
+                    })
+                    .collect(),
+                next_check_s: plan.next_check.as_secs_f64(),
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Übergibt die Antwort der Quelle auf einen Abruf. `kind` ist die
+    /// Kennung aus dem Plan.
+    pub fn weather_ingest(
+        &self,
+        kind: String,
+        body: String,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<WeatherLoadView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        let command = Command::IngestWeather {
+            kind: weather_kind(&kind)?,
+            body,
+            clock,
+        };
+        match self.execute(command)? {
+            Outcome::WeatherLoaded(load) => Ok(WeatherLoadView {
+                reports: count(load.reports),
+                rejected: count(load.rejected),
+                unplaced: count(load.unplaced),
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Meldet, dass ein Abruf gescheitert ist. `status` ist der Status der
+    /// Antwort, wenn es eine gab, `retry_after_s` die Wartezeit, die der
+    /// Server nennt (`Retry-After`). Der Kern wartet danach länger, bevor
+    /// er den Abruf wieder verlangt.
+    pub fn weather_failed(
+        &self,
+        kind: String,
+        status: Option<u16>,
+        retry_after_s: Option<f64>,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<(), AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        let retry_after = retry_after_s.map(seconds).transpose()?;
+        self.execute(Command::WeatherFailed {
+            kind: weather_kind(&kind)?,
+            status,
+            retry_after,
+            clock,
+        })
+        .map(|_| ())
+    }
+
+    /// Das geladene Wetter als Text, den die App ablegt; `None`, solange
+    /// keines geladen ist.
+    pub fn weather_snapshot(&self) -> Option<String> {
+        self.core().weather_snapshot()
+    }
+
+    /// Stellt das Wetter nach einem Neustart aus dem abgelegten Text wieder
+    /// her. Was dabei alt geworden ist, heißt in der Anzeige veraltet.
+    pub fn weather_restore(
+        &self,
+        snapshot: String,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<(), AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        self.execute(Command::RestoreWeather { snapshot, clock })
+            .map(|_| ())
+    }
+
+    /// Die Wetterstationen als GeoJSON für die Quelle `wetter` des
+    /// Kartenstils (WX-007).
+    pub fn weather_geojson(&self, monotonic_s: f64, unix_s: f64) -> Result<String, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        Ok(self.core().weather_geojson(clock))
+    }
+
+    /// Quelle und Stand der Abrufe des Wetters.
+    pub fn weather_status(
+        &self,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<WeatherStatusView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        Ok((&self.core().weather_status(clock)).into())
+    }
+
+    /// Das Wetter zu einem Flugplatz: METAR, Wind auf den Pisten und TAF
+    /// (WX-006, WX-009, WX-010).
+    pub fn airport_weather(
+        &self,
+        key: PointKeyView,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<AirportWeatherView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        let command = Command::DescribeWeather {
+            airport: WaypointRef::Record(key.try_into()?),
+            clock,
+        };
+        match self.execute(command)? {
+            Outcome::Weather(weather) => Ok((&*weather).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Schaltet das Niederschlagsradar ein oder aus (WX-011).
+    pub fn set_radar(&self, on: bool) -> Result<(), AppError> {
+        self.execute(Command::SetRadar { on }).map(|_| ())
+    }
+
+    /// Übergibt ein GDL90-Datagramm vom Verkehrsempfänger, wie es per UDP
+    /// ankam (TRF-001).
+    pub fn traffic_gdl90(&self, datagram: Vec<u8>, monotonic_s: f64) -> Result<(), AppError> {
+        let time = seconds(monotonic_s)?;
+        self.execute(Command::IngestGdl90 { datagram, time })
+            .map(|_| ())
+    }
+
+    /// Übergibt ein Stück aus dem NMEA-Strom eines FLARM, wie es ankam;
+    /// Zeilen dürfen über mehrere Stücke gehen (TRF-002).
+    pub fn traffic_nmea(&self, bytes: Vec<u8>, monotonic_s: f64) -> Result<(), AppError> {
+        let time = seconds(monotonic_s)?;
+        self.execute(Command::IngestNmea { bytes, time })
+            .map(|_| ())
+    }
+
+    /// Vergisst Empfänger und Ziele, etwa wenn die App die Verbindung
+    /// trennt.
+    pub fn traffic_clear(&self) -> Result<(), AppError> {
+        self.execute(Command::ClearTraffic).map(|_| ())
+    }
+
+    /// Das Verkehrsbild: der Empfänger und die Ziele, das nächste zuerst;
+    /// `None`, solange nie etwas von einem Empfänger kam (TRF-004).
+    pub fn traffic(&self, monotonic_s: f64, unix_s: f64) -> Result<Option<TrafficView>, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        match self.execute(Command::DescribeTraffic { clock })? {
+            Outcome::Traffic(picture) => Ok(picture.as_deref().map(Into::into)),
+            other => Err(unexpected(&other)),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3452,7 +4129,8 @@ mod tests {
         let style = app.map_style();
         assert!(style.contains("OpenFlightDeck Nacht"));
         assert!(!style.contains("pmtiles://"));
-        assert_eq!(map_icon_names().len(), 13);
+        // Seit M8 mit den beiden Symbolen für Verkehr.
+        assert_eq!(map_icon_names().len(), 15);
         assert!(!core_version().is_empty());
         assert!(app.inspect(52.0, 13.0, 500.0, 1.2, unix).is_err());
         assert!(app.installed_packages(unix).unwrap().is_empty());
@@ -4498,7 +5176,8 @@ mod tests {
         assert_eq!(berlin.contact, "Frequenz nicht in den Daten");
         assert!(list.iter().any(|entry| entry.role == "FIS"));
 
-        // Bereit zum Flug: fünf Zeilen, jede mit Zustand, Grund und Ziel.
+        // Bereit zum Flug: sechs Zeilen (seit M8 mit dem Wetter, BRF-002),
+        // jede mit Zustand, Grund und Ziel.
         let rows = app.briefing(unix).unwrap();
         assert_eq!(
             rows.iter()
@@ -4509,7 +5188,8 @@ mod tests {
                 "Abstand zum Gelände",
                 "Lufträume mit Freigabe",
                 "Kraftstoff",
-                "Tageslicht"
+                "Tageslicht",
+                "Wetter"
             ]
         );
         assert_eq!(rows[0].state, BriefingStateView::Ok);
@@ -4694,5 +5374,329 @@ mod tests {
         assert!(!app.adopt_legacy_planning(legacy, unix).unwrap());
         assert_eq!(app.aircraft().unwrap().len(), 1);
         assert_eq!(app.flights().unwrap().len(), 1);
+    }
+
+    fn fixture(path: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures")
+            .join(path);
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    /// Sekunden seit 1970 am 1.12.2026 um 07:05 UTC: der Abruf der
+    /// Meldungen in `fixtures/wx/aviationweather-2026-12-01`.
+    const WX_UNIX: f64 = 1_796_108_700.0;
+
+    /// WX-005 bis WX-011 durch die Brücke: Die App fragt, was zu laden ist,
+    /// übergibt die Antworten, und bekommt die Stationen für die Karte, das
+    /// Wetter zu einem Platz, das QNH, das Radar und den Stand, der einen
+    /// Neustart übersteht.
+    #[test]
+    fn wx_006_weather_through_the_bridge() {
+        let app = app_over_germany();
+        let frame = app.frame(0.0, WX_UNIX).unwrap();
+        assert_eq!((frame.qnh_hpa, frame.qnh_source), (None, None));
+        assert_eq!(frame.weather_label, None);
+        assert_eq!(frame.radar, None);
+        let stamp = frame.weather_stamp;
+        assert!(!app.weather_status(0.0, WX_UNIX).unwrap().loaded);
+        assert_eq!(app.weather_snapshot(), None);
+
+        // Fällig sind beide; ein zweiter Aufruf verlangt nichts noch einmal.
+        let plan = app.weather_plan(0.0, WX_UNIX).unwrap();
+        let kinds: Vec<&str> = plan.requests.iter().map(|r| r.kind.as_str()).collect();
+        assert_eq!(kinds, ["metar", "taf"]);
+        assert!(
+            plan.requests[0]
+                .url
+                .starts_with("https://aviationweather.gov/api/data/metar?")
+        );
+        assert!(
+            app.weather_plan(1.0, WX_UNIX + 1.0)
+                .unwrap()
+                .requests
+                .is_empty()
+        );
+
+        let metar = fixture("wx/aviationweather-2026-12-01/metar.txt");
+        let taf = fixture("wx/aviationweather-2026-12-01/taf.txt");
+        let load = app
+            .weather_ingest("metar".to_owned(), metar, 2.0, WX_UNIX + 2.0)
+            .unwrap();
+        // 27 der 68 Stationen liegen in den Nachbarländern; die Daten des
+        // Tests kennen nur Plätze in Deutschland.
+        assert_eq!((load.reports, load.rejected, load.unplaced), (68, 0, 27));
+        // Ein gescheiterter Abruf lässt den Bestand stehen und steht im Stand.
+        app.weather_failed("taf".to_owned(), Some(429), Some(120.0), 2.0, WX_UNIX + 2.0)
+            .unwrap();
+        let status = app.weather_status(3.0, WX_UNIX + 3.0).unwrap();
+        assert!(status.loaded);
+        assert_eq!(status.source, "aviationweather.gov (NOAA/NWS)");
+        assert_eq!(
+            status.lines[0],
+            "METAR: 68 im Bestand, Abruf 01.12.2026 07:05 UTC, vor 0 min"
+        );
+        assert!(
+            status.lines[1].starts_with("TAF: nicht geladen. Letzter Versuch gescheitert: "),
+            "{}",
+            status.lines[1]
+        );
+        assert_eq!(status.disclaimer, "Ersetzt keine Flugwetterberatung.");
+        // Vor Ablauf der Wartezeit des Servers verlangt der Kern nichts.
+        assert!(
+            app.weather_plan(60.0, WX_UNIX + 60.0)
+                .unwrap()
+                .requests
+                .is_empty()
+        );
+        let plan = app.weather_plan(125.0, WX_UNIX + 125.0).unwrap();
+        assert_eq!(plan.requests.len(), 1);
+        assert_eq!(plan.requests[0].kind, "taf");
+        app.weather_ingest("taf".to_owned(), taf, 126.0, WX_UNIX + 126.0)
+            .unwrap();
+        assert!(
+            app.weather_ingest("sigmet".to_owned(), String::new(), 0.0, WX_UNIX)
+                .is_err()
+        );
+
+        // Die Karte: Der Stempel hat sich geändert, die Stationen stehen im
+        // GeoJSON mit Flugkategorie.
+        let frame = app.frame(130.0, WX_UNIX + 130.0).unwrap();
+        assert_ne!(frame.weather_stamp, stamp);
+        let geojson: serde_json::Value =
+            serde_json::from_str(&app.weather_geojson(130.0, WX_UNIX + 130.0).unwrap()).unwrap();
+        let features = geojson["features"].as_array().unwrap();
+        assert_eq!(features.len(), 41);
+        let eddb = features
+            .iter()
+            .find(|feature| feature["properties"]["station"] == "EDDB")
+            .unwrap();
+        assert_eq!(eddb["properties"]["category"], "vfr");
+        assert_eq!(eddb["properties"]["stale"], false);
+
+        // Das Wetter zu Berlin.
+        let hits = app
+            .search("eddb".to_owned(), None, None, 130.0, WX_UNIX + 130.0)
+            .unwrap();
+        let weather = app
+            .airport_weather(hits[0].key.clone(), 130.0, WX_UNIX + 130.0)
+            .unwrap();
+        let metar = weather.metar.unwrap();
+        assert_eq!(metar.station, "EDDB");
+        assert!(!metar.from_other_station);
+        assert_eq!(
+            metar.raw,
+            "METAR EDDB 010650Z AUTO 17007KT CAVOK M01/M02 Q1030 NOSIG"
+        );
+        assert_eq!(
+            (metar.category.as_str(), metar.category_label.as_str()),
+            ("vfr", "VFR")
+        );
+        assert_eq!(metar.observed.as_deref(), Some("01.12.2026 06:50 UTC"));
+        assert_eq!(metar.age, "17 min alt");
+        assert!(!metar.stale);
+        assert_eq!(metar.lines[0].label, "Wind");
+        assert_eq!(metar.lines[0].text, "aus 170° mit 7 kt");
+        // Piste 06R, 064° rechtweisend: 1,9 kt Rückenwind, 6,7 kt von rechts.
+        let runway = &weather.runway_winds[0];
+        assert_eq!(runway.designator, "06R");
+        assert_eq!(runway.text, "Rückenwind 2 kt, Seitenwind 7 kt von rechts");
+        assert!((runway.headwind_kt + 1.93).abs() < 0.05, "{runway:?}");
+        assert!((runway.crosswind_kt - 6.73).abs() < 0.05, "{runway:?}");
+        let taf = weather.taf.unwrap();
+        assert_eq!(
+            taf.valid.as_deref(),
+            Some("01.12.2026 06:00 UTC bis 02.12.2026 06:00 UTC")
+        );
+        assert_eq!(
+            taf.forecast_title.as_deref(),
+            Some("Vorhersage für jetzt (01.12.2026 07:07 UTC)")
+        );
+        assert_eq!(taf.worst_category, "vfr");
+        assert_eq!(taf.parts.len(), 1);
+        assert_eq!(taf.parts[0].title, "vorherrschend");
+
+        // Schönhagen hat keine eigene Meldung: die von Berlin mit Entfernung.
+        let hits = app
+            .search("edaz".to_owned(), None, None, 130.0, WX_UNIX + 130.0)
+            .unwrap();
+        let weather = app
+            .airport_weather(hits[0].key.clone(), 130.0, WX_UNIX + 130.0)
+            .unwrap();
+        let metar = weather.metar.unwrap();
+        assert_eq!(metar.station, "EDDB BERLIN-BRANDENBURG, 15,3 NM entfernt");
+        assert!(metar.from_other_station);
+
+        // Das QNH der nächsten Station gilt, solange der Pilot keines setzt.
+        app.report_position(fix(131.0)).unwrap();
+        let frame = app.frame(131.5, WX_UNIX + 131.5).unwrap();
+        assert_eq!(frame.qnh_hpa, Some(1030.0));
+        assert_eq!(
+            frame.qnh_source.as_deref(),
+            Some("von EDDB, 15 NM entfernt, Meldung 17 min alt")
+        );
+        assert_eq!(frame.qnh_station.as_deref(), Some("EDDB"));
+        // Solange Stationen auf der Karte stehen, stehen Quelle und Alter
+        // des Wetters dabei.
+        assert_eq!(
+            frame.weather_label.as_deref(),
+            Some("Wetter: aviationweather.gov (NOAA/NWS), Abruf vor 2 min")
+        );
+        app.set_qnh(Some(1013.0)).unwrap();
+        let frame = app.frame(132.0, WX_UNIX + 132.0).unwrap();
+        assert_eq!(frame.qnh_hpa, Some(1013.0));
+        assert_eq!(frame.qnh_source.as_deref(), Some("eingegeben"));
+        assert_eq!(frame.qnh_station, None);
+        app.set_qnh(None).unwrap();
+
+        // Das Radar: das Bild von 06:55, zwölf Minuten alt, mit Quelle.
+        app.set_radar(true).unwrap();
+        let radar = app.frame(133.0, WX_UNIX + 133.0).unwrap().radar.unwrap();
+        assert_eq!(radar.label, "Radar 06:55 UTC, 12 min alt");
+        assert_eq!(radar.attribution, "Quelle: Deutscher Wetterdienst");
+        assert!(radar.tiles.contains("{bbox-epsg-3857}"), "{}", radar.tiles);
+        assert!(
+            radar.tiles.ends_with("&time=2026-12-01T06:55:00.000Z"),
+            "{}",
+            radar.tiles
+        );
+        assert_eq!(radar.above_layer, "radar-anker");
+        assert!(app.map_style().contains("\"radar-anker\""));
+        app.set_radar(false).unwrap();
+        assert_eq!(app.frame(134.0, WX_UNIX + 134.0).unwrap().radar, None);
+
+        // Nach einem Neustart steht das Wetter wieder da; zwei Stunden
+        // später heißt es veraltet.
+        let snapshot = app.weather_snapshot().unwrap();
+        let restarted = app_over_germany();
+        let later = WX_UNIX + 7200.0;
+        restarted.weather_restore(snapshot, 0.0, later).unwrap();
+        let hits = restarted
+            .search("eddb".to_owned(), None, None, 0.0, later)
+            .unwrap();
+        let weather = restarted
+            .airport_weather(hits[0].key.clone(), 0.0, later)
+            .unwrap();
+        let metar = weather.metar.unwrap();
+        assert_eq!(metar.age, "2 h 15 min alt, veraltet");
+        assert!(metar.stale);
+        assert!(weather.runway_winds.is_empty());
+        assert!(
+            restarted
+                .weather_restore("kein json".to_owned(), 0.0, later)
+                .is_err()
+        );
+    }
+
+    /// BRF-002 durch die Brücke: Die Liste „Bereit zum Flug“ hat die Zeile
+    /// „Wetter“, und ein Tipp darauf führt zum Wetter.
+    #[test]
+    fn brf_002_weather_row_through_the_bridge() {
+        let app = app_over_germany();
+        let rows = app.briefing(WX_UNIX).unwrap();
+        let weather = rows.iter().find(|row| row.topic == "Wetter").unwrap();
+        assert_eq!(weather.state, BriefingStateView::NotChecked);
+        assert_eq!(
+            weather.reason,
+            "Keine Route. Ersetzt keine Flugwetterberatung"
+        );
+        assert_eq!(weather.target, BriefingTargetView::Route);
+
+        for code in ["edaz", "eddb"] {
+            let hits = app
+                .search(code.to_owned(), None, None, 0.0, WX_UNIX)
+                .unwrap();
+            app.route_append(WaypointInput::Record {
+                key: hits[0].key.clone(),
+            })
+            .unwrap();
+        }
+        let rows = app.briefing(WX_UNIX).unwrap();
+        let weather = rows.iter().find(|row| row.topic == "Wetter").unwrap();
+        assert_eq!(weather.state, BriefingStateView::NotChecked);
+        assert_eq!(
+            weather.reason,
+            "Kein Wetter geladen. Ersetzt keine Flugwetterberatung"
+        );
+        assert_eq!(weather.target, BriefingTargetView::Weather);
+    }
+
+    /// TRF-004 bis TRF-007 durch die Brücke: Die App reicht durch, was vom
+    /// Empfänger kommt, und bekommt die Zeile zum Empfänger, die Ziele auf
+    /// der Karte und das Verkehrsbild. Die Werte stehen in
+    /// `fixtures/traffic/gdl90-nachgestellt.expected.json`.
+    #[test]
+    fn trf_004_traffic_through_the_bridge() {
+        use ofd_traffic::capture::{Payload, parse_capture};
+
+        let app = app("verkehr");
+        let unix = WX_UNIX;
+        assert_eq!(app.frame(0.0, unix).unwrap().traffic, None);
+        assert_eq!(app.traffic(0.0, unix).unwrap(), None);
+
+        let records = parse_capture(&fixture("traffic/gdl90-nachgestellt.capture")).unwrap();
+        for record in records
+            .iter()
+            .filter(|record| record.time.as_secs_f64() <= 2.5)
+        {
+            let at = record.time.as_secs_f64();
+            match &record.payload {
+                Payload::Gdl90(datagram) => app.traffic_gdl90(datagram.clone(), at).unwrap(),
+                Payload::Nmea(sentence) => app
+                    .traffic_nmea(format!("{sentence}\r\n").into_bytes(), at)
+                    .unwrap(),
+            }
+        }
+        let frame = app.frame(2.5, unix + 2.5).unwrap();
+        let status = frame.traffic.unwrap();
+        assert!(status.connected);
+        assert_eq!(status.line, "Verkehr: Nachgestellt, 5 Ziele");
+        assert_eq!(status.targets, 5);
+        assert_eq!(status.alarm_level, 0);
+        // Der Empfänger nennt Position und Genauigkeit: Sie ist die eigene.
+        assert!(status.position_from_receiver);
+        let ownship = frame.ownship.unwrap();
+        assert!((ownship.lat - 52.2036).abs() < 1e-4, "{ownship:?}");
+        // Die Ziele mit Ort stehen im GeoJSON der Karte.
+        let overlay: serde_json::Value = serde_json::from_str(&frame.overlay_geojson).unwrap();
+        let traffic: Vec<&serde_json::Value> = overlay["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|feature| feature["properties"]["kind"] == "traffic")
+            .collect();
+        assert_eq!(traffic.len(), 4);
+        let airliner = traffic
+            .iter()
+            .find(|feature| feature["properties"]["name"] == "DLH4AB")
+            .unwrap();
+        assert_eq!(airliner["properties"]["height"], "+1000 ft ↓");
+
+        let picture = app.traffic(2.5, unix + 2.5).unwrap().unwrap();
+        assert_eq!(picture.rejected, 0);
+        assert_eq!(picture.targets.len(), 5);
+        // Das nächste zuerst: das Fahrzeug am Boden in 103 m.
+        let first = &picture.targets[0];
+        assert_eq!(first.label.as_deref(), Some("FOLLOWME"));
+        assert!(first.on_ground);
+        assert!(
+            (first.distance_nm.unwrap() * 1852.0 - 102.69).abs() < 5.0,
+            "{first:?}"
+        );
+        let airliner = picture
+            .targets
+            .iter()
+            .find(|target| target.label.as_deref() == Some("DLH4AB"))
+            .unwrap();
+        assert!((airliner.distance_nm.unwrap() * 1852.0 - 5227.21).abs() < 5.0);
+        assert!((airliner.bearing_true_deg.unwrap() - 44.2).abs() < 0.1);
+        assert_eq!(airliner.height, "+1000 ft ↓");
+        assert_eq!(airliner.track_true_deg, Some(225.0));
+        assert_eq!(airliner.source, "GDL90");
+
+        // Getrennt: Empfänger und Ziele sind vergessen.
+        app.traffic_clear().unwrap();
+        assert_eq!(app.frame(3.0, unix + 3.0).unwrap().traffic, None);
+        assert_eq!(app.traffic(3.0, unix + 3.0).unwrap(), None);
     }
 }
