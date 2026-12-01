@@ -13,7 +13,7 @@ use ofd_alerts::{
 };
 use ofd_flight::{
     FuelError, FuelPlan, FuelVolume, Navlog, NavlogError, Performance, Route, RouteError,
-    SpeedUnit, Waypoint, Wind, fuel_plan,
+    SpeedUnit, VerticalPlan, Waypoint, Wind, fuel_plan,
 };
 use ofd_geo::{LatLon, direct, inverse};
 use ofd_navdata::{
@@ -229,7 +229,7 @@ pub enum NavlogState {
     /// Es sind keine Reisegeschwindigkeit und kein Wind angegeben.
     NotRequested,
     /// Das Navlog.
-    Computed(Navlog),
+    Computed(Box<Navlog>),
     /// Mit den Angaben lässt sich die Route nicht fliegen, etwa weil der
     /// Wind stärker ist als die Reisegeschwindigkeit.
     Failed(NavlogError),
@@ -452,8 +452,24 @@ impl PlanContext<'_> {
             Some(planning) => {
                 let variation =
                     |position: LatLon| magnetic_variation(position, None, &planning.clock);
-                match Navlog::compute(&route, planning.performance, planning.wind, &variation) {
-                    Ok(navlog) => NavlogState::Computed(navlog),
+                // Steig- und Sinkflug brauchen die geplante Flughöhe und die
+                // Platzhöhen; ohne sie rechnet das Navlog von Platz zu Platz.
+                let vertical = self.altitude.map(|cruise| {
+                    let (departure, destination) = field_elevations(waypoints, self.terrain);
+                    VerticalPlan {
+                        cruise,
+                        departure,
+                        destination,
+                    }
+                });
+                match Navlog::compute_with_profile(
+                    &route,
+                    planning.performance,
+                    planning.wind,
+                    vertical,
+                    &variation,
+                ) {
+                    Ok(navlog) => NavlogState::Computed(Box::new(navlog)),
                     Err(err) => NavlogState::Failed(err),
                 }
             }
@@ -484,7 +500,13 @@ impl PlanContext<'_> {
             })
         });
         let altitudes: Option<Vec<PlannedCrossing>> = self.altitude.map(|cruise| {
-            let plan = altitude_plan(cruise, waypoints, route.total_distance(), self.terrain);
+            let plan = altitude_plan(
+                cruise,
+                waypoints,
+                route.total_distance(),
+                self.terrain,
+                navlog.computed(),
+            );
             let ground = |from: Distance, to: Distance| {
                 terrain.as_ref().map_or(Ground::Unknown, |terrain| {
                     terrain_range(&terrain.samples, from, to)
@@ -602,15 +624,92 @@ impl PlanContext<'_> {
     }
 }
 
-/// Was über die Höhen des Flugs bekannt ist: die Reiseflughöhe und die Höhe
-/// von Start- und Zielplatz, wenn die Route an Flugplätzen beginnt und
-/// endet.
-pub(crate) fn altitude_plan(
-    cruise: AltitudeAmsl,
+/// Was Navlog und Kraftstoff enthalten und was nicht, in einem Satz, z.B.
+/// `Eingerechnet: Steigflug, Sinkflug, Rollen. Nicht eingerechnet:
+/// Ausweichplatz.` (ACFT-002, FUEL-003). Ein Ausweichplatz ist nie
+/// eingerechnet.
+#[must_use]
+pub fn calculation_basis(navlog: &Navlog) -> String {
+    let vertical = navlog.vertical.as_ref();
+    let parts = [
+        (
+            "Steigflug",
+            vertical.is_some_and(|vertical| vertical.climb.is_some()),
+        ),
+        (
+            "Sinkflug",
+            vertical.is_some_and(|vertical| vertical.descent.is_some()),
+        ),
+        ("Rollen", navlog.taxi_fuel.is_some()),
+        ("Ausweichplatz", false),
+    ];
+    let named = |wanted: bool| {
+        parts
+            .iter()
+            .filter(|(_, included)| *included == wanted)
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let included = named(true);
+    if included.is_empty() {
+        format!("Nicht eingerechnet: {}.", named(false))
+    } else {
+        format!(
+            "Eingerechnet: {included}. Nicht eingerechnet: {}.",
+            named(false)
+        )
+    }
+}
+
+/// Der geplante Steig- und Sinkflug in Sätzen (ACFT-002): wie lange und
+/// wie weit der Steigflug dauert, wo der Sinkflug beginnt, und ob die Route
+/// für die Reiseflughöhe reicht. Leer, wenn das Navlog keinen kennt.
+#[must_use]
+pub fn vertical_lines(navlog: &Navlog) -> Vec<String> {
+    let Some(vertical) = &navlog.vertical else {
+        return Vec::new();
+    };
+    let minutes = |time: std::time::Duration| (time.as_secs_f64() / 60.0).round().max(1.0);
+    let fuel = |fuel: Option<ofd_flight::FuelVolume>| {
+        fuel.map_or_else(String::new, |fuel| {
+            format!(", {:.0} l", fuel.as_liters().round())
+        })
+    };
+    let mut lines = Vec::new();
+    if !vertical.reaches_cruise {
+        lines.push(format!(
+            "Die Route ist zu kurz für {:.0} ft: höchste Höhe {:.0} ft",
+            vertical.plan.cruise.as_ft(),
+            (vertical.highest.as_ft() / 10.0).round() * 10.0
+        ));
+    }
+    if let Some(climb) = vertical.climb {
+        lines.push(format!(
+            "Steigflug auf {:.0} ft: {:.0} min, {:.0} NM{}",
+            (vertical.highest.as_ft() / 10.0).round() * 10.0,
+            minutes(climb.time),
+            climb.distance.as_nm().round(),
+            fuel(climb.fuel)
+        ));
+    }
+    if let Some(descent) = vertical.descent {
+        lines.push(format!(
+            "Sinkflug ab {:.0} NM vor dem Ziel: {:.0} min{}",
+            descent.distance.as_nm().round(),
+            minutes(descent.time),
+            fuel(descent.fuel)
+        ));
+    }
+    lines
+}
+
+/// Die Platzhöhen am ersten und am letzten Wegpunkt, wenn die Route dort an
+/// einem Flugplatz beginnt oder endet.
+pub(crate) fn field_elevations(
     waypoints: &[PlannedWaypoint],
-    length: Distance,
     terrain: Option<&TerrainStore>,
-) -> AltitudePlan {
+) -> (Option<AltitudeAmsl>, Option<AltitudeAmsl>) {
     let field = |waypoint: Option<&PlannedWaypoint>| {
         let waypoint = waypoint?;
         let airport = waypoint.airport.as_ref()?;
@@ -625,11 +724,28 @@ pub(crate) fn altitude_plan(
                 .unwrap_or(AltitudeAmsl::SEA_LEVEL),
         )
     };
-    AltitudePlan::new(
-        cruise,
-        field(waypoints.first()),
-        field(waypoints.last()),
-        length,
+    (field(waypoints.first()), field(waypoints.last()))
+}
+
+/// Was über die Höhen des Flugs bekannt ist: die Reiseflughöhe und die Höhe
+/// von Start- und Zielplatz, wenn die Route an Flugplätzen beginnt und
+/// endet. Kennt das Navlog den geplanten Steig- und Sinkflug, gilt der
+/// flachere Verlauf (ACFT-002): der geplante oder der, mit dem ohne
+/// Flugzeugprofil gerechnet wird.
+pub(crate) fn altitude_plan(
+    cruise: AltitudeAmsl,
+    waypoints: &[PlannedWaypoint],
+    length: Distance,
+    terrain: Option<&TerrainStore>,
+    navlog: Option<&Navlog>,
+) -> AltitudePlan {
+    let (departure, destination) = field_elevations(waypoints, terrain);
+    let vertical = navlog.and_then(|navlog| navlog.vertical.as_ref());
+    let gradient =
+        |phase: Option<ofd_flight::PhaseTotals>| phase.map(|phase| phase.shallowest_ft_per_nm);
+    AltitudePlan::new(cruise, departure, destination, length).with_planned_gradients(
+        vertical.and_then(|vertical| gradient(vertical.climb)),
+        vertical.and_then(|vertical| gradient(vertical.descent)),
     )
 }
 

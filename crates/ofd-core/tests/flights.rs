@@ -129,6 +129,7 @@ fn tourer() -> AircraftProfile {
         usable_fuel: Some(liters(150.0)),
         reserve: minutes(45),
         speed_unit: SpeedUnit::Knots,
+        ..AircraftProfile::named("")
     }
 }
 
@@ -144,6 +145,7 @@ fn microlight() -> AircraftProfile {
         usable_fuel: Some(liters(70.0)),
         reserve: minutes(30),
         speed_unit: SpeedUnit::KilometersPerHour,
+        ..AircraftProfile::named("")
     }
 }
 
@@ -2156,8 +2158,9 @@ fn brf_001_nothing_unchecked_is_ever_ok() {
     );
 
     // Ein Gesamturteil gibt es nicht: nur die Zeilen, seit M8 mit der
-    // Zeile „Wetter“ (BRF-002) sechs.
-    assert_eq!(briefing(&mut core).rows.len(), 6);
+    // Zeile „Wetter“ (BRF-002) und seit M9 mit „Masse und Schwerpunkt“
+    // (BRF-003) sieben.
+    assert_eq!(briefing(&mut core).rows.len(), 7);
     // Ohne Navlog wird aus dem Tageslicht wieder „nicht geprüft“.
     choose(&mut core, None);
     let without = briefing(&mut core);
@@ -2299,6 +2302,7 @@ fn acft_001_proposed_profiles_are_accepted() {
             usable_fuel: Some(liters(number(&entry["usable_fuel_l"]))),
             reserve: Duration::from_secs_f64(number(&entry["reserve_min"]) * 60.0),
             speed_unit: SpeedUnit::from_code(entry["speed_unit"].as_str().unwrap()).unwrap(),
+            ..AircraftProfile::named("")
         };
         let id = create(&mut core, profile.clone());
         let stored = hangar(&mut core, Command::ListAircraft).unwrap();

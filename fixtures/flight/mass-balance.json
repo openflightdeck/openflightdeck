@@ -1,0 +1,1397 @@
+{
+ "id": "WB-001",
+ "description": "Masse und Schwerpunkt für erfundene Flugzeuge und Beladungen: ohne Kraftstoff, beim Abflug und bei der Landung, Lage zur Hüllkurve und überschrittene Höchstmassen",
+ "source": "Zahlen erfunden, sie stehen für kein Muster; Rechnung unabhängig vom Rust-Kern mit Brüchen in den Einheiten des Beladeblatts und der Umlaufzahl für die Hüllkurve",
+ "license": "CC0-1.0",
+ "generated_by": "tools/flight-fixtures/wb_reference.py",
+ "generated_on": "2026-12-01",
+ "human_verified": false,
+ "cases": [
+  {
+   "name": "Zweisitzer, zwei Personen und Gepäck, innerhalb",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "m",
+    "empty_mass": "530",
+    "empty_arm": "0.245",
+    "max_takeoff_mass": "750",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Pilot und Fluggast",
+      "arm": "0.143",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Gepäck",
+      "arm": "0.824",
+      "max_mass": "20"
+     }
+    ],
+    "fuel_arm": "0.824",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "0.202",
+      "520"
+     ],
+     [
+      "0.202",
+      "730"
+     ],
+     [
+      "0.208",
+      "750"
+     ],
+     [
+      "0.386",
+      "750"
+     ],
+     [
+      "0.386",
+      "520"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "150"
+    },
+    {
+     "station": 2,
+     "mass": "10"
+    }
+   ],
+   "fuel_at_takeoff_l": 70,
+   "trip_fuel_l": 35,
+   "zero_fuel": {
+    "mass_kg": 690.0,
+    "arm_m": 0.23121739130434782,
+    "moment_kg_m": 159.54,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 740.4,
+    "arm_m": 0.27156888168557536,
+    "moment_kg_m": 201.0696,
+    "inside": true
+   },
+   "landing": {
+    "mass_kg": 715.2,
+    "arm_m": 0.2521040268456376,
+    "moment_kg_m": 180.3048,
+    "inside": true
+   },
+   "problems": []
+  },
+  {
+   "name": "Zweisitzer, zu schwer",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "m",
+    "empty_mass": "530",
+    "empty_arm": "0.245",
+    "max_takeoff_mass": "750",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Pilot und Fluggast",
+      "arm": "0.143",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Gepäck",
+      "arm": "0.824",
+      "max_mass": "20"
+     }
+    ],
+    "fuel_arm": "0.824",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "0.202",
+      "520"
+     ],
+     [
+      "0.202",
+      "730"
+     ],
+     [
+      "0.208",
+      "750"
+     ],
+     [
+      "0.386",
+      "750"
+     ],
+     [
+      "0.386",
+      "520"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "175"
+    },
+    {
+     "station": 2,
+     "mass": "20"
+    }
+   ],
+   "fuel_at_takeoff_l": 90,
+   "trip_fuel_l": 40,
+   "zero_fuel": {
+    "mass_kg": 725.0,
+    "arm_m": 0.23635172413793104,
+    "moment_kg_m": 171.355,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 789.8,
+    "arm_m": 0.28456596606735884,
+    "moment_kg_m": 224.7502,
+    "inside": false,
+    "deviation": "no-range"
+   },
+   "landing": {
+    "mass_kg": 761.0,
+    "arm_m": 0.26415111695137977,
+    "moment_kg_m": 201.019,
+    "inside": false,
+    "deviation": "no-range"
+   },
+   "problems": [
+    "cg-landing",
+    "cg-takeoff",
+    "over-max-takeoff"
+   ]
+  },
+  {
+   "name": "Zweisitzer, allein, Schwerpunkt bleibt innerhalb",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "m",
+    "empty_mass": "530",
+    "empty_arm": "0.245",
+    "max_takeoff_mass": "750",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Pilot und Fluggast",
+      "arm": "0.143",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Gepäck",
+      "arm": "0.824",
+      "max_mass": "20"
+     }
+    ],
+    "fuel_arm": "0.824",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "0.202",
+      "520"
+     ],
+     [
+      "0.202",
+      "730"
+     ],
+     [
+      "0.208",
+      "750"
+     ],
+     [
+      "0.386",
+      "750"
+     ],
+     [
+      "0.386",
+      "520"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "70"
+    }
+   ],
+   "fuel_at_takeoff_l": 100,
+   "trip_fuel_l": 60,
+   "zero_fuel": {
+    "mass_kg": 600.0,
+    "arm_m": 0.2331,
+    "moment_kg_m": 139.86,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 672.0,
+    "arm_m": 0.2964107142857143,
+    "moment_kg_m": 199.188,
+    "inside": true
+   },
+   "landing": {
+    "mass_kg": 628.8,
+    "arm_m": 0.2601641221374046,
+    "moment_kg_m": 163.5912,
+    "inside": true
+   },
+   "problems": []
+  },
+  {
+   "name": "Zweisitzer, Gepäck über der Höchstlast",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "m",
+    "empty_mass": "530",
+    "empty_arm": "0.245",
+    "max_takeoff_mass": "750",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Pilot und Fluggast",
+      "arm": "0.143",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Gepäck",
+      "arm": "0.824",
+      "max_mass": "20"
+     }
+    ],
+    "fuel_arm": "0.824",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "0.202",
+      "520"
+     ],
+     [
+      "0.202",
+      "730"
+     ],
+     [
+      "0.208",
+      "750"
+     ],
+     [
+      "0.386",
+      "750"
+     ],
+     [
+      "0.386",
+      "520"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "120"
+    },
+    {
+     "station": 2,
+     "mass": "32"
+    }
+   ],
+   "fuel_at_takeoff_l": 40,
+   "trip_fuel_l": 20,
+   "zero_fuel": {
+    "mass_kg": 682.0,
+    "arm_m": 0.25421994134897363,
+    "moment_kg_m": 173.378,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 710.8,
+    "arm_m": 0.27730613393359593,
+    "moment_kg_m": 197.1092,
+    "inside": true
+   },
+   "landing": {
+    "mass_kg": 696.4,
+    "arm_m": 0.26600172314761633,
+    "moment_kg_m": 185.2436,
+    "inside": true
+   },
+   "problems": [
+    "station-over-max"
+   ]
+  },
+  {
+   "name": "Zweisitzer, genau auf der Höchstmasse",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "m",
+    "empty_mass": "530",
+    "empty_arm": "0.245",
+    "max_takeoff_mass": "750",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Pilot und Fluggast",
+      "arm": "0.143",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Gepäck",
+      "arm": "0.824",
+      "max_mass": "20"
+     }
+    ],
+    "fuel_arm": "0.824",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "0.202",
+      "520"
+     ],
+     [
+      "0.202",
+      "730"
+     ],
+     [
+      "0.208",
+      "750"
+     ],
+     [
+      "0.386",
+      "750"
+     ],
+     [
+      "0.386",
+      "520"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "148"
+    },
+    {
+     "station": 2,
+     "mass": "0"
+    }
+   ],
+   "fuel_at_takeoff_l": 100,
+   "trip_fuel_l": null,
+   "zero_fuel": {
+    "mass_kg": 678.0,
+    "arm_m": 0.22273451327433627,
+    "moment_kg_m": 151.014,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 750.0,
+    "arm_m": 0.280456,
+    "moment_kg_m": 210.342,
+    "inside": true
+   },
+   "landing": null,
+   "problems": []
+  },
+  {
+   "name": "Viersitzer, vier Personen, innerhalb",
+   "sheet": {
+    "mass_unit": "lb",
+    "arm_unit": "in",
+    "empty_mass": "1460",
+    "empty_arm": "38",
+    "max_takeoff_mass": "2300",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Vordere Sitze",
+      "arm": "36",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Hintere Sitze",
+      "arm": "73",
+      "max_mass": null
+     },
+     {
+      "id": 3,
+      "name": "Gepäck 1",
+      "arm": "95",
+      "max_mass": "120"
+     },
+     {
+      "id": 4,
+      "name": "Gepäck 2",
+      "arm": "123",
+      "max_mass": "50"
+     }
+    ],
+    "fuel_arm": "47",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "35",
+      "1500"
+     ],
+     [
+      "35",
+      "1950"
+     ],
+     [
+      "40.5",
+      "2300"
+     ],
+     [
+      "47.3",
+      "2300"
+     ],
+     [
+      "47.3",
+      "1500"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "340"
+    },
+    {
+     "station": 2,
+     "mass": "300"
+    },
+    {
+     "station": 3,
+     "mass": "20"
+    }
+   ],
+   "fuel_at_takeoff_l": 95,
+   "trip_fuel_l": 60,
+   "zero_fuel": {
+    "mass_kg": 961.6158244,
+    "arm_m": 1.0965132075471697,
+    "moment_kg_m": 1054.42445204096,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 1030.0158244,
+    "arm_m": 1.1029737069357592,
+    "moment_kg_m": 1136.08037204096,
+    "inside": true
+   },
+   "landing": {
+    "mass_kg": 986.8158244,
+    "arm_m": 1.0989975892414965,
+    "moment_kg_m": 1084.50821204096,
+    "inside": true
+   },
+   "problems": []
+  },
+  {
+   "name": "Viersitzer, hinten zu schwer: Schwerpunkt hinter der Grenze",
+   "sheet": {
+    "mass_unit": "lb",
+    "arm_unit": "in",
+    "empty_mass": "1460",
+    "empty_arm": "38",
+    "max_takeoff_mass": "2300",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Vordere Sitze",
+      "arm": "36",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Hintere Sitze",
+      "arm": "73",
+      "max_mass": null
+     },
+     {
+      "id": 3,
+      "name": "Gepäck 1",
+      "arm": "95",
+      "max_mass": "120"
+     },
+     {
+      "id": 4,
+      "name": "Gepäck 2",
+      "arm": "123",
+      "max_mass": "50"
+     }
+    ],
+    "fuel_arm": "47",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "35",
+      "1500"
+     ],
+     [
+      "35",
+      "1950"
+     ],
+     [
+      "40.5",
+      "2300"
+     ],
+     [
+      "47.3",
+      "2300"
+     ],
+     [
+      "47.3",
+      "1500"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "130"
+    },
+    {
+     "station": 2,
+     "mass": "380"
+    },
+    {
+     "station": 3,
+     "mass": "120"
+    },
+    {
+     "station": 4,
+     "mass": "50"
+    }
+   ],
+   "fuel_at_takeoff_l": 60,
+   "trip_fuel_l": 30,
+   "zero_fuel": {
+    "mass_kg": 970.6876718,
+    "arm_m": 1.2516028037383178,
+    "moment_kg_m": 1214.9154115791,
+    "inside": false,
+    "deviation": "aft",
+    "deviation_m": 0.05018280373831776
+   },
+   "takeoff": {
+    "mass_kg": 1013.8876718,
+    "arm_m": 1.2491399262510492,
+    "moment_kg_m": 1266.4875715791,
+    "inside": false,
+    "deviation": "aft",
+    "deviation_m": 0.047719926251049226
+   },
+   "landing": {
+    "mass_kg": 992.2876718,
+    "arm_m": 1.2503445591826006,
+    "moment_kg_m": 1240.7014915791,
+    "inside": false,
+    "deviation": "aft",
+    "deviation_m": 0.04892455918260054
+   },
+   "problems": [
+    "cg-landing",
+    "cg-takeoff"
+   ]
+  },
+  {
+   "name": "Viersitzer, vorn schwer und voll: vor der schrägen Grenze",
+   "sheet": {
+    "mass_unit": "lb",
+    "arm_unit": "in",
+    "empty_mass": "1460",
+    "empty_arm": "38",
+    "max_takeoff_mass": "2300",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Vordere Sitze",
+      "arm": "36",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Hintere Sitze",
+      "arm": "73",
+      "max_mass": null
+     },
+     {
+      "id": 3,
+      "name": "Gepäck 1",
+      "arm": "95",
+      "max_mass": "120"
+     },
+     {
+      "id": 4,
+      "name": "Gepäck 2",
+      "arm": "123",
+      "max_mass": "50"
+     }
+    ],
+    "fuel_arm": "47",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "35",
+      "1500"
+     ],
+     [
+      "35",
+      "1950"
+     ],
+     [
+      "40.5",
+      "2300"
+     ],
+     [
+      "47.3",
+      "2300"
+     ],
+     [
+      "47.3",
+      "1500"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "520"
+    }
+   ],
+   "fuel_at_takeoff_l": 150,
+   "trip_fuel_l": 20,
+   "zero_fuel": {
+    "mass_kg": 898.1128926,
+    "arm_m": 0.9518585858585858,
+    "moment_kg_m": 854.8764678916,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 1006.1128926,
+    "arm_m": 0.9778295011698372,
+    "moment_kg_m": 983.8068678916,
+    "inside": false,
+    "deviation": "forward",
+    "deviation_m": 0.01818039674275019
+   },
+   "landing": {
+    "mass_kg": 991.7128926,
+    "arm_m": 0.9746935379224493,
+    "moment_kg_m": 966.6161478916,
+    "inside": false,
+    "deviation": "forward",
+    "deviation_m": 0.008644945030364531
+   },
+   "problems": [
+    "cg-landing",
+    "cg-takeoff"
+   ]
+  },
+  {
+   "name": "Viersitzer, genau auf der hinteren Grenze",
+   "sheet": {
+    "mass_unit": "lb",
+    "arm_unit": "in",
+    "empty_mass": "1460",
+    "empty_arm": "38",
+    "max_takeoff_mass": "2300",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Vordere Sitze",
+      "arm": "36",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Hintere Sitze",
+      "arm": "73",
+      "max_mass": null
+     },
+     {
+      "id": 3,
+      "name": "Gepäck 1",
+      "arm": "95",
+      "max_mass": "120"
+     },
+     {
+      "id": 4,
+      "name": "Gepäck 2",
+      "arm": "123",
+      "max_mass": "50"
+     }
+    ],
+    "fuel_arm": "47",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "35",
+      "1500"
+     ],
+     [
+      "35",
+      "1950"
+     ],
+     [
+      "40.5",
+      "2300"
+     ],
+     [
+      "47.3",
+      "2300"
+     ],
+     [
+      "47.3",
+      "1500"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "22"
+    },
+    {
+     "station": 2,
+     "mass": "538"
+    }
+   ],
+   "fuel_at_takeoff_l": 0,
+   "trip_fuel_l": null,
+   "zero_fuel": {
+    "mass_kg": 916.2565874,
+    "arm_m": 1.20142,
+    "moment_kg_m": 1100.808989234108,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 916.2565874,
+    "arm_m": 1.20142,
+    "moment_kg_m": 1100.808989234108,
+    "inside": true
+   },
+   "landing": null,
+   "problems": []
+  },
+  {
+   "name": "Reiseflugzeug in Millimetern, innerhalb",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "mm",
+    "empty_mass": "795",
+    "empty_arm": "2441",
+    "max_takeoff_mass": "1200",
+    "max_landing_mass": "1150",
+    "max_zero_fuel_mass": "1100",
+    "stations": [
+     {
+      "id": 1,
+      "name": "Vordere Sitze",
+      "arm": "2300",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Hintere Sitze",
+      "arm": "3250",
+      "max_mass": null
+     },
+     {
+      "id": 3,
+      "name": "Gepäck",
+      "arm": "3650",
+      "max_mass": "30"
+     }
+    ],
+    "fuel_arm": "2630",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "2400",
+      "780"
+     ],
+     [
+      "2400",
+      "980"
+     ],
+     [
+      "2460",
+      "1200"
+     ],
+     [
+      "2590",
+      "1200"
+     ],
+     [
+      "2590",
+      "780"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "160"
+    },
+    {
+     "station": 2,
+     "mass": "70"
+    },
+    {
+     "station": 3,
+     "mass": "15"
+    }
+   ],
+   "fuel_at_takeoff_l": 150,
+   "trip_fuel_l": 90,
+   "zero_fuel": {
+    "mass_kg": 1040.0,
+    "arm_m": 2.4911971153846153,
+    "moment_kg_m": 2590.845,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 1148.0,
+    "arm_m": 2.5042552264808364,
+    "moment_kg_m": 2874.885,
+    "inside": true
+   },
+   "landing": {
+    "mass_kg": 1083.2,
+    "arm_m": 2.4967328286558343,
+    "moment_kg_m": 2704.461,
+    "inside": true
+   },
+   "problems": []
+  },
+  {
+   "name": "Reiseflugzeug, bei der Landung zu schwer",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "mm",
+    "empty_mass": "795",
+    "empty_arm": "2441",
+    "max_takeoff_mass": "1200",
+    "max_landing_mass": "1150",
+    "max_zero_fuel_mass": "1100",
+    "stations": [
+     {
+      "id": 1,
+      "name": "Vordere Sitze",
+      "arm": "2300",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Hintere Sitze",
+      "arm": "3250",
+      "max_mass": null
+     },
+     {
+      "id": 3,
+      "name": "Gepäck",
+      "arm": "3650",
+      "max_mass": "30"
+     }
+    ],
+    "fuel_arm": "2630",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "2400",
+      "780"
+     ],
+     [
+      "2400",
+      "980"
+     ],
+     [
+      "2460",
+      "1200"
+     ],
+     [
+      "2590",
+      "1200"
+     ],
+     [
+      "2590",
+      "780"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "160"
+    },
+    {
+     "station": 2,
+     "mass": "110"
+    },
+    {
+     "station": 3,
+     "mass": "20"
+    }
+   ],
+   "fuel_at_takeoff_l": 150,
+   "trip_fuel_l": 12,
+   "zero_fuel": {
+    "mass_kg": 1085.0,
+    "arm_m": 2.524511520737327,
+    "moment_kg_m": 2739.095,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 1193.0,
+    "arm_m": 2.5340611902766135,
+    "moment_kg_m": 3023.135,
+    "inside": true
+   },
+   "landing": {
+    "mass_kg": 1184.36,
+    "arm_m": 2.533361309061434,
+    "moment_kg_m": 3000.4118,
+    "inside": true
+   },
+   "problems": [
+    "over-max-landing"
+   ]
+  },
+  {
+   "name": "Reiseflugzeug, ohne Kraftstoff zu schwer",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "mm",
+    "empty_mass": "795",
+    "empty_arm": "2441",
+    "max_takeoff_mass": "1200",
+    "max_landing_mass": "1150",
+    "max_zero_fuel_mass": "1100",
+    "stations": [
+     {
+      "id": 1,
+      "name": "Vordere Sitze",
+      "arm": "2300",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Hintere Sitze",
+      "arm": "3250",
+      "max_mass": null
+     },
+     {
+      "id": 3,
+      "name": "Gepäck",
+      "arm": "3650",
+      "max_mass": "30"
+     }
+    ],
+    "fuel_arm": "2630",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "2400",
+      "780"
+     ],
+     [
+      "2400",
+      "980"
+     ],
+     [
+      "2460",
+      "1200"
+     ],
+     [
+      "2590",
+      "1200"
+     ],
+     [
+      "2590",
+      "780"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "180"
+    },
+    {
+     "station": 2,
+     "mass": "110"
+    },
+    {
+     "station": 3,
+     "mass": "30"
+    }
+   ],
+   "fuel_at_takeoff_l": 60,
+   "trip_fuel_l": 40,
+   "zero_fuel": {
+    "mass_kg": 1115.0,
+    "arm_m": 2.530578475336323,
+    "moment_kg_m": 2821.595,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 1158.2,
+    "arm_m": 2.534286824382663,
+    "moment_kg_m": 2935.211,
+    "inside": true
+   },
+   "landing": {
+    "mass_kg": 1129.4,
+    "arm_m": 2.5318461129803436,
+    "moment_kg_m": 2859.467,
+    "inside": true
+   },
+   "problems": [
+    "over-max-zero-fuel"
+   ]
+  },
+  {
+   "name": "Reiseflugzeug, Schwerpunkt wandert mit dem Verbrauch nach hinten hinaus",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "mm",
+    "empty_mass": "795",
+    "empty_arm": "2441",
+    "max_takeoff_mass": "1200",
+    "max_landing_mass": "1150",
+    "max_zero_fuel_mass": "1100",
+    "stations": [
+     {
+      "id": 1,
+      "name": "Vordere Sitze",
+      "arm": "2300",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Hintere Sitze",
+      "arm": "3250",
+      "max_mass": null
+     },
+     {
+      "id": 3,
+      "name": "Gepäck",
+      "arm": "3650",
+      "max_mass": "30"
+     }
+    ],
+    "fuel_arm": "2350",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "2400",
+      "780"
+     ],
+     [
+      "2400",
+      "980"
+     ],
+     [
+      "2460",
+      "1200"
+     ],
+     [
+      "2590",
+      "1200"
+     ],
+     [
+      "2590",
+      "780"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "80"
+    },
+    {
+     "station": 2,
+     "mass": "170"
+    },
+    {
+     "station": 3,
+     "mass": "30"
+    }
+   ],
+   "fuel_at_takeoff_l": 150,
+   "trip_fuel_l": 140,
+   "zero_fuel": {
+    "mass_kg": 1075.0,
+    "arm_m": 2.5921813953488373,
+    "moment_kg_m": 2786.595,
+    "inside": false,
+    "deviation": "aft",
+    "deviation_m": 0.002181395348837209
+   },
+   "takeoff": {
+    "mass_kg": 1183.0,
+    "arm_m": 2.5700718512256975,
+    "moment_kg_m": 3040.395,
+    "inside": true
+   },
+   "landing": {
+    "mass_kg": 1082.2,
+    "arm_m": 2.590570134910368,
+    "moment_kg_m": 2803.515,
+    "inside": false,
+    "deviation": "aft",
+    "deviation_m": 0.0005701349103677694
+   },
+   "problems": [
+    "cg-landing"
+   ]
+  },
+  {
+   "name": "UL mit 600 kg, zwei Personen und Gepäck, innerhalb",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "mm",
+    "empty_mass": "352",
+    "empty_arm": "1695",
+    "max_takeoff_mass": "600",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Sitze",
+      "arm": "1800",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Gepäck",
+      "arm": "2350",
+      "max_mass": "25"
+     }
+    ],
+    "fuel_arm": "2050",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "1620",
+      "340"
+     ],
+     [
+      "1620",
+      "600"
+     ],
+     [
+      "1840",
+      "600"
+     ],
+     [
+      "1840",
+      "340"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "160"
+    },
+    {
+     "station": 2,
+     "mass": "10"
+    }
+   ],
+   "fuel_at_takeoff_l": 60,
+   "trip_fuel_l": 35,
+   "zero_fuel": {
+    "mass_kg": 522.0,
+    "arm_m": 1.7397318007662834,
+    "moment_kg_m": 908.14,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 565.2,
+    "arm_m": 1.763446567586695,
+    "moment_kg_m": 996.7,
+    "inside": true
+   },
+   "landing": {
+    "mass_kg": 540.0,
+    "arm_m": 1.7500740740740741,
+    "moment_kg_m": 945.04,
+    "inside": true
+   },
+   "problems": []
+  },
+  {
+   "name": "UL mit 600 kg, zu schwer",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "mm",
+    "empty_mass": "352",
+    "empty_arm": "1695",
+    "max_takeoff_mass": "600",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Sitze",
+      "arm": "1800",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Gepäck",
+      "arm": "2350",
+      "max_mass": "25"
+     }
+    ],
+    "fuel_arm": "2050",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": [
+     [
+      "1620",
+      "340"
+     ],
+     [
+      "1620",
+      "600"
+     ],
+     [
+      "1840",
+      "600"
+     ],
+     [
+      "1840",
+      "340"
+     ]
+    ]
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "190"
+    },
+    {
+     "station": 2,
+     "mass": "20"
+    }
+   ],
+   "fuel_at_takeoff_l": 90,
+   "trip_fuel_l": 30,
+   "zero_fuel": {
+    "mass_kg": 562.0,
+    "arm_m": 1.7538078291814947,
+    "moment_kg_m": 985.64,
+    "inside": true
+   },
+   "takeoff": {
+    "mass_kg": 626.8,
+    "arm_m": 1.7844288449266115,
+    "moment_kg_m": 1118.48,
+    "inside": false,
+    "deviation": "no-range"
+   },
+   "landing": {
+    "mass_kg": 605.2,
+    "arm_m": 1.7749504296100462,
+    "moment_kg_m": 1074.2,
+    "inside": false,
+    "deviation": "no-range"
+   },
+   "problems": [
+    "cg-landing",
+    "cg-takeoff",
+    "over-max-takeoff"
+   ]
+  },
+  {
+   "name": "Ohne Hüllkurve: nur die Massen",
+   "sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "m",
+    "empty_mass": "530",
+    "empty_arm": "0.245",
+    "max_takeoff_mass": "750",
+    "max_landing_mass": null,
+    "max_zero_fuel_mass": null,
+    "stations": [
+     {
+      "id": 1,
+      "name": "Pilot und Fluggast",
+      "arm": "0.143",
+      "max_mass": null
+     },
+     {
+      "id": 2,
+      "name": "Gepäck",
+      "arm": "0.824",
+      "max_mass": "20"
+     }
+    ],
+    "fuel_arm": "0.824",
+    "fuel_density_kg_per_l": "0.72",
+    "envelope": []
+   },
+   "loading": [
+    {
+     "station": 1,
+     "mass": "150"
+    },
+    {
+     "station": 2,
+     "mass": "10"
+    }
+   ],
+   "fuel_at_takeoff_l": 70,
+   "trip_fuel_l": 35,
+   "zero_fuel": {
+    "mass_kg": 690.0,
+    "arm_m": 0.23121739130434782,
+    "moment_kg_m": 159.54
+   },
+   "takeoff": {
+    "mass_kg": 740.4,
+    "arm_m": 0.27156888168557536,
+    "moment_kg_m": 201.0696
+   },
+   "landing": {
+    "mass_kg": 715.2,
+    "arm_m": 0.2521040268456376,
+    "moment_kg_m": 180.3048
+   },
+   "problems": []
+  }
+ ]
+}

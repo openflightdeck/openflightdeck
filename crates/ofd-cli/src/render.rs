@@ -17,10 +17,11 @@ use ofd_core::labels::{
 use ofd_core::next_zone::contact_line;
 use ofd_core::time::german_date;
 use ofd_core::{
-    AirportWeather, AlertDisplay, Briefing, DataStatus, DisplayState, FetchStatus, FlightReport,
-    FrequencyRole, FuelState, MetarView, NavlogState, NearbyAirport, NextZone, ReadLine, RoutePlan,
-    SearchHit, TafView, TrafficPicture, WeatherKind, WeatherLoad, WeatherStatus, category_label,
-    conditions_lines, deviation_label, height_label, metar_lines, runway_wind_text,
+    AirportWeather, AlertDisplay, Briefing, ChecklistBoard, DataStatus, DisplayState, FetchStatus,
+    FlightReport, FlightStatus, FrequencyRole, FuelState, LoadingState, MetarView, NavlogState,
+    NearbyAirport, NextZone, ReadLine, RoutePlan, SearchHit, TafView, TrafficPicture, WeatherKind,
+    WeatherLoad, WeatherStatus, calculation_basis, category_label, conditions_lines,
+    deviation_label, height_label, metar_lines, runway_wind_text, vertical_lines,
 };
 use ofd_flight::{FuelAtWaypoint, FuelVerdict, Navlog};
 use ofd_geo::{LatLon, Traversal, VerticalLimit};
@@ -179,6 +180,14 @@ fn fuel_lines(text: &mut String, plan: &RoutePlan) {
                 ),
             };
             let _ = writeln!(text, "An Bord {on_board}: {verdict}.");
+            if let Some(taxi) = fuel.taxi {
+                let _ = writeln!(
+                    text,
+                    "Davon {} l fürs Rollen, beim Abheben {} l.",
+                    liters(taxi),
+                    liters(fuel.at_takeoff)
+                );
+            }
             let _ = writeln!(
                 text,
                 "Rest bei der Landung {} l, das sind {} h im Reiseflug. Gerechnet, nicht gemessen.",
@@ -306,8 +315,9 @@ pub(crate) fn briefing(
     let _ = writeln!(text);
     let _ = writeln!(
         text,
-        "Die Liste nennt, was der Kern geprüft hat, und kein Gesamturteil. Wetter, NOTAMs, \
-         Masse und Schwerpunkt prüft er nicht."
+        "Die Liste nennt, was der Kern geprüft hat, und kein Gesamturteil. NOTAMs prüft er \
+         nicht. Masse und Schwerpunkt rechnet er aus dem Beladeblatt, das der Pilot angelegt \
+         hat; maßgeblich bleibt das Flughandbuch."
     );
     if let Some(status) = status {
         let _ = writeln!(text);
@@ -455,12 +465,26 @@ fn by_altitude(
             );
         }
     }
-    let _ = writeln!(
-        text,
-        "Steig- und Sinkflug sind nicht geplant: An Start- und Zielplatz gilt jeder Luftraum \
-         als möglich, den ein Flug mit mindestens {SHALLOWEST_GRADIENT_FT_PER_NM:.0} ft je NM \
-         treffen kann."
-    );
+    let planned = plan
+        .navlog
+        .computed()
+        .is_some_and(|log| log.vertical.is_some());
+    if planned {
+        let _ = writeln!(
+            text,
+            "Wie Steig- und Sinkflug wirklich verlaufen, ist offen: An Start- und Zielplatz \
+             gilt jeder Luftraum als möglich, den ein Flug mit mindestens \
+             {SHALLOWEST_GRADIENT_FT_PER_NM:.0} ft je NM treffen kann, oder mit dem Steig- und \
+             Sinkflug aus dem Flugzeugprofil, wenn der flacher ist."
+        );
+    } else {
+        let _ = writeln!(
+            text,
+            "Steig- und Sinkflug sind nicht geplant: An Start- und Zielplatz gilt jeder \
+             Luftraum als möglich, den ein Flug mit mindestens \
+             {SHALLOWEST_GRADIENT_FT_PER_NM:.0} ft je NM treffen kann."
+        );
+    }
     let _ = writeln!(
         text,
         "Strecken in NM ab dem ersten Wegpunkt. „Start“ und „Ziel“ heißen: Die Route \
@@ -788,7 +812,12 @@ fn navlog(text: &mut String, plan: &RoutePlan, log: &Navlog) {
     let _ = writeln!(
         text,
         "rwK und rwSK rechtweisend, mwK und mwSK missweisend; Kurs in der Mitte des Legs; \
-         ohne Deviation, Steig- und Sinkflug."
+         ohne Deviation{}.",
+        if log.vertical.is_some() {
+            ""
+        } else {
+            ", Steig- und Sinkflug"
+        }
     );
     let _ = writeln!(
         text,
@@ -850,16 +879,186 @@ fn navlog(text: &mut String, plan: &RoutePlan, log: &Navlog) {
         hours_minutes(log.total_time),
         total_fuel,
     );
+    for line in vertical_lines(log) {
+        let _ = writeln!(text, "{line}.");
+    }
     if let (Some(reserve), Some(required)) = (log.reserve_fuel, log.required_fuel) {
+        let taxi = log.taxi_fuel.map_or_else(String::new, |taxi| {
+            format!("Rollen {} l, ", one_decimal(taxi.as_liters()))
+        });
         let _ = writeln!(
             text,
-            "Kraftstoff: Route {total_fuel} l, Reserve für {} min {} l, zusammen {} l. \
-             Rollen, Steigflug und Ausweichplatz sind nicht enthalten.",
+            "Kraftstoff: {taxi}Route {total_fuel} l, Reserve für {} min {} l, zusammen {} l. {}",
             (log.performance.reserve.as_secs_f64() / 60.0).round(),
             one_decimal(reserve.as_liters()),
             one_decimal(required.as_liters()),
+            calculation_basis(log),
         );
     }
+}
+
+/// Ausgabe von `ofd wb`: Masse und Schwerpunkt des Flugs (WB-003) mit dem
+/// Beladeplan Zeile für Zeile.
+pub(crate) fn loading(
+    flight: &FlightStatus,
+    plan: Option<&RoutePlan>,
+    status: Option<&DataStatus>,
+) -> String {
+    let mut text = String::new();
+    let title = flight.aircraft.as_ref().map_or_else(
+        || "kein Flugzeug".to_owned(),
+        |aircraft| aircraft.profile.title(),
+    );
+    let _ = writeln!(text, "Masse und Schwerpunkt: {title}");
+    if let Some(plan) = plan {
+        let names: Vec<&str> = plan
+            .route
+            .waypoints()
+            .iter()
+            .map(|w| w.name.as_str())
+            .collect();
+        let _ = writeln!(
+            text,
+            "Route {}: {} NM",
+            names.join(" – "),
+            nautical_miles(plan.route.total_distance())
+        );
+    }
+    let _ = writeln!(text);
+    match &flight.loading {
+        LoadingState::NotAssessed(_) => {
+            let _ = writeln!(text, "{}.", flight.loading.headline());
+        }
+        LoadingState::Assessed(report) => {
+            let (mass_unit, arm_unit) = (report.sheet.mass_unit, report.sheet.arm_unit);
+            let _ = writeln!(text, "  {:<28} {:>12} {:>12}", "", "Masse", "Hebelarm");
+            for line in &report.result.lines {
+                let name: String = line.name.chars().take(28).collect();
+                let _ = writeln!(
+                    text,
+                    "  {:<28} {:>12} {:>12}",
+                    name,
+                    mass_unit.text(line.mass),
+                    arm_unit.text(line.arm)
+                );
+            }
+            let _ = writeln!(text);
+            let _ = writeln!(text, "  {:<28} {:>12} {:>12}", "", "Masse", "Schwerpunkt");
+            for total in report.totals() {
+                let _ = writeln!(
+                    text,
+                    "  {:<28} {:>12} {:>12}{}",
+                    total.label,
+                    mass_unit.text(total.point.mass),
+                    arm_unit.text(total.point.arm),
+                    if total.outside {
+                        "  nicht zulässig"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            let _ = writeln!(text);
+            let _ = writeln!(text, "Kraftstoff: {}.", report.fuel_text());
+            let problems = report.problems();
+            if problems.is_empty() {
+                let _ = writeln!(text, "{}.", flight.loading.headline());
+            }
+            for problem in problems {
+                let _ = writeln!(text, "Nicht zulässig: {problem}.");
+            }
+            for notice in report.notices() {
+                let _ = writeln!(text, "Hinweis: {notice}.");
+            }
+        }
+    }
+    // Stationen, an denen nichts liegt: Der Pilot soll sehen, dass sie mit
+    // null gerechnet sind.
+    let sheet = flight
+        .aircraft
+        .as_ref()
+        .and_then(|aircraft| aircraft.profile.load_sheet.as_ref());
+    if let Some(sheet) = sheet {
+        let empty: Vec<&str> = sheet
+            .stations
+            .iter()
+            .filter(|station| flight.extras.loading.at(station.id).is_none())
+            .map(|station| station.name.as_str())
+            .collect();
+        if !empty.is_empty() {
+            let _ = writeln!(text, "Ohne Angabe, also leer: {}.", empty.join(", "));
+        }
+    }
+    let _ = writeln!(
+        text,
+        "Gerechnet aus dem Beladeblatt der Flugzeugdatei, nicht gewogen. Maßgeblich ist das \
+         Flughandbuch."
+    );
+    if let Some(status) = status {
+        let _ = writeln!(text);
+        data_footer(&mut text, status);
+    }
+    text
+}
+
+/// Ausgabe von `ofd checklist`: die Checklisten des Flugzeugs (CHK-001),
+/// mit `name` die Punkte einer Checkliste.
+pub(crate) fn checklists(board: &ChecklistBoard, name: Option<&str>) -> Result<String, String> {
+    let mut text = String::new();
+    let aircraft = board.aircraft.as_deref().unwrap_or("kein Flugzeug");
+    let Some(name) = name else {
+        let _ = writeln!(text, "Checklisten von {aircraft}: {}", board.lists.len());
+        for list in &board.lists {
+            let _ = writeln!(
+                text,
+                "  {:<40} {:<8} {} Punkte",
+                list.checklist.name,
+                list.checklist.kind.to_string(),
+                list.checklist.items.len()
+            );
+        }
+        let _ = writeln!(
+            text,
+            "Abgeschrieben vom Piloten. Maßgeblich ist das Flughandbuch."
+        );
+        return Ok(text);
+    };
+    let wanted = name.to_lowercase();
+    let Some(list) = board
+        .lists
+        .iter()
+        .find(|list| list.checklist.name.to_lowercase() == wanted)
+    else {
+        let names: Vec<&str> = board
+            .lists
+            .iter()
+            .map(|list| list.checklist.name.as_str())
+            .collect();
+        return Err(format!(
+            "{aircraft} hat keine Checkliste „{name}“; es gibt: {}",
+            names.join(", ")
+        ));
+    };
+    let _ = writeln!(
+        text,
+        "{} ({}, {aircraft})",
+        list.checklist.name, list.checklist.kind
+    );
+    for (index, item) in list.checklist.items.iter().enumerate() {
+        match &item.response {
+            Some(response) => {
+                let _ = writeln!(text, "  {:>3}  {} .... {response}", index + 1, item.text);
+            }
+            None => {
+                let _ = writeln!(text, "  {:>3}  {}", index + 1, item.text);
+            }
+        }
+    }
+    let _ = writeln!(
+        text,
+        "Abgeschrieben vom Piloten. Maßgeblich ist das Flughandbuch."
+    );
+    Ok(text)
 }
 
 /// Ausgabe von `search`.

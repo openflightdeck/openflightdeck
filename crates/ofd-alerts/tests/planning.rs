@@ -95,6 +95,59 @@ fn pln_005_lowest_possible_altitude_along_the_route() {
     assert_eq!(airborne.cruise(), amsl(4500.0));
 }
 
+/// ACFT-002: Der geplante Steig- und Sinkflug aus dem Flugzeugprofil macht
+/// den Bereich nie kleiner. Steigt das Flugzeug flacher als 200 ft je
+/// Seemeile, gilt sein Verlauf; steigt es steiler, bleibt es bei 200.
+#[test]
+fn acft_002_planned_gradients_only_widen_the_range() {
+    let length = nm(60.0);
+    let plan = AltitudePlan::new(amsl(4500.0), Some(amsl(500.0)), Some(amsl(1500.0)), length);
+    // Ein schwacher Steiger: 300 ft/min bei 120 kt über Grund sind 150 ft
+    // je Seemeile. Nach 20 NM ist er erst auf 3500 ft statt in 4500 ft.
+    let slow_climber = plan.with_planned_gradients(Some(150.0), Some(120.0));
+    let at = |miles: f64| slow_climber.lowest_at(nm(miles)).as_ft();
+    assert!((at(0.0) - 500.0).abs() < 1e-6);
+    assert!((at(5.0) - 1250.0).abs() < 1e-6);
+    assert!((at(20.0) - 3500.0).abs() < 1e-6);
+    assert!((at(30.0) - 4500.0).abs() < 1e-6);
+    // Sinkflug mit 120 ft je Seemeile: 3000 ft brauchen 25 NM.
+    assert!((at(40.0) - 3900.0).abs() < 1e-6);
+    assert!((at(60.0) - 1500.0).abs() < 1e-6);
+
+    // Ein guter Steiger (600 ft je Seemeile) macht den Bereich nicht
+    // kleiner: Es bleibt bei 200 ft je Seemeile.
+    let strong = plan.with_planned_gradients(Some(600.0), Some(450.0));
+    assert_eq!(strong, plan);
+    // Unbrauchbare Angaben zählen nicht.
+    for bad in [0.0, -50.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(plan.with_planned_gradients(Some(bad), Some(bad)), plan);
+    }
+    assert_eq!(plan.with_planned_gradients(None, None), plan);
+
+    // Die Folge für einen Luftraum: Eine Kontrollzone bis 2500 ft, deren
+    // Rand 12 NM hinter dem Startplatz beginnt. Mit 200 ft je Seemeile ist
+    // das Flugzeug dort mindestens in 2900 ft und darüber; der schwache
+    // Steiger ist erst in 2300 ft und kann sie treffen.
+    let [departure, _] = route();
+    let length = route_length();
+    let middle = offset(departure, 16.0 * 1852.0, 0.0);
+    let zone = ctr("NAH", square(middle, 4.0 * 1852.0));
+    let base = AltitudePlan::new(amsl(4500.0), Some(amsl(500.0)), None, length);
+    assert!(matches!(
+        fit_of(&zone, &base, None, &flat),
+        PlannedFit::Above { .. }
+    ));
+    assert_eq!(
+        fit_of(
+            &zone,
+            &base.with_planned_gradients(Some(150.0), None),
+            None,
+            &flat
+        ),
+        PlannedFit::ClimbOrDescent
+    );
+}
+
 /// PLN-005: In Reiseflughöhe durchflogen, darüber oder darunter, mit dem
 /// Abstand. Der Rand zählt zum Luftraum.
 #[test]

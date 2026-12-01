@@ -4,7 +4,8 @@ use std::fmt;
 use std::time::Duration;
 
 use crate::{
-    Distance, METERS_PER_KILOMETER, METERS_PER_NAUTICAL_MILE, SECONDS_PER_HOUR, UnitsError, finite,
+    Distance, METERS_PER_FOOT, METERS_PER_KILOMETER, METERS_PER_NAUTICAL_MILE, SECONDS_PER_HOUR,
+    SECONDS_PER_MINUTE, UnitsError, finite,
 };
 
 /// Eine Geschwindigkeit, z.B. über Grund oder gegenüber der Luft.
@@ -44,6 +45,13 @@ impl Speed {
         )
     }
 
+    /// Geschwindigkeit aus Fuß je Minute, z.B. eine Steig- oder Sinkrate.
+    pub fn from_ft_per_min(feet_per_minute: f64) -> Result<Self, UnitsError> {
+        Self::from_mps(
+            finite("Geschwindigkeit", feet_per_minute)? * METERS_PER_FOOT / SECONDS_PER_MINUTE,
+        )
+    }
+
     /// Wert in Metern je Sekunde.
     #[must_use]
     pub fn as_mps(self) -> f64 {
@@ -54,6 +62,12 @@ impl Speed {
     #[must_use]
     pub fn as_kt(self) -> f64 {
         self.meters_per_second * SECONDS_PER_HOUR / METERS_PER_NAUTICAL_MILE
+    }
+
+    /// Wert in Fuß je Minute.
+    #[must_use]
+    pub fn as_ft_per_min(self) -> f64 {
+        self.meters_per_second * SECONDS_PER_MINUTE / METERS_PER_FOOT
     }
 
     /// Wert in Kilometern je Stunde.

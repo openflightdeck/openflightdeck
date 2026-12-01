@@ -1,16 +1,20 @@
-//! Das Flugzeugprofil, Stufe 1 (ACFT-001): Name, Kennzeichen, Art,
+//! Das Flugzeugprofil. Stufe 1 (ACFT-001): Name, Kennzeichen, Art,
 //! Reisegeschwindigkeit, Verbrauch, ausfliegbarer Tankinhalt, Reserve und
-//! die Einheit der Geschwindigkeit.
+//! die Einheit der Geschwindigkeit. Stufe 2 (ACFT-006): Steig- und Sinkflug,
+//! Kraftstoff fürs Rollen, die Mindestgeschwindigkeit und das Beladeblatt
+//! für Masse und Schwerpunkt.
 //!
 //! Jeder Pilot legt sein Flugzeug selbst an; mitgelieferte Zahlen für
 //! bestimmte Muster gibt es nicht. Deshalb ist außer dem Namen jede Angabe
 //! freiwillig: Was fehlt, fehlt, und der Kern rechnet dann das nicht, wofür
 //! er es bräuchte. Ohne Reisegeschwindigkeit gibt es kein Navlog, ohne
-//! Verbrauch keinen Kraftstoff, ohne Tankinhalt keine Vorgabe „voll“.
-//! Erfunden wird nichts.
+//! Verbrauch keinen Kraftstoff, ohne Tankinhalt keine Vorgabe „voll“, ohne
+//! Steigrate keinen Steigflug im Navlog, ohne Beladeblatt keine Masse und
+//! keinen Schwerpunkt. Erfunden wird nichts.
 //!
-//! Was gegen das Flughandbuch geprüft werden muss (Steig- und Sinkflug,
-//! Masse und Schwerpunkt), gehört zur Stufe 2 mit M9.
+//! Die Zahlen der Stufe 2 stehen im Flughandbuch und im Wägebericht des
+//! einzelnen Flugzeugs. Der Kern prüft nur, ob sie brauchbar sind, nicht ob
+//! sie stimmen.
 
 use std::fmt;
 use std::time::Duration;
@@ -18,7 +22,8 @@ use std::time::Duration;
 use ofd_units::{Speed, UnitsError};
 
 use crate::fuel::{FuelFlow, FuelVolume};
-use crate::navlog::Performance;
+use crate::massbalance::{LoadSheet, LoadSheetError};
+use crate::navlog::{Performance, PhasePerformance};
 
 /// Längster Name eines Flugzeugs in Zeichen.
 pub const MAX_NAME_CHARS: usize = 60;
@@ -40,6 +45,29 @@ pub const MAX_RESERVE: Duration = Duration::from_secs(10 * 3600);
 
 /// Reserve, die ein neues Profil vorschlägt: 30 Minuten.
 pub const DEFAULT_RESERVE: Duration = Duration::from_secs(30 * 60);
+
+/// Bereich, in dem eine Steig- oder Sinkrate als brauchbar gilt, in Fuß je
+/// Minute.
+pub const VERTICAL_RATE_FT_PER_MIN: std::ops::RangeInclusive<f64> = 50.0..=6000.0;
+
+/// Größte Menge, die als Kraftstoff fürs Rollen brauchbar ist, in Litern.
+pub const MAX_TAXI_FUEL_L: f64 = 200.0;
+
+/// Bereich, in dem eine Mindestgeschwindigkeit als brauchbar gilt, in
+/// Knoten.
+pub const STALL_SPEED_KT: std::ops::RangeInclusive<f64> = 15.0..=150.0;
+
+/// Steig- oder Sinkflug im Flugzeugprofil.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VerticalPerformance {
+    /// Steig- oder Sinkrate, immer positiv.
+    pub rate: Speed,
+    /// Wahre Eigengeschwindigkeit (TAS) in dieser Phase. Ohne sie gilt die
+    /// Reisegeschwindigkeit.
+    pub true_airspeed: Option<Speed>,
+    /// Verbrauch in dieser Phase. Ohne ihn gilt der des Reiseflugs.
+    pub fuel_flow: Option<FuelFlow>,
+}
 
 /// Art des Flugzeugs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -166,6 +194,20 @@ pub enum AircraftError {
     UsableFuel,
     /// Die Reserve ist länger als [`MAX_RESERVE`].
     Reserve,
+    /// Die Steigrate liegt außerhalb von [`VERTICAL_RATE_FT_PER_MIN`].
+    ClimbRate,
+    /// Die Sinkrate liegt außerhalb von [`VERTICAL_RATE_FT_PER_MIN`].
+    DescentRate,
+    /// Die Geschwindigkeit im Steig- oder Sinkflug liegt außerhalb von
+    /// [`CRUISE_SPEED_KT`].
+    VerticalSpeed,
+    /// Der Kraftstoff fürs Rollen ist größer als [`MAX_TAXI_FUEL_L`].
+    TaxiFuel,
+    /// Die Mindestgeschwindigkeit liegt außerhalb von [`STALL_SPEED_KT`]
+    /// oder nicht unter der Reisegeschwindigkeit.
+    StallSpeed,
+    /// Das Beladeblatt ist unbrauchbar.
+    LoadSheet(LoadSheetError),
 }
 
 impl fmt::Display for AircraftError {
@@ -205,11 +247,48 @@ impl fmt::Display for AircraftError {
                 "die Reserve darf höchstens {} Stunden betragen",
                 MAX_RESERVE.as_secs() / 3600
             ),
+            Self::ClimbRate => write!(
+                f,
+                "die Steigrate muss zwischen {:.0} und {:.0} ft/min liegen",
+                VERTICAL_RATE_FT_PER_MIN.start(),
+                VERTICAL_RATE_FT_PER_MIN.end()
+            ),
+            Self::DescentRate => write!(
+                f,
+                "die Sinkrate muss zwischen {:.0} und {:.0} ft/min liegen",
+                VERTICAL_RATE_FT_PER_MIN.start(),
+                VERTICAL_RATE_FT_PER_MIN.end()
+            ),
+            Self::VerticalSpeed => write!(
+                f,
+                "die Geschwindigkeit im Steig- und Sinkflug muss zwischen {:.0} und {:.0} kt \
+                 liegen",
+                CRUISE_SPEED_KT.start(),
+                CRUISE_SPEED_KT.end()
+            ),
+            Self::TaxiFuel => write!(
+                f,
+                "der Kraftstoff fürs Rollen darf höchstens {MAX_TAXI_FUEL_L:.0} l betragen"
+            ),
+            Self::StallSpeed => write!(
+                f,
+                "die Mindestgeschwindigkeit muss zwischen {:.0} und {:.0} kt und unter der \
+                 Reisegeschwindigkeit liegen",
+                STALL_SPEED_KT.start(),
+                STALL_SPEED_KT.end()
+            ),
+            Self::LoadSheet(err) => write!(f, "Beladeblatt: {err}"),
         }
     }
 }
 
 impl std::error::Error for AircraftError {}
+
+impl From<LoadSheetError> for AircraftError {
+    fn from(err: LoadSheetError) -> Self {
+        Self::LoadSheet(err)
+    }
+}
 
 /// Ein Flugzeug, wie der Pilot es angelegt hat.
 #[derive(Debug, Clone, PartialEq)]
@@ -233,6 +312,19 @@ pub struct AircraftProfile {
     pub reserve: Duration,
     /// Einheit der Geschwindigkeit, wie auf dem Fahrtmesser.
     pub speed_unit: SpeedUnit,
+    /// Der Steigflug. Ohne ihn rechnet das Navlog vom Start an mit der
+    /// Reisegeschwindigkeit.
+    pub climb: Option<VerticalPerformance>,
+    /// Der Sinkflug. Ohne ihn rechnet das Navlog bis zum Ziel mit der
+    /// Reisegeschwindigkeit.
+    pub descent: Option<VerticalPerformance>,
+    /// Kraftstoff für Anlassen, Rollen und Abbremsen.
+    pub taxi_fuel: Option<FuelVolume>,
+    /// Mindestgeschwindigkeit in Landestellung (VS0). Mit ihr erkennt die
+    /// App Abheben und Aufsetzen auch bei langsamen Flugzeugen (PHASE-011).
+    pub stall_speed: Option<Speed>,
+    /// Das Beladeblatt für Masse und Schwerpunkt.
+    pub load_sheet: Option<LoadSheet>,
 }
 
 impl AircraftProfile {
@@ -249,6 +341,11 @@ impl AircraftProfile {
             usable_fuel: None,
             reserve: DEFAULT_RESERVE,
             speed_unit: SpeedUnit::Knots,
+            climb: None,
+            descent: None,
+            taxi_fuel: None,
+            stall_speed: None,
+            load_sheet: None,
         }
     }
 
@@ -295,19 +392,67 @@ impl AircraftProfile {
         if self.reserve > MAX_RESERVE {
             return Err(AircraftError::Reserve);
         }
+        for (phase, rate_error) in [
+            (self.climb, AircraftError::ClimbRate),
+            (self.descent, AircraftError::DescentRate),
+        ] {
+            let Some(phase) = phase else {
+                continue;
+            };
+            if !VERTICAL_RATE_FT_PER_MIN.contains(&phase.rate.as_ft_per_min()) {
+                return Err(rate_error);
+            }
+            if phase
+                .true_airspeed
+                .is_some_and(|speed| !CRUISE_SPEED_KT.contains(&speed.as_kt()))
+            {
+                return Err(AircraftError::VerticalSpeed);
+            }
+            if phase
+                .fuel_flow
+                .is_some_and(|flow| !FUEL_FLOW_LPH.contains(&flow.as_liters_per_hour()))
+            {
+                return Err(AircraftError::FuelFlow);
+            }
+        }
+        if self
+            .taxi_fuel
+            .is_some_and(|fuel| fuel.as_liters() > MAX_TAXI_FUEL_L)
+        {
+            return Err(AircraftError::TaxiFuel);
+        }
+        if self.stall_speed.is_some_and(|stall| {
+            !STALL_SPEED_KT.contains(&stall.as_kt())
+                || self
+                    .cruise_speed
+                    .is_some_and(|cruise| stall.as_kt() >= cruise.as_kt())
+        }) {
+            return Err(AircraftError::StallSpeed);
+        }
+        self.load_sheet = self.load_sheet.map(LoadSheet::checked).transpose()?;
         Ok(self)
     }
 
     /// Womit das Navlog für dieses Flugzeug rechnet. `reserve` ist die
     /// Reserve des Flugs, wenn er eine eigene setzt; sonst gilt die Vorgabe
     /// des Profils. `None` ohne Reisegeschwindigkeit: Dann gibt es kein
-    /// Navlog.
+    /// Navlog. Nennt Steig- oder Sinkflug keine eigene Geschwindigkeit,
+    /// gilt die Reisegeschwindigkeit.
     #[must_use]
     pub fn performance(&self, reserve: Option<Duration>) -> Option<Performance> {
+        let cruise = self.cruise_speed?;
+        let phase = |phase: Option<VerticalPerformance>| {
+            phase.map(|phase| PhasePerformance {
+                rate: phase.rate,
+                true_airspeed: phase.true_airspeed.unwrap_or(cruise),
+                fuel_flow: phase.fuel_flow,
+            })
+        };
         Some(Performance {
-            true_airspeed: self.cruise_speed?,
-            fuel_flow: self.fuel_flow,
-            reserve: reserve.unwrap_or(self.reserve),
+            climb: phase(self.climb),
+            descent: phase(self.descent),
+            taxi_fuel: self.taxi_fuel,
+            ..Performance::cruise(cruise, self.fuel_flow, reserve.unwrap_or(self.reserve))
         })
     }
 
@@ -328,8 +473,13 @@ mod tests {
 
     use ofd_units::Speed;
 
-    use super::{AircraftError, AircraftKind, AircraftProfile, DEFAULT_RESERVE, SpeedUnit};
+    use super::{
+        AircraftError, AircraftKind, AircraftProfile, DEFAULT_RESERVE, SpeedUnit,
+        VerticalPerformance,
+    };
     use crate::fuel::{FuelFlow, FuelVolume};
+    use crate::massbalance::{LoadSheet, LoadSheetError};
+    use ofd_units::{Distance, Mass};
 
     fn complete() -> AircraftProfile {
         AircraftProfile {
@@ -341,6 +491,131 @@ mod tests {
             usable_fuel: Some(FuelVolume::from_liters(150.0).unwrap()),
             reserve: Duration::from_secs(45 * 60),
             speed_unit: SpeedUnit::Knots,
+            ..AircraftProfile::named("")
+        }
+    }
+
+    fn climbing(rate: f64, speed: Option<f64>, flow: Option<f64>) -> VerticalPerformance {
+        VerticalPerformance {
+            rate: Speed::from_ft_per_min(rate).unwrap(),
+            true_airspeed: speed.map(|kt| Speed::from_kt(kt).unwrap()),
+            fuel_flow: flow.map(|lph| FuelFlow::from_liters_per_hour(lph).unwrap()),
+        }
+    }
+
+    /// ACFT-006: Die Angaben der Stufe 2 werden angenommen und gehen ins
+    /// Navlog ein; was fehlt, übernimmt den Wert des Reiseflugs oder fehlt.
+    #[test]
+    fn acft_006_stage_two_is_checked_and_feeds_the_navlog() {
+        let sheet = LoadSheet::new(
+            Mass::from_kg(750.0).unwrap(),
+            Distance::from_m(2.44).unwrap(),
+            Mass::from_kg(1150.0).unwrap(),
+        );
+        let profile = AircraftProfile {
+            climb: Some(climbing(650.0, Some(75.0), Some(38.0))),
+            descent: Some(climbing(500.0, None, None)),
+            taxi_fuel: Some(FuelVolume::from_liters(4.0).unwrap()),
+            stall_speed: Some(Speed::from_kt(49.0).unwrap()),
+            load_sheet: Some(sheet.clone()),
+            ..complete()
+        }
+        .checked()
+        .unwrap();
+        assert_eq!(profile.load_sheet, Some(sheet));
+        let performance = profile.performance(None).unwrap();
+        let climb = performance.climb.unwrap();
+        assert!((climb.rate.as_ft_per_min() - 650.0).abs() < 1e-9);
+        assert!((climb.true_airspeed.as_kt() - 75.0).abs() < 1e-9);
+        assert!((climb.fuel_flow.unwrap().as_liters_per_hour() - 38.0).abs() < 1e-9);
+        // Der Sinkflug nennt nur die Rate: Geschwindigkeit wie im Reiseflug,
+        // und für den Verbrauch nimmt das Navlog den des Reiseflugs.
+        let descent = performance.descent.unwrap();
+        assert!((descent.true_airspeed.as_kt() - 110.0).abs() < 1e-9);
+        assert_eq!(descent.fuel_flow, None);
+        assert_eq!(performance.taxi_fuel, profile.taxi_fuel);
+        // Ohne Angaben bleibt es beim Reiseflug.
+        let plain = complete().checked().unwrap().performance(None).unwrap();
+        assert_eq!(
+            (plain.climb, plain.descent, plain.taxi_fuel),
+            (None, None, None)
+        );
+
+        let cases: Vec<(AircraftProfile, AircraftError, &str)> = vec![
+            (
+                AircraftProfile {
+                    climb: Some(climbing(20.0, None, None)),
+                    ..complete()
+                },
+                AircraftError::ClimbRate,
+                "Steigrate",
+            ),
+            (
+                AircraftProfile {
+                    descent: Some(climbing(7000.0, None, None)),
+                    ..complete()
+                },
+                AircraftError::DescentRate,
+                "Sinkrate",
+            ),
+            (
+                AircraftProfile {
+                    climb: Some(climbing(600.0, Some(10.0), None)),
+                    ..complete()
+                },
+                AircraftError::VerticalSpeed,
+                "Steig- und Sinkflug",
+            ),
+            (
+                AircraftProfile {
+                    climb: Some(climbing(600.0, None, Some(3000.0))),
+                    ..complete()
+                },
+                AircraftError::FuelFlow,
+                "Verbrauch",
+            ),
+            (
+                AircraftProfile {
+                    taxi_fuel: Some(FuelVolume::from_liters(250.0).unwrap()),
+                    ..complete()
+                },
+                AircraftError::TaxiFuel,
+                "Rollen",
+            ),
+            (
+                AircraftProfile {
+                    stall_speed: Some(Speed::from_kt(10.0).unwrap()),
+                    ..complete()
+                },
+                AircraftError::StallSpeed,
+                "Mindestgeschwindigkeit",
+            ),
+            (
+                // Nicht unter der Reisegeschwindigkeit von 110 kt.
+                AircraftProfile {
+                    stall_speed: Some(Speed::from_kt(120.0).unwrap()),
+                    ..complete()
+                },
+                AircraftError::StallSpeed,
+                "unter der Reisegeschwindigkeit",
+            ),
+            (
+                AircraftProfile {
+                    load_sheet: Some(LoadSheet::new(
+                        Mass::ZERO,
+                        Distance::ZERO,
+                        Mass::from_kg(600.0).unwrap(),
+                    )),
+                    ..complete()
+                },
+                AircraftError::LoadSheet(LoadSheetError::EmptyMass),
+                "Beladeblatt: die Leermasse",
+            ),
+        ];
+        for (profile, expected, reason) in cases {
+            let err = profile.checked().unwrap_err();
+            assert_eq!(err, expected);
+            assert!(err.to_string().contains(reason), "{err}");
         }
     }
 

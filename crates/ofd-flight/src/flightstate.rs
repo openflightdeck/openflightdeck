@@ -37,8 +37,16 @@
 //! Die zweite Regel gilt auch mit Höhe: Wer so langsam ist, fliegt nicht.
 //!
 //! Alle Schwellen sind Startwerte (Implementierungsplan, „Wechsel zwischen
-//! den Bereichen“). Die für Abheben und Aufsetzen kommen mit M9 aus dem
-//! Flugzeugprofil.
+//! den Bereichen“).
+//!
+//! # Langsame Flugzeuge (PHASE-011)
+//!
+//! Drei der Schwellen hängen an der Geschwindigkeit und passen nicht zu
+//! jedem Flugzeug: Ein UL mit 35 kt Mindestgeschwindigkeit fliegt bei
+//! kräftigem Gegenwind mit weniger als 25 kt über Grund und gälte nach
+//! [`LANDED_SPEED_KT`] als gelandet. Nennt das Flugzeugprofil die
+//! Mindestgeschwindigkeit, setzt [`FlightThresholds::for_stall_speed`] diese
+//! Schwellen tiefer, nie höher als die Startwerte.
 
 use std::time::Duration;
 
@@ -103,6 +111,58 @@ pub const CALIBRATION_TIME: Duration = Duration::from_secs(10);
 pub const UNCALIBRATED_EXTRA_M: f64 = 30.0;
 /// Weiter als so lange vor seiner Erkennung wird ein Abheben nie datiert.
 pub const MAX_BACKDATE: Duration = Duration::from_secs(20);
+
+/// Welchen Teil der Mindestgeschwindigkeit ein Flugzeug über Grund noch
+/// haben kann, wenn es fliegt: Bei Gegenwind von 30 % der
+/// Mindestgeschwindigkeit bleiben 70 %.
+pub const STALL_SPEED_SHARE_IN_FLIGHT: f64 = 0.7;
+/// Ohne Höhe über Grund gilt als Flug, was schneller ist als die
+/// Mindestgeschwindigkeit mal diesem Wert.
+pub const STALL_SPEED_SHARE_FOR_TAKEOFF: f64 = 1.1;
+
+/// Die Schwellen, die vom Flugzeug abhängen (PHASE-011).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FlightThresholds {
+    /// Langsamer als so viele Knoten über Grund hebt nichts ab.
+    pub min_flying_speed_kt: f64,
+    /// Langsamer als so viele Knoten über Grund fliegt nichts.
+    pub landed_speed_kt: f64,
+    /// Ohne Höhe über Grund: Schneller als so viele Knoten gilt als Flug.
+    pub fallback_takeoff_speed_kt: f64,
+}
+
+impl FlightThresholds {
+    /// Die Startwerte, für ein Flugzeug ohne Angabe.
+    pub const DEFAULT: Self = Self {
+        min_flying_speed_kt: MIN_FLYING_SPEED_KT,
+        landed_speed_kt: LANDED_SPEED_KT,
+        fallback_takeoff_speed_kt: FALLBACK_TAKEOFF_SPEED_KT,
+    };
+
+    /// Die Schwellen für ein Flugzeug mit der Mindestgeschwindigkeit
+    /// `stall` (VS0). Sie liegen nie über den Startwerten und nie unter
+    /// [`CALIBRATION_SPEED_KT`]: Wer so langsam ist, steht oder rollt.
+    #[must_use]
+    pub fn for_stall_speed(stall: Option<Speed>) -> Self {
+        let Some(stall) = stall else {
+            return Self::DEFAULT;
+        };
+        let in_flight = (stall.as_kt() * STALL_SPEED_SHARE_IN_FLIGHT).max(CALIBRATION_SPEED_KT);
+        Self {
+            min_flying_speed_kt: in_flight.min(MIN_FLYING_SPEED_KT),
+            landed_speed_kt: in_flight.min(LANDED_SPEED_KT),
+            fallback_takeoff_speed_kt: (stall.as_kt() * STALL_SPEED_SHARE_FOR_TAKEOFF)
+                .max(in_flight)
+                .min(FALLBACK_TAKEOFF_SPEED_KT),
+        }
+    }
+}
+
+impl Default for FlightThresholds {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
 
 /// Was der Detektor je Fix erfährt.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -182,6 +242,8 @@ pub struct FlightDetector {
     /// Seit wann die Geschwindigkeit im Flug unter [`LANDED_SPEED_KT`]
     /// liegt.
     slow_since: Option<Duration>,
+    /// Die Schwellen, die vom Flugzeug abhängen.
+    thresholds: FlightThresholds,
 }
 
 impl FlightDetector {
@@ -201,6 +263,18 @@ impl FlightDetector {
             airborne: true,
             ..Self::default()
         }
+    }
+
+    /// Setzt die Schwellen, die vom Flugzeug abhängen. Was der Detektor
+    /// schon erkannt hat, bleibt.
+    pub fn set_thresholds(&mut self, thresholds: FlightThresholds) {
+        self.thresholds = thresholds;
+    }
+
+    /// Die Schwellen, mit denen der Detektor arbeitet.
+    #[must_use]
+    pub fn thresholds(&self) -> FlightThresholds {
+        self.thresholds
     }
 
     /// Ob das Flugzeug in der Luft ist.
@@ -342,7 +416,7 @@ impl FlightDetector {
             let touched = hold(&mut self.low_since, low, now, TOUCHDOWN_HOLD);
             // Aufsetzen nach der Geschwindigkeit: Wer so langsam ist, fliegt
             // nicht.
-            let slow = speed_kt.is_some_and(|speed| speed < LANDED_SPEED_KT);
+            let slow = speed_kt.is_some_and(|speed| speed < self.thresholds.landed_speed_kt);
             let slowed = hold(&mut self.slow_since, slow, now, FALLBACK_HOLD);
             if let Some(at) = touched.or(slowed) {
                 self.airborne = false;
@@ -356,7 +430,8 @@ impl FlightDetector {
 
         self.low_since = None;
         self.slow_since = None;
-        let flying_speed = speed_kt.is_some_and(|speed| speed >= MIN_FLYING_SPEED_KT);
+        let flying_speed =
+            speed_kt.is_some_and(|speed| speed >= self.thresholds.min_flying_speed_kt);
         match height_m {
             Some(height) => {
                 self.quick_since = None;
@@ -374,7 +449,8 @@ impl FlightDetector {
             }
             None => {
                 self.high_since = None;
-                let quick = speed_kt.is_some_and(|speed| speed >= FALLBACK_TAKEOFF_SPEED_KT);
+                let quick = speed_kt
+                    .is_some_and(|speed| speed >= self.thresholds.fallback_takeoff_speed_kt);
                 if let Some(since) = hold(&mut self.quick_since, quick, now, FALLBACK_HOLD) {
                     self.lift_off(now, Some(since), events);
                 }
@@ -449,7 +525,7 @@ mod tests {
     use ofd_geo::LatLon;
     use ofd_units::{AltitudeAmsl, Distance, Speed, TrueCourse};
 
-    use super::{FlightDetector, FlightEvent, MotionSample};
+    use super::{FlightDetector, FlightEvent, FlightThresholds, MotionSample};
 
     const FIELD_M: f64 = 40.0;
 
@@ -894,5 +970,86 @@ mod tests {
         assert!(drive(&mut detector, 0, 60, 90.0, Some(400.0), &mut way).is_empty());
         let events = drive(&mut detector, 61, 70, 50.0, Some(1.0), &mut way);
         assert_eq!(events, vec![FlightEvent::Landed { at: at(61.0) }]);
+    }
+
+    /// PHASE-011: Ein langsames Flugzeug im Gegenwind ist nicht gelandet.
+    /// Mit den Startwerten gilt nach 5 s unter 25 kt über Grund als
+    /// gelandet, wer in 300 m Höhe fliegt; mit der Mindestgeschwindigkeit
+    /// 30 kt aus dem Profil liegt die Schwelle bei 21 kt, und der Flug
+    /// bleibt ein Flug.
+    #[test]
+    fn phase_011_slow_aircraft_in_headwind_is_not_landed() {
+        let fly = |thresholds: Option<FlightThresholds>| {
+            let mut detector = FlightDetector::new();
+            if let Some(thresholds) = thresholds {
+                detector.set_thresholds(thresholds);
+            }
+            let mut way = 0.0;
+            drive(&mut detector, 0, 10, 0.0, Some(0.0), &mut way);
+            drive(&mut detector, 11, 30, 35.0, Some(0.0), &mut way);
+            let up = drive(&mut detector, 31, 60, 45.0, Some(300.0), &mut way);
+            assert!(up.iter().any(|e| matches!(e, FlightEvent::Airborne { .. })));
+            // Eine Minute gegen den Wind: 23 kt über Grund in 300 m Höhe.
+            let slow = drive(&mut detector, 61, 120, 23.0, Some(300.0), &mut way);
+            (detector.is_airborne(), slow)
+        };
+        let (airborne, events) = fly(None);
+        assert!(!airborne);
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, FlightEvent::Landed { .. }))
+        );
+
+        let stall = Speed::from_kt(30.0).unwrap();
+        let slow_aircraft = FlightThresholds::for_stall_speed(Some(stall));
+        assert!((slow_aircraft.landed_speed_kt - 21.0).abs() < 1e-9);
+        assert!((slow_aircraft.min_flying_speed_kt - 21.0).abs() < 1e-9);
+        assert!((slow_aircraft.fallback_takeoff_speed_kt - 33.0).abs() < 1e-9);
+        let (airborne, events) = fly(Some(slow_aircraft));
+        assert!(airborne);
+        assert!(events.is_empty(), "{events:?}");
+    }
+
+    /// PHASE-011: Die Schwellen liegen nie über den Startwerten und nie
+    /// unter der Geschwindigkeit, bei der ein Flugzeug sicher am Boden ist.
+    /// Ohne Höhe über Grund hebt ein langsames Flugzeug nach den Schwellen
+    /// seines Profils ab.
+    #[test]
+    fn phase_011_thresholds_stay_within_the_defaults() {
+        assert_eq!(
+            FlightThresholds::for_stall_speed(None),
+            FlightThresholds::DEFAULT
+        );
+        assert_eq!(
+            FlightDetector::new().thresholds(),
+            FlightThresholds::DEFAULT
+        );
+        // Ein schnelleres Flugzeug (VS0 49 kt): alles bleibt beim Startwert.
+        let tourer = FlightThresholds::for_stall_speed(Speed::from_kt(49.0).ok());
+        assert_eq!(tourer, FlightThresholds::DEFAULT);
+        // Ein sehr langsames (VS0 16 kt): nicht unter 15 kt.
+        let slowest = FlightThresholds::for_stall_speed(Speed::from_kt(16.0).ok());
+        assert!((slowest.landed_speed_kt - 15.0).abs() < 1e-9);
+        assert!((slowest.min_flying_speed_kt - 15.0).abs() < 1e-9);
+        assert!((slowest.fallback_takeoff_speed_kt - 17.6).abs() < 1e-9);
+
+        // Ohne Höhe: 36 kt über Grund sind mit den Startwerten (40 kt) kein
+        // Flug, mit VS0 30 kt (Schwelle 33 kt) nach 5 s schon.
+        let mut plain = FlightDetector::new();
+        let mut way = 0.0;
+        let events = drive(&mut plain, 0, 30, 36.0, None, &mut way);
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, FlightEvent::Airborne { .. }))
+        );
+        let mut slow = FlightDetector::new();
+        slow.set_thresholds(FlightThresholds::for_stall_speed(Speed::from_kt(30.0).ok()));
+        let mut way = 0.0;
+        let events = drive(&mut slow, 0, 30, 36.0, None, &mut way);
+        assert!(events.contains(&FlightEvent::Airborne {
+            takeoff: Some(at(0.0))
+        }));
     }
 }

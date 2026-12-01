@@ -5,9 +5,13 @@
 //! Ergebnissen: Es reicht, es reicht nur mit Griff in die Reserve, oder es
 //! reicht nicht.
 //!
-//! Gerechnet wird mit dem Verbrauch im Reiseflug über die Flugzeit des
-//! Navlogs. Rollen, Steigflug und ein Ausweichplatz sind nicht enthalten;
-//! das Ergebnis ist gerechnet und nicht gemessen, und die Anzeige sagt das.
+//! Gerechnet wird mit dem Kraftstoff des Navlogs. Nennt das Flugzeugprofil
+//! Steig- und Sinkflug und Kraftstoff fürs Rollen, sind sie enthalten
+//! (FUEL-003): Was fürs Rollen gebraucht wird, ist beim Abheben schon weg.
+//! Sonst gilt der Verbrauch im Reiseflug über die Flugzeit, und
+//! [`FuelPlan::includes_climb`] und [`FuelPlan::taxi`] sagen, was fehlt. Ein
+//! Ausweichplatz ist nie enthalten. Das Ergebnis ist gerechnet und nicht
+//! gemessen, und die Anzeige sagt das.
 //!
 //! Gibt der Pilot nicht an, was er getankt hat, gilt der volle Tank aus dem
 //! Flugzeugprofil, und [`FuelPlan::assumed_full`] hält das fest. Ohne
@@ -77,13 +81,21 @@ pub enum FuelAtWaypoint {
 /// Der Kraftstoff eines Flugs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FuelPlan {
-    /// Kraftstoff an Bord beim Start.
+    /// Kraftstoff an Bord vor dem Anlassen.
     pub on_board: FuelVolume,
     /// Ob das der volle Tank aus dem Profil ist, weil der Pilot nichts
     /// angegeben hat.
     pub assumed_full: bool,
-    /// Verbrauch, mit dem gerechnet wurde.
+    /// Verbrauch im Reiseflug, mit dem gerechnet wurde.
     pub fuel_flow: FuelFlow,
+    /// Kraftstoff fürs Rollen; `None`, wenn das Flugzeugprofil keinen nennt.
+    /// Dann ist das Rollen nicht eingerechnet.
+    pub taxi: Option<FuelVolume>,
+    /// Kraftstoff an Bord beim Abheben: was nach dem Rollen bleibt.
+    pub at_takeoff: FuelVolume,
+    /// Ob im Kraftstoff für die Route Steig- oder Sinkflug aus dem
+    /// Flugzeugprofil enthalten sind.
+    pub includes_climb: bool,
     /// Kraftstoff für die Route.
     pub trip: FuelVolume,
     /// Kraftstoff für die Reservezeit.
@@ -105,18 +117,18 @@ pub struct FuelPlan {
 }
 
 impl FuelPlan {
-    /// Flugzeit ab dem Start, nach der der Tank leer ist.
+    /// Flugzeit ab dem Abheben, nach der der Tank im Reiseflug leer ist.
     #[must_use]
     pub fn endurance(&self) -> Duration {
-        self.fuel_flow.time_for(self.on_board)
+        self.fuel_flow.time_for(self.at_takeoff)
     }
 
-    /// Flugzeit ab dem Start, nach der die Reserve angegriffen wird; null,
-    /// wenn schon beim Start weniger als die Reserve an Bord ist.
+    /// Flugzeit ab dem Abheben, nach der die Reserve angegriffen wird;
+    /// null, wenn schon beim Abheben weniger als die Reserve an Bord ist.
     #[must_use]
     pub fn endurance_before_reserve(&self) -> Duration {
         self.fuel_flow
-            .time_for(self.on_board.saturating_sub(self.reserve))
+            .time_for(self.at_takeoff.saturating_sub(self.reserve))
     }
 }
 
@@ -154,16 +166,20 @@ pub fn fuel_plan(
             FuelAtWaypoint::Left(start.saturating_sub(used))
         }
     };
-    let mut used = FuelVolume::ZERO;
+    // Was fürs Rollen gebraucht wird, ist am ersten Wegpunkt schon weg.
+    let taxi = navlog.taxi_fuel;
+    let before_takeoff = taxi.unwrap_or(FuelVolume::ZERO);
+    let mut used = before_takeoff;
     let mut at_waypoints = vec![at(used)];
     for leg in &navlog.legs {
         used = used + leg.fuel.unwrap_or(FuelVolume::ZERO);
         at_waypoints.push(at(used));
     }
-    let at_landing = start.saturating_sub(trip);
-    let verdict = if trip > start {
+    let needed = before_takeoff + trip;
+    let at_landing = start.saturating_sub(needed);
+    let verdict = if needed > start {
         FuelVerdict::Insufficient {
-            missing: trip.saturating_sub(start),
+            missing: needed.saturating_sub(start),
         }
     } else if at_landing < reserve {
         FuelVerdict::IntoReserve {
@@ -176,13 +192,16 @@ pub fn fuel_plan(
         on_board: start,
         assumed_full: on_board.is_none(),
         fuel_flow,
+        taxi,
+        at_takeoff: start.saturating_sub(before_takeoff),
+        includes_climb: navlog.vertical.is_some(),
         trip,
         reserve,
         reserve_time: navlog.performance.reserve,
         at_waypoints,
         at_landing,
         time_at_landing: fuel_flow.time_for(at_landing),
-        short_of_reserve: (trip + reserve).saturating_sub(start),
+        short_of_reserve: (needed + reserve).saturating_sub(start),
         verdict,
     }))
 }
@@ -212,11 +231,11 @@ mod tests {
             position: LatLon::new(lat, 13.0).unwrap(),
         };
         let route = Route::new(vec![at(51.0), at(52.0), at(53.0)]).unwrap();
-        let performance = Performance {
-            true_airspeed: Speed::from_kt(120.0).unwrap(),
-            fuel_flow: fuel_flow.map(|flow| FuelFlow::from_liters_per_hour(flow).unwrap()),
-            reserve: Duration::from_secs(reserve_min * 60),
-        };
+        let performance = Performance::cruise(
+            Speed::from_kt(120.0).unwrap(),
+            fuel_flow.map(|flow| FuelFlow::from_liters_per_hour(flow).unwrap()),
+            Duration::from_secs(reserve_min * 60),
+        );
         Navlog::compute(&route, performance, None, &|_| None).unwrap()
     }
 
@@ -352,5 +371,61 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(plan.verdict, FuelVerdict::Sufficient);
+    }
+
+    /// FUEL-003: Kraftstoff fürs Rollen ist beim Abheben schon weg. Mit 3 l
+    /// fürs Rollen und 60 l an Bord sind am ersten Wegpunkt 57 l da; bei
+    /// der Landung fehlen dieselben 3 l, und die Zeiten im Flug zählen ab
+    /// dem Abheben mit 57 l.
+    #[test]
+    fn fuel_003_taxi_fuel_is_gone_at_takeoff() {
+        let mut performance = navlog(Some(24.0), 30).performance;
+        performance.taxi_fuel = Some(liters(3.0));
+        let at = |lat: f64| Waypoint {
+            name: format!("{lat}"),
+            position: LatLon::new(lat, 13.0).unwrap(),
+        };
+        let route = Route::new(vec![at(51.0), at(52.0), at(53.0)]).unwrap();
+        let log = Navlog::compute(&route, performance, None, &|_| None).unwrap();
+        let trip = log.trip_fuel.unwrap().as_liters();
+        let plan = fuel_plan(&log, Some(liters(60.0)), None).unwrap().unwrap();
+        assert_eq!(plan.taxi, Some(liters(3.0)));
+        assert_eq!(plan.at_takeoff, liters(57.0));
+        assert!(!plan.includes_climb);
+        assert!((left(plan.at_waypoints[0]) - 57.0).abs() < 1e-9);
+        assert!((left(plan.at_waypoints[2]) - (57.0 - trip)).abs() < 1e-9);
+        assert!((plan.at_landing.as_liters() - (57.0 - trip)).abs() < 1e-9);
+        assert!((plan.endurance().as_secs_f64() - 57.0 / 24.0 * 3600.0).abs() < 1e-6);
+        assert!(
+            (plan.endurance_before_reserve().as_secs_f64() - 45.0 / 24.0 * 3600.0).abs() < 1e-6
+        );
+        // Genau Rollen plus Route plus Reserve reicht; ein Liter weniger
+        // greift die Reserve an.
+        let exact = fuel_plan(&log, Some(liters(3.0 + trip + 12.0)), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(exact.verdict, FuelVerdict::Sufficient);
+        let tight = fuel_plan(&log, Some(liters(2.0 + trip + 12.0)), None)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(tight.verdict, FuelVerdict::IntoReserve { taken }
+            if (taken.as_liters() - 1.0).abs() < 1e-9));
+        assert!((tight.short_of_reserve.as_liters() - 1.0).abs() < 1e-9);
+        // Reicht es nicht einmal bis zum Ziel, zählt das Rollen mit.
+        let short = fuel_plan(&log, Some(liters(20.0)), None).unwrap().unwrap();
+        assert!(
+            matches!(short.verdict, FuelVerdict::Insufficient { missing }
+            if (missing.as_liters() - (3.0 + trip - 20.0)).abs() < 1e-9)
+        );
+        // Weniger an Bord, als das Rollen braucht: Schon am Start fehlt es.
+        let none = fuel_plan(&log, Some(liters(2.0)), None).unwrap().unwrap();
+        assert_eq!(none.at_takeoff, FuelVolume::ZERO);
+        assert!((left(none.at_waypoints[0]) + 1.0).abs() < 1e-9);
+        // Ohne Angabe im Profil ist das Rollen nicht eingerechnet, und das
+        // steht da.
+        let without = fuel_plan(&navlog(Some(24.0), 30), Some(liters(60.0)), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!((without.taxi, without.at_takeoff), (None, liters(60.0)));
     }
 }

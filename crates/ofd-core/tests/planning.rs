@@ -242,6 +242,9 @@ fn flt_001_navlog_matches_the_independent_calculation() {
                 FuelFlow::from_liters_per_hour(number(&case["fuel_flow_l_per_h"])).unwrap(),
             ),
             reserve: Duration::from_secs_f64(number(&case["reserve_min"]) * 60.0),
+            climb: None,
+            descent: None,
+            taxi_fuel: None,
         };
         set_planning(&mut core, Some(performance), wind, now);
         let waypoints: Vec<&str> = case["waypoints"]
@@ -343,6 +346,9 @@ fn flt_001_navlog_needs_parameters_and_flyable_wind() {
         true_airspeed: kt(60.0),
         fuel_flow: None,
         reserve: DEFAULT_RESERVE,
+        climb: None,
+        descent: None,
+        taxi_fuel: None,
     };
     let storm = Wind {
         from: TrueCourse::from_degrees(250.0).unwrap(),
@@ -543,6 +549,9 @@ fn pln_002_route_is_built_step_by_step() {
             true_airspeed: kt(100.0),
             fuel_flow: Some(FuelFlow::from_liters_per_hour(20.0).unwrap()),
             reserve: DEFAULT_RESERVE,
+            climb: None,
+            descent: None,
+            taxi_fuel: None,
         }),
         None,
         clock(0.0),

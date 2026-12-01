@@ -4,8 +4,8 @@ use std::fmt;
 use std::ops::{Add, Neg, Sub};
 
 use crate::{
-    METERS_PER_FOOT, METERS_PER_KILOMETER, METERS_PER_NAUTICAL_MILE, UnitsError, finite,
-    keep_finite,
+    METERS_PER_FOOT, METERS_PER_INCH, METERS_PER_KILOMETER, METERS_PER_MILLIMETER,
+    METERS_PER_NAUTICAL_MILE, UnitsError, finite, keep_finite,
 };
 
 /// Eine Strecke ohne Bezugssystem, z.B. eine Entfernung über Grund oder der
@@ -43,6 +43,17 @@ impl Distance {
         Self::from_m(finite("Distanz", feet)? * METERS_PER_FOOT)
     }
 
+    /// Strecke aus Millimetern, z.B. ein Hebelarm aus einem Wägebericht.
+    pub fn from_mm(millimeters: f64) -> Result<Self, UnitsError> {
+        Self::from_m(finite("Distanz", millimeters)? * METERS_PER_MILLIMETER)
+    }
+
+    /// Strecke aus Zoll (1 in = 0,0254 m), z.B. ein Hebelarm aus einem
+    /// Flughandbuch in angloamerikanischen Einheiten.
+    pub fn from_in(inches: f64) -> Result<Self, UnitsError> {
+        Self::from_m(finite("Distanz", inches)? * METERS_PER_INCH)
+    }
+
     /// Wert in Metern.
     #[must_use]
     pub fn as_m(self) -> f64 {
@@ -65,6 +76,18 @@ impl Distance {
     #[must_use]
     pub fn as_ft(self) -> f64 {
         self.meters / METERS_PER_FOOT
+    }
+
+    /// Wert in Millimetern.
+    #[must_use]
+    pub fn as_mm(self) -> f64 {
+        self.meters / METERS_PER_MILLIMETER
+    }
+
+    /// Wert in Zoll.
+    #[must_use]
+    pub fn as_in(self) -> f64 {
+        self.meters / METERS_PER_INCH
     }
 
     /// Betrag der Strecke.

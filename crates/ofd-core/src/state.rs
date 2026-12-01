@@ -22,13 +22,16 @@ use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
 
 use crate::alerting::{AlertDisplay, AlertMonitoring, Contact, contact_for, describe};
 use crate::briefing::{Briefing, BriefingInputs, WeatherInputs, briefing};
+use crate::checklists::ChecklistBoard;
 use crate::command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 use crate::flights::{
-    AircraftId, FlightBook, FlightEntry, FlightId, FlightList, FlightSetup, FlightStatus,
-    FlownSummary, Hangar, LEGACY_AIRCRAFT_NAME, LegacyPlanning, StoredFlight,
+    AircraftId, ChecklistId, FlightBook, FlightEntry, FlightExtras, FlightId, FlightList,
+    FlightSetup, FlightStatus, FlownSummary, Hangar, LEGACY_AIRCRAFT_NAME, LegacyPlanning,
+    StoredChecklist, StoredFlight,
 };
 use crate::focus::{FocusTarget, Highlight, MapFocus};
 use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES};
+use crate::loading::{LoadingState, loading_state};
 use crate::mapstyle::{StyleInputs, map_style};
 use crate::moving_map::{
     DataNotice, DataSummary, DisplayState, FuelInFlight, InspectMap, InspectedTerrain, Inspection,
@@ -170,6 +173,8 @@ pub struct Core {
     /// Was der offene Flug außer der Route hält: Flugzeug, Höhe, Abflugzeit,
     /// Kraftstoff an Bord, Reserve und Wind.
     flight: FlightSetup,
+    /// Beladung und abgehakte Checklisten des offenen Flugs.
+    extras: FlightExtras,
     /// Der Augenblick der letzten Angabe zum Flug. Ohne Abflugzeit bestimmt
     /// sein Datum die Missweisung im Navlog.
     plan_clock: Option<Clock>,
@@ -292,6 +297,7 @@ impl Core {
             suspended: None,
             book: FlightBook::default(),
             flight: FlightSetup::default(),
+            extras: FlightExtras::default(),
             plan_clock: None,
             pending_route: None,
             qnh: None,
@@ -636,6 +642,7 @@ impl Core {
                 self.book.delete_aircraft(id)?;
                 if self.flight.aircraft == Some(id) {
                     self.flight.aircraft = None;
+                    self.extras = FlightExtras::default();
                     self.replan()?;
                 }
                 Ok(Outcome::Hangar(self.hangar(None)))
@@ -648,7 +655,17 @@ impl Core {
                         .ok_or(CoreError::UnknownAircraft { id })?;
                     self.book.remember_aircraft(id);
                 }
-                self.change_flight(clock, |flight| flight.aircraft = aircraft)
+                // Beladung und Haken gehören zum Flugzeug: Mit einem anderen
+                // beginnen sie leer.
+                let before = self.extras.clone();
+                if self.flight.aircraft != aircraft {
+                    self.extras = FlightExtras::default();
+                }
+                let changed = self.change_flight(clock, |flight| flight.aircraft = aircraft);
+                if changed.is_err() {
+                    self.extras = before;
+                }
+                changed
             }
             Command::SetDeparture { time, clock } => {
                 self.change_flight(clock, |flight| flight.departure = time)
@@ -881,7 +898,127 @@ impl Core {
                 self.receiver.clear();
                 Ok(Outcome::Done)
             }
+            Command::SetStationLoad {
+                station,
+                mass,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                let sheet = self
+                    .flight_aircraft()
+                    .and_then(|aircraft| aircraft.profile.load_sheet.as_ref())
+                    .ok_or(CoreError::NoLoadSheet)?;
+                if sheet.station(station).is_none() {
+                    // Eine Angabe zu einer Station, die es nicht mehr gibt,
+                    // lässt sich nur noch zurücknehmen.
+                    if mass.is_some() || self.extras.loading.at(station).is_none() {
+                        return Err(CoreError::UnknownStation { station });
+                    }
+                }
+                if mass.is_some_and(|mass| !(0.0..=ofd_flight::MAX_LOAD_KG).contains(&mass.as_kg()))
+                {
+                    return Err(CoreError::InvalidLoad);
+                }
+                self.extras.loading.set(station, mass);
+                Ok(Outcome::Loading(Box::new(self.loading_state())))
+            }
+            Command::CreateChecklist {
+                aircraft,
+                checklist,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                self.book.create_checklist(aircraft, checklist, clock.utc)?;
+                Ok(Outcome::Hangar(self.hangar(Some(aircraft))))
+            }
+            Command::UpdateChecklist {
+                id,
+                checklist,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                let owner = self.book.checklist(id)?.0.id;
+                if self.book.update_checklist(id, checklist, clock.utc)? {
+                    self.extras.reset_ticks(Some(id));
+                }
+                Ok(Outcome::Hangar(self.hangar(Some(owner))))
+            }
+            Command::DeleteChecklist { id, clock } => {
+                self.last_clock.set(Some(clock));
+                let owner = self.book.delete_checklist(id, clock.utc)?;
+                self.extras.reset_ticks(Some(id));
+                Ok(Outcome::Hangar(self.hangar(Some(owner))))
+            }
+            Command::MoveChecklist { id, to, clock } => {
+                self.last_clock.set(Some(clock));
+                let owner = self.book.move_checklist(id, to, clock.utc)?;
+                Ok(Outcome::Hangar(self.hangar(Some(owner))))
+            }
+            Command::CheckItem {
+                checklist,
+                item,
+                checked,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                let count = self.flight_checklist(checklist)?.checklist.items.len();
+                if item >= count {
+                    return Err(CoreError::ChecklistItem { item, count });
+                }
+                self.extras.set_tick(checklist, item, checked);
+                Ok(Outcome::Checklists(self.checklist_board()))
+            }
+            Command::CheckNextItem { checklist, clock } => {
+                self.last_clock.set(Some(clock));
+                let count = self.flight_checklist(checklist)?.checklist.items.len();
+                let ticked = self.extras.ticked(checklist);
+                // Ist alles abgehakt, ändert sich nichts.
+                if let Some(next) = (0..count).find(|item| !ticked.contains(item)) {
+                    self.extras.set_tick(checklist, next, true);
+                }
+                Ok(Outcome::Checklists(self.checklist_board()))
+            }
+            Command::ResetChecklist { checklist, clock } => {
+                self.last_clock.set(Some(clock));
+                if let Some(id) = checklist {
+                    self.flight_checklist(id)?;
+                }
+                self.extras.reset_ticks(checklist);
+                Ok(Outcome::Checklists(self.checklist_board()))
+            }
+            Command::DescribeChecklists => Ok(Outcome::Checklists(self.checklist_board())),
         }
+    }
+
+    /// Die Checkliste `id`, wenn sie zum Flugzeug des offenen Flugs gehört.
+    fn flight_checklist(&self, id: ChecklistId) -> Result<&StoredChecklist, CoreError> {
+        self.flight_aircraft()
+            .and_then(|aircraft| aircraft.checklists.iter().find(|list| list.id == id))
+            .ok_or(CoreError::UnknownChecklist { id })
+    }
+
+    /// Die Checklisten des offenen Flugs mit ihrem Stand (CHK-002).
+    #[must_use]
+    pub fn checklist_board(&self) -> ChecklistBoard {
+        crate::checklists::board(self.flight_aircraft(), &self.extras)
+    }
+
+    /// Masse und Schwerpunkt des offenen Flugs (WB-003).
+    #[must_use]
+    pub fn loading_state(&self) -> LoadingState {
+        let trip = self
+            .route
+            .state
+            .plan
+            .as_ref()
+            .and_then(|plan| plan.navlog.computed())
+            .and_then(|navlog| navlog.trip_fuel);
+        loading_state(
+            self.flight_aircraft(),
+            &self.extras,
+            self.flight.fuel_on_board,
+            trip,
+        )
     }
 
     /// Macht die Position des Empfängers zur eigenen, wenn er eine neue
@@ -1302,6 +1439,8 @@ impl Core {
                 .unwrap_or_default(),
             aircraft,
             flown: self.book.current_flight().and_then(|flight| flight.flown),
+            extras: self.extras.clone(),
+            loading: self.loading_state(),
         }
     }
 
@@ -1336,7 +1475,8 @@ impl Core {
     fn store_current_flight(&mut self) {
         let route = self.route_snapshot().or_else(|| self.pending_route.clone());
         let now = self.last_clock.get().map(|clock| clock.utc);
-        self.book.store_current(self.flight, route, now);
+        self.book
+            .store_current(self.flight, &self.extras, route, now);
     }
 
     /// Macht den Eintrag des offenen Flugs zum lebenden Stand: seine
@@ -1352,9 +1492,11 @@ impl Core {
         self.focus = None;
         let Some(stored) = stored else {
             self.flight = FlightSetup::default();
+            self.extras = FlightExtras::default();
             return;
         };
         self.flight = stored.setup;
+        self.extras = stored.extras;
         if let Some(snapshot) = stored.route
             && self
                 .edit_route(RouteEdit::Restore {
@@ -1367,8 +1509,8 @@ impl Core {
     }
 
     /// `flight.duplicate` und `flight.return`: legt eine Kopie an und öffnet
-    /// sie. Abflugzeit, Kraftstoff an Bord und Wind gehören zum Tag und
-    /// kommen nicht mit.
+    /// sie. Abflugzeit, Kraftstoff an Bord, Wind, Beladung und die Haken der
+    /// Checklisten gehören zum Tag und kommen nicht mit.
     fn copy_flight(
         &mut self,
         id: FlightId,
@@ -1415,8 +1557,12 @@ impl Core {
             self.book.remember_aircraft(id);
             setup.aircraft = Some(id);
         }
-        self.book
-            .store_current(setup, legacy.route, Some(clock.utc));
+        self.book.store_current(
+            setup,
+            &FlightExtras::default(),
+            legacy.route,
+            Some(clock.utc),
+        );
         self.load_current_flight();
         Ok(())
     }
@@ -1660,6 +1806,13 @@ impl Core {
                 .map(|clock| clock.utc)
         };
         let ground = self.ground_at(fix.position);
+        // Die Schwellen für Abheben und Aufsetzen folgen dem Flugzeug des
+        // offenen Flugs (PHASE-011).
+        let stall = self
+            .flight_aircraft()
+            .and_then(|aircraft| aircraft.profile.stall_speed);
+        self.session
+            .set_thresholds(ofd_flight::FlightThresholds::for_stall_speed(stall));
         self.session
             .observe(&fix, ground, self.simulation.is_some(), &utc_at);
         self.watch_airspace(&fix);
@@ -2132,9 +2285,26 @@ impl Core {
                     waypoints,
                     own_altitude: None,
                     cruise: plan.cruise,
-                    altitude_plan: plan
-                        .cruise
-                        .map(|cruise| altitude_plan(cruise, &plan.waypoints, length, terrain)),
+                    altitude_plan: plan.cruise.map(|cruise| {
+                        altitude_plan(
+                            cruise,
+                            &plan.waypoints,
+                            length,
+                            terrain,
+                            plan.navlog.computed(),
+                        )
+                    }),
+                    planned_altitude: plan
+                        .navlog
+                        .computed()
+                        .and_then(|navlog| navlog.vertical.as_ref())
+                        .map_or_else(Vec::new, |vertical| {
+                            vertical
+                                .points
+                                .iter()
+                                .map(|mark| (mark.distance, mark.altitude))
+                                .collect()
+                        }),
                     terrain_source,
                     qnh: self.effective_qnh(),
                     utc: request.clock.utc,
@@ -2213,6 +2383,7 @@ impl Core {
             own_altitude: ownship.gnss_altitude,
             cruise: self.flight.altitude,
             altitude_plan: None,
+            planned_altitude: Vec::new(),
             terrain_source,
             qnh: self.effective_qnh(),
             utc: request.clock.utc,

@@ -207,11 +207,22 @@ Wo die Nachweise für M8 stehen: `crates/ofd-wx/src` und `crates/ofd-wx/tests/re
 
 ## M9 Flugzeug und Checklisten
 
+Begonnen am 1.12.2026 auf Renes Wort. Der Meilenstein bringt das Flugzeugprofil in seiner zweiten Stufe: Steig- und Sinkflug, Masse und Schwerpunkt, Checklisten. Die Regeln stehen im Implementierungsplan unter „Flug und Flugzeug“; was beim Bauen festgelegt wurde, in [decisions/0010-flugzeug-und-checklisten.md](decisions/0010-flugzeug-und-checklisten.md).
+
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
-| ACFT-002 | Steig- und Sinkflug | Steig- und Sinkleistung je Flugzeug fließen ins Navlog und in die Einordnung der Lufträume entlang der Route ein (PLN-005); Reisegeschwindigkeit und Verbrauch kommen seit M7c aus dem Profil (ACFT-001) | offen | nein |
-| WB-001 | Masse und Schwerpunkt | Ergebnis stimmt mit der Handrechnung aus dem Flughandbuch auf 0,1 kg bzw. 1 mm überein, Hüllkurve inkl. UL 600 kg | offen | nein |
-| CHK-001 | Eigene Checklisten | Checklisten pro Flugzeug anlegen und im Flugmodus mit großen Tipps abhaken | offen | – |
+| UNITS-005 | Masse, Hebelarm, Steigrate | Masse in kg und lb, Strecken in mm und Zoll, Steig- und Sinkrate in ft/min und m/s mit verlustfreier Umrechnung innerhalb 1e-9 relativ; nicht endliche Werte werden abgelehnt | in Arbeit | – |
+| ACFT-006 | Flugzeugprofil, Stufe 2 | Ein Flugzeug trägt zusätzlich Steig- und Sinkflug (Rate, Geschwindigkeit, Verbrauch), Kraftstoff für Anlassen und Rollen, die Mindestgeschwindigkeit und ein Beladeblatt; jede Angabe ist freiwillig, unbrauchbare Werte werden mit Grund abgelehnt; ein Stand aus M7c (Format 1) wird ohne Verlust gelesen | in Arbeit | – |
+| ACFT-002 | Steig- und Sinkflug | Steig- und Sinkleistung je Flugzeug fließen ins Navlog und in die Einordnung der Lufträume entlang der Route ein (PLN-005); Reisegeschwindigkeit und Verbrauch kommen seit M7c aus dem Profil (ACFT-001). Zeit und Kraftstoff je Leg stimmen mit einer unabhängigen Rechnung auf 1 s und 0,01 l überein; ohne Angaben zum Steigflug rechnet das Navlog wie FLT-001 | in Arbeit | nein |
+| FUEL-003 | Kraftstoff mit Rollen, Steig- und Sinkflug | Das Urteil zum Kraftstoff rechnet mit dem Verbrauch im Steig- und Sinkflug und zieht den Kraftstoff für Anlassen und Rollen vor dem Start ab; was nicht angegeben ist, wird nicht ergänzt, und das Urteil sagt, was es enthält | in Arbeit | – |
+| WB-001 | Masse und Schwerpunkt | Ergebnis stimmt mit der Handrechnung aus dem Flughandbuch auf 0,1 kg bzw. 1 mm überein, Hüllkurve inkl. UL 600 kg | in Arbeit | nein |
+| WB-002 | Beladung je Flug | Die Beladung je Station gehört zum Flug und wird über Commands gesetzt; mehr als die Höchstlast einer Station und eine Station, die es nicht gibt, werden gemeldet; der Kraftstoff kommt aus dem Flug; die Beladung übersteht einen Neustart | in Arbeit | – |
+| WB-003 | Urteil zu Masse und Schwerpunkt | Für Abflug, Landung und den Fall ohne Kraftstoff nennt der Kern Masse und Schwerpunkt und sagt, ob sie in der Hüllkurve liegen, auch für jeden Stand des Kraftstoffs dazwischen; jede Überschreitung steht mit Betrag da (Masse, vorn, hinten); ohne Beladeblatt oder Beladung ist nichts beurteilt | in Arbeit | – |
+| BRF-003 | Masse und Schwerpunkt in „Bereit zum Flug“ | Eine Zeile „Masse und Schwerpunkt“ mit einem der vier Zustände; ohne Beladeblatt oder ohne Beladung „nicht geprüft“ und nie „in Ordnung“; ein angenommener voller Tank ist ein Hinweis | in Arbeit | – |
+| CHK-001 | Eigene Checklisten | Checklisten pro Flugzeug anlegen und im Flugmodus mit großen Tipps abhaken | in Arbeit | – |
+| CHK-002 | Checklisten abhaken | Der Kern führt je Flug, welche Punkte abgehakt sind, nennt den nächsten offenen Punkt und die nächste offene Checkliste; abhaken, zurücknehmen und neu beginnen sind Commands; die Haken überstehen einen Neustart; wird eine Checkliste geändert, beginnt sie von vorn | in Arbeit | – |
+| PHASE-011 | Schwellen aus dem Flugzeugprofil | Nennt das Flugzeug seine Mindestgeschwindigkeit, richten sich die Schwellen für Abheben und Aufsetzen ohne Höhe über Grund danach; ohne Angabe gelten die festen Werte aus PHASE-004 | in Arbeit | – |
+| CLI-009 | Flugzeug und Checklisten im Programm `ofd` | `ofd plan` rechnet mit Steig- und Sinkflug; `ofd wb` rechnet Masse und Schwerpunkt aus einer Flugzeugdatei und nennt das Urteil; `ofd checklist` zeigt die Checklisten einer Flugzeugdatei | in Arbeit | – |
 
 ## M10 NOTAMs und Sperrgebiete
 

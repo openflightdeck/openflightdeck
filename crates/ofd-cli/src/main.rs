@@ -6,6 +6,7 @@
 // Das CLI gibt seine Ergebnisse bewusst auf stdout aus.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
+mod aircraft;
 mod render;
 
 use std::path::PathBuf;
@@ -19,10 +20,12 @@ use ofd_core::{
     AircraftId, Clock, Command, Core, Outcome, Phase, PhaseChange, PlanRoute, WaypointRef,
     WeatherKind,
 };
-use ofd_flight::{AircraftProfile, FuelFlow, FuelVolume, SpeedUnit, Wind};
+use ofd_flight::{AircraftProfile, FuelFlow, FuelVolume, LoadSheet, SpeedUnit, Wind};
 use ofd_geo::LatLon;
 use ofd_navdata::UtcTime;
 use ofd_traffic::capture::{Payload, parse_capture};
+
+use crate::aircraft::AircraftFile;
 use ofd_units::{AltitudeAmsl, Qnh, Speed, TrueCourse};
 
 const HELP: &str = "Befehle:
@@ -38,6 +41,11 @@ const HELP: &str = "Befehle:
           --burn <l/h>          Verbrauch im Reiseflug
           --tank <l>            ausfliegbarer Tankinhalt
           --reserve <min>       Reserve in Minuten (sonst 30)
+        Statt dieser Angaben nimmt --aircraft eine Flugzeugdatei: ein
+        Flugzeug als JSON, wie fixtures/flight/aircraft-zweisitzer.json, mit
+        Steig- und Sinkflug, Kraftstoff fürs Rollen, Beladeblatt und
+        Checklisten. Nennt sie Steig- und Sinkflug, rechnet das Navlog damit.
+          --aircraft <datei>    Flugzeugdatei
         Die Angaben zum Flug:
           --wind <grad>/<kt>    Wind aus dieser Richtung (rechtweisend), z.B. 240/15
           --fuel <l>            Kraftstoff an Bord beim Start (sonst voller Tank)
@@ -53,8 +61,23 @@ const HELP: &str = "Befehle:
                                 über Grund
   brief --data <paketordner> [wie plan] <wegpunkt> <wegpunkt> [<wegpunkt> ...]
         Die Liste „Bereit zum Flug“ für diesen Flug: was der Kern geprüft hat
-        (Daten, Gelände, Lufträume, Kraftstoff, Tageslicht) und was er nicht
-        prüfen kann. Ein Gesamturteil gibt es nicht.
+        (Daten, Gelände, Lufträume, Kraftstoff, Masse und Schwerpunkt,
+        Tageslicht, Wetter) und was er nicht prüfen kann. Ein Gesamturteil
+        gibt es nicht. Für Masse und Schwerpunkt braucht es --aircraft und
+        die Beladung:
+          --load <station>=<masse>   Masse an einer Station des Beladeblatts,
+                                     in dessen Einheit; die Station mit Namen
+                                     oder Nummer, je Station einmal
+  wb --aircraft <datei> [--fuel <l>] [--load <station>=<masse> ...]
+     [--data <paketordner> [wie plan] <wegpunkt> <wegpunkt> ...]
+        Masse und Schwerpunkt aus dem Beladeblatt der Flugzeugdatei: der
+        Beladeplan Zeile für Zeile, Masse und Schwerpunkt ohne Kraftstoff und
+        beim Abflug, und das Urteil gegen die Grenzen des Beladeblatts. Mit
+        Datenpaket und Wegpunkten kommt die Landung dazu: Der Kraftstoff für
+        die Route stammt dann aus dem Navlog.
+  checklist --aircraft <datei> [<name>]
+        Die Checklisten der Flugzeugdatei, mit Namen die Punkte einer
+        Checkliste. Braucht kein Datenpaket.
   replay --data <paketordner> [--terrain <paket>] [--flight <nummer>] <datei>
         Simulierte Flüge aus einer Datei wie fixtures/alerts/flights-de.json
         durch den Kern spielen und jede Luftraumwarnung mit Zeitpunkt
@@ -109,7 +132,7 @@ fn main() -> ExitCode {
     let rest: Vec<String> = args.collect();
     let result = match command.as_str() {
         "plan" => with_core(&rest, &PLAN_OPTIONS, |arguments| flight(arguments, "plan")),
-        "brief" => with_core(&rest, &PLAN_OPTIONS, |arguments| {
+        "brief" => with_core(&rest, &LOAD_OPTIONS, |arguments| {
             let mut commands = flight(arguments, "brief")?;
             commands.push(Command::DescribeBriefing {
                 clock: now()?,
@@ -163,6 +186,8 @@ fn main() -> ExitCode {
         }),
         "wx" => wx(&rest),
         "traffic" => traffic(&rest),
+        "wb" => wb(&rest),
+        "checklist" => checklist(&rest),
         "data" => with_core(&rest, &[], |arguments| match arguments.positional.first() {
             Some(unexpected) => Err(Failure::Usage(format!(
                 "unerwartetes Argument „{unexpected}“"
@@ -195,8 +220,9 @@ enum Failure {
     Failed(String),
 }
 
-/// Optionen, die `plan` und `brief` kennen.
-const PLAN_OPTIONS: [&str; 11] = [
+/// Optionen, die `plan` kennt.
+const PLAN_OPTIONS: [&str; 12] = [
+    "--aircraft",
     "--tas",
     "--unit",
     "--wind",
@@ -210,26 +236,145 @@ const PLAN_OPTIONS: [&str; 11] = [
     "--qnh",
 ];
 
+/// Optionen von `brief` und `wb`: die von `plan` und die Beladung.
+const LOAD_OPTIONS: [&str; 13] = [
+    "--aircraft",
+    "--tas",
+    "--unit",
+    "--wind",
+    "--burn",
+    "--tank",
+    "--reserve",
+    "--fuel",
+    "--departure",
+    "--date",
+    "--altitude",
+    "--qnh",
+    "--load",
+];
+
 /// Das Flugzeug, das aus den Angaben der Befehlszeile entsteht: das erste
 /// in einem frischen Kern.
 const CLI_AIRCRAFT: AircraftId = AircraftId(1);
 
 /// Baut aus den Argumenten von `plan` und `brief` die Commands für einen
-/// Flug: Flugzeug anlegen und wählen, Angaben zum Flug, Route planen.
+/// Flug: Flugzeug anlegen und wählen, Angaben zum Flug, Route planen,
+/// beladen.
 fn flight(arguments: &Arguments, command: &str) -> Result<Vec<Command>, Failure> {
     if arguments.positional.is_empty() {
         return Err(Failure::Usage(format!("{command} braucht Wegpunkte")));
     }
+    let file = aircraft_file(arguments)?;
+    let mut commands = planning(arguments, file.as_ref())?;
+    commands.extend(altitude(arguments)?);
+    commands.push(route(arguments)?);
+    // Die Beladung zuletzt: Die Landung braucht den Kraftstoff der Route.
+    commands.extend(loads(arguments, file.as_ref())?);
+    Ok(commands)
+}
+
+/// Der Command `route.plan` aus den Wegpunkten des Aufrufs.
+fn route(arguments: &Arguments) -> Result<Command, Failure> {
     let waypoints = arguments
         .positional
         .iter()
         .map(|text| WaypointRef::parse(text))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| Failure::Usage(err.to_string()))?;
-    let mut commands = planning(arguments)?;
-    commands.extend(altitude(arguments)?);
-    commands.push(Command::PlanRoute(PlanRoute { waypoints }));
+    Ok(Command::PlanRoute(PlanRoute { waypoints }))
+}
+
+/// Liest die Flugzeugdatei aus `--aircraft`, wenn der Aufruf eine nennt.
+fn aircraft_file(arguments: &Arguments) -> Result<Option<AircraftFile>, Failure> {
+    let Some(file) = arguments.option("--aircraft") else {
+        return Ok(None);
+    };
+    let unreadable = |detail: &dyn std::fmt::Display| Failure::Failed(format!("{file}: {detail}"));
+    let text = std::fs::read_to_string(file).map_err(|err| unreadable(&err))?;
+    let mut read = aircraft::parse(&text).map_err(|err| unreadable(&err))?;
+    // Der Kern prüft das Flugzeug wie eine Eingabe in der App.
+    read.profile = read.profile.checked().map_err(|err| unreadable(&err))?;
+    Ok(Some(read))
+}
+
+/// Baut aus jedem `--load <station>=<masse>` den Command `flight.loading`.
+/// Die Station steht mit ihrem Namen oder ihrer Nummer im Beladeblatt, die
+/// Masse in dessen Einheit.
+fn loads(arguments: &Arguments, file: Option<&AircraftFile>) -> Result<Vec<Command>, Failure> {
+    let given = arguments.all("--load");
+    if given.is_empty() {
+        return Ok(Vec::new());
+    }
+    let usage = |text: String| Failure::Usage(text);
+    let Some(file) = file else {
+        return Err(usage(
+            "--load braucht --aircraft mit einem Beladeblatt".to_owned(),
+        ));
+    };
+    let Some(sheet) = &file.profile.load_sheet else {
+        return Err(usage(format!(
+            "--load: „{}“ hat kein Beladeblatt",
+            file.profile.name
+        )));
+    };
+    let clock = now()?;
+    let mut commands = Vec::new();
+    let mut loaded = Vec::new();
+    for text in given {
+        let wrong = || {
+            usage(format!(
+                "--load erwartet Station=Masse wie „Gepäck=12“, nicht „{text}“"
+            ))
+        };
+        let (station, mass) = text.rsplit_once('=').ok_or_else(wrong)?;
+        let station = station_id(sheet, station.trim()).map_err(usage)?;
+        if loaded.contains(&station) {
+            return Err(usage(format!(
+                "--load nennt die Station von „{text}“ zweimal"
+            )));
+        }
+        loaded.push(station);
+        let value: f64 = mass.trim().replace(',', ".").parse().map_err(|_| wrong())?;
+        let mass = sheet
+            .mass_unit
+            .mass(value)
+            .map_err(|err| usage(format!("--load „{text}“: {err}")))?;
+        commands.push(Command::SetStationLoad {
+            station,
+            mass: Some(mass),
+            clock,
+        });
+    }
     Ok(commands)
+}
+
+/// Die Kennung der Station, die `text` meint: ihr Name ohne Rücksicht auf
+/// Groß- und Kleinschreibung oder ihre Nummer im Beladeblatt, ab 1.
+fn station_id(sheet: &LoadSheet, text: &str) -> Result<u32, String> {
+    let by_name = sheet
+        .stations
+        .iter()
+        .find(|station| station.name.to_lowercase() == text.to_lowercase());
+    let by_number = text
+        .parse::<usize>()
+        .ok()
+        .and_then(|number| number.checked_sub(1))
+        .and_then(|index| sheet.stations.get(index));
+    match by_name.or(by_number) {
+        Some(station) => Ok(station.id),
+        None => {
+            let names: Vec<String> = sheet
+                .stations
+                .iter()
+                .enumerate()
+                .map(|(index, station)| format!("{} {}", index + 1, station.name))
+                .collect();
+            Err(format!(
+                "--load: Das Beladeblatt hat keine Station „{text}“; es hat: {}",
+                names.join(", ")
+            ))
+        }
+    }
 }
 
 /// Die Argumente eines Befehls nach den gemeinsamen Optionen.
@@ -242,10 +387,16 @@ struct Arguments {
 
 impl Arguments {
     fn option(&self, name: &str) -> Option<&str> {
+        self.all(name).into_iter().next()
+    }
+
+    /// Jeder Wert einer Option, die mehrmals stehen darf.
+    fn all(&self, name: &str) -> Vec<&str> {
         self.options
             .iter()
-            .find(|(option, _)| option == name)
+            .filter(|(option, _)| option == name)
             .map(|(_, value)| value.as_str())
+            .collect()
     }
 
     /// Wert einer Option als Zahl in einem sinnvollen Bereich.
@@ -305,10 +456,22 @@ fn utc_time(name: &str, text: &str) -> Result<UtcTime, Failure> {
 }
 
 /// Baut aus den Optionen zum Flugzeug und zum Flug die Commands des Kerns:
-/// `aircraft.create`, `flight.aircraft`, `flight.wind`, `flight.departure`
-/// und `flight.fuel`. Ohne `--tas` gibt es kein Flugzeug und kein Navlog.
-fn planning(arguments: &Arguments) -> Result<Vec<Command>, Failure> {
+/// `aircraft.create`, `checklist.create`, `flight.aircraft`, `flight.wind`,
+/// `flight.departure` und `flight.fuel`. Das Flugzeug kommt aus der
+/// Flugzeugdatei oder aus `--tas` und den Angaben daneben; ohne beides gibt
+/// es kein Flugzeug und kein Navlog.
+fn planning(arguments: &Arguments, file: Option<&AircraftFile>) -> Result<Vec<Command>, Failure> {
     let usage = |text: String| Failure::Usage(text);
+    if file.is_some() {
+        for option in ["--tas", "--unit", "--burn", "--tank", "--reserve"] {
+            if arguments.option(option).is_some() {
+                return Err(usage(format!(
+                    "{option} und --aircraft schließen sich aus: Das Flugzeug steht in der \
+                     Flugzeugdatei"
+                )));
+            }
+        }
+    }
     let unit = match arguments.option("--unit") {
         None | Some("kt") => SpeedUnit::Knots,
         Some("kmh") => SpeedUnit::KilometersPerHour,
@@ -319,7 +482,8 @@ fn planning(arguments: &Arguments) -> Result<Vec<Command>, Failure> {
         }
     };
     let unusable = |err: &dyn std::fmt::Display| Failure::Usage(err.to_string());
-    let Some(tas) = arguments.number("--tas", 20.0, 1000.0)? else {
+    let tas = arguments.number("--tas", 20.0, 1000.0)?;
+    if tas.is_none() && file.is_none() {
         for option in [
             "--unit",
             "--wind",
@@ -331,11 +495,11 @@ fn planning(arguments: &Arguments) -> Result<Vec<Command>, Failure> {
             "--date",
         ] {
             if arguments.option(option).is_some() {
-                return Err(usage(format!("{option} braucht --tas")));
+                return Err(usage(format!("{option} braucht --tas oder --aircraft")));
             }
         }
         return Ok(Vec::new());
-    };
+    }
     let wind = match arguments.option("--wind") {
         None => None,
         Some(text) => {
@@ -363,33 +527,44 @@ fn planning(arguments: &Arguments) -> Result<Vec<Command>, Failure> {
             .transpose()
             .map_err(|err| unusable(&err))
     };
-    let mut profile = AircraftProfile::named("Angaben der Befehlszeile");
-    profile.speed_unit = unit;
-    profile.cruise_speed = Some(unit.speed(tas).map_err(|err| unusable(&err))?);
-    profile.fuel_flow = arguments
-        .number("--burn", 0.1, 2000.0)?
-        .map(FuelFlow::from_liters_per_hour)
-        .transpose()
-        .map_err(|err| unusable(&err))?;
-    profile.usable_fuel = liters("--tank", ofd_flight::MAX_USABLE_FUEL_L)?;
-    profile.reserve = match arguments.number("--reserve", 0.0, 600.0)? {
-        Some(minutes) => Duration::from_secs_f64(minutes * 60.0),
-        None => DEFAULT_RESERVE,
+    let profile = match (file, tas) {
+        (Some(file), _) => file.profile.clone(),
+        (None, Some(tas)) => {
+            let mut profile = AircraftProfile::named("Angaben der Befehlszeile");
+            profile.speed_unit = unit;
+            profile.cruise_speed = Some(unit.speed(tas).map_err(|err| unusable(&err))?);
+            profile.fuel_flow = arguments
+                .number("--burn", 0.1, 2000.0)?
+                .map(FuelFlow::from_liters_per_hour)
+                .transpose()
+                .map_err(|err| unusable(&err))?;
+            profile.usable_fuel = liters("--tank", ofd_flight::MAX_USABLE_FUEL_L)?;
+            profile.reserve = match arguments.number("--reserve", 0.0, 600.0)? {
+                Some(minutes) => Duration::from_secs_f64(minutes * 60.0),
+                None => DEFAULT_RESERVE,
+            };
+            // Was der Kern an einem Profil ablehnt, ist ein falscher Aufruf.
+            profile.checked().map_err(|err| unusable(&err))?
+        }
+        (None, None) => return Ok(Vec::new()),
     };
-    // Was der Kern an einem Profil ablehnt, ist ein falscher Aufruf.
-    let profile = profile.checked().map_err(|err| unusable(&err))?;
     let departure = arguments.option("--departure").map(departure).transpose()?;
     let clock = match arguments.option("--date") {
         Some(text) => noon(text)?,
         None => now()?,
     };
-    let mut commands = vec![
-        Command::CreateAircraft { profile, clock },
-        Command::SetFlightAircraft {
-            aircraft: Some(CLI_AIRCRAFT),
+    let mut commands = vec![Command::CreateAircraft { profile, clock }];
+    for checklist in file.map_or(&[][..], |file| file.checklists.as_slice()) {
+        commands.push(Command::CreateChecklist {
+            aircraft: CLI_AIRCRAFT,
+            checklist: checklist.clone(),
             clock,
-        },
-    ];
+        });
+    }
+    commands.push(Command::SetFlightAircraft {
+        aircraft: Some(CLI_AIRCRAFT),
+        clock,
+    });
     if wind.is_some() {
         commands.push(Command::SetWind { wind, clock });
     }
@@ -575,7 +750,9 @@ fn with_core(
             | Outcome::WeatherPlan(_)
             | Outcome::WeatherLoaded(_)
             | Outcome::Weather(_)
-            | Outcome::Traffic(_),
+            | Outcome::Traffic(_)
+            | Outcome::Loading(_)
+            | Outcome::Checklists(_),
         )
         | None => {
             return Err(Failure::Failed(
@@ -682,10 +859,9 @@ fn traffic(args: &[String]) -> Result<(), Failure> {
     };
     let end = until.unwrap_or(last);
 
-    // Verkehr braucht keine Navigationsdaten: ein Kern ohne Paketablage.
+    // Verkehr braucht keine Navigationsdaten.
     let failed = |err: ofd_core::CoreError| Failure::Failed(err.to_string());
-    let mut core =
-        Core::start(&std::env::temp_dir().join("ofd-ohne-paketablage")).map_err(failed)?;
+    let mut core = core_without_data()?;
     let mut played = 0_usize;
     for record in records.iter().filter(|record| record.time <= end) {
         let command = match &record.payload {
@@ -713,6 +889,88 @@ fn traffic(args: &[String]) -> Result<(), Failure> {
         "{}",
         render::traffic(file, played, records.len(), end, picture.as_deref())
     );
+    Ok(())
+}
+
+/// Ein Kern ohne Paketablage, für Befehle, die keine Navigationsdaten
+/// brauchen.
+fn core_without_data() -> Result<Core, Failure> {
+    Core::start(&std::env::temp_dir().join("ofd-ohne-paketablage"))
+        .map_err(|err| Failure::Failed(err.to_string()))
+}
+
+/// `wb`: rechnet Masse und Schwerpunkt aus dem Beladeblatt einer
+/// Flugzeugdatei durch die Commands des Kerns (CLI-009). Mit Datenpaket und
+/// Wegpunkten kommt die Landung dazu.
+fn wb(args: &[String]) -> Result<(), Failure> {
+    let (packages, arguments) = if args.iter().any(|arg| arg == "--data") {
+        let (packages, arguments) = parse(args, &LOAD_OPTIONS)?;
+        (Some(packages), arguments)
+    } else {
+        (None, parse_without_packages(args, &LOAD_OPTIONS)?)
+    };
+    let Some(file) = aircraft_file(&arguments)? else {
+        return Err(Failure::Usage(
+            "wb braucht --aircraft mit einer Flugzeugdatei".to_owned(),
+        ));
+    };
+    let mut commands = planning(&arguments, Some(&file))?;
+    commands.extend(altitude(&arguments)?);
+    match (&packages, arguments.positional.len()) {
+        (None, 0) => {}
+        (None, _) => {
+            return Err(Failure::Usage(
+                "Wegpunkte brauchen --data: Ohne Datenpaket gibt es keine Route".to_owned(),
+            ));
+        }
+        (Some(_), 0) => {
+            return Err(Failure::Usage("mit --data braucht wb Wegpunkte".to_owned()));
+        }
+        (Some(_), _) => commands.push(route(&arguments)?),
+    }
+    commands.extend(loads(&arguments, Some(&file))?);
+    let mut core = match &packages {
+        Some(packages) => packages.open()?,
+        None => core_without_data()?,
+    };
+    for command in commands {
+        core.execute(command)
+            .map_err(|err| Failure::Failed(err.to_string()))?;
+    }
+    print!(
+        "{}",
+        render::loading(&core.flight_status(), core.route(), core.data())
+    );
+    Ok(())
+}
+
+/// `checklist`: zeigt die Checklisten einer Flugzeugdatei, wie der Kern sie
+/// liest (CLI-009).
+fn checklist(args: &[String]) -> Result<(), Failure> {
+    let arguments = parse_without_packages(args, &["--aircraft"])?;
+    let Some(file) = aircraft_file(&arguments)? else {
+        return Err(Failure::Usage(
+            "checklist braucht --aircraft mit einer Flugzeugdatei".to_owned(),
+        ));
+    };
+    let mut commands = planning(&arguments, Some(&file))?;
+    commands.push(Command::DescribeChecklists);
+    let mut core = core_without_data()?;
+    let mut outcome = Outcome::Done;
+    for command in commands {
+        outcome = core
+            .execute(command)
+            .map_err(|err| Failure::Failed(err.to_string()))?;
+    }
+    let Outcome::Checklists(board) = outcome else {
+        return Err(Failure::Failed(format!(
+            "unerwartetes Ergebnis: {outcome:?}"
+        )));
+    };
+    let name = arguments.positional.join(" ");
+    let text = render::checklists(&board, Some(name.as_str()).filter(|name| !name.is_empty()))
+        .map_err(Failure::Failed)?;
+    print!("{text}");
     Ok(())
 }
 

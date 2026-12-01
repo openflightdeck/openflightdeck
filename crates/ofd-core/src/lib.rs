@@ -9,6 +9,7 @@
 
 pub mod alerting;
 pub mod briefing;
+pub mod checklists;
 pub mod command;
 pub mod daylight;
 pub mod flights;
@@ -17,6 +18,7 @@ pub mod frequencies;
 pub mod install;
 pub mod labels;
 pub mod library;
+pub mod loading;
 pub mod mapstyle;
 pub mod moving_map;
 pub mod next_zone;
@@ -33,21 +35,24 @@ pub mod weather;
 
 pub use alerting::{AlertDisplay, AlertMonitoring, Contact};
 pub use briefing::{Briefing, BriefingRow, BriefingState, BriefingTarget, BriefingTopic};
+pub use checklists::{ChecklistBoard, ChecklistProgress};
 pub use command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 pub use daylight::FlightDaylight;
 pub use flights::{
-    AircraftId, FlightEntry, FlightId, FlightList, FlightSetup, FlightStatus, FlownSummary, Hangar,
-    LegacyPlanning, StoredAircraft,
+    AircraftId, ChecklistId, ChecklistTicks, FlightEntry, FlightExtras, FlightId, FlightList,
+    FlightSetup, FlightStatus, FlownSummary, Hangar, LegacyPlanning, StoredAircraft,
+    StoredChecklist,
 };
 pub use focus::{FocusTarget, Highlight, MapFocus};
 pub use frequencies::{FrequencyEntry, FrequencyRole};
 pub use library::{InstalledPackage, Library, PackageId, PackageKind};
+pub use loading::{LoadTotal, LoadingGap, LoadingReport, LoadingState};
 pub use moving_map::{DisplayState, FuelInFlight, InspectMap, Inspection, Orientation, Theme};
 pub use next_zone::NextZone;
 pub use phase::{FlightReport, Phase, PhaseChange, PhaseContent, PhaseStatus};
 pub use plan::{
     FuelGap, FuelState, NavlogState, PlannedWaypoint, Planning, RouteHit, RoutePlan, RouteStatus,
-    RouteTerrain, WaypointKind,
+    RouteTerrain, WaypointKind, calculation_basis, vertical_lines,
 };
 pub use points::{NamedPoint, NearbyAirport, PointIndex, PointKey, PointKind, SearchHit};
 pub use profile::{

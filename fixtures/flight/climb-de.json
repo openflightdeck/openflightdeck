@@ -1,0 +1,666 @@
+{
+ "id": "ACFT-002",
+ "description": "Navlog mit Steig- und Sinkflug aus dem Flugzeugprofil für Routen zwischen Flugplätzen in Deutschland: Zeit und Kraftstoff je Leg, Ende des Steigflugs, Beginn des Sinkflugs, Kraftstoff im Ganzen mit Rollen",
+ "source": "Flugplätze und Platzhöhen: openAIP (https://www.openaip.net), CC BY-NC 4.0, Export vom 28.11.2026; Zahlen der Flugzeuge erfunden; Rechnung unabhängig vom Rust-Kern mit GeographicLib (Python-Paket geographiclib 2.1), einem Winddreieck aus Vektoren und einem Sekunde für Sekunde geflogenen Steig- und Sinkflug",
+ "license": "CC BY-NC 4.0",
+ "generated_by": "tools/flight-fixtures/climb_reference.py",
+ "generated_on": "2026-12-01",
+ "human_verified": false,
+ "cases": [
+  {
+   "name": "Schönhagen nach Dresden, Wind von rechts vorn",
+   "waypoints": [
+    "EDAZ",
+    "EDDC"
+   ],
+   "cruise_altitude_ft": 5000,
+   "departure_elevation_ft": 134.514,
+   "destination_elevation_ft": 715.223,
+   "wind_from_deg": 240,
+   "wind_speed_kt": 15,
+   "true_airspeed_kt": 110,
+   "fuel_flow_l_per_h": 28.0,
+   "climb": {
+    "rate_ft_per_min": 600,
+    "true_airspeed_kt": 75,
+    "fuel_flow_l_per_h": 36.0
+   },
+   "descent": {
+    "rate_ft_per_min": 500,
+    "true_airspeed_kt": 115,
+    "fuel_flow_l_per_h": 18.0
+   },
+   "taxi_fuel_l": 3.0,
+   "reserve_min": 45,
+   "legs": [
+    {
+     "from": "EDAZ",
+     "to": "EDDC",
+     "distance_nm": 68.155281,
+     "time_s": 2447.007,
+     "elapsed_s": 2447.007,
+     "fuel_l": 18.68524,
+     "climb_nm": 9.567575,
+     "descent_nm": 15.897331,
+     "end_altitude_ft": 715.223
+    }
+   ],
+   "top_of_climb": {
+    "distance_nm": 9.567575,
+    "elapsed_s": 486.549,
+    "leg": 1,
+    "altitude_ft": 5000.0
+   },
+   "top_of_descent": {
+    "distance_nm": 52.25795,
+    "elapsed_s": 1932.834,
+    "leg": 1,
+    "altitude_ft": 5000
+   },
+   "reaches_cruise": true,
+   "highest_ft": 5000.0,
+   "climb_totals": {
+    "distance_nm": 9.567575,
+    "time_s": 486.549,
+    "fuel_l": 4.86549,
+    "shallowest_ft_per_nm": 508.539061
+   },
+   "descent_totals": {
+    "distance_nm": 15.897331,
+    "time_s": 514.173,
+    "fuel_l": 2.57087,
+    "shallowest_ft_per_nm": 269.528071
+   },
+   "total_time_s": 2447.007,
+   "trip_fuel_l": 18.68524,
+   "reserve_fuel_l": 21.0,
+   "required_fuel_l": 42.68524
+  },
+  {
+   "name": "Schönhagen nach Dresden, Windstille",
+   "waypoints": [
+    "EDAZ",
+    "EDDC"
+   ],
+   "cruise_altitude_ft": 5000,
+   "departure_elevation_ft": 134.514,
+   "destination_elevation_ft": 715.223,
+   "wind_from_deg": null,
+   "wind_speed_kt": null,
+   "true_airspeed_kt": 110,
+   "fuel_flow_l_per_h": 28.0,
+   "climb": {
+    "rate_ft_per_min": 600,
+    "true_airspeed_kt": 75,
+    "fuel_flow_l_per_h": 36.0
+   },
+   "descent": {
+    "rate_ft_per_min": 500,
+    "true_airspeed_kt": 115,
+    "fuel_flow_l_per_h": 18.0
+   },
+   "taxi_fuel_l": 3.0,
+   "reserve_min": 45,
+   "legs": [
+    {
+     "from": "EDAZ",
+     "to": "EDDC",
+     "distance_nm": 68.155281,
+     "time_s": 2361.976,
+     "elapsed_s": 2361.976,
+     "fuel_l": 18.02388,
+     "climb_nm": 10.136428,
+     "descent_nm": 16.424978,
+     "end_altitude_ft": 715.223
+    }
+   ],
+   "top_of_climb": {
+    "distance_nm": 10.136428,
+    "elapsed_s": 486.549,
+    "leg": 1,
+    "altitude_ft": 5000.0
+   },
+   "top_of_descent": {
+    "distance_nm": 51.730303,
+    "elapsed_s": 1847.803,
+    "leg": 1,
+    "altitude_ft": 5000
+   },
+   "reaches_cruise": true,
+   "highest_ft": 5000.0,
+   "climb_totals": {
+    "distance_nm": 10.136428,
+    "time_s": 486.549,
+    "fuel_l": 4.86549,
+    "shallowest_ft_per_nm": 480.0
+   },
+   "descent_totals": {
+    "distance_nm": 16.424978,
+    "time_s": 514.173,
+    "fuel_l": 2.57087,
+    "shallowest_ft_per_nm": 260.869565
+   },
+   "total_time_s": 2361.976,
+   "trip_fuel_l": 18.02388,
+   "reserve_fuel_l": 21.0,
+   "required_fuel_l": 42.02388
+  },
+  {
+   "name": "Egelsbach über Mannheim und Schwäbisch Hall nach Bayreuth",
+   "waypoints": [
+    "EDFE",
+    "EDFM",
+    "EDTY",
+    "EDQD"
+   ],
+   "cruise_altitude_ft": 4500,
+   "departure_elevation_ft": 367.454,
+   "destination_elevation_ft": 1601.05,
+   "wind_from_deg": 280,
+   "wind_speed_kt": 25,
+   "true_airspeed_kt": 120,
+   "fuel_flow_l_per_h": 34.0,
+   "climb": {
+    "rate_ft_per_min": 500,
+    "true_airspeed_kt": 80,
+    "fuel_flow_l_per_h": 42.0
+   },
+   "descent": {
+    "rate_ft_per_min": 500,
+    "true_airspeed_kt": 125,
+    "fuel_flow_l_per_h": 22.0
+   },
+   "taxi_fuel_l": 4.0,
+   "reserve_min": 45,
+   "legs": [
+    {
+     "from": "EDFE",
+     "to": "EDFM",
+     "distance_nm": 29.730979,
+     "time_s": 1085.115,
+     "elapsed_s": 1085.115,
+     "fuel_l": 11.35032,
+     "climb_nm": 10.492622,
+     "descent_nm": 0.0,
+     "end_altitude_ft": 4500
+    },
+    {
+     "from": "EDFM",
+     "to": "EDTY",
+     "distance_nm": 54.206222,
+     "time_s": 1353.144,
+     "elapsed_s": 2438.259,
+     "fuel_l": 12.77969,
+     "climb_nm": 0.0,
+     "descent_nm": 0.0,
+     "end_altitude_ft": 4500
+    },
+    {
+     "from": "EDTY",
+     "to": "EDQD",
+     "distance_nm": 89.293439,
+     "time_s": 2348.387,
+     "elapsed_s": 4786.646,
+     "fuel_l": 21.01963,
+     "climb_nm": 0.0,
+     "descent_nm": 13.643362,
+     "end_altitude_ft": 1601.05
+    }
+   ],
+   "top_of_climb": {
+    "distance_nm": 10.492622,
+    "elapsed_s": 495.906,
+    "leg": 1,
+    "altitude_ft": 4500.0
+   },
+   "top_of_descent": {
+    "distance_nm": 159.587279,
+    "elapsed_s": 4438.772,
+    "leg": 3,
+    "altitude_ft": 4500.0
+   },
+   "reaches_cruise": true,
+   "highest_ft": 4500.0,
+   "climb_totals": {
+    "distance_nm": 10.492622,
+    "time_s": 495.906,
+    "fuel_l": 5.78556,
+    "shallowest_ft_per_nm": 393.852568
+   },
+   "descent_totals": {
+    "distance_nm": 13.643362,
+    "time_s": 347.874,
+    "fuel_l": 2.1259,
+    "shallowest_ft_per_nm": 212.480634
+   },
+   "total_time_s": 4786.646,
+   "trip_fuel_l": 45.14965,
+   "reserve_fuel_l": 25.5,
+   "required_fuel_l": 74.64965
+  },
+  {
+   "name": "Egelsbach nach Mannheim, zu kurz für die Reiseflughöhe",
+   "waypoints": [
+    "EDFE",
+    "EDFM"
+   ],
+   "cruise_altitude_ft": 9500,
+   "departure_elevation_ft": 367.454,
+   "destination_elevation_ft": 291.995,
+   "wind_from_deg": 200,
+   "wind_speed_kt": 20,
+   "true_airspeed_kt": 105,
+   "fuel_flow_l_per_h": 26.0,
+   "climb": {
+    "rate_ft_per_min": 400,
+    "true_airspeed_kt": 70,
+    "fuel_flow_l_per_h": 33.0
+   },
+   "descent": {
+    "rate_ft_per_min": 400,
+    "true_airspeed_kt": 100,
+    "fuel_flow_l_per_h": 15.0
+   },
+   "taxi_fuel_l": 2.5,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDFE",
+     "to": "EDFM",
+     "distance_nm": 29.730979,
+     "time_s": 1637.734,
+     "elapsed_s": 1637.734,
+     "fuel_l": 10.88993,
+     "climb_nm": 11.347782,
+     "descent_nm": 18.383197,
+     "end_altitude_ft": 291.995
+    }
+   ],
+   "top_of_climb": {
+    "distance_nm": 11.347782,
+    "elapsed_s": 813.208,
+    "leg": 1,
+    "altitude_ft": 5788.837
+   },
+   "top_of_descent": {
+    "distance_nm": 11.347782,
+    "elapsed_s": 813.208,
+    "leg": 1,
+    "altitude_ft": 5788.837
+   },
+   "reaches_cruise": false,
+   "highest_ft": 5788.837,
+   "climb_totals": {
+    "distance_nm": 11.347782,
+    "time_s": 813.208,
+    "fuel_l": 7.4544,
+    "shallowest_ft_per_nm": 477.748282
+   },
+   "descent_totals": {
+    "distance_nm": 18.383197,
+    "time_s": 824.526,
+    "fuel_l": 3.43553,
+    "shallowest_ft_per_nm": 299.014514
+   },
+   "total_time_s": 1637.734,
+   "trip_fuel_l": 10.88993,
+   "reserve_fuel_l": 13.0,
+   "required_fuel_l": 26.38993
+  },
+  {
+   "name": "Langsames UL bei starkem Seitenwind",
+   "waypoints": [
+    "EDAZ",
+    "EDDP"
+   ],
+   "cruise_altitude_ft": 3500,
+   "departure_elevation_ft": 134.514,
+   "destination_elevation_ft": 469.16,
+   "wind_from_deg": 350,
+   "wind_speed_kt": 30,
+   "true_airspeed_kt": 65,
+   "fuel_flow_l_per_h": 13.0,
+   "climb": {
+    "rate_ft_per_min": 350,
+    "true_airspeed_kt": 55,
+    "fuel_flow_l_per_h": 17.0
+   },
+   "descent": {
+    "rate_ft_per_min": 400,
+    "true_airspeed_kt": 70,
+    "fuel_flow_l_per_h": 8.0
+   },
+   "taxi_fuel_l": 1.0,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDAZ",
+     "to": "EDDP",
+     "distance_nm": 58.131762,
+     "time_s": 2598.022,
+     "elapsed_s": 2598.022,
+     "fuel_l": 9.39137,
+     "climb_nm": 11.423296,
+     "descent_nm": 11.023514,
+     "end_altitude_ft": 469.16
+    }
+   ],
+   "top_of_climb": {
+    "distance_nm": 11.423296,
+    "elapsed_s": 576.94,
+    "leg": 1,
+    "altitude_ft": 3500.0
+   },
+   "top_of_descent": {
+    "distance_nm": 47.108249,
+    "elapsed_s": 2143.396,
+    "leg": 1,
+    "altitude_ft": 3500.0
+   },
+   "reaches_cruise": true,
+   "highest_ft": 3500.0,
+   "climb_totals": {
+    "distance_nm": 11.423296,
+    "time_s": 576.94,
+    "fuel_l": 2.72444,
+    "shallowest_ft_per_nm": 294.615973
+   },
+   "descent_totals": {
+    "distance_nm": 11.023514,
+    "time_s": 454.626,
+    "fuel_l": 1.01028,
+    "shallowest_ft_per_nm": 274.943179
+   },
+   "total_time_s": 2598.022,
+   "trip_fuel_l": 9.39137,
+   "reserve_fuel_l": 6.5,
+   "required_fuel_l": 16.89137
+  },
+  {
+   "name": "Schwacher Steigflug über zwei Legs",
+   "waypoints": [
+    "EDFE",
+    "EDFM",
+    "EDTY"
+   ],
+   "cruise_altitude_ft": 7500,
+   "departure_elevation_ft": 367.454,
+   "destination_elevation_ft": 1272.966,
+   "wind_from_deg": 310,
+   "wind_speed_kt": 15,
+   "true_airspeed_kt": 95,
+   "fuel_flow_l_per_h": 24.0,
+   "climb": {
+    "rate_ft_per_min": 250,
+    "true_airspeed_kt": 72,
+    "fuel_flow_l_per_h": 30.0
+   },
+   "descent": {
+    "rate_ft_per_min": 600,
+    "true_airspeed_kt": 100,
+    "fuel_flow_l_per_h": 12.0
+   },
+   "taxi_fuel_l": null,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDFE",
+     "to": "EDFM",
+     "distance_nm": 29.730979,
+     "time_s": 1364.85,
+     "elapsed_s": 1364.85,
+     "fuel_l": 11.37375,
+     "climb_nm": 29.730979,
+     "descent_nm": 0.0,
+     "end_altitude_ft": 6054.329
+    },
+    {
+     "from": "EDFM",
+     "to": "EDTY",
+     "distance_nm": 54.206222,
+     "time_s": 1830.766,
+     "elapsed_s": 3195.616,
+     "fuel_l": 10.7077,
+     "climb_nm": 8.309831,
+     "descent_nm": 19.763595,
+     "end_altitude_ft": 1272.966
+    }
+   ],
+   "top_of_climb": {
+    "distance_nm": 38.04081,
+    "elapsed_s": 1711.811,
+    "leg": 2,
+    "altitude_ft": 7500.0
+   },
+   "top_of_descent": {
+    "distance_nm": 64.173606,
+    "elapsed_s": 2572.913,
+    "leg": 2,
+    "altitude_ft": 7500
+   },
+   "reaches_cruise": true,
+   "highest_ft": 7500.0,
+   "climb_totals": {
+    "distance_nm": 38.04081,
+    "time_s": 1711.811,
+    "fuel_l": 14.26509,
+    "shallowest_ft_per_nm": 173.971216
+   },
+   "descent_totals": {
+    "distance_nm": 19.763595,
+    "time_s": 622.703,
+    "fuel_l": 2.07568,
+    "shallowest_ft_per_nm": 315.075977
+   },
+   "total_time_s": 3195.616,
+   "trip_fuel_l": 22.08145,
+   "reserve_fuel_l": 12.0,
+   "required_fuel_l": 34.08145
+  },
+  {
+   "name": "Nur Sinkflug im Profil, Hamburg nach München",
+   "waypoints": [
+    "EDDH",
+    "EDDM"
+   ],
+   "cruise_altitude_ft": 6500,
+   "departure_elevation_ft": 16.404,
+   "destination_elevation_ft": 1486.22,
+   "wind_from_deg": 180,
+   "wind_speed_kt": 40,
+   "true_airspeed_kt": 140,
+   "fuel_flow_l_per_h": 45.0,
+   "climb": null,
+   "descent": {
+    "rate_ft_per_min": 700,
+    "true_airspeed_kt": 150,
+    "fuel_flow_l_per_h": 30.0
+   },
+   "taxi_fuel_l": 5.0,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDDH",
+     "to": "EDDM",
+     "distance_nm": 324.681128,
+     "time_s": 11572.166,
+     "elapsed_s": 11572.166,
+     "fuel_l": 142.86144,
+     "climb_nm": 0.0,
+     "descent_nm": 13.208941,
+     "end_altitude_ft": 1486.22
+    }
+   ],
+   "top_of_climb": null,
+   "top_of_descent": {
+    "distance_nm": 311.472187,
+    "elapsed_s": 11142.414,
+    "leg": 1,
+    "altitude_ft": 6500
+   },
+   "reaches_cruise": true,
+   "highest_ft": 6500,
+   "climb_totals": null,
+   "descent_totals": {
+    "distance_nm": 13.208941,
+    "time_s": 429.753,
+    "fuel_l": 3.58127,
+    "shallowest_ft_per_nm": 379.574682
+   },
+   "total_time_s": 11572.166,
+   "trip_fuel_l": 142.86144,
+   "reserve_fuel_l": 22.5,
+   "required_fuel_l": 170.36144
+  },
+  {
+   "name": "Steig- und Sinkflug ohne eigene Geschwindigkeit und ohne eigenen Verbrauch",
+   "waypoints": [
+    "EDDS",
+    "EDDN"
+   ],
+   "cruise_altitude_ft": 5500,
+   "departure_elevation_ft": 1227.034,
+   "destination_elevation_ft": 1043.307,
+   "wind_from_deg": 5,
+   "wind_speed_kt": 20,
+   "true_airspeed_kt": 95,
+   "fuel_flow_l_per_h": 24.0,
+   "climb": {
+    "rate_ft_per_min": 450,
+    "true_airspeed_kt": null,
+    "fuel_flow_l_per_h": null
+   },
+   "descent": {
+    "rate_ft_per_min": 450,
+    "true_airspeed_kt": null,
+    "fuel_flow_l_per_h": null
+   },
+   "taxi_fuel_l": 2.0,
+   "reserve_min": 30,
+   "legs": [
+    {
+     "from": "EDDS",
+     "to": "EDDN",
+     "distance_nm": 87.839943,
+     "time_s": 3892.736,
+     "elapsed_s": 3892.736,
+     "fuel_l": 25.95157,
+     "climb_nm": 12.855982,
+     "descent_nm": 13.408758,
+     "end_altitude_ft": 1043.307
+    }
+   ],
+   "top_of_climb": {
+    "distance_nm": 12.855982,
+    "elapsed_s": 569.729,
+    "leg": 1,
+    "altitude_ft": 5500.0
+   },
+   "top_of_descent": {
+    "distance_nm": 74.431185,
+    "elapsed_s": 3298.51,
+    "leg": 1,
+    "altitude_ft": 5500
+   },
+   "reaches_cruise": true,
+   "highest_ft": 5500.0,
+   "climb_totals": {
+    "distance_nm": 12.855982,
+    "time_s": 569.729,
+    "fuel_l": 3.79819,
+    "shallowest_ft_per_nm": 332.371802
+   },
+   "descent_totals": {
+    "distance_nm": 13.408758,
+    "time_s": 594.226,
+    "fuel_l": 3.9615,
+    "shallowest_ft_per_nm": 332.371802
+   },
+   "total_time_s": 3892.736,
+   "trip_fuel_l": 25.95157,
+   "reserve_fuel_l": 12.0,
+   "required_fuel_l": 39.95157
+  },
+  {
+   "name": "Sylt nach Friedrichshafen und zurück, Steigflug gegen den Wind",
+   "waypoints": [
+    "EDXW",
+    "EDNY",
+    "EDXW"
+   ],
+   "cruise_altitude_ft": 8500,
+   "departure_elevation_ft": 52.493,
+   "destination_elevation_ft": 52.493,
+   "wind_from_deg": 310,
+   "wind_speed_kt": 30,
+   "true_airspeed_kt": 120,
+   "fuel_flow_l_per_h": 38.0,
+   "climb": {
+    "rate_ft_per_min": 550,
+    "true_airspeed_kt": 85,
+    "fuel_flow_l_per_h": 48.0
+   },
+   "descent": {
+    "rate_ft_per_min": 500,
+    "true_airspeed_kt": 130,
+    "fuel_flow_l_per_h": 25.0
+   },
+   "taxi_fuel_l": 4.0,
+   "reserve_min": 45,
+   "legs": [
+    {
+     "from": "EDXW",
+     "to": "EDNY",
+     "distance_nm": 437.150533,
+     "time_s": 11505.828,
+     "elapsed_s": 11505.828,
+     "fuel_l": 124.01025,
+     "climb_nm": 26.587889,
+     "descent_nm": 0.0,
+     "end_altitude_ft": 8500
+    },
+    {
+     "from": "EDNY",
+     "to": "EDXW",
+     "distance_nm": 437.150533,
+     "time_s": 16172.359,
+     "elapsed_s": 27678.187,
+     "fuel_l": 167.04765,
+     "climb_nm": 0.0,
+     "descent_nm": 30.07829,
+     "end_altitude_ft": 52.493
+    }
+   ],
+   "top_of_climb": {
+    "distance_nm": 26.587889,
+    "elapsed_s": 921.546,
+    "leg": 1,
+    "altitude_ft": 8500.0
+   },
+   "top_of_descent": {
+    "distance_nm": 844.222776,
+    "elapsed_s": 26664.486,
+    "leg": 2,
+    "altitude_ft": 8500.0
+   },
+   "reaches_cruise": true,
+   "highest_ft": 8500.0,
+   "climb_totals": {
+    "distance_nm": 26.587889,
+    "time_s": 921.546,
+    "fuel_l": 12.28728,
+    "shallowest_ft_per_nm": 317.720095
+   },
+   "descent_totals": {
+    "distance_nm": 30.07829,
+    "time_s": 1013.701,
+    "fuel_l": 7.03959,
+    "shallowest_ft_per_nm": 280.85063
+   },
+   "total_time_s": 27678.187,
+   "trip_fuel_l": 291.05791,
+   "reserve_fuel_l": 28.5,
+   "required_fuel_l": 323.55791
+  }
+ ]
+}

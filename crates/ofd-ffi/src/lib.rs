@@ -30,13 +30,14 @@ use ofd_core::next_zone::contact_line;
 use ofd_core::time::{german_date, unix_seconds, utc_from_unix};
 use ofd_core::weather::category_code;
 use ofd_core::{
-    AircraftId, AlertDisplay, BriefingRow, BriefingState, BriefingTarget, Clock, Command, Core,
-    CoreError, DataStatus, DisplayState, FlightEntry, FlightId, FlightReport, FlightStatus,
-    FocusTarget, FrequencyEntry, FrequencyRole, FuelState, InspectMap, Inspection, LegacyPlanning,
-    Library, MapFocus, NamedPoint, NavlogState, NearbyAirport, NextZone, Orientation, Outcome,
-    PackageId, Phase, PhaseChange, PhaseContent, PhaseStatus, PlannedWaypoint, PointKey, PointKind,
-    Profile, ProfileKind, ProfileRequest, RouteEdit, RouteHit, RoutePlan, RouteStatus, SearchHit,
-    StoredAircraft, Theme, WaypointKind, WaypointRef, labels,
+    AircraftId, AlertDisplay, BriefingRow, BriefingState, BriefingTarget, ChecklistBoard,
+    ChecklistId, Clock, Command, Core, CoreError, DataStatus, DisplayState, FlightEntry, FlightId,
+    FlightReport, FlightStatus, FocusTarget, FrequencyEntry, FrequencyRole, FuelState, InspectMap,
+    Inspection, LegacyPlanning, Library, MapFocus, NamedPoint, NavlogState, NearbyAirport,
+    NextZone, Orientation, Outcome, PackageId, Phase, PhaseChange, PhaseContent, PhaseStatus,
+    PlannedWaypoint, PointKey, PointKind, Profile, ProfileKind, ProfileRequest, RouteEdit,
+    RouteHit, RoutePlan, RouteStatus, SearchHit, StoredAircraft, StoredChecklist, Theme,
+    WaypointKind, WaypointRef, calculation_basis, labels, vertical_lines,
 };
 use ofd_core::{
     AirportWeather, FetchStatus, MetarView, ReadLine, TafView, TrafficPicture, TrafficStatus,
@@ -44,8 +45,9 @@ use ofd_core::{
     height_label, metar_lines, runway_wind_text,
 };
 use ofd_flight::{
-    AircraftKind, AircraftProfile, FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, PositionFix,
-    SpeedUnit, Wind,
+    AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EnvelopePoint,
+    FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, LoadSheet, LoadStation, MassUnit,
+    PositionFix, SpeedUnit, VerticalPerformance, Wind,
 };
 use ofd_geo::LatLon;
 use ofd_navdata::{Airport, AirspaceCrossing, FileCheck, Origin, Source, UtcTime};
@@ -1125,11 +1127,19 @@ pub struct NavlogTotalsView {
     pub trip_fuel_l: Option<f64>,
     /// Kraftstoff für die Reservezeit in Litern.
     pub reserve_fuel_l: Option<f64>,
-    /// Kraftstoff für Route und Reserve in Litern. Rollen, Steigflug und
-    /// Ausweichplatz sind nicht enthalten.
+    /// Kraftstoff fürs Rollen in Litern, wenn das Flugzeug ihn nennt
+    /// (FUEL-003).
+    pub taxi_fuel_l: Option<f64>,
+    /// Kraftstoff für Rollen, Route und Reserve in Litern. Was eingerechnet
+    /// ist, sagt `basis`.
     pub required_fuel_l: Option<f64>,
     /// Reservezeit in Minuten.
     pub reserve_min: f64,
+    /// Der geplante Steig- und Sinkflug in Sätzen (ACFT-002); leer, wenn
+    /// das Flugzeug keine Steig- oder Sinkrate nennt oder die Höhen fehlen.
+    pub vertical: Vec<String>,
+    /// Was eingerechnet ist und was nicht, in einem Satz.
+    pub basis: String,
 }
 
 /// Ein Abschnitt der Route innerhalb eines Luftraums.
@@ -1414,6 +1424,259 @@ pub struct AircraftInput {
     pub reserve_min: f64,
     /// Einheit der Geschwindigkeit, wie auf dem Fahrtmesser.
     pub speed_unit: SpeedUnitView,
+    /// Steigrate in Fuß je Minute (ACFT-006). Ohne sie rechnet das Navlog
+    /// vom Start an mit der Reisegeschwindigkeit.
+    pub climb_rate_fpm: Option<f64>,
+    /// Geschwindigkeit (TAS) im Steigflug in der Einheit `speed_unit`.
+    pub climb_speed: Option<f64>,
+    /// Verbrauch im Steigflug in Litern je Stunde.
+    pub climb_fuel_flow_lph: Option<f64>,
+    /// Sinkrate in Fuß je Minute.
+    pub descent_rate_fpm: Option<f64>,
+    /// Geschwindigkeit (TAS) im Sinkflug in der Einheit `speed_unit`.
+    pub descent_speed: Option<f64>,
+    /// Verbrauch im Sinkflug in Litern je Stunde.
+    pub descent_fuel_flow_lph: Option<f64>,
+    /// Kraftstoff für Anlassen, Rollen und Abbremsen in Litern.
+    pub taxi_fuel_l: Option<f64>,
+    /// Mindestgeschwindigkeit in Landestellung (VS0) in der Einheit
+    /// `speed_unit`.
+    pub stall_speed: Option<f64>,
+    /// Das Beladeblatt für Masse und Schwerpunkt.
+    pub load_sheet: Option<LoadSheetInput>,
+}
+
+/// Einheit der Massen eines Beladeblatts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MassUnitView {
+    /// Kilogramm.
+    Kilograms,
+    /// Pfund.
+    Pounds,
+}
+
+impl From<MassUnit> for MassUnitView {
+    fn from(unit: MassUnit) -> Self {
+        match unit {
+            MassUnit::Kilograms => Self::Kilograms,
+            MassUnit::Pounds => Self::Pounds,
+        }
+    }
+}
+
+impl From<MassUnitView> for MassUnit {
+    fn from(unit: MassUnitView) -> Self {
+        match unit {
+            MassUnitView::Kilograms => Self::Kilograms,
+            MassUnitView::Pounds => Self::Pounds,
+        }
+    }
+}
+
+/// Einheit der Hebelarme eines Beladeblatts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ArmUnitView {
+    /// Meter.
+    Meters,
+    /// Millimeter.
+    Millimeters,
+    /// Zoll.
+    Inches,
+}
+
+impl From<ArmUnit> for ArmUnitView {
+    fn from(unit: ArmUnit) -> Self {
+        match unit {
+            ArmUnit::Meters => Self::Meters,
+            ArmUnit::Millimeters => Self::Millimeters,
+            ArmUnit::Inches => Self::Inches,
+        }
+    }
+}
+
+impl From<ArmUnitView> for ArmUnit {
+    fn from(unit: ArmUnitView) -> Self {
+        match unit {
+            ArmUnitView::Meters => Self::Meters,
+            ArmUnitView::Millimeters => Self::Millimeters,
+            ArmUnitView::Inches => Self::Inches,
+        }
+    }
+}
+
+/// Eine Station eines Beladeblatts: ein Ort, an dem Masse liegen kann.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LoadStationInput {
+    /// Die Kennung; 0 für eine neue Station, der Kern vergibt dann eine.
+    pub id: u32,
+    /// Name, z.B. `Pilot und Fluggast`.
+    pub name: String,
+    /// Hebelarm in der Einheit des Beladeblatts.
+    pub arm: f64,
+    /// Höchstlast in der Einheit des Beladeblatts.
+    pub max_mass: Option<f64>,
+}
+
+/// Ein Punkt der Hüllkurve.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct EnvelopePointInput {
+    /// Schwerpunktlage in der Einheit des Beladeblatts.
+    pub arm: f64,
+    /// Masse in der Einheit des Beladeblatts.
+    pub mass: f64,
+}
+
+/// Das Beladeblatt eines Flugzeugs, wie der Pilot es aus Flughandbuch und
+/// Wägebericht eingibt (ACFT-006). Massen und Hebelarme stehen in den
+/// Einheiten `mass_unit` und `arm_unit`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LoadSheetInput {
+    /// Einheit der Massen.
+    pub mass_unit: MassUnitView,
+    /// Einheit der Hebelarme.
+    pub arm_unit: ArmUnitView,
+    /// Leermasse.
+    pub empty_mass: f64,
+    /// Schwerpunktlage der Leermasse.
+    pub empty_arm: f64,
+    /// Höchstzulässige Abflugmasse.
+    pub max_takeoff_mass: f64,
+    /// Höchstzulässige Landemasse.
+    pub max_landing_mass: Option<f64>,
+    /// Höchstzulässige Masse ohne Kraftstoff.
+    pub max_zero_fuel_mass: Option<f64>,
+    /// Die Stationen.
+    pub stations: Vec<LoadStationInput>,
+    /// Hebelarm des Kraftstoffs.
+    pub fuel_arm: Option<f64>,
+    /// Dichte des Kraftstoffs in Kilogramm je Liter.
+    pub fuel_density_kg_per_l: Option<f64>,
+    /// Die Hüllkurve als Vieleck; leer, wenn nur die Massen geprüft werden
+    /// sollen.
+    pub envelope: Vec<EnvelopePointInput>,
+}
+
+impl TryFrom<LoadSheetInput> for LoadSheet {
+    type Error = AppError;
+
+    fn try_from(input: LoadSheetInput) -> Result<Self, AppError> {
+        let mass_unit = MassUnit::from(input.mass_unit);
+        let arm_unit = ArmUnit::from(input.arm_unit);
+        let mass = |value: f64| mass_unit.mass(value).map_err(failed);
+        let arm = |value: f64| arm_unit.arm(value).map_err(failed);
+        // Neue Stationen bekommen Kennungen hinter der höchsten vergebenen.
+        let mut next = input
+            .stations
+            .iter()
+            .map(|station| station.id)
+            .max()
+            .unwrap_or(0);
+        let mut stations = Vec::with_capacity(input.stations.len());
+        for station in input.stations {
+            let id = if station.id == 0 {
+                next = next.saturating_add(1);
+                next
+            } else {
+                station.id
+            };
+            stations.push(LoadStation {
+                id,
+                name: station.name,
+                arm: arm(station.arm)?,
+                max_mass: station.max_mass.map(mass).transpose()?,
+            });
+        }
+        let mut envelope = Vec::with_capacity(input.envelope.len());
+        for point in input.envelope {
+            envelope.push(EnvelopePoint {
+                arm: arm(point.arm)?,
+                mass: mass(point.mass)?,
+            });
+        }
+        Ok(Self {
+            mass_unit,
+            arm_unit,
+            max_landing_mass: input.max_landing_mass.map(mass).transpose()?,
+            max_zero_fuel_mass: input.max_zero_fuel_mass.map(mass).transpose()?,
+            stations,
+            fuel_arm: input.fuel_arm.map(arm).transpose()?,
+            fuel_density_kg_per_l: input.fuel_density_kg_per_l,
+            envelope,
+            ..Self::new(
+                mass(input.empty_mass)?,
+                arm(input.empty_arm)?,
+                mass(input.max_takeoff_mass)?,
+            )
+        })
+    }
+}
+
+impl From<&LoadSheet> for LoadSheetInput {
+    fn from(sheet: &LoadSheet) -> Self {
+        let mass = |value| sheet.mass_unit.value(value);
+        let arm = |value| sheet.arm_unit.value(value);
+        Self {
+            mass_unit: sheet.mass_unit.into(),
+            arm_unit: sheet.arm_unit.into(),
+            empty_mass: mass(sheet.empty_mass),
+            empty_arm: arm(sheet.empty_arm),
+            max_takeoff_mass: mass(sheet.max_takeoff_mass),
+            max_landing_mass: sheet.max_landing_mass.map(mass),
+            max_zero_fuel_mass: sheet.max_zero_fuel_mass.map(mass),
+            stations: sheet
+                .stations
+                .iter()
+                .map(|station| LoadStationInput {
+                    id: station.id,
+                    name: station.name.clone(),
+                    arm: arm(station.arm),
+                    max_mass: station.max_mass.map(mass),
+                })
+                .collect(),
+            fuel_arm: sheet.fuel_arm.map(arm),
+            fuel_density_kg_per_l: sheet.fuel_density_kg_per_l,
+            envelope: sheet
+                .envelope
+                .iter()
+                .map(|point| EnvelopePointInput {
+                    arm: arm(point.arm),
+                    mass: mass(point.mass),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Steig- oder Sinkflug aus den Eingaben: Ohne Rate gibt es keinen, und
+/// eine Geschwindigkeit oder ein Verbrauch ohne Rate ist ein Fehler, damit
+/// keine Eingabe stillschweigend wegfällt.
+fn vertical_performance(
+    what: &str,
+    unit: SpeedUnit,
+    rate_fpm: Option<f64>,
+    speed: Option<f64>,
+    fuel_flow_lph: Option<f64>,
+) -> Result<Option<VerticalPerformance>, AppError> {
+    let Some(rate) = rate_fpm else {
+        if speed.is_some() || fuel_flow_lph.is_some() {
+            return Err(failed(format!(
+                "{what}: Ohne Rate in ft/min lassen sich Geschwindigkeit und Verbrauch nicht \
+                 verwenden"
+            )));
+        }
+        return Ok(None);
+    };
+    Ok(Some(VerticalPerformance {
+        rate: Speed::from_ft_per_min(rate).map_err(failed)?,
+        true_airspeed: speed
+            .map(|value| unit.speed(value))
+            .transpose()
+            .map_err(failed)?,
+        fuel_flow: fuel_flow_lph
+            .map(FuelFlow::from_liters_per_hour)
+            .transpose()
+            .map_err(failed)?,
+    }))
 }
 
 impl TryFrom<AircraftInput> for AircraftProfile {
@@ -1442,7 +1705,335 @@ impl TryFrom<AircraftInput> for AircraftProfile {
                 .map_err(failed)?,
             reserve: seconds(input.reserve_min * 60.0)?,
             speed_unit: unit,
+            climb: vertical_performance(
+                "Steigflug",
+                unit,
+                input.climb_rate_fpm,
+                input.climb_speed,
+                input.climb_fuel_flow_lph,
+            )?,
+            descent: vertical_performance(
+                "Sinkflug",
+                unit,
+                input.descent_rate_fpm,
+                input.descent_speed,
+                input.descent_fuel_flow_lph,
+            )?,
+            taxi_fuel: input
+                .taxi_fuel_l
+                .map(FuelVolume::from_liters)
+                .transpose()
+                .map_err(failed)?,
+            stall_speed: input
+                .stall_speed
+                .map(|value| unit.speed(value))
+                .transpose()
+                .map_err(failed)?,
+            load_sheet: input.load_sheet.map(TryInto::try_into).transpose()?,
         })
+    }
+}
+
+/// Art einer Checkliste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ChecklistKindView {
+    /// Für den normalen Ablauf.
+    Normal,
+    /// Für den Notfall.
+    Emergency,
+}
+
+impl From<ChecklistKind> for ChecklistKindView {
+    fn from(kind: ChecklistKind) -> Self {
+        match kind {
+            ChecklistKind::Normal => Self::Normal,
+            ChecklistKind::Emergency => Self::Emergency,
+        }
+    }
+}
+
+impl From<ChecklistKindView> for ChecklistKind {
+    fn from(kind: ChecklistKindView) -> Self {
+        match kind {
+            ChecklistKindView::Normal => Self::Normal,
+            ChecklistKindView::Emergency => Self::Emergency,
+        }
+    }
+}
+
+/// Ein Punkt einer Checkliste.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChecklistItemView {
+    /// Was zu prüfen ist, z.B. `Bremse`.
+    pub text: String,
+    /// Was dabei herauskommen soll, z.B. `gesetzt`.
+    pub response: Option<String>,
+    /// Ob der Punkt im offenen Flug abgehakt ist; am Flugzeug immer `false`.
+    pub done: bool,
+}
+
+/// Eine Checkliste eines Flugzeugs (CHK-001), im Flug mit ihrem Stand
+/// (CHK-002).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChecklistView {
+    /// Die Kennung im Kern.
+    pub id: u64,
+    /// Der Name, z.B. `Vor dem Anlassen`.
+    pub name: String,
+    /// Die Art.
+    pub kind: ChecklistKindView,
+    /// Die Punkte.
+    pub items: Vec<ChecklistItemView>,
+    /// Die Punkte als Text zum Bearbeiten, ein Punkt je Zeile.
+    pub text: String,
+    /// Zahl der abgehakten Punkte im offenen Flug.
+    pub checked: u32,
+    /// Der erste offene Punkt, ab 0; fehlt, wenn alle abgehakt sind.
+    pub next_item: Option<u32>,
+    /// Der Stand in Worten, z.B. `2 von 7` oder `fertig`.
+    pub progress: String,
+}
+
+fn checklist_view(id: ChecklistId, checklist: &Checklist, done: &[bool]) -> ChecklistView {
+    let checked = done.iter().filter(|done| **done).count();
+    let count = checklist.items.len();
+    ChecklistView {
+        id: id.0,
+        name: checklist.name.clone(),
+        kind: checklist.kind.into(),
+        items: checklist
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| ChecklistItemView {
+                text: item.text.clone(),
+                response: item.response.clone(),
+                done: done.get(index).copied().unwrap_or(false),
+            })
+            .collect(),
+        text: checklist.to_text(),
+        checked: u32::try_from(checked).unwrap_or(u32::MAX),
+        next_item: done
+            .iter()
+            .position(|done| !done)
+            .or((done.len() < count).then_some(done.len()))
+            .and_then(|item| u32::try_from(item).ok()),
+        progress: if checked == count {
+            "fertig".to_owned()
+        } else if checked == 0 {
+            format!("{count} Punkte")
+        } else {
+            format!("{checked} von {count}")
+        },
+    }
+}
+
+impl From<&StoredChecklist> for ChecklistView {
+    fn from(stored: &StoredChecklist) -> Self {
+        checklist_view(stored.id, &stored.checklist, &[])
+    }
+}
+
+/// Die Checklisten des offenen Flugs (CHK-002).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChecklistBoardView {
+    /// Name des Flugzeugs, wenn eines gewählt ist.
+    pub aircraft: Option<String>,
+    /// Die Checklisten in der Reihenfolge des Flugzeugs.
+    pub lists: Vec<ChecklistView>,
+    /// Die erste Checkliste für den normalen Ablauf, die noch nicht fertig
+    /// ist.
+    pub next: Option<u64>,
+}
+
+impl From<&ChecklistBoard> for ChecklistBoardView {
+    fn from(board: &ChecklistBoard) -> Self {
+        Self {
+            aircraft: board.aircraft.clone(),
+            lists: board
+                .lists
+                .iter()
+                .map(|list| checklist_view(list.id, &list.checklist, &list.done))
+                .collect(),
+            next: board.next.map(|id| id.0),
+        }
+    }
+}
+
+/// Wie Masse und Schwerpunkt des offenen Flugs ausfallen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LoadingVerdictView {
+    /// Nicht beurteilt: Etwas fehlt.
+    NotAssessed,
+    /// Beurteilt, nichts zu beanstanden.
+    WithinLimits,
+    /// Beurteilt und zulässig; der Pilot muss etwas wissen.
+    Notice,
+    /// Eine Grenze ist verletzt.
+    Problem,
+}
+
+/// Eine Station mit dem, was im offenen Flug dort liegt.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StationLoadView {
+    /// Die Kennung der Station.
+    pub id: u32,
+    /// Ihr Name.
+    pub name: String,
+    /// Hebelarm und Höchstlast in Worten, z.B. `0,143 m · höchstens 20 kg`.
+    pub detail: String,
+    /// Die Masse dort in der Einheit des Beladeblatts; fehlt ohne Angabe.
+    pub mass: Option<f64>,
+}
+
+/// Eine Zeile des Beladeplans.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LoadLineView {
+    /// Was die Zeile nennt, z.B. `Leermasse` oder `Abflug`.
+    pub name: String,
+    /// Die Masse mit Einheit.
+    pub mass: String,
+    /// Der Hebelarm oder die Schwerpunktlage mit Einheit.
+    pub arm: String,
+    /// Ob die Zeile eine Summe ist: ohne Kraftstoff, Abflug, Landung.
+    pub total: bool,
+    /// Ob bei dieser Summe eine Grenze verletzt ist.
+    pub outside: bool,
+}
+
+/// Ein Punkt im Diagramm der Schwerpunktgrenzen.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LoadPointView {
+    /// Was der Punkt zeigt: `Ohne Kraftstoff`, `Abflug` oder `Landung`.
+    pub label: String,
+    /// Schwerpunktlage in der Einheit des Beladeblatts.
+    pub arm: f64,
+    /// Masse in der Einheit des Beladeblatts.
+    pub mass: f64,
+    /// Ob der Schwerpunkt dort außerhalb der Hüllkurve liegt.
+    pub outside: bool,
+}
+
+/// Masse und Schwerpunkt des offenen Flugs (WB-002, WB-003).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LoadingView {
+    /// Das Ergebnis.
+    pub verdict: LoadingVerdictView,
+    /// Das Ergebnis in einem Satz.
+    pub headline: String,
+    /// Ob das Flugzeug des Flugs ein Beladeblatt hat: Nur dann gibt es
+    /// Stationen zum Beladen.
+    pub has_sheet: bool,
+    /// Kürzel der Masseneinheit, z.B. `kg`.
+    pub mass_unit: String,
+    /// Kürzel der Einheit der Hebelarme, z.B. `mm`.
+    pub arm_unit: String,
+    /// Die Stationen des Beladeblatts mit dem, was dort liegt.
+    pub stations: Vec<StationLoadView>,
+    /// Der Beladeplan Zeile für Zeile mit den Summen; leer, solange nichts
+    /// beurteilt ist.
+    pub lines: Vec<LoadLineView>,
+    /// Die Punkte fürs Diagramm; leer ohne Ergebnis.
+    pub points: Vec<LoadPointView>,
+    /// Die Hüllkurve fürs Diagramm in den Einheiten des Beladeblatts.
+    pub envelope: Vec<EnvelopePointInput>,
+    /// Was nicht zulässig ist, je ein Satz.
+    pub problems: Vec<String>,
+    /// Was der Pilot zum Ergebnis wissen muss.
+    pub notices: Vec<String>,
+    /// Mit welchem Kraftstoff gerechnet ist, z.B. `70 l an Bord, 3 l fürs
+    /// Rollen, 67 l beim Abheben`.
+    pub fuel: Option<String>,
+}
+
+/// Baut die Ansicht von Masse und Schwerpunkt für den offenen Flug.
+fn loading_view(flight: &FlightStatus) -> LoadingView {
+    let sheet = flight
+        .aircraft
+        .as_ref()
+        .and_then(|aircraft| aircraft.profile.load_sheet.as_ref());
+    let report = flight.loading.assessed();
+    let (mass_unit, arm_unit) = sheet.map_or((MassUnit::Kilograms, ArmUnit::Meters), |sheet| {
+        (sheet.mass_unit, sheet.arm_unit)
+    });
+    let problems = report.map_or_else(Vec::new, |report| report.problems());
+    let notices = report.map_or_else(Vec::new, |report| report.notices());
+    let mut lines = Vec::new();
+    let mut points = Vec::new();
+    if let Some(report) = report {
+        let result = &report.result;
+        lines.extend(result.lines.iter().map(|line| LoadLineView {
+            name: line.name.clone(),
+            mass: mass_unit.text(line.mass),
+            arm: arm_unit.text(line.arm),
+            total: false,
+            outside: false,
+        }));
+        for total in report.totals() {
+            lines.push(LoadLineView {
+                name: total.label.to_owned(),
+                mass: mass_unit.text(total.point.mass),
+                arm: arm_unit.text(total.point.arm),
+                total: true,
+                outside: total.outside,
+            });
+            points.push(LoadPointView {
+                label: total.label.to_owned(),
+                arm: arm_unit.value(total.point.arm),
+                mass: mass_unit.value(total.point.mass),
+                outside: total.outside,
+            });
+        }
+    }
+    LoadingView {
+        verdict: match report {
+            None => LoadingVerdictView::NotAssessed,
+            Some(_) if !problems.is_empty() => LoadingVerdictView::Problem,
+            Some(_) if !notices.is_empty() => LoadingVerdictView::Notice,
+            Some(_) => LoadingVerdictView::WithinLimits,
+        },
+        headline: flight.loading.headline(),
+        has_sheet: sheet.is_some(),
+        mass_unit: mass_unit.code().to_owned(),
+        arm_unit: arm_unit.code().to_owned(),
+        stations: sheet.map_or_else(Vec::new, |sheet| {
+            sheet
+                .stations
+                .iter()
+                .map(|station| StationLoadView {
+                    id: station.id,
+                    name: station.name.clone(),
+                    detail: match station.max_mass {
+                        Some(max) => format!(
+                            "{} · höchstens {}",
+                            arm_unit.text(station.arm),
+                            mass_unit.text(max)
+                        ),
+                        None => arm_unit.text(station.arm),
+                    },
+                    mass: flight
+                        .extras
+                        .loading
+                        .at(station.id)
+                        .map(|mass| mass_unit.value(mass)),
+                })
+                .collect()
+        }),
+        lines,
+        points,
+        envelope: sheet.map_or_else(Vec::new, |sheet| {
+            sheet
+                .envelope
+                .iter()
+                .map(|point| EnvelopePointInput {
+                    arm: arm_unit.value(point.arm),
+                    mass: mass_unit.value(point.mass),
+                })
+                .collect()
+        }),
+        problems,
+        notices,
+        fuel: report.map(|report| report.fuel_text()),
     }
 }
 
@@ -1463,6 +2054,8 @@ pub struct AircraftView {
     pub gaps: Vec<String>,
     /// Kürzel der Einheit, z.B. `km/h`.
     pub speed_unit_label: String,
+    /// Die Checklisten des Flugzeugs (CHK-001).
+    pub checklists: Vec<ChecklistView>,
     /// Wann die Angaben zuletzt geändert wurden, in Sekunden seit 1970.
     pub modified_unix_s: f64,
 }
@@ -1512,11 +2105,33 @@ impl From<&StoredAircraft> for AircraftView {
                 usable_fuel_l: profile.usable_fuel.map(FuelVolume::as_liters),
                 reserve_min: profile.reserve.as_secs_f64() / 60.0,
                 speed_unit: unit.into(),
+                climb_rate_fpm: profile.climb.map(|climb| climb.rate.as_ft_per_min()),
+                climb_speed: profile
+                    .climb
+                    .and_then(|climb| climb.true_airspeed)
+                    .map(|speed| unit.value(speed)),
+                climb_fuel_flow_lph: profile
+                    .climb
+                    .and_then(|climb| climb.fuel_flow)
+                    .map(FuelFlow::as_liters_per_hour),
+                descent_rate_fpm: profile.descent.map(|descent| descent.rate.as_ft_per_min()),
+                descent_speed: profile
+                    .descent
+                    .and_then(|descent| descent.true_airspeed)
+                    .map(|speed| unit.value(speed)),
+                descent_fuel_flow_lph: profile
+                    .descent
+                    .and_then(|descent| descent.fuel_flow)
+                    .map(FuelFlow::as_liters_per_hour),
+                taxi_fuel_l: profile.taxi_fuel.map(FuelVolume::as_liters),
+                stall_speed: profile.stall_speed.map(|speed| unit.value(speed)),
+                load_sheet: profile.load_sheet.as_ref().map(Into::into),
             },
             title: profile.title(),
             summary: summary.join(" · "),
             gaps,
             speed_unit_label: unit.label().to_owned(),
+            checklists: aircraft.checklists.iter().map(Into::into).collect(),
             modified_unix_s: unix_seconds(aircraft.modified),
         }
     }
@@ -1611,6 +2226,9 @@ pub struct FuelView {
     pub time_at_landing_s: Option<f64>,
     /// Was fehlt, damit bei der Landung die volle Reserve da ist, in Litern.
     pub short_of_reserve_l: Option<f64>,
+    /// Kraftstoff fürs Rollen in Litern, der vor dem Abheben abgezogen ist
+    /// (FUEL-003).
+    pub taxi_l: Option<f64>,
 }
 
 impl From<&FuelState> for FuelView {
@@ -1632,6 +2250,7 @@ impl From<&FuelState> for FuelView {
             at_landing_l: plan.map(|plan| plan.at_landing.as_liters()),
             time_at_landing_s: plan.map(|plan| plan.time_at_landing.as_secs_f64()),
             short_of_reserve_l: plan.map(|plan| plan.short_of_reserve.as_liters()),
+            taxi_l: plan.and_then(|plan| plan.taxi).map(FuelVolume::as_liters),
         }
     }
 }
@@ -1788,6 +2407,8 @@ pub enum BriefingTargetView {
     },
     /// Die Eingabe des Kraftstoffs an Bord.
     Fuel,
+    /// Die Beladung des Flugs (BRF-003).
+    Loading,
     /// Die Auswahl des Flugzeugs.
     Aircraft,
     /// Die Eingabe der Abflugzeit.
@@ -1834,6 +2455,7 @@ impl From<&BriefingRow> for BriefingRowView {
                     record_id: record_id.clone(),
                 },
                 BriefingTarget::Fuel => BriefingTargetView::Fuel,
+                BriefingTarget::Loading => BriefingTargetView::Loading,
                 BriefingTarget::Aircraft => BriefingTargetView::Aircraft,
                 BriefingTarget::Departure => BriefingTargetView::Departure,
                 BriefingTarget::Route => BriefingTargetView::Route,
@@ -1973,8 +2595,11 @@ fn route_view(
             time_s: navlog.total_time.as_secs_f64(),
             trip_fuel_l: navlog.trip_fuel.map(|fuel| fuel.as_liters()),
             reserve_fuel_l: navlog.reserve_fuel.map(|fuel| fuel.as_liters()),
+            taxi_fuel_l: navlog.taxi_fuel.map(|fuel| fuel.as_liters()),
             required_fuel_l: navlog.required_fuel.map(|fuel| fuel.as_liters()),
             reserve_min: navlog.performance.reserve.as_secs_f64() / 60.0,
+            vertical: vertical_lines(navlog),
+            basis: calculation_basis(navlog),
         }),
         navlog_problem: plan.and_then(|plan| match &plan.navlog {
             NavlogState::Failed(err) => Some(err.to_string()),
@@ -2137,6 +2762,9 @@ pub struct ProfileView {
     pub cruise_ft: Option<f64>,
     /// Die tiefste Höhe, in der das Flugzeug entlang der Route sein kann.
     pub lowest: Vec<ProfilePointView>,
+    /// Der geplante Höhenverlauf mit Steig- und Sinkflug aus dem
+    /// Flugzeugprofil (ACFT-002); leer, wenn es keinen gibt.
+    pub planned: Vec<ProfilePointView>,
     /// Geringster Abstand zum Gelände samt Zuschlag in Fuß: im Flug von der
     /// eigenen Höhe aus, sonst von der geplanten Flughöhe.
     pub clearance_ft: Option<f64>,
@@ -2228,6 +2856,14 @@ impl From<Profile> for ProfileView {
             cruise_ft: feet(profile.cruise),
             lowest: profile
                 .lowest
+                .iter()
+                .map(|(distance, altitude)| ProfilePointView {
+                    distance_nm: distance.as_nm(),
+                    altitude_ft: altitude.as_ft(),
+                })
+                .collect(),
+            planned: profile
+                .planned_altitude
                 .iter()
                 .map(|(distance, altitude)| ProfilePointView {
                     distance_nm: distance.as_nm(),
@@ -3017,6 +3653,15 @@ impl FlightDeck {
         }
     }
 
+    /// Führt einen Command aus, der die Checklisten des offenen Flugs
+    /// liefert.
+    fn checklist_command(&self, command: Command) -> Result<ChecklistBoardView, AppError> {
+        match self.execute(command)? {
+            Outcome::Checklists(board) => Ok((&board).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
     fn release(&self, name: &str) -> Result<Release, AppError> {
         self.releases()
             .iter()
@@ -3279,6 +3924,142 @@ impl FlightDeck {
     pub fn aircraft_delete(&self, id: u64) -> Result<(), AppError> {
         self.execute(Command::DeleteAircraft { id: AircraftId(id) })?;
         Ok(())
+    }
+
+    // --- Checklisten am Flugzeug (CHK-001) ---
+
+    /// Legt eine Checkliste für ein Flugzeug an. `text` nennt die Punkte,
+    /// einen je Zeile; was hinter Punkten, einem Doppelpunkt oder einem
+    /// Gedankenstrich steht, ist das, was herauskommen soll.
+    pub fn checklist_create(
+        &self,
+        aircraft: u64,
+        name: String,
+        kind: ChecklistKindView,
+        text: String,
+        unix_s: f64,
+    ) -> Result<AircraftView, AppError> {
+        self.aircraft_command(Command::CreateChecklist {
+            aircraft: AircraftId(aircraft),
+            checklist: Checklist::from_text(&name, kind.into(), &text).map_err(failed)?,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Ändert Name, Art und Punkte einer Checkliste. Ändern sich die
+    /// Punkte, gelten ihre Haken in keinem Flug mehr.
+    pub fn checklist_update(
+        &self,
+        id: u64,
+        name: String,
+        kind: ChecklistKindView,
+        text: String,
+        unix_s: f64,
+    ) -> Result<AircraftView, AppError> {
+        self.aircraft_command(Command::UpdateChecklist {
+            id: ChecklistId(id),
+            checklist: Checklist::from_text(&name, kind.into(), &text).map_err(failed)?,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Löscht eine Checkliste.
+    pub fn checklist_delete(&self, id: u64, unix_s: f64) -> Result<AircraftView, AppError> {
+        self.aircraft_command(Command::DeleteChecklist {
+            id: ChecklistId(id),
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Verschiebt eine Checkliste an die Stelle `to`, ab 0.
+    pub fn checklist_move(&self, id: u64, to: u32, unix_s: f64) -> Result<AircraftView, AppError> {
+        self.aircraft_command(Command::MoveChecklist {
+            id: ChecklistId(id),
+            to: index(to),
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    // --- Checklisten im Flug (CHK-002) ---
+
+    /// Die Checklisten des offenen Flugs mit ihrem Stand.
+    pub fn checklists(&self) -> Result<ChecklistBoardView, AppError> {
+        self.checklist_command(Command::DescribeChecklists)
+    }
+
+    /// Hakt einen Punkt ab oder nimmt den Haken zurück.
+    pub fn checklist_check(
+        &self,
+        id: u64,
+        item: u32,
+        checked: bool,
+        unix_s: f64,
+    ) -> Result<ChecklistBoardView, AppError> {
+        self.checklist_command(Command::CheckItem {
+            checklist: ChecklistId(id),
+            item: index(item),
+            checked,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Bestätigt den nächsten offenen Punkt einer Checkliste.
+    pub fn checklist_check_next(
+        &self,
+        id: u64,
+        unix_s: f64,
+    ) -> Result<ChecklistBoardView, AppError> {
+        self.checklist_command(Command::CheckNextItem {
+            checklist: ChecklistId(id),
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Nimmt alle Haken einer Checkliste zurück, ohne `id` die aller
+    /// Checklisten des Flugs.
+    pub fn checklist_reset(
+        &self,
+        id: Option<u64>,
+        unix_s: f64,
+    ) -> Result<ChecklistBoardView, AppError> {
+        self.checklist_command(Command::ResetChecklist {
+            checklist: id.map(ChecklistId),
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    // --- Masse und Schwerpunkt (WB-002, WB-003) ---
+
+    /// Masse und Schwerpunkt des offenen Flugs.
+    pub fn loading(&self) -> LoadingView {
+        loading_view(&self.core().flight_status())
+    }
+
+    /// Sagt, wie viel im offenen Flug an einer Station liegt, in der
+    /// Masseneinheit des Beladeblatts; ohne `mass` wird die Angabe
+    /// zurückgenommen.
+    pub fn loading_set(
+        &self,
+        station: u32,
+        mass: Option<f64>,
+        unix_s: f64,
+    ) -> Result<LoadingView, AppError> {
+        let mut core = self.core();
+        let unit = core
+            .flight_status()
+            .aircraft
+            .and_then(|aircraft| aircraft.profile.load_sheet.map(|sheet| sheet.mass_unit))
+            .unwrap_or(MassUnit::Kilograms);
+        let mass = mass
+            .map(|value| unit.mass(value))
+            .transpose()
+            .map_err(failed)?;
+        core.execute(Command::SetStationLoad {
+            station,
+            mass,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })?;
+        Ok(loading_view(&core.flight_status()))
     }
 
     // --- Der offene Flug (ACFT-003, PLN-006, FUEL-001) ---
@@ -4172,6 +4953,30 @@ mod tests {
         assert!(app.read_catalog(b"kein json".to_vec()).is_err());
     }
 
+    /// Ein Flugzeug ohne jede Angabe, als Grundlage für die Eingaben der
+    /// Tests.
+    fn plain_aircraft() -> AircraftInput {
+        AircraftInput {
+            name: String::new(),
+            registration: None,
+            kind: None,
+            cruise_speed: None,
+            fuel_flow_lph: None,
+            usable_fuel_l: None,
+            reserve_min: 30.0,
+            speed_unit: SpeedUnitView::Knots,
+            climb_rate_fpm: None,
+            climb_speed: None,
+            climb_fuel_flow_lph: None,
+            descent_rate_fpm: None,
+            descent_speed: None,
+            descent_fuel_flow_lph: None,
+            taxi_fuel_l: None,
+            stall_speed: None,
+            load_sheet: None,
+        }
+    }
+
     /// Eine Brücke über dem echten Export von openAIP für DE vom 28.11.2026
     /// (`fixtures/openaip/`, CC BY-NC 4.0), ohne Paketablage.
     fn app_over_germany() -> Arc<FlightDeck> {
@@ -4250,6 +5055,7 @@ mod tests {
                 usable_fuel_l: None,
                 reserve_min: input.reserve_min,
                 speed_unit: SpeedUnitView::Knots,
+                ..plain_aircraft()
             },
             unix_s,
         )?;
@@ -5028,6 +5834,7 @@ mod tests {
             usable_fuel_l: Some(100.0),
             reserve_min: 30.0,
             speed_unit: SpeedUnitView::KilometersPerHour,
+            ..plain_aircraft()
         };
         let aircraft = app.aircraft_create(input.clone(), unix).unwrap();
         assert_eq!(aircraft.title, "Testflugzeug (D-MTST)");
@@ -5053,6 +5860,7 @@ mod tests {
                     usable_fuel_l: None,
                     reserve_min: 30.0,
                     speed_unit: SpeedUnitView::Knots,
+                    ..plain_aircraft()
                 },
                 unix,
             )
@@ -5176,8 +5984,9 @@ mod tests {
         assert_eq!(berlin.contact, "Frequenz nicht in den Daten");
         assert!(list.iter().any(|entry| entry.role == "FIS"));
 
-        // Bereit zum Flug: sechs Zeilen (seit M8 mit dem Wetter, BRF-002),
-        // jede mit Zustand, Grund und Ziel.
+        // Bereit zum Flug: sieben Zeilen (seit M8 mit dem Wetter, BRF-002,
+        // seit M9 mit Masse und Schwerpunkt, BRF-003), jede mit Zustand,
+        // Grund und Ziel.
         let rows = app.briefing(unix).unwrap();
         assert_eq!(
             rows.iter()
@@ -5188,6 +5997,7 @@ mod tests {
                 "Abstand zum Gelände",
                 "Lufträume mit Freigabe",
                 "Kraftstoff",
+                "Masse und Schwerpunkt",
                 "Tageslicht",
                 "Wetter"
             ]
@@ -5204,11 +6014,15 @@ mod tests {
                 .reason
                 .starts_with("Reicht: Rest bei der Landung 27 l")
         );
-        assert_eq!(rows[4].state, BriefingStateView::Ok);
+        // Das Flugzeug hat kein Beladeblatt: nicht geprüft, nie in Ordnung.
+        assert_eq!(rows[4].state, BriefingStateView::NotChecked);
+        assert_eq!(rows[4].reason, "Das Flugzeug hat kein Beladeblatt");
+        assert_eq!(rows[4].target, BriefingTargetView::Aircraft);
+        assert_eq!(rows[5].state, BriefingStateView::Ok);
         assert!(
-            rows[4].reason.contains("15:07 (14:07 UTC)"),
+            rows[5].reason.contains("15:07 (14:07 UTC)"),
             "{}",
-            rows[4].reason
+            rows[5].reason
         );
         // Mit Flughöhe führt der Tipp zum ersten Luftraum auf der Karte.
         app.set_planned_altitude(Some(3500.0)).unwrap();
@@ -5374,6 +6188,267 @@ mod tests {
         assert!(!app.adopt_legacy_planning(legacy, unix).unwrap());
         assert_eq!(app.aircraft().unwrap().len(), 1);
         assert_eq!(app.flights().unwrap().len(), 1);
+    }
+
+    /// ACFT-006, ACFT-002, WB-002, BRF-003, CHK-001, CHK-002 durch die
+    /// Brücke: Flugzeug mit Stufe 2 und Beladeblatt anlegen, beladen,
+    /// Checklisten anlegen und abhaken, und alles übersteht einen Neustart.
+    #[test]
+    fn acft_006_aircraft_loading_and_checklists_through_the_bridge() {
+        let app = app_over_germany();
+        let unix = 1_795_948_432.0;
+        let sheet = LoadSheetInput {
+            mass_unit: MassUnitView::Kilograms,
+            arm_unit: ArmUnitView::Millimeters,
+            empty_mass: 530.0,
+            empty_arm: 245.0,
+            max_takeoff_mass: 750.0,
+            max_landing_mass: None,
+            max_zero_fuel_mass: None,
+            stations: vec![
+                LoadStationInput {
+                    id: 0,
+                    name: "Pilot und Fluggast".to_owned(),
+                    arm: 143.0,
+                    max_mass: None,
+                },
+                LoadStationInput {
+                    id: 0,
+                    name: "Gepäck".to_owned(),
+                    arm: 824.0,
+                    max_mass: Some(20.0),
+                },
+            ],
+            fuel_arm: Some(824.0),
+            fuel_density_kg_per_l: Some(0.72),
+            envelope: [
+                (202.0, 520.0),
+                (202.0, 730.0),
+                (208.0, 750.0),
+                (386.0, 750.0),
+                (386.0, 520.0),
+            ]
+            .iter()
+            .map(|(arm, mass)| EnvelopePointInput {
+                arm: *arm,
+                mass: *mass,
+            })
+            .collect(),
+        };
+        let input = AircraftInput {
+            name: "Zweisitzer".to_owned(),
+            cruise_speed: Some(110.0),
+            fuel_flow_lph: Some(28.0),
+            usable_fuel_l: Some(100.0),
+            reserve_min: 45.0,
+            climb_rate_fpm: Some(600.0),
+            climb_speed: Some(75.0),
+            climb_fuel_flow_lph: Some(36.0),
+            descent_rate_fpm: Some(500.0),
+            taxi_fuel_l: Some(3.0),
+            stall_speed: Some(45.0),
+            load_sheet: Some(sheet),
+            ..plain_aircraft()
+        };
+        // Eine Geschwindigkeit ohne Rate fällt nicht stillschweigend weg.
+        let mut no_rate = input.clone();
+        no_rate.climb_rate_fpm = None;
+        let err = app.aircraft_create(no_rate, unix).unwrap_err();
+        assert!(err.to_string().starts_with("Steigflug: Ohne Rate"), "{err}");
+        let mut slow = input.clone();
+        slow.stall_speed = Some(5.0);
+        assert!(app.aircraft_create(slow, unix).is_err());
+
+        let aircraft = app.aircraft_create(input.clone(), unix).unwrap();
+        // Die Eingaben kommen so zurück, wie sie eingegeben wurden; neue
+        // Stationen haben Kennungen bekommen.
+        let stored = aircraft.input.load_sheet.clone().unwrap();
+        assert_eq!(
+            stored.stations.iter().map(|s| s.id).collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert!((stored.empty_arm - 245.0).abs() < 1e-9);
+        assert!((stored.envelope[2].arm - 208.0).abs() < 1e-9);
+        assert!((aircraft.input.climb_rate_fpm.unwrap() - 600.0).abs() < 1e-9);
+        assert!((aircraft.input.climb_speed.unwrap() - 75.0).abs() < 1e-9);
+        assert_eq!(aircraft.input.descent_speed, None);
+        assert!((aircraft.input.stall_speed.unwrap() - 45.0).abs() < 1e-9);
+        assert!(aircraft.checklists.is_empty());
+
+        // Checklisten am Flugzeug.
+        let with_list = app
+            .checklist_create(
+                aircraft.id,
+                "Vor dem Anlassen".to_owned(),
+                ChecklistKindView::Normal,
+                "Gurte .... angelegt\nBremse: gesetzt\n\nHauptschalter".to_owned(),
+                unix,
+            )
+            .unwrap();
+        let list = &with_list.checklists[0];
+        assert_eq!(list.items.len(), 3);
+        assert_eq!(list.items[1].response.as_deref(), Some("gesetzt"));
+        assert_eq!(list.items[2].response, None);
+        assert_eq!(list.progress, "3 Punkte");
+        assert_eq!(
+            list.text,
+            "Gurte .... angelegt\nBremse .... gesetzt\nHauptschalter"
+        );
+        let err = app
+            .checklist_create(
+                aircraft.id,
+                "Leer".to_owned(),
+                ChecklistKindView::Normal,
+                " \n".to_owned(),
+                unix,
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("Punkt"), "{err}");
+        let two = app
+            .checklist_create(
+                aircraft.id,
+                "Motorausfall".to_owned(),
+                ChecklistKindView::Emergency,
+                "Geschwindigkeit – 68 kt".to_owned(),
+                unix,
+            )
+            .unwrap();
+        let emergency = two.checklists[1].id;
+        let moved = app.checklist_move(emergency, 0, unix).unwrap();
+        assert_eq!(moved.checklists[0].id, emergency);
+        let renamed = app
+            .checklist_update(
+                emergency,
+                "Motorausfall im Flug".to_owned(),
+                ChecklistKindView::Emergency,
+                "Geschwindigkeit – 68 kt\nLandefeld wählen".to_owned(),
+                unix,
+            )
+            .unwrap();
+        assert_eq!(renamed.checklists[0].name, "Motorausfall im Flug");
+        assert_eq!(renamed.checklists[0].items.len(), 2);
+
+        // Der Flug: Navlog mit Steig- und Sinkflug, Kraftstoff mit Rollen.
+        for code in ["EDAZ", "EDDC"] {
+            append_airport(&app, code);
+        }
+        app.set_planned_altitude(Some(5000.0)).unwrap();
+        let route = app.flight_set_aircraft(Some(aircraft.id), unix).unwrap();
+        let navlog = route.navlog.as_ref().unwrap();
+        assert_eq!(navlog.taxi_fuel_l, Some(3.0));
+        assert_eq!(
+            navlog.basis,
+            "Eingerechnet: Steigflug, Sinkflug, Rollen. Nicht eingerechnet: Ausweichplatz."
+        );
+        assert_eq!(navlog.vertical.len(), 2);
+        assert!(
+            navlog.vertical[0].starts_with("Steigflug auf 5000 ft: 8 min, 10 NM, 5 l"),
+            "{:?}",
+            navlog.vertical
+        );
+        assert!(
+            navlog.vertical[1].starts_with("Sinkflug ab 16 NM vor dem Ziel: 9 min"),
+            "{:?}",
+            navlog.vertical
+        );
+        assert_eq!(route.fuel.as_ref().unwrap().taxi_l, Some(3.0));
+        let profile = app.profile(0.0, unix, 40, 20.0, true).unwrap();
+        assert_eq!(profile.planned.len(), 4);
+        assert!((profile.planned[1].altitude_ft - 5000.0).abs() < 1e-9);
+
+        // Beladen: erst nichts beurteilt, dann mit Zahlen.
+        let empty = app.loading();
+        assert_eq!(empty.verdict, LoadingVerdictView::NotAssessed);
+        assert!(empty.has_sheet);
+        assert_eq!(
+            (empty.mass_unit.as_str(), empty.arm_unit.as_str()),
+            ("kg", "mm")
+        );
+        assert_eq!(empty.stations.len(), 2);
+        assert_eq!(empty.stations[1].detail, "824 mm · höchstens 20,0 kg");
+        assert_eq!(empty.envelope.len(), 5);
+        assert!(empty.lines.is_empty() && empty.points.is_empty());
+        app.flight_set_fuel(Some(70.0), unix).unwrap();
+        app.loading_set(1, Some(150.0), unix).unwrap();
+        let loaded = app.loading_set(2, Some(10.0), unix).unwrap();
+        assert_eq!(loaded.verdict, LoadingVerdictView::WithinLimits);
+        assert_eq!(
+            loaded.headline,
+            "Masse und Schwerpunkt im zulässigen Bereich"
+        );
+        assert_eq!(loaded.stations[0].mass, Some(150.0));
+        assert_eq!(
+            loaded.fuel.as_deref(),
+            Some("70 l an Bord, 3 l fürs Rollen, 67 l beim Abheben")
+        );
+        assert_eq!(
+            loaded
+                .lines
+                .iter()
+                .map(|line| (line.name.as_str(), line.total))
+                .collect::<Vec<_>>(),
+            [
+                ("Leermasse", false),
+                ("Pilot und Fluggast", false),
+                ("Gepäck", false),
+                ("Kraftstoff", false),
+                ("Ohne Kraftstoff", true),
+                ("Abflug", true),
+                ("Landung", true)
+            ]
+        );
+        assert_eq!(loaded.points.len(), 3);
+        assert!((loaded.points[1].mass - 738.24).abs() < 1e-6);
+        assert!(loaded.points.iter().all(|point| !point.outside));
+        let rows = app.briefing(unix).unwrap();
+        assert_eq!(rows[4].state, BriefingStateView::Ok);
+        assert_eq!(rows[4].target, BriefingTargetView::Loading);
+        // Zu viel Gepäck: ein Problem mit Betrag.
+        let heavy = app.loading_set(2, Some(40.0), unix).unwrap();
+        assert_eq!(heavy.verdict, LoadingVerdictView::Problem);
+        assert!(
+            heavy.problems[0].starts_with("Gepäck: 20,0 kg über der Höchstlast"),
+            "{:?}",
+            heavy.problems
+        );
+        assert!(heavy.lines.iter().any(|line| line.outside));
+        assert!(app.loading_set(9, Some(1.0), unix).is_err());
+        app.loading_set(2, Some(10.0), unix).unwrap();
+
+        // Checklisten im Flug.
+        let board = app.checklists().unwrap();
+        assert_eq!(board.aircraft.as_deref(), Some("Zweisitzer"));
+        assert_eq!(board.lists.len(), 2);
+        let normal = board.next.unwrap();
+        assert_ne!(normal, emergency);
+        let one = app.checklist_check_next(normal, unix).unwrap();
+        let list = one.lists.iter().find(|list| list.id == normal).unwrap();
+        assert_eq!((list.checked, list.next_item), (1, Some(1)));
+        assert_eq!(list.progress, "1 von 3");
+        assert!(list.items[0].done && !list.items[1].done);
+        let two = app.checklist_check(normal, 2, true, unix).unwrap();
+        let list = two.lists.iter().find(|list| list.id == normal).unwrap();
+        assert_eq!((list.checked, list.next_item), (2, Some(1)));
+        assert!(app.checklist_check(normal, 3, true, unix).is_err());
+        let done = app.checklist_check_next(normal, unix).unwrap();
+        let list = done.lists.iter().find(|list| list.id == normal).unwrap();
+        assert_eq!(list.progress, "fertig");
+        assert_eq!(list.next_item, None);
+        assert_eq!(done.next, None);
+
+        // Über einen Neustart: Flugzeug, Beladung und Haken sind wieder da.
+        let saved = app.flights_snapshot().unwrap();
+        let restarted = app_over_germany();
+        restarted.flights_restore(saved, unix).unwrap();
+        assert_eq!(restarted.aircraft().unwrap(), app.aircraft().unwrap());
+        assert_eq!(restarted.loading(), app.loading());
+        assert_eq!(restarted.checklists().unwrap(), app.checklists().unwrap());
+
+        let reset = app.checklist_reset(None, unix).unwrap();
+        assert!(reset.lists.iter().all(|list| list.checked == 0));
+        assert_eq!(reset.next, Some(normal));
+        let left = app.checklist_delete(emergency, unix).unwrap();
+        assert_eq!(left.checklists.len(), 1);
     }
 
     fn fixture(path: &str) -> String {

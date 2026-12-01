@@ -7,13 +7,17 @@
 //!
 //! Die Liste nennt nie ein Gesamturteil. Sie sagt, was der Kern geprüft
 //! hat, und ausdrücklich, was er nicht prüfen kann: Was sich nicht prüfen
-//! lässt, ist „nicht geprüft“ und nie „in Ordnung“. NOTAMs, Masse und
-//! Schwerpunkt stehen nicht in der Liste, solange der Kern sie nicht kennt;
-//! jeder spätere Meilenstein fügt seine Zeile hinzu.
+//! lässt, ist „nicht geprüft“ und nie „in Ordnung“. NOTAMs stehen nicht in
+//! der Liste, solange der Kern sie nicht kennt; jeder spätere Meilenstein
+//! fügt seine Zeile hinzu.
 //!
 //! Seit M8 gibt es eine sechste Zeile „Wetter“ (BRF-002): die Flugkategorie
 //! am Start, am Ziel zur Ankunft und an den Stationen entlang der Route. Sie
 //! ersetzt keine Flugwetterberatung und sagt das in jedem Zustand.
+//!
+//! Seit M9 gibt es die Zeile „Masse und Schwerpunkt“ (BRF-003). Sie steht
+//! nach dem Kraftstoff, weil sie von ihm abhängt. Ohne Beladeblatt, ohne
+//! Angabe zur Beladung oder ohne Kraftstoffmenge ist sie „nicht geprüft“.
 
 use std::fmt;
 
@@ -23,6 +27,7 @@ use ofd_navdata::{CalendarDate, Source};
 use crate::daylight::clock_text;
 use crate::flights::FlightStatus;
 use crate::frequencies::FrequencyRole;
+use crate::loading::{LoadingGap, LoadingState};
 use crate::moving_map::{DataNotice, OUTDATED_AFTER_DAYS};
 use crate::next_zone::contact_line;
 use crate::plan::{FuelGap, FuelState, RoutePlan};
@@ -45,6 +50,8 @@ pub enum BriefingTopic {
     Airspaces,
     /// Reicht der Kraftstoff?
     Fuel,
+    /// Liegen Masse und Schwerpunkt im zulässigen Bereich?
+    MassBalance,
     /// Liegen Abflug und Ankunft bei Tag?
     Daylight,
     /// Das Wetter am Start, am Ziel und entlang der Route.
@@ -53,11 +60,12 @@ pub enum BriefingTopic {
 
 impl BriefingTopic {
     /// Die Zeilen in der Reihenfolge der Liste.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Data,
         Self::Terrain,
         Self::Airspaces,
         Self::Fuel,
+        Self::MassBalance,
         Self::Daylight,
         Self::Weather,
     ];
@@ -70,6 +78,7 @@ impl BriefingTopic {
             Self::Terrain => "terrain",
             Self::Airspaces => "airspaces",
             Self::Fuel => "fuel",
+            Self::MassBalance => "mass-balance",
             Self::Daylight => "daylight",
             Self::Weather => "weather",
         }
@@ -83,6 +92,7 @@ impl fmt::Display for BriefingTopic {
             Self::Terrain => "Abstand zum Gelände",
             Self::Airspaces => "Lufträume mit Freigabe",
             Self::Fuel => "Kraftstoff",
+            Self::MassBalance => "Masse und Schwerpunkt",
             Self::Daylight => "Tageslicht",
             Self::Weather => "Wetter",
         })
@@ -144,6 +154,8 @@ pub enum BriefingTarget {
     },
     /// Die Eingabe des Kraftstoffs an Bord.
     Fuel,
+    /// Die Beladung des Flugs.
+    Loading,
     /// Die Auswahl des Flugzeugs.
     Aircraft,
     /// Die Eingabe der Abflugzeit.
@@ -471,7 +483,12 @@ fn fuel_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
                 liters(fuel.at_landing.as_liters()),
                 hours_minutes(fuel.time_at_landing)
             );
-            let calculated = "gerechnet, ohne Rollen und Steigflug";
+            let calculated = match (fuel.taxi.is_some(), fuel.includes_climb) {
+                (true, true) => "gerechnet, mit Rollen und Steigflug",
+                (true, false) => "gerechnet, mit Rollen, ohne Steigflug",
+                (false, true) => "gerechnet, mit Steigflug, ohne Rollen",
+                (false, false) => "gerechnet, ohne Rollen und Steigflug",
+            };
             match fuel.verdict {
                 FuelVerdict::Insufficient { missing } => row(
                     topic,
@@ -513,6 +530,70 @@ fn fuel_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
                 ),
             }
         }
+    }
+}
+
+/// Schreibt den ersten Buchstaben groß.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().collect::<String>() + chars.as_str()
+    })
+}
+
+fn mass_balance_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
+    use BriefingState::{NotChecked, Notice, Ok, Problem};
+    let topic = BriefingTopic::MassBalance;
+    let report = match &inputs.flight.loading {
+        LoadingState::NotAssessed(gap) => {
+            let target = match gap {
+                LoadingGap::NoAircraft | LoadingGap::NoLoadSheet | LoadingGap::NoFuelArm => {
+                    BriefingTarget::Aircraft
+                }
+                LoadingGap::NoLoading => BriefingTarget::Loading,
+                LoadingGap::NoFuelAmount => BriefingTarget::Fuel,
+            };
+            return row(topic, NotChecked, capitalized(&gap.to_string()), target);
+        }
+        LoadingState::Assessed(report) => report,
+    };
+    let problems = report.problems();
+    if !problems.is_empty() {
+        return row(topic, Problem, problems.join(". "), BriefingTarget::Loading);
+    }
+    let sheet = &report.sheet;
+    let result = &report.result;
+    let point = |label: &str, point: &ofd_flight::LoadPoint| {
+        if result.cg_checked {
+            format!(
+                "{label} {}, Schwerpunkt {}",
+                sheet.mass_unit.text(point.mass),
+                sheet.arm_unit.text(point.arm)
+            )
+        } else {
+            format!("{label} {}", sheet.mass_unit.text(point.mass))
+        }
+    };
+    let mut values = vec![point("Abflug", &result.takeoff)];
+    if let Some(landing) = &result.landing {
+        values.push(point("Landung", landing));
+    }
+    let values = values.join("; ");
+    let notices = report.notices();
+    if notices.is_empty() {
+        row(
+            topic,
+            Ok,
+            format!("Im zulässigen Bereich: {values}"),
+            BriefingTarget::Loading,
+        )
+    } else {
+        row(
+            topic,
+            Notice,
+            format!("{values}. {}", notices.join(". ")),
+            BriefingTarget::Loading,
+        )
     }
 }
 
@@ -715,6 +796,7 @@ pub(crate) fn briefing(inputs: &BriefingInputs<'_>) -> Briefing {
             terrain_row(inputs),
             airspaces_row(inputs),
             fuel_row(inputs),
+            mass_balance_row(inputs),
             daylight_row(inputs),
             weather_row(inputs),
         ],

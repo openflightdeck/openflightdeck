@@ -2,10 +2,15 @@
 //!
 //! Beim Planen ist die Frage nicht „wann fliege ich ein“, sondern „welche
 //! Lufträume berührt mein Flug überhaupt“. Bekannt ist die Reiseflughöhe;
-//! wie Steig- und Sinkflug verlaufen, ist es nicht (Flugzeugprofile folgen
-//! später). Deshalb gilt um Start und Ziel jeder Luftraum als möglich, den
-//! das Flugzeug zwischen einem sehr flachen und einem beliebig steilen
-//! Verlauf treffen kann.
+//! wie Steig- und Sinkflug wirklich verlaufen, ist es nicht. Deshalb gilt um
+//! Start und Ziel jeder Luftraum als möglich, den das Flugzeug zwischen
+//! einem sehr flachen und einem beliebig steilen Verlauf treffen kann.
+//!
+//! Nennt das Flugzeugprofil Steig- und Sinkflug, kennt das Navlog den
+//! geplanten Verlauf. Er macht den Bereich nie kleiner: Ist der geplante
+//! Verlauf flacher als der flachste, mit dem sonst gerechnet wird, gilt der
+//! geplante ([`AltitudePlan::with_planned_gradients`]). Ein Flugzeug, das
+//! schlecht steigt, bleibt länger tief, und das muss die Planung sehen.
 
 use ofd_navdata::AirspaceCrossing;
 use ofd_units::{AltitudeAmsl, Distance, Qnh};
@@ -24,6 +29,10 @@ pub struct AltitudePlan {
     departure: Option<AltitudeAmsl>,
     destination: Option<AltitudeAmsl>,
     length: Distance,
+    /// Flachster Steigflug in Fuß je Seemeile.
+    climb_ft_per_nm: f64,
+    /// Flachster Sinkflug in Fuß je Seemeile.
+    descent_ft_per_nm: f64,
 }
 
 impl AltitudePlan {
@@ -44,7 +53,29 @@ impl AltitudePlan {
             departure,
             destination,
             length,
+            climb_ft_per_nm: SHALLOWEST_GRADIENT_FT_PER_NM,
+            descent_ft_per_nm: SHALLOWEST_GRADIENT_FT_PER_NM,
         }
+    }
+
+    /// Derselbe Plan mit dem geplanten Steig- und Sinkflug aus dem Navlog,
+    /// je in Fuß je Seemeile über Grund. Gerechnet wird mit dem flacheren
+    /// von beiden: dem geplanten oder
+    /// [`SHALLOWEST_GRADIENT_FT_PER_NM`]. Steiler als dieser Wert wird der
+    /// flachste Verlauf damit nie; eine Angabe, die nicht größer als null
+    /// ist, zählt nicht.
+    #[must_use]
+    pub fn with_planned_gradients(mut self, climb: Option<f64>, descent: Option<f64>) -> Self {
+        let flatter = |planned: Option<f64>| {
+            planned
+                .filter(|gradient| gradient.is_finite() && *gradient > 0.0)
+                .map_or(SHALLOWEST_GRADIENT_FT_PER_NM, |gradient| {
+                    gradient.min(SHALLOWEST_GRADIENT_FT_PER_NM)
+                })
+        };
+        self.climb_ft_per_nm = flatter(climb);
+        self.descent_ft_per_nm = flatter(descent);
+        self
     }
 
     /// Die Reiseflughöhe.
@@ -59,13 +90,17 @@ impl AltitudePlan {
     #[must_use]
     pub fn lowest_at(&self, distance: Distance) -> AltitudeAmsl {
         let cruise = self.cruise.as_ft();
-        let slope = |elevation: Option<AltitudeAmsl>, away: Distance| {
+        let slope = |elevation: Option<AltitudeAmsl>, away: Distance, gradient: f64| {
             elevation.map_or(cruise, |elevation| {
-                elevation.as_ft() + away.as_nm().max(0.0) * SHALLOWEST_GRADIENT_FT_PER_NM
+                elevation.as_ft() + away.as_nm().max(0.0) * gradient
             })
         };
-        let climbing = slope(self.departure, distance);
-        let descending = slope(self.destination, self.length - distance);
+        let climbing = slope(self.departure, distance, self.climb_ft_per_nm);
+        let descending = slope(
+            self.destination,
+            self.length - distance,
+            self.descent_ft_per_nm,
+        );
         AltitudeAmsl::from_ft(cruise.min(climbing).min(descending)).unwrap_or(self.cruise)
     }
 }
