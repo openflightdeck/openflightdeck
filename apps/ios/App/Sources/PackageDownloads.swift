@@ -56,7 +56,7 @@ final class PackageDownloads {
             available = try core.readCatalog(json: data)
             catalogError = nil
         } catch {
-            catalogError = "Die Liste der Pakete ließ sich nicht laden: \(error.localizedDescription)"
+            catalogError = "Die Liste der Pakete ließ sich nicht laden: \(Format.reason(error))"
         }
     }
 
@@ -145,7 +145,7 @@ final class PackageDownloads {
             progress[name] = Progress(
                 receivedBytes: progress[name]?.receivedBytes ?? 0,
                 totalBytes: total,
-                phase: .failed(error.localizedDescription)
+                phase: .failed(Format.reason(error))
             )
         }
     }

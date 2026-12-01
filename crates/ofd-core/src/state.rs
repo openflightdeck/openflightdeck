@@ -1040,6 +1040,8 @@ impl Core {
         self.route = TrackedRoute::default();
         self.suspended = None;
         self.pending_route = None;
+        // Was die Karte hervorhebt, gehörte zum Flug von eben.
+        self.focus = None;
         let Some(stored) = stored else {
             self.flight = FlightSetup::default();
             return;

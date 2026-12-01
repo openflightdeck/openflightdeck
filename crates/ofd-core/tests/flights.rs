@@ -1730,6 +1730,21 @@ fn pln_009_rows_show_their_place_on_the_map() {
     assert!(matches!(zone.highlight, Highlight::Area(_)));
     assert_eq!(zone.title, "CTR DRESDEN");
 
+    // Ein anderer Flug nimmt die Hervorhebung mit: Sie gehörte zu diesem.
+    let this = core.flight_status().id;
+    route(&mut core, Command::NewFlight { clock: clock(1.0) }).unwrap();
+    assert!(focus_kinds(&core).is_empty());
+    route(
+        &mut core,
+        Command::OpenFlight {
+            id: this,
+            clock: clock(2.0),
+        },
+    )
+    .unwrap();
+    focus(&mut core, FocusTarget::Waypoint(1)).unwrap();
+    assert_eq!(focus_kinds(&core), ["focus-point"]);
+
     // Zurücknehmen räumt die Karte auf.
     core.execute(Command::ClearFocus).unwrap();
     assert!(focus_kinds(&core).is_empty());
@@ -2242,4 +2257,75 @@ fn brf_001_terrain_and_data_rows() {
             &BriefingTarget::Data
         )
     );
+}
+
+// ---------------------------------------------------------------------------
+// Die ersten Testprofile
+// ---------------------------------------------------------------------------
+
+/// ACFT-001: Die vier vorgeschlagenen Profile aus
+/// `fixtures/aircraft/profiles-vorschlag.json` (DA 20-A1, DA 40-180, Cessna
+/// 152, Cessna 172 N) nimmt der Kern an, und mit jedem steht für
+/// Schönhagen–Dresden ein Navlog mit Kraftstoffurteil da.
+///
+/// Der Test prüft nicht, ob die Zahlen stimmen: Sie sind ein Vorschlag und
+/// nicht gegen die Flughandbücher geprüft. Er prüft, dass der Kern mit
+/// Flugzeugen dieser Größenordnung umgeht und die Zahlen unverändert
+/// behält.
+#[test]
+fn acft_001_proposed_profiles_are_accepted() {
+    let text =
+        std::fs::read_to_string(fixtures().join("aircraft/profiles-vorschlag.json")).unwrap();
+    let fixture: Value = serde_json::from_str(&text).unwrap();
+    let profiles = fixture["profiles"].as_array().unwrap();
+    assert_eq!(profiles.len(), 4);
+    let number = |value: &Value| value.as_f64().unwrap();
+
+    let mut core = core();
+    append(&mut core, "EDAZ");
+    append(&mut core, "EDDC");
+    let distance_nm = core.route().unwrap().route.total_distance().as_nm();
+    for entry in profiles {
+        let name = entry["name"].as_str().unwrap();
+        let profile = AircraftProfile {
+            name: name.to_owned(),
+            registration: None,
+            kind: AircraftKind::from_code(entry["kind"].as_str().unwrap()),
+            cruise_speed: Some(kt(number(&entry["cruise_kt"]))),
+            fuel_flow: Some(
+                FuelFlow::from_liters_per_hour(number(&entry["fuel_flow_lph"])).unwrap(),
+            ),
+            usable_fuel: Some(liters(number(&entry["usable_fuel_l"]))),
+            reserve: Duration::from_secs_f64(number(&entry["reserve_min"]) * 60.0),
+            speed_unit: SpeedUnit::from_code(entry["speed_unit"].as_str().unwrap()).unwrap(),
+        };
+        let id = create(&mut core, profile.clone());
+        let stored = hangar(&mut core, Command::ListAircraft).unwrap();
+        assert_eq!(
+            stored.aircraft.iter().find(|a| a.id == id).unwrap().profile,
+            profile,
+            "{name}"
+        );
+        let plan = choose(&mut core, Some(id)).plan.unwrap();
+        let navlog = plan.navlog.computed().unwrap();
+        // Ohne Wind: Flugzeit ist Strecke durch Reisegeschwindigkeit,
+        // Kraftstoff Flugzeit mal Verbrauch.
+        let hours = distance_nm / number(&entry["cruise_kt"]);
+        assert!(
+            (navlog.total_time.as_secs_f64() - hours * 3600.0).abs() < 1.0,
+            "{name}"
+        );
+        let trip = hours * number(&entry["fuel_flow_lph"]);
+        assert!(
+            (navlog.trip_fuel.unwrap().as_liters() - trip).abs() < 0.01,
+            "{name}"
+        );
+        let fuel = plan.fuel.assessed().unwrap();
+        assert!(fuel.assumed_full, "{name}");
+        assert_eq!(fuel.verdict, FuelVerdict::Sufficient, "{name}");
+        assert!(
+            (fuel.at_landing.as_liters() - (number(&entry["usable_fuel_l"]) - trip)).abs() < 0.01,
+            "{name}"
+        );
+    }
 }

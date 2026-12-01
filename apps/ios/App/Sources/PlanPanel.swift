@@ -1,9 +1,14 @@
 import OFDCore
 import SwiftUI
 
-/// Die Spalte neben der Karte: suchen, die Route zusammenstellen, Angaben
-/// für das Navlog, das Navlog und die Lufträume entlang der Route. Jede
-/// Eingabe geht als Command an den Kern; hier wird nichts gerechnet.
+/// Die Spalte neben der Karte: Flugzeug und Flug wählen, suchen, die Route
+/// zusammenstellen, die Angaben zum Flug, das Navlog, Kraftstoff,
+/// Tageslicht, die Frequenzen in Flugreihenfolge, die Lufträume entlang der
+/// Route und die Liste „Bereit zum Flug“. Jede Eingabe geht als Command an
+/// den Kern; hier wird nichts gerechnet.
+///
+/// Jede Zeile, die einen Ort hat, zeigt ihn auf der Karte, wenn man sie
+/// antippt (PLN-009).
 ///
 /// Im Bereich Planen mit allen Eingaben, im Bereich Fliegen dieselbe Spalte
 /// nur zum Lesen: Was der Bereich zulässt, sagt der Kern (PHASE-006).
@@ -28,12 +33,23 @@ struct PlanPanel: View {
                     resultsSection
                 } else {
                     noticesSection
+                    if content.planningInputs { flightSection }
                     routeSection
-                    if content.planningInputs { PlanningSection(model: model) }
+                    if content.planningInputs, let flight = route?.flight {
+                        FlightInputsSection(model: model, flight: flight)
+                            // Ein anderer Flug bringt andere Angaben mit.
+                            .id(flight.id)
+                    }
                     navlogSection
+                    fuelSection
+                    daylightSection
                     terrainSection
+                    frequencySection
                     airspaceSections
-                    if editing { startSection }
+                    if editing {
+                        briefingSection
+                        startSection
+                    }
                     footerSection
                 }
             }
@@ -47,7 +63,7 @@ struct PlanPanel: View {
 
     private var header: some View {
         HStack {
-            Text(editing ? "Route planen" : "Navlog")
+            Text(editing ? "Flug planen" : "Navlog")
                 .font(.title2.weight(.bold))
             Spacer()
             Button {
@@ -147,6 +163,72 @@ struct PlanPanel: View {
         }
     }
 
+    /// Oben in „Planen“: das Flugzeug und der Flug. Ein Tipp öffnet die
+    /// Liste, ein zweiter wählt.
+    private var flightSection: some View {
+        Section {
+            Button {
+                searching = false
+                model.showsAircraft = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "airplane")
+                        .font(.system(size: 22, weight: .semibold))
+                        .frame(width: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let aircraft = route?.flight.aircraft {
+                            Text(aircraft.title)
+                                .font(.headline)
+                            Text(aircraft.summary.isEmpty ? "Noch keine Zahlen eingetragen" : aircraft.summary)
+                                .font(.subheadline)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Flugzeug wählen")
+                                .font(.headline)
+                            Text("Ohne Flugzeug gibt es Route und Lufträume, aber kein Navlog.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(minHeight: 52)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Flugzeug: \(route?.flight.aircraft?.title ?? "keines gewählt")")
+            if let gap = route?.flight.aircraft?.gaps, !gap.isEmpty {
+                Text(gap.joined(separator: ". ") + ".")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                searching = false
+                model.refreshFlights()
+                model.showsFlights = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "list.bullet.rectangle")
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: 30)
+                    Text("Meine Flüge")
+                        .font(.headline)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } header: {
+            Text("Flugzeug und Flug")
+        }
+    }
+
     private var routeSection: some View {
         Section {
             if waypoints.isEmpty {
@@ -159,7 +241,8 @@ struct PlanPanel: View {
                 WaypointRow(
                     number: index + 1,
                     waypoint: waypoint,
-                    isTarget: route?.target.map(Int.init) == index
+                    isTarget: route?.target.map(Int.init) == index,
+                    show: { model.focus(.waypoint(index: UInt32(index))) }
                 ) {
                     if let key = waypoint.key, waypoint.kind == "airport" { model.showAirport(key) }
                 }
@@ -202,7 +285,7 @@ struct PlanPanel: View {
             }
         } footer: {
             if waypoints.count > 1, editing {
-                Text("Reihenfolge: Zeile halten und ziehen. Entfernen: nach links wischen. Auf der Karte: Wegpunkt oder Linie lange drücken und ziehen, um die Route zu verlegen.")
+                Text("Tippen zeigt den Wegpunkt auf der Karte. Reihenfolge: Zeile halten und ziehen. Entfernen: nach links wischen. Auf der Karte: Wegpunkt oder Linie lange drücken und ziehen, um die Route zu verlegen.")
             }
         }
     }
@@ -218,8 +301,14 @@ struct PlanPanel: View {
                         .font(.subheadline.weight(.semibold))
                         .listRowBackground(Design.caution.opacity(0.35))
                 }
-                ForEach(Array(route.legs.enumerated()), id: \.offset) { _, leg in
-                    LegRow(leg: leg)
+                ForEach(Array(route.legs.enumerated()), id: \.offset) { index, leg in
+                    Button {
+                        model.focus(.leg(index: UInt32(index)))
+                    } label: {
+                        LegRow(leg: leg, speedUnit: route.flight.speedUnitLabel)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 if let totals = route.navlog {
                     NavlogTotals(route: route, totals: totals)
@@ -230,9 +319,163 @@ struct PlanPanel: View {
                 if route.navlog != nil {
                     Text("mwK: missweisender Kurs in der Mitte des Legs. mwSK: missweisender Steuerkurs, ohne Deviation. Steht rw davor, ließ sich die Missweisung nicht bestimmen, und die Angabe ist rechtweisend. Ein Wind und eine Geschwindigkeit für die ganze Route; Steig- und Sinkflug, Rollen und Ausweichplatz sind nicht eingerechnet.")
                 } else if route.navlogProblem == nil {
-                    Text("Mit einer Reisegeschwindigkeit rechnet der Kern das Navlog: Steuerkurs, Zeit und Kraftstoff je Leg.")
+                    Text("\(route.flight.navlogGap ?? "Kein Navlog"). Mit einem Flugzeug und seiner Reisegeschwindigkeit rechnet der Kern das Navlog: Steuerkurs, Zeit und Kraftstoff je Leg.")
                 }
             }
+        }
+    }
+
+    // MARK: Kraftstoff und Tageslicht
+
+    /// Das Urteil zum Kraftstoff (FUEL-001), im Flug dazu die Uhrzeiten
+    /// (FUEL-002). Gerechnet, nicht gemessen, und so steht es da.
+    @ViewBuilder
+    private var fuelSection: some View {
+        if let route, !route.legs.isEmpty, let fuel = route.fuel {
+            Section {
+                Label {
+                    Text(fuel.headline)
+                        .font(.headline)
+                } icon: {
+                    Image(systemName: fuel.verdict.symbol)
+                        .foregroundStyle(fuel.verdict.color)
+                }
+                .listRowBackground(fuel.verdict.background)
+                if let onBoard = fuel.onBoardL {
+                    LabeledContent(fuel.assumedFull ? "An Bord (voller Tank angenommen)" : "An Bord") {
+                        Text("\(Format.decimal(onBoard, 0)) l")
+                            .monospacedDigit()
+                    }
+                }
+                if let rest = fuel.atLandingL, let time = fuel.timeAtLandingS {
+                    LabeledContent("Rest bei der Landung") {
+                        // Abgerundet: lieber eine Minute zu wenig als eine
+                        // zu viel.
+                        Text("\(Format.decimal(rest.rounded(.down), 0)) l · \(Format.hoursMinutes((time / 60).rounded(.down) * 60)) h")
+                            .monospacedDigit()
+                            .fontWeight(.semibold)
+                    }
+                }
+                if let inFlight = model.hud.fuel {
+                    LabeledContent("Reserve wird angegriffen ab") {
+                        Text(inFlight.reserveAt)
+                            .monospacedDigit()
+                            .fontWeight(.semibold)
+                    }
+                    LabeledContent("Kraftstoff reicht bis") {
+                        Text(inFlight.dryAt)
+                            .monospacedDigit()
+                            .fontWeight(.semibold)
+                    }
+                }
+            } header: {
+                Text("Kraftstoff")
+            } footer: {
+                Text(model.hud.fuel == nil
+                    ? "Gerechnet mit dem Verbrauch im Reiseflug über die Flugzeit des Navlogs, nicht gemessen. Rollen, Steigflug und Ausweichplatz sind nicht enthalten."
+                    : "Uhrzeiten in Ortszeit, gerechnet ab dem Abheben mit dem Verbrauch im Reiseflug und der angegebenen Menge an Bord. Nicht gemessen: Es zählt die Tankuhr.")
+            }
+        }
+    }
+
+    /// Ankunft und Tageslicht am Ziel (PLN-007), wenn eine Abflugzeit
+    /// angegeben ist.
+    @ViewBuilder
+    private var daylightSection: some View {
+        if let route, let daylight = route.daylight {
+            Section {
+                ForEach(daylight.notices, id: \.self) { notice in
+                    Label(notice, systemImage: "moon.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .listRowBackground(Design.caution.opacity(0.35))
+                }
+                LabeledContent("Ankunft") {
+                    Text("\(Format.clock(daylight.arrivalUnixS)) (\(Format.utcClock(daylight.arrivalUnixS)))")
+                        .monospacedDigit()
+                        .fontWeight(.semibold)
+                }
+                if let sunset = daylight.sunsetUnixS {
+                    LabeledContent("Sonnenuntergang am Ziel") {
+                        Text("\(Format.clock(sunset)) (\(Format.utcClock(sunset)))")
+                            .monospacedDigit()
+                    }
+                }
+                if let dusk = daylight.civilDuskUnixS {
+                    LabeledContent("Ende der Dämmerung") {
+                        Text("\(Format.clock(dusk)) (\(Format.utcClock(dusk)))")
+                            .monospacedDigit()
+                    }
+                }
+            } header: {
+                Text("Tageslicht")
+            } footer: {
+                Text("Ankunft ist Abflugzeit plus Flugzeit des Navlogs, ohne Rollen, Steig- und Sinkflug. Sonnenuntergang und Ende der bürgerlichen Dämmerung sind für den Zielplatz gerechnet, ohne Berge am Horizont.")
+            }
+        }
+    }
+
+    // MARK: Frequenzen
+
+    /// Die Frequenzen in Flugreihenfolge (PLN-008): Startplatz,
+    /// FIS-Sektoren, Lufträume mit Kontakt, Zielplatz.
+    @ViewBuilder
+    private var frequencySection: some View {
+        if let route, !route.frequencies.isEmpty {
+            Section {
+                ForEach(Array(route.frequencies.enumerated()), id: \.offset) { index, entry in
+                    Button {
+                        model.focus(.frequency(index: UInt32(index)))
+                    } label: {
+                        FrequencyRow(entry: entry)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                Text("Frequenzen in Flugreihenfolge")
+            } footer: {
+                Text("Tippen zeigt den Ort auf der Karte. Strecken in NM ab dem ersten Wegpunkt. Bei Kontrollzonen stammt die Frequenz meist vom Flugplatz darin. Gegen das Luftfahrthandbuch sind die Frequenzen nicht geprüft.")
+            }
+        }
+    }
+
+    // MARK: Bereit zum Flug
+
+    /// Die Liste „Bereit zum Flug“ (BRF-001): was der Kern geprüft hat und
+    /// was er nicht prüfen kann. Ein Gesamturteil gibt es nicht.
+    @ViewBuilder
+    private var briefingSection: some View {
+        if !model.briefing.isEmpty {
+            Section {
+                ForEach(Array(model.briefing.enumerated()), id: \.offset) { _, row in
+                    Button {
+                        open(row.target)
+                    } label: {
+                        BriefingRow(row: row)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                Text("Bereit zum Flug")
+            } footer: {
+                Text("Die Liste sagt, was die App geprüft hat, und nennt kein Gesamturteil. Wetter, NOTAMs, Masse und Schwerpunkt prüft sie nicht.")
+            }
+        }
+    }
+
+    /// Ein Tipp auf eine Zeile der Liste führt an die Stelle, um die es
+    /// geht.
+    private func open(_ target: BriefingTargetView) {
+        switch target {
+        case .data: model.showsData = true
+        case .profile: model.showsProfile = true
+        case .airspace(let source, let recordId): model.focus(.airspace(source: source, recordId: recordId))
+        case .aircraft: model.showsAircraft = true
+        case .route: model.showRouteOnMap()
+        // Flughöhe, Kraftstoff und Abflugzeit stehen weiter oben in dieser
+        // Spalte.
+        case .altitude, .fuel, .departure: break
         }
     }
 
@@ -300,12 +543,12 @@ struct PlanPanel: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(Array(local.enumerated()), id: \.offset) { _, airspace in
-                        RouteAirspaceRow(airspace: airspace)
+                        airspaceRow(airspace)
                     }
                 } header: {
                     Text("Lufträume entlang der Route (\(local.count))")
                 } footer: {
-                    Text("Aufgeführt ist jeder Luftraum, dessen seitliche Grenze die Route kreuzt, unabhängig von der Flughöhe. Mit einer geplanten Flughöhe ordnet der Kern sie danach, ob der Flug sie berührt. Strecken in NM ab dem ersten Wegpunkt.")
+                    Text("Tippen lässt den Luftraum auf der Karte aufleuchten. Aufgeführt ist jeder Luftraum, dessen seitliche Grenze die Route kreuzt, unabhängig von der Flughöhe. Mit einer geplanten Flughöhe ordnet der Kern sie danach, ob der Flug sie berührt. Strecken in NM ab dem ersten Wegpunkt.")
                 }
             } else {
                 // Mit geplanter Flughöhe (PLN-005): zuerst, was der Flug
@@ -318,7 +561,7 @@ struct PlanPanel: View {
             if !wide.isEmpty {
                 Section("Großräumig (\(wide.count))") {
                     ForEach(Array(wide.enumerated()), id: \.offset) { _, airspace in
-                        RouteAirspaceRow(airspace: airspace, showsAltitude: false)
+                        airspaceRow(airspace, showsAltitude: false)
                     }
                 }
             }
@@ -341,7 +584,7 @@ struct PlanPanel: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(Array(members.enumerated()), id: \.offset) { _, airspace in
-                    RouteAirspaceRow(airspace: airspace)
+                    airspaceRow(airspace)
                 }
             } header: {
                 Text("\(title) (\(members.count))")
@@ -349,6 +592,17 @@ struct PlanPanel: View {
                 if let footer { Text(footer) }
             }
         }
+    }
+
+    /// Ein Luftraum der Liste; ein Tipp lässt ihn auf der Karte aufleuchten.
+    private func airspaceRow(_ airspace: RouteAirspaceView, showsAltitude: Bool = true) -> some View {
+        Button {
+            model.focus(.airspace(source: airspace.source, recordId: airspace.recordId))
+        } label: {
+            RouteAirspaceRow(airspace: airspace, showsAltitude: showsAltitude)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// Am Ende der Planung: „Flug starten“ wechselt in den Bereich Fliegen.
@@ -444,30 +698,40 @@ private struct WaypointRow: View {
     let number: Int
     let waypoint: RouteWaypointView
     let isTarget: Bool
+    /// Zeigt den Wegpunkt auf der Karte.
+    let show: () -> Void
     let info: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("\(number)")
-                .font(.subheadline.weight(.bold))
-                .monospacedDigit()
-                .frame(width: 26, height: 26)
-                .foregroundStyle(isTarget ? Color.white : Color.primary)
-                .background(isTarget ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text(waypoint.name)
-                    .font(.headline)
-                Text(waypoint.description)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                if let origin = waypoint.origin {
-                    Text(origin)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+            Button(action: show) {
+                HStack(spacing: 10) {
+                    Text("\(number)")
+                        .font(.subheadline.weight(.bold))
+                        .monospacedDigit()
+                        .frame(width: 26, height: 26)
+                        .foregroundStyle(isTarget ? Color.white : Color.primary)
+                        .background(isTarget ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(waypoint.name)
+                            .font(.headline)
+                        Text(waypoint.description)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                        if let origin = waypoint.origin {
+                            Text(origin)
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    Spacer(minLength: 0)
                 }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 0)
+            .buttonStyle(.plain)
+            .accessibilityHint("Zeigt den Wegpunkt auf der Karte")
             if waypoint.kind == "airport" {
                 Button(action: info) {
                     Image(systemName: "info.circle")
@@ -482,31 +746,50 @@ private struct WaypointRow: View {
     }
 }
 
-/// Die Angaben für das Navlog. Jede Änderung geht an den Kern, der die
-/// Route neu rechnet.
-private struct PlanningSection: View {
+/// Die Angaben zum Flug: Flughöhe, QNH, Abflugzeit, Kraftstoff an Bord,
+/// Reserve und Wind. Geschwindigkeit und Verbrauch stehen im Flugzeug. Jede
+/// Änderung geht an den Kern, der die Route neu rechnet.
+private struct FlightInputsSection: View {
     let model: AppModel
-    @State private var airspeed = ""
-    @State private var windFrom = ""
-    @State private var windSpeed = ""
-    @State private var fuelFlow = ""
-    @State private var reserve = ""
-    @State private var altitude = ""
-    @State private var qnh = ""
-    @State private var loaded = false
+    let flight: FlightView
+    @State private var windFrom: String
+    @State private var windSpeed: String
+    @State private var fuel: String
+    @State private var reserve: String
+    @State private var altitude: String
+    @State private var qnh: String
+    @State private var hasDeparture: Bool
+    @State private var departure: Date
     @FocusState private var focus: Field?
 
+    /// Die Felder beginnen mit dem, was der Flug hält. Sie stehen da, bevor
+    /// der Pilot etwas tippt, auch wenn ein Teil der Spalte noch außerhalb
+    /// des Bildschirms liegt.
+    init(model: AppModel, flight: FlightView) {
+        self.model = model
+        self.flight = flight
+        _windFrom = State(initialValue: Format.input(flight.windFromDeg))
+        _windSpeed = State(initialValue: Format.input(flight.windSpeedKt))
+        _fuel = State(initialValue: Format.input(flight.fuelOnBoardL))
+        _reserve = State(initialValue: Format.input(flight.ownReserveMin))
+        _altitude = State(initialValue: Format.input(flight.altitudeFt))
+        _qnh = State(initialValue: Format.input(model.qnhHpa))
+        _hasDeparture = State(initialValue: flight.departureUnixS != nil)
+        // Als Vorschlag die nächste volle Stunde.
+        let nextHour = (Date().timeIntervalSince1970 / 3600).rounded(.up) * 3600
+        _departure = State(initialValue: Date(timeIntervalSince1970: flight.departureUnixS ?? nextHour))
+    }
+
     private enum Field {
-        case airspeed, windFrom, windSpeed, fuelFlow, reserve, altitude, qnh
+        case windFrom, windSpeed, fuel, reserve, altitude, qnh
 
         /// Was in dem Feld stehen darf. Alles andere gilt als nicht
         /// eingegeben, und das Feld zeigt es rot an.
         var range: ClosedRange<Double> {
             switch self {
-            case .airspeed: 20...500
             case .windFrom: 0...360
             case .windSpeed: 0...200
-            case .fuelFlow: 0.1...2000
+            case .fuel: 0...20000
             case .reserve: 0...600
             case .altitude: 0...60000
             case .qnh: 800...1100
@@ -528,7 +811,17 @@ private struct PlanningSection: View {
             Text("Mit der Flughöhe ordnet der Kern die Lufträume entlang der Route und nennt den Abstand zum Gelände. Das QNH braucht es für Grenzen als Flugfläche, beim Planen und in den Warnungen; es gilt, bis die App beendet wird.")
         }
         Section {
-            field("Reisegeschwindigkeit (TAS)", text: $airspeed, unit: "kt", .airspeed)
+            Toggle("Abflugzeit", isOn: $hasDeparture)
+            if hasDeparture {
+                DatePicker("Abflug (Ortszeit)", selection: $departure, displayedComponents: [.date, .hourAndMinute])
+                    .environment(\.locale, Locale(identifier: "de_DE"))
+                Text("Das sind \(Format.utcClock(departure.timeIntervalSince1970)).")
+                    .font(.footnote)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            field("Kraftstoff an Bord", text: $fuel, unit: "l", .fuel, placeholder: tankPlaceholder)
+            field("Reserve", text: $reserve, unit: "min", .reserve, placeholder: reservePlaceholder)
             HStack(spacing: 8) {
                 Text("Wind aus")
                 Spacer()
@@ -539,50 +832,72 @@ private struct PlanningSection: View {
                 Text("kt")
                     .foregroundStyle(.secondary)
             }
-            field("Verbrauch", text: $fuelFlow, unit: "l/h", .fuelFlow)
-            field("Reserve", text: $reserve, unit: "min", .reserve)
         } header: {
-            Text("Angaben für das Navlog")
+            Text("Angaben zum Flug")
         } footer: {
-            Text("Windrichtung rechtweisend, wie in METAR und Windvorhersage. Ohne Wind gilt Windstille. Mit rot umrandeten Eingaben wird nicht gerechnet.")
+            Text("Ohne Angabe zum Kraftstoff gilt für das Urteil der volle Tank des Flugzeugs, ohne Reserve die Vorgabe des Flugzeugs. Windrichtung rechtweisend, wie in METAR und Windvorhersage; ohne Wind gilt Windstille. Mit rot umrandeten Eingaben wird nicht gerechnet.")
         }
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            let planning = model.planning
-            airspeed = Format.input(planning.trueAirspeedKt)
-            windFrom = Format.input(planning.windFromDeg)
-            windSpeed = Format.input(planning.windSpeedKt)
-            fuelFlow = Format.input(planning.fuelFlowLph)
-            reserve = Format.input(planning.reserveMin)
-            altitude = Format.input(planning.altitudeFt)
-            qnh = Format.input(model.qnhHpa)
+        .onChange(of: altitude) { _, text in
+            if blank(text) { model.setAltitude(nil) } else if let value = Field.altitude.value(text) { model.setAltitude(value) }
         }
-        .onChange(of: [airspeed, windFrom, windSpeed, fuelFlow, reserve, altitude]) { _, _ in apply() }
+        .onChange(of: fuel) { _, text in
+            // Lehnt der Kern die Menge ab, etwa weil sie nicht in den Tank
+            // passt, sagt eine Meldung warum.
+            if blank(text) { model.setFuelOnBoard(nil) } else if let value = Field.fuel.value(text) { model.setFuelOnBoard(value) }
+        }
+        .onChange(of: reserve) { _, text in
+            if blank(text) { model.setReserve(nil) } else if let value = Field.reserve.value(text) { model.setReserve(value) }
+        }
+        .onChange(of: [windFrom, windSpeed]) { _, _ in
+            model.setWind(fromDeg: Field.windFrom.value(windFrom), speedKt: Field.windSpeed.value(windSpeed))
+        }
+        .onChange(of: hasDeparture) { _, on in
+            model.setDeparture(on ? departure : nil)
+        }
+        .onChange(of: departure) { _, date in
+            guard hasDeparture else { return }
+            model.setDeparture(date)
+        }
         .onChange(of: qnh) { _, text in
             // Ein halb getipptes QNH („10“) ist noch keines.
-            let trimmed = text.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty {
-                model.setQnh(nil)
-            } else if let value = Field.qnh.value(text) {
-                model.setQnh(value)
-            }
+            if blank(text) { model.setQnh(nil) } else if let value = Field.qnh.value(text) { model.setQnh(value) }
         }
     }
 
-    private func field(_ label: String, text: Binding<String>, unit: String, _ field: Field, width: CGFloat = 64) -> some View {
+    private func blank(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// Was gilt, solange nichts eingetragen ist: der volle Tank.
+    private var tankPlaceholder: String {
+        flight.aircraft?.input.usableFuelL.map { "voll \(Format.input($0))" } ?? "–"
+    }
+
+    /// Was gilt, solange nichts eingetragen ist: die Vorgabe des Flugzeugs.
+    private var reservePlaceholder: String {
+        flight.aircraft.map { Format.input($0.input.reserveMin) } ?? "–"
+    }
+
+    private func field(
+        _ label: String,
+        text: Binding<String>,
+        unit: String,
+        _ field: Field,
+        width: CGFloat = 64,
+        placeholder: String = "–"
+    ) -> some View {
         HStack(spacing: 8) {
             Text(label)
             Spacer()
-            number(text, width: width, field)
+            number(text, width: placeholder.count > 3 ? max(width, 86) : width, field, placeholder: placeholder)
             Text(unit)
                 .foregroundStyle(.secondary)
                 .frame(width: 34, alignment: .leading)
         }
     }
 
-    private func number(_ text: Binding<String>, width: CGFloat, _ field: Field) -> some View {
-        TextField("–", text: text)
+    private func number(_ text: Binding<String>, width: CGFloat, _ field: Field, placeholder: String = "–") -> some View {
+        TextField(placeholder, text: text)
             .focused($focus, equals: field)
             .keyboardType(.decimalPad)
             .multilineTextAlignment(.trailing)
@@ -603,19 +918,121 @@ private struct PlanningSection: View {
             .contentShape(Rectangle())
             .onTapGesture { focus = field }
     }
+}
 
-    /// Übernimmt, was sinnvoll gelesen werden kann; Unsinn zählt als leer.
-    /// Ob der Wind zur Geschwindigkeit passt, sagt der Kern im Navlog.
-    private func apply() {
-        guard loaded else { return }
-        var settings = PlanningSettings()
-        settings.trueAirspeedKt = Field.airspeed.value(airspeed)
-        settings.windFromDeg = Field.windFrom.value(windFrom)
-        settings.windSpeedKt = Field.windSpeed.value(windSpeed)
-        settings.fuelFlowLph = Field.fuelFlow.value(fuelFlow)
-        settings.reserveMin = Field.reserve.value(reserve) ?? 0
-        settings.altitudeFt = Field.altitude.value(altitude)
-        model.setPlanning(settings)
+/// Eine Zeile der Frequenzen in Flugreihenfolge.
+private struct FrequencyRow: View {
+    let entry: RouteFrequencyView
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(entry.role)
+                .font(.caption.weight(.bold))
+                .frame(width: 40, alignment: .leading)
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(entry.title)
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 6)
+                    Text(Format.nauticalMiles(entry.distanceNm))
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                // Rufname und Frequenz über die ganze Breite, damit die
+                // Frequenz nicht vom Rufnamen getrennt wird.
+                Text(entry.contact)
+                    .font(.system(size: 17, weight: entry.hasFrequency ? .bold : .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(entry.hasFrequency ? Color.primary : Color.secondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                Text(entry.fromAirport.map { "vom Flugplatz \($0) · \(entry.origin)" } ?? entry.origin)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(minHeight: 48)
+    }
+}
+
+/// Eine Zeile der Liste „Bereit zum Flug“: Zustand, Thema und Grund.
+private struct BriefingRow: View {
+    let row: BriefingRowView
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: row.state.symbol)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(row.state.color)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(row.topic)
+                        .font(.headline)
+                    Spacer(minLength: 0)
+                    Text(row.stateLabel)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(row.state == .notChecked ? Color.secondary : Color.primary)
+                }
+                Text(row.reason)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(minHeight: 48)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension BriefingStateView {
+    /// Ein Zeichen je Zustand; an der Farbe allein soll es niemand ablesen müssen.
+    var symbol: String {
+        switch self {
+        case .ok: "checkmark.circle.fill"
+        case .notice: "exclamationmark.circle.fill"
+        case .problem: "xmark.octagon.fill"
+        case .notChecked: "questionmark.circle"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .ok: .green
+        case .notice: Design.caution
+        case .problem: .red
+        case .notChecked: .secondary
+        }
+    }
+}
+
+extension FuelVerdictView {
+    var symbol: String {
+        switch self {
+        case .sufficient: "checkmark.circle.fill"
+        case .intoReserve: "exclamationmark.circle.fill"
+        case .insufficient: "xmark.octagon.fill"
+        case .notAssessed, .rejected: "questionmark.circle"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .sufficient: .green
+        case .intoReserve: Design.caution
+        case .insufficient: .red
+        case .notAssessed, .rejected: .secondary
+        }
+    }
+
+    /// Hintergrund der Zeile: nur, wo der Pilot etwas tun muss.
+    var background: Color? {
+        switch self {
+        case .intoReserve: Design.caution.opacity(0.35)
+        case .insufficient: Color.red.opacity(0.3)
+        case .sufficient, .notAssessed, .rejected: nil
+        }
     }
 }
 
@@ -623,6 +1040,9 @@ private struct PlanningSection: View {
 /// Geschwindigkeit, Zeit und Kraftstoff.
 private struct LegRow: View {
     let leg: RouteLegView
+    /// Kürzel der Einheit, in der das gewählte Flugzeug Geschwindigkeiten
+    /// nennt (ACFT-005).
+    let speedUnit: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -635,7 +1055,7 @@ private struct LegRow: View {
                     .font(.subheadline)
                     .monospacedDigit()
             }
-            if let heading = leg.trueHeadingDeg, let speed = leg.groundSpeedKt, let time = leg.timeS {
+            if let heading = leg.trueHeadingDeg, let speed = leg.groundSpeed, let time = leg.timeS {
                 // Der Bezug steht in der Überschrift der Spalte, damit die
                 // Zahl in eine Zeile passt.
                 HStack(alignment: .top, spacing: 0) {
@@ -648,11 +1068,20 @@ private struct LegRow: View {
                         Format.degrees(leg.magneticHeadingDeg ?? heading),
                         strong: true
                     )
-                    value("GS kt", String(format: "%.0f", speed))
+                    value("GS \(speedUnit)", String(format: "%.0f", speed))
                     value("Zeit", Format.hoursMinutes(time), strong: true)
                     if let fuel = leg.fuelL {
                         value("Liter", Format.decimal(fuel, 1))
                     }
+                }
+                // Was am Ende des Legs noch im Tank ist (FUEL-001).
+                if let left = leg.fuelLeftL {
+                    Text(left >= 0
+                        ? "Rest am Ende des Legs \(Format.decimal(left, 0)) l"
+                        : "Tank vorher leer: Es fehlen \(Format.decimal(-left, 0)) l")
+                        .font(.caption.weight(left >= 0 ? .regular : .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(left >= 0 ? Color.secondary : Color.red)
                 }
             } else {
                 Text("Kurs \(Format.degrees(leg.trueCourseDeg)) rechtweisend")

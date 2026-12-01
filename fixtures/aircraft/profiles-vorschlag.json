@@ -1,0 +1,52 @@
+{
+ "description": "ACFT-001: vier Flugzeugprofile als erste Testfälle für M7c. Rene fliegt voraussichtlich diese Muster (Auskunft vom 30.11.2026: DA 20 A1, DA 40-180, Cessna 152, Cessna 172 N).",
+ "source": "Vorschlag des Agenten vom 1.12.2026: runde Planungswerte für den Reiseflug bei rund 65 bis 75 Prozent Leistung, ohne Flughandbuch aus dem Gedächtnis aufgeschrieben. Keine Zahl ist aus einem Flughandbuch abgelesen. Die App liefert diese Werte nicht mit; sie dienen nur als Testdaten.",
+ "human_verified": false,
+ "how_to_verify": "Je Flugzeug Reisegeschwindigkeit (TAS), Verbrauch im Reiseflug und ausfliegbaren Tankinhalt gegen das Flughandbuch des eigenen Flugzeugs halten (Baureihe, Motor und Tankausführung beachten), Zahl berichtigen, in verification eintragen, wer wann gegen welches Handbuch geprüft hat. Erst wenn alle vier geprüft sind, setzt ein Mensch human_verified auf true.",
+ "profiles": [
+  {
+   "name": "DA 20-A1 Katana",
+   "kind": "aeroplane",
+   "speed_unit": "kt",
+   "cruise_kt": 105,
+   "fuel_flow_lph": 16,
+   "usable_fuel_l": 74,
+   "reserve_min": 30,
+   "remark": "Rotax 912. Tankinhalt je nach Ausführung verschieden; ausfliegbare Menge prüfen.",
+   "verification": { "verified_by": null, "verified_on": null, "handbook": null, "remark": null }
+  },
+  {
+   "name": "DA 40-180",
+   "kind": "aeroplane",
+   "speed_unit": "kt",
+   "cruise_kt": 130,
+   "fuel_flow_lph": 36,
+   "usable_fuel_l": 151,
+   "reserve_min": 45,
+   "remark": "Lycoming IO-360, Avgas. Standardtank angenommen; es gibt auch den Langstreckentank.",
+   "verification": { "verified_by": null, "verified_on": null, "handbook": null, "remark": null }
+  },
+  {
+   "name": "Cessna 152",
+   "kind": "aeroplane",
+   "speed_unit": "kt",
+   "cruise_kt": 95,
+   "fuel_flow_lph": 23,
+   "usable_fuel_l": 92,
+   "reserve_min": 30,
+   "remark": "Standardtanks angenommen; es gibt auch Langstreckentanks.",
+   "verification": { "verified_by": null, "verified_on": null, "handbook": null, "remark": null }
+  },
+  {
+   "name": "Cessna 172 N",
+   "kind": "aeroplane",
+   "speed_unit": "kt",
+   "cruise_kt": 110,
+   "fuel_flow_lph": 32,
+   "usable_fuel_l": 151,
+   "reserve_min": 45,
+   "remark": "Standardtanks angenommen; es gibt auch Langstreckentanks.",
+   "verification": { "verified_by": null, "verified_on": null, "handbook": null, "remark": null }
+  }
+ ]
+}

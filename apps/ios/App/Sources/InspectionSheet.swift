@@ -21,6 +21,18 @@ struct InspectionSheet: View {
         return .position(lat: inspection.lat, lon: inspection.lon)
     }
 
+    /// Ein Luftraum der Auskunft; ein Tipp lässt ihn auf der Karte
+    /// aufleuchten (PLN-009).
+    private func airspaceRow(_ airspace: AirspaceView) -> some View {
+        Button {
+            model.focus(.airspace(source: airspace.source, recordId: airspace.recordId))
+        } label: {
+            AirspaceRow(airspace: airspace)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -107,15 +119,15 @@ struct InspectionSheet: View {
                         Text("Hier liegt kein Luftraum aus den Daten.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(local, id: \.self) { AirspaceRow(airspace: $0) }
+                    ForEach(local, id: \.self) { airspace in airspaceRow(airspace) }
                 } header: {
                     Text("Lufträume")
                 } footer: {
-                    Text("Aufgeführt ist jeder Luftraum, in dessen seitlicher Grenze der Ort liegt, unabhängig von der Flughöhe.")
+                    Text("Tippen lässt den Luftraum auf der Karte aufleuchten. Aufgeführt ist jeder Luftraum, in dessen seitlicher Grenze der Ort liegt, unabhängig von der Flughöhe.")
                 }
                 if !wide.isEmpty {
                     Section("Großräumig") {
-                        ForEach(wide, id: \.self) { AirspaceRow(airspace: $0) }
+                        ForEach(wide, id: \.self) { airspace in airspaceRow(airspace) }
                     }
                 }
 

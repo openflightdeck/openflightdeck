@@ -32,6 +32,19 @@ struct Hud: Equatable {
     var phase = PhaseHud()
     /// Die Zeile „Nächste Zone“, wenn der Kern eine nennt.
     var nextZone: NextZoneView?
+    /// Kraftstoff im Flug als Uhrzeiten, sobald der Kern sie nennt
+    /// (FUEL-002).
+    var fuel: FuelHud?
+    /// Was eine angetippte Zeile gerade auf der Karte hervorhebt.
+    var focus: String?
+}
+
+/// Kraftstoff im Flug: gerechnet, nicht gemessen.
+struct FuelHud: Equatable {
+    /// Bis zu dieser Uhrzeit reicht der Kraftstoff, in Ortszeit.
+    var dryAt = ""
+    /// Ab dieser Uhrzeit wird die Reserve angegriffen, in Ortszeit.
+    var reserveAt = ""
 }
 
 /// Der Bereich und der Flug für die Anzeige. Zeiten stehen schon als Text
@@ -104,8 +117,9 @@ struct GuidanceHud: Equatable {
     var targetIsLast = false
 }
 
-/// Womit das Navlog rechnet, wie der Pilot es eingegeben hat. Die App merkt
-/// sich die Angaben; gerechnet wird im Kern.
+/// Womit das Navlog vor M7c rechnete: ein Satz Werte für jede Route. Die App
+/// liest ihn nur noch einmal, um daraus das erste Flugzeug und den ersten
+/// Flug zu machen (ACFT-004).
 struct PlanningSettings: Equatable, Codable {
     var trueAirspeedKt: Double?
     var windFromDeg: Double?
@@ -141,8 +155,16 @@ final class AppModel {
     var showsData = false
     /// Die Route, wie der Kern sie nach dem letzten Schritt gemeldet hat.
     private(set) var route: RouteView?
-    /// Die Angaben für das Navlog.
-    private(set) var planning = PlanningSettings()
+    /// Die angelegten Flugzeuge.
+    private(set) var aircraft: [AircraftView] = []
+    /// Die Liste „Meine Flüge“, wie der Kern sie zuletzt genannt hat.
+    private(set) var flights: [FlightEntryView] = []
+    /// Die Liste „Bereit zum Flug“ für den offenen Flug.
+    private(set) var briefing: [BriefingRowView] = []
+    /// Ob die Liste der Flugzeuge offen ist.
+    var showsAircraft = false
+    /// Ob die Liste „Meine Flüge“ offen ist.
+    var showsFlights = false
     /// Ob die Spalte mit Route und Navlog neben der Karte steht.
     var showsPlan = false
     /// Ob links neben der Karte eine Spalte steht: Route und Navlog oder die
@@ -181,6 +203,9 @@ final class AppModel {
     @ObservationIgnored var mapCenter: (() -> (latitude: Double, longitude: Double))?
     /// Bringt die ganze Route in den sichtbaren Teil der Karte.
     @ObservationIgnored var onShowRoute: (([RouteWaypointView]) -> Void)?
+    /// Bringt den Ort einer angetippten Zeile in den sichtbaren Teil der
+    /// Karte.
+    @ObservationIgnored var onFocus: ((FocusView) -> Void)?
     @ObservationIgnored private let location = LocationSource()
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private let sound = AlertSound()
@@ -190,6 +215,8 @@ final class AppModel {
     /// Woran die App merkt, dass Bereich und Flug neu zu sichern sind.
     @ObservationIgnored private var savedSession = SessionMark()
     @ObservationIgnored private var sessionSavedAt: CFTimeInterval = 0
+    /// Die zuletzt angetippte Zeile, deren Ort die Karte zeigt.
+    @ObservationIgnored private var lastFocus: FocusInput?
 
     /// Takt der Anzeige in Hertz. Der Kern meldet den Verlust der Position
     /// 1,8 s nach dem letzten Fix; mit diesem Takt steht der Hinweis nach
@@ -224,7 +251,7 @@ final class AppModel {
             )
         } catch {
             core = nil
-            message = "Der Kern startet nicht: \(error.localizedDescription)"
+            message = "Der Kern startet nicht: \(Format.reason(error))"
         }
         downloads = PackageDownloads(core: core)
         downloads.onInstalled = { [weak self] in self?.dataChanged() }
@@ -247,11 +274,13 @@ final class AppModel {
         UIApplication.shared.isIdleTimerDisabled = true
 
         let arguments = UserDefaults.standard
+        // Uhrzeiten in den Sätzen des Kerns stehen als Ortszeit da.
+        core.setLocalOffset(secondsEast: Int32(TimeZone.current.secondsFromGMT()))
         sound.prepare()
         restoreAlertPreferences()
         if arguments.bool(forKey: "ofdNight") { setNight(true) }
         if arguments.bool(forKey: "ofdNorthUp") { try? core.setTrackUp(trackUp: false) }
-        restorePlanning()
+        restoreFlights()
         restoreSession()
         // Beim Planen steht die Spalte mit Route und Navlog neben der Karte.
         if let frame = try? core.frame(monotonicS: CACurrentMediaTime(), unixS: Date().timeIntervalSince1970) {
@@ -304,6 +333,8 @@ final class AppModel {
             onFrame?(frame)
             let next = Self.hud(from: frame)
             if next.phase.phase != hud.phase.phase { phaseChanged(to: next.phase.phase) }
+            // Mit „Flug beenden“ hält der Kern die Zeiten am Flug fest.
+            if next.phase.lastFlight?.ended != hud.phase.lastFlight?.ended { saveFlights() }
             if next != hud { hud = next }
             ring(frame)
             keepSession(frame)
@@ -311,7 +342,7 @@ final class AppModel {
             // Das Profil einmal je Sekunde: Im Flug wandert es mit.
             if showsProfile, ticks % Self.ticksPerSecond == 0 { refreshProfile() }
         } catch {
-            message = error.localizedDescription
+            message = Format.reason(error)
         }
     }
 
@@ -343,7 +374,9 @@ final class AppModel {
     private static func hud(from frame: Frame) -> Hud {
         var hud = Hud()
         if let ownship = frame.ownship {
-            hud.groundSpeed = ownship.groundSpeedKt.map { String(format: "%.0f kt", $0) } ?? "–"
+            // In der Einheit des gewählten Flugzeugs, wie der Kern sie nennt
+            // (ACFT-005).
+            hud.groundSpeed = ownship.groundSpeedText ?? "–"
             // Der Kurs steht missweisend da, wie Kompass und Kursangaben im
             // Cockpit; lässt sich die Missweisung nicht bestimmen,
             // rechtweisend und so bezeichnet.
@@ -397,6 +430,13 @@ final class AppModel {
             lastFlight: frame.phase.lastFlight.map(FlightHud.init)
         )
         hud.nextZone = frame.nextZone
+        hud.focus = frame.focus
+        if let fuel = frame.fuel {
+            hud.fuel = FuelHud(
+                dryAt: Format.clock(fuel.dryAtUnixS),
+                reserveAt: Format.clock(fuel.reserveAtUnixS)
+            )
+        }
         if let route = frame.route {
             var guidance = GuidanceHud(target: route.targetName)
             guidance.directTo = route.directTo
@@ -429,7 +469,7 @@ final class AppModel {
 
     private func run(_ action: (FlightDeck) throws -> Void) {
         guard let core else { return }
-        do { try action(core) } catch { message = error.localizedDescription }
+        do { try action(core) } catch { message = Format.reason(error) }
     }
 
     func toggleOrientation() {
@@ -618,9 +658,10 @@ final class AppModel {
         do {
             route = try core.setQnh(qnhHpa: hpa)
             qnhHpa = hpa
+            refreshBriefing()
             refreshProfile()
         } catch {
-            message = error.localizedDescription
+            message = Format.reason(error)
         }
     }
 
@@ -651,6 +692,8 @@ final class AppModel {
     /// „Was ist hier“ für einen Ort; `radiusM` ist der Umkreis eines Fingers
     /// beim aktuellen Maßstab.
     func inspect(latitude: Double, longitude: Double, radiusM: Double) {
+        // Ein Tipp auf die Karte nimmt die Hervorhebung einer Zeile zurück.
+        if hud.focus != nil { clearFocus() }
         run {
             inspection = try $0.inspect(
                 lat: latitude,
@@ -669,73 +712,236 @@ final class AppModel {
 
     /// Die Pakete auf dem Gerät haben sich geändert: Die Karte lädt ihren
     /// Stil neu. Mit neuen Navigationsdaten hat der Kern auch die Route neu
-    /// gebaut.
+    /// gebaut; fehlten sie beim Start, stellt er jetzt die Route des
+    /// offenen Flugs her.
     func dataChanged() {
         styleVersion += 1
-        if let core, let current = try? core.route() {
-            if route == nil, current.waypoints.isEmpty {
-                // Beim Start können die Daten noch gefehlt haben.
-                restoreRoute()
-            } else {
-                route = current
-            }
-        }
-        refreshProfile()
+        reloadRoute()
     }
 
-    // MARK: Planen
+    // MARK: Flugzeuge und Flüge
 
     private static let planningKey = "ofdPlanning"
     private static let routeKey = "ofdRoute"
+    private static let flightsKey = "ofdFlights"
+    private static let unreadableFlightsKey = "ofdFlightsUnlesbar"
 
-    /// Holt die Angaben für das Navlog und die gesicherte Route zurück, wie
-    /// die App sie beim letzten Mal abgelegt hat.
-    private func restorePlanning() {
-        if let data = UserDefaults.standard.data(forKey: Self.planningKey),
-           let saved = try? JSONDecoder().decode(PlanningSettings.self, from: data) {
-            planning = saved
-        }
-        applyPlanning()
-        restoreRoute()
-    }
+    private var unixNow: Double { Date().timeIntervalSince1970 }
 
-    private func restoreRoute() {
-        guard let core, let snapshot = UserDefaults.standard.string(forKey: Self.routeKey) else { return }
-        // Ohne Navigationsdaten geht das noch nicht; `dataChanged` versucht
-        // es erneut, sobald Daten da sind.
-        if let restored = try? core.routeRestore(snapshot: snapshot) {
-            route = restored
-        }
-    }
-
-    private func applyPlanning() {
+    /// Holt Flugzeuge und Flüge zurück, wie die App sie zuletzt abgelegt
+    /// hat. Gibt es noch keinen solchen Stand, werden die Angaben fürs
+    /// Navlog und die Route aus der Zeit vor M7c zum ersten Flugzeug und zum
+    /// ersten Flug (ACFT-004).
+    private func restoreFlights() {
         guard let core else { return }
-        let input = PlanningInput(
-            trueAirspeedKt: planning.trueAirspeedKt,
-            windFromDeg: planning.windFromDeg,
-            windSpeedKt: planning.windSpeedKt,
-            fuelFlowLph: planning.fuelFlowLph,
-            reserveMin: planning.reserveMin
-        )
-        // Ohne Navigationsdaten merkt sich der Kern die Angaben trotzdem.
-        if let updated = try? core.setPlanning(input: input, unixS: Date().timeIntervalSince1970) {
-            route = updated
+        let defaults = UserDefaults.standard
+        if let snapshot = defaults.string(forKey: Self.flightsKey) {
+            do {
+                route = try core.flightsRestore(snapshot: snapshot, unixS: unixNow)
+            } catch {
+                // Den Stand, der sich nicht lesen ließ, nicht überschreiben
+                // lassen, ohne ihn aufzuheben.
+                defaults.set(snapshot, forKey: Self.unreadableFlightsKey)
+                message = "Flugzeuge und Flüge ließen sich nicht lesen: \(Format.reason(error))"
+            }
+        } else {
+            var legacy = PlanningSettings()
+            var found = false
+            if let data = defaults.data(forKey: Self.planningKey),
+               let saved = try? JSONDecoder().decode(PlanningSettings.self, from: data) {
+                legacy = saved
+                found = true
+            }
+            let oldRoute = defaults.string(forKey: Self.routeKey)
+            if found || oldRoute != nil {
+                let input = LegacyPlanningInput(
+                    trueAirspeedKt: legacy.trueAirspeedKt,
+                    windFromDeg: legacy.windFromDeg,
+                    windSpeedKt: legacy.windSpeedKt,
+                    fuelFlowLph: legacy.fuelFlowLph,
+                    reserveMin: legacy.reserveMin,
+                    altitudeFt: legacy.altitudeFt,
+                    route: oldRoute
+                )
+                if (try? core.adoptLegacyPlanning(input: input, unixS: unixNow)) == true {
+                    saveFlights()
+                }
+            }
         }
-        if let updated = try? core.setPlannedAltitude(altitudeFt: planning.altitudeFt) {
-            route = updated
-        }
+        reloadRoute()
+    }
+
+    /// Legt Flugzeuge und Flüge ab. Der Kern gibt alles als Text heraus;
+    /// gespeichert wird auf dem Gerät, ohne Konto.
+    private func saveFlights() {
+        guard let core, let snapshot = core.flightsSnapshot() else { return }
+        UserDefaults.standard.set(snapshot, forKey: Self.flightsKey)
+    }
+
+    /// Holt Route, Flugzeuge und die Liste „Bereit zum Flug“ neu vom Kern.
+    private func reloadRoute() {
+        guard let core else { return }
+        if let current = try? core.route() { route = current }
+        aircraft = (try? core.aircraft()) ?? aircraft
+        refreshBriefing()
         refreshProfile()
     }
 
-    /// Neue Angaben für das Navlog: merken und die Route neu rechnen lassen.
-    func setPlanning(_ settings: PlanningSettings) {
-        guard settings != planning else { return }
-        planning = settings
-        if let data = try? JSONEncoder().encode(settings) {
-            UserDefaults.standard.set(data, forKey: Self.planningKey)
-        }
-        applyPlanning()
+    /// Die Liste „Bereit zum Flug“ für den offenen Flug (BRF-001).
+    func refreshBriefing() {
+        guard let core else { return }
+        briefing = (try? core.briefing(unixS: unixNow)) ?? []
     }
+
+    /// Führt eine Aktion am offenen Flug aus, übernimmt die neu gerechnete
+    /// Route und sichert. Scheitert sie, sagt eine Meldung warum, und der
+    /// Flug bleibt, wie er war.
+    @discardableResult
+    private func changeFlight(_ step: (FlightDeck) throws -> RouteView) -> Bool {
+        guard let core else { return false }
+        do {
+            route = try step(core)
+            saveFlights()
+            refreshBriefing()
+            refreshProfile()
+            return true
+        } catch {
+            message = Format.reason(error)
+            return false
+        }
+    }
+
+    /// Wählt das Flugzeug des offenen Flugs. Navlog und Kraftstoff stehen
+    /// sofort neu da.
+    func chooseAircraft(_ id: UInt64?) {
+        changeFlight { try $0.flightSetAircraft(id: id, unixS: unixNow) }
+    }
+
+    /// Legt ein Flugzeug an; lehnt der Kern die Angaben ab, nennt das
+    /// Ergebnis den Grund.
+    func createAircraft(_ input: AircraftInput) -> Result<AircraftView, AircraftProblem> {
+        aircraftAction { try $0.aircraftCreate(input: input, unixS: unixNow) }
+    }
+
+    /// Ändert die Angaben eines Flugzeugs.
+    func updateAircraft(_ id: UInt64, _ input: AircraftInput) -> Result<AircraftView, AircraftProblem> {
+        aircraftAction { try $0.aircraftUpdate(id: id, input: input, unixS: unixNow) }
+    }
+
+    func duplicateAircraft(_ id: UInt64) {
+        if case .failure(let problem) = aircraftAction({ try $0.aircraftDuplicate(id: id, unixS: unixNow) }) {
+            message = problem.reason
+        }
+    }
+
+    func deleteAircraft(_ id: UInt64) {
+        run { try $0.aircraftDelete(id: id) }
+        saveFlights()
+        reloadRoute()
+    }
+
+    /// Warum der Kern die Angaben zu einem Flugzeug nicht annimmt.
+    struct AircraftProblem: Error {
+        let reason: String
+    }
+
+    private func aircraftAction(_ action: (FlightDeck) throws -> AircraftView) -> Result<AircraftView, AircraftProblem> {
+        guard let core else { return .failure(.init(reason: "Der Kern läuft nicht.")) }
+        do {
+            let changed = try action(core)
+            saveFlights()
+            // Benutzt der offene Flug das Flugzeug, hat der Kern neu
+            // gerechnet.
+            reloadRoute()
+            return .success(changed)
+        } catch {
+            return .failure(.init(reason: Format.reason(error)))
+        }
+    }
+
+    /// Die geplante Abflugzeit des offenen Flugs.
+    func setDeparture(_ date: Date?) {
+        changeFlight { try $0.flightSetDeparture(departureUnixS: date?.timeIntervalSince1970, unixS: unixNow) }
+    }
+
+    /// Kraftstoff an Bord in Litern; `nil` nimmt die Angabe zurück.
+    @discardableResult
+    func setFuelOnBoard(_ liters: Double?) -> Bool {
+        changeFlight { try $0.flightSetFuel(liters: liters, unixS: unixNow) }
+    }
+
+    /// Die Reserve des offenen Flugs in Minuten; `nil` heißt: Vorgabe des
+    /// Flugzeugs.
+    @discardableResult
+    func setReserve(_ minutes: Double?) -> Bool {
+        changeFlight { try $0.flightSetReserve(minutes: minutes, unixS: unixNow) }
+    }
+
+    /// Der Wind des offenen Flugs; Wind gibt es nur mit Richtung und
+    /// Geschwindigkeit.
+    func setWind(fromDeg: Double?, speedKt: Double?) {
+        changeFlight { try $0.flightSetWind(fromDeg: fromDeg, speedKt: speedKt, unixS: unixNow) }
+    }
+
+    /// Die geplante Reiseflughöhe in Fuß über dem Meer.
+    func setAltitude(_ feet: Double?) {
+        changeFlight { try $0.setPlannedAltitude(altitudeFt: feet) }
+    }
+
+    /// Holt die Liste „Meine Flüge“ neu.
+    func refreshFlights() {
+        guard let core else { return }
+        flights = (try? core.flights()) ?? []
+    }
+
+    func newFlight() {
+        if changeFlight({ try $0.flightNew(unixS: unixNow) }) { refreshFlights() }
+    }
+
+    func openFlight(_ id: UInt64) {
+        if changeFlight({ try $0.flightOpen(id: id, unixS: unixNow) }) { refreshFlights() }
+    }
+
+    /// „Noch einmal fliegen“.
+    func duplicateFlight(_ id: UInt64) {
+        if changeFlight({ try $0.flightDuplicate(id: id, unixS: unixNow) }) { refreshFlights() }
+    }
+
+    /// „Rückflug“.
+    func returnFlight(_ id: UInt64) {
+        if changeFlight({ try $0.flightReturn(id: id, unixS: unixNow) }) { refreshFlights() }
+    }
+
+    func deleteFlight(_ id: UInt64) {
+        if changeFlight({ try $0.flightDelete(id: id, unixS: unixNow) }) { refreshFlights() }
+    }
+
+    // MARK: Zeile und Karte
+
+    /// Zeigt den Ort einer Zeile auf der Karte (PLN-009): Der Kern hebt ihn
+    /// hervor und nennt den Ausschnitt, die Karte fährt dorthin. Ein zweiter
+    /// Tipp auf dieselbe Zeile nimmt die Hervorhebung zurück.
+    func focus(_ target: FocusInput) {
+        guard let core else { return }
+        do {
+            let focus = try core.focus(target: target)
+            if lastFocus == target, hud.focus != nil {
+                clearFocus()
+            } else {
+                lastFocus = target
+                onFocus?(focus)
+            }
+        } catch {
+            message = Format.reason(error)
+        }
+    }
+
+    func clearFocus() {
+        lastFocus = nil
+        run { try $0.clearFocus() }
+    }
+
+    // MARK: Route
 
     /// Führt einen Schritt an der Route aus, übernimmt ihren neuen Stand und
     /// sichert sie. Scheitert der Schritt, sagt eine Meldung warum, und die
@@ -745,15 +951,13 @@ final class AppModel {
         guard let core else { return false }
         do {
             route = try step(core)
-            if let snapshot = core.routeSnapshot() {
-                UserDefaults.standard.set(snapshot, forKey: Self.routeKey)
-            } else if route?.directTo != true {
-                UserDefaults.standard.removeObject(forKey: Self.routeKey)
-            }
+            // Die Route gehört zum offenen Flug und wird mit ihm gesichert.
+            saveFlights()
+            refreshBriefing()
             refreshProfile()
             return true
         } catch {
-            message = error.localizedDescription
+            message = Format.reason(error)
             return false
         }
     }
@@ -848,7 +1052,7 @@ final class AppModel {
                 unixS: Date().timeIntervalSince1970
             ))
         } catch {
-            return .failure(.init(reason: error.localizedDescription))
+            return .failure(.init(reason: Format.reason(error)))
         }
     }
 
@@ -858,7 +1062,7 @@ final class AppModel {
         do {
             return try core.airport(key: key)
         } catch {
-            message = error.localizedDescription
+            message = Format.reason(error)
             return nil
         }
     }
@@ -891,7 +1095,7 @@ final class AppModel {
             try core.mapStyle().data(using: .utf8)?.write(to: url, options: .atomic)
             return url
         } catch {
-            message = "Der Kartenstil ließ sich nicht schreiben: \(error.localizedDescription)"
+            message = "Der Kartenstil ließ sich nicht schreiben: \(Format.reason(error))"
             return nil
         }
     }

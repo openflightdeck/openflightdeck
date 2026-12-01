@@ -187,7 +187,7 @@ impl NextZone {
             Self::FisUnclear { titles } => format!("FIS nicht eindeutig: {}", titles.join(", ")),
             Self::NoFis => "Kein FIS-Sektor in den Daten".to_owned(),
             Self::Destination { title, time, .. } => match time {
-                Some(time) => format!("Ziel {title} {}", minutes(*time)),
+                Some(time) => format!("Ziel {title} {}", arrival_minutes(*time)),
                 None => format!("Ziel {title}"),
             },
         }
@@ -281,6 +281,16 @@ pub fn contact_line(contact: &Contact) -> String {
 /// handeln als zu spät.
 fn minutes(time: Duration) -> String {
     match time.as_secs() / 60 {
+        0 => "in unter 1 min".to_owned(),
+        minutes => format!("in {minutes} min"),
+    }
+}
+
+/// Zeit bis zum Zielplatz in ganzen Minuten, gerundet wie in der Zeile zum
+/// Ziel direkt darüber. Dieselbe Zeit steht dort schon; zwei verschiedene
+/// Zahlen für dasselbe Ziel wären eine Frage zu viel im Anflug.
+fn arrival_minutes(time: Duration) -> String {
+    match (time.as_secs() + 30) / 60 {
         0 => "in unter 1 min".to_owned(),
         minutes => format!("in {minutes} min"),
     }
@@ -447,7 +457,19 @@ pub(crate) fn next_zone(
 mod tests {
     use std::time::Duration;
 
-    use super::minutes;
+    use super::{arrival_minutes, minutes};
+
+    /// PHASE-010: Die Zeit bis zum Zielplatz ist gerundet wie in der Zeile
+    /// zum Ziel darüber, nicht abgerundet wie vor einem Luftraum. 8,6
+    /// Seemeilen mit 105 kt sind 4 min 55 s: beide Zeilen sagen 5 min.
+    #[test]
+    fn phase_010_arrival_time_is_rounded_like_the_target_row() {
+        assert_eq!(arrival_minutes(Duration::from_secs(295)), "in 5 min");
+        assert_eq!(arrival_minutes(Duration::from_secs(269)), "in 4 min");
+        assert_eq!(arrival_minutes(Duration::from_secs(270)), "in 5 min");
+        assert_eq!(arrival_minutes(Duration::from_secs(30)), "in 1 min");
+        assert_eq!(arrival_minutes(Duration::from_secs(29)), "in unter 1 min");
+    }
 
     #[test]
     fn phase_008_time_is_rounded_down_to_minutes() {
