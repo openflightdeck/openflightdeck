@@ -337,6 +337,20 @@ final class AppModel {
             let phase: PhaseKind? = ["plan": .plan, "fly": .fly, "debrief": .debrief][wanted]
             if let phase { confirmPhase(phase) }
         }
+        // Nur für Bildschirmfotos: den Bildschirm „Daten“ oder das Blatt
+        // eines Flugplatzes öffnen, dieses erst, wenn das Wetter da ist.
+        if arguments.bool(forKey: "ofdData") { showsData = true }
+        if let code = arguments.string(forKey: "ofdAirport") {
+            Task { [weak self] in
+                for _ in 0..<60 {
+                    if self?.weatherStatus()?.loaded == true { break }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                if let key = self?.search(code).first(where: { $0.isAirport })?.key {
+                    self?.showAirport(key)
+                }
+            }
+        }
         #endif
 
         let link = CADisplayLink(target: DisplayLinkTarget { [weak self] in self?.tick() },

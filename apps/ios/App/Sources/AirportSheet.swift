@@ -170,7 +170,12 @@ struct AirportDetail: View {
         .navigationTitle([airport.icao, airport.name].compactMap { $0 }.joined(separator: "  "))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: airport.key.recordId) {
-            weather = model.airportWeather(airport.key)
+            // Solange das Blatt offen ist, altert die Meldung, und es kann
+            // eine neue kommen.
+            while !Task.isCancelled {
+                weather = model.airportWeather(airport.key)
+                try? await Task.sleep(for: .seconds(20))
+            }
         }
     }
 
