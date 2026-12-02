@@ -12,6 +12,8 @@ struct DataScreen: View {
     @State private var weather: WeatherStatusView?
     /// Das Verkehrsbild, einmal je Sekunde neu geholt.
     @State private var traffic: TrafficView?
+    /// Quelle und Stand der NOTAMs, einmal je Sekunde neu geholt.
+    @State private var notams: NotamStatusView?
 
     private var downloads: PackageDownloads { model.downloads }
 
@@ -95,6 +97,35 @@ struct DataScreen: View {
                     }
                 }
 
+                if let notams {
+                    Section {
+                        Text(notams.label)
+                            .font(.subheadline.weight(notams.stale ? .bold : .regular))
+                            .foregroundStyle(notams.stale ? Design.caution : Color.primary)
+                        ForEach(notams.lines, id: \.self) { line in
+                            Text(line)
+                                .font(.subheadline)
+                                .monospacedDigit()
+                        }
+                        if let problem = notams.problem, notams.loaded {
+                            Text(problem)
+                                .font(.subheadline)
+                                .foregroundStyle(.red)
+                        }
+                        Button {
+                            self.notams = model.loadNotams()
+                        } label: {
+                            Label("NOTAM-Paket neu einlesen", systemImage: "arrow.clockwise")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                    } header: {
+                        Text("NOTAMs")
+                    } footer: {
+                        Text("Die App holt NOTAMs nicht selbst. Sie liest das neueste signierte NOTAM-Paket aus ihrer Paketablage und nennt, wann es abgerufen wurde; nach zwölf Stunden gilt es als veraltet. \(notams.caveat)")
+                    }
+                }
+
                 if let source = model.traffic {
                     TrafficSection(source: source, picture: traffic)
                 }
@@ -125,6 +156,7 @@ struct DataScreen: View {
                 while !Task.isCancelled {
                     weather = model.weatherStatus()
                     traffic = model.trafficPicture()
+                    notams = model.notamStatus()
                     try? await Task.sleep(for: .seconds(1))
                 }
             }

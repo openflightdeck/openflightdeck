@@ -350,6 +350,48 @@ fn nav_005_codes_are_unique_and_stable() {
     assert_eq!(Source::OpenAip.code(), "openaip");
 }
 
+/// ARS-001: Lufträume nach dem Anfang ihres Namens, so wie der Kern zu einer
+/// Kennung aus einem NOTAM das Gebiet sucht. Ohne Platzhalter, mit Groß- und
+/// Kleinschreibung.
+#[test]
+fn ars_001_airspaces_by_name_prefix() {
+    let airspaces = many_airspaces();
+    let expected: Vec<String> = airspaces
+        .iter()
+        .filter(|airspace| airspace.name.starts_with("TEST 12"))
+        .map(|airspace| airspace.name.clone())
+        .collect();
+    // „TEST 12“ und „TEST 120“ bis „TEST 129“.
+    assert_eq!(expected.len(), 11);
+    let store = NavStore::in_memory(&NavData {
+        airspaces,
+        ..NavData::default()
+    })
+    .unwrap();
+    let names = |prefix: &str| -> Vec<String> {
+        store
+            .airspaces_named(prefix)
+            .unwrap()
+            .iter()
+            .map(|airspace| airspace.name.clone())
+            .collect()
+    };
+    assert_eq!(names("TEST 12"), expected);
+    // Der letzte der 998 Lufträume; einen mit der Nummer 998 gibt es nicht.
+    assert_eq!(names("TEST 997"), ["TEST 997"]);
+    for nothing in [
+        "",
+        "test 12",
+        "TEST 998",
+        "TEST 99999",
+        "%",
+        "TEST _2",
+        "EST 12",
+    ] {
+        assert!(names(nothing).is_empty(), "{nothing}");
+    }
+}
+
 /// NAV-005: „Was ist hier“ liefert genau die Lufträume, die auch die
 /// Prüfung jedes einzelnen Luftraums ergibt, und zwar in unter 5 ms.
 #[test]

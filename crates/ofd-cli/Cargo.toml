@@ -28,6 +28,8 @@ serde_json = "1"
 [dev-dependencies]
 # Die Testdaten von openAIP liegen gepackt im Repository.
 flate2 = "1"
+# Ein NOTAM-Paket für die Tests bauen.
+ofd-notam.workspace = true
 
 [[bin]]
 name = "ofd"

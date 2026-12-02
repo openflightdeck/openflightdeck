@@ -109,6 +109,11 @@ struct ContentView: View {
             DataScreen(model: model)
                 .presentationBackground(Color(uiColor: .systemGroupedBackground))
         }
+        .sheet(isPresented: $model.showsNotams) {
+            NotamSheet(model: model)
+                .pageSized()
+                .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        }
         .sheet(isPresented: $model.showsAircraft) {
             AircraftSheet(model: model)
                 .presentationBackground(Color(uiColor: .systemGroupedBackground))
@@ -673,6 +678,10 @@ private struct DataFooter: View {
             // Zeile wie die übrigen Daten.
             if let weather = hud.weatherLabel {
                 Text(weather)
+                    .font(.system(size: 12))
+            }
+            if let notams = hud.notamLabel {
+                Text(notams)
                     .font(.system(size: 12))
             }
             if let radar = hud.radar {

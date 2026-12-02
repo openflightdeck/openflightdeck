@@ -24,6 +24,7 @@ use crate::flights::{AircraftId, ChecklistId, FlightId, FlightList, Hangar, Lega
 use crate::focus::{FocusTarget, MapFocus};
 use crate::loading::LoadingState;
 use crate::moving_map::{InspectMap, Inspection, Orientation, Theme};
+use crate::notams::{FlightNotams, NotamStatus, NotamView};
 use crate::phase::{Phase, PhaseChange};
 use crate::plan::{RouteHit, RoutePlan, RouteStatus};
 use crate::points::{NearbyAirport, PointKey, SearchHit};
@@ -348,6 +349,26 @@ pub enum Command {
         /// Jetzt.
         clock: Clock,
     },
+    /// Liest das neueste geprüfte NOTAM-Paket der Paketablage (NTM-001).
+    /// Die App ruft das beim Start und danach regelmäßig auf; liegt nichts
+    /// Neues vor, ändert sich nichts.
+    LoadNotams {
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Die NOTAMs zum offenen Flug (NTM-003): Flugplätze der Route, Gebiete
+    /// an der Route und gebietsweite, für das Zeitfenster des Flugs.
+    DescribeFlightNotams {
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Die NOTAMs, die einen Flugplatz nennen.
+    DescribeAirportNotams {
+        /// ICAO-Kennung des Flugplatzes.
+        icao: String,
+        /// Jetzt.
+        clock: Clock,
+    },
     /// Schaltet das Niederschlagsradar über der Karte ein oder aus
     /// (WX-011).
     SetRadar {
@@ -537,7 +558,7 @@ impl RouteEdit {
 impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] stehen an dessen Stelle.
-    pub const IDS: [&'static str; 76] = [
+    pub const IDS: [&'static str; 79] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -600,6 +621,9 @@ impl Command {
         "weather.failed",
         "weather.restore",
         "weather.describe",
+        "notam.load",
+        "notam.flight",
+        "notam.airport",
         "weather.radar",
         "traffic.gdl90",
         "traffic.nmea",
@@ -672,6 +696,9 @@ impl Command {
             Self::WeatherFailed { .. } => "weather.failed",
             Self::RestoreWeather { .. } => "weather.restore",
             Self::DescribeWeather { .. } => "weather.describe",
+            Self::LoadNotams { .. } => "notam.load",
+            Self::DescribeFlightNotams { .. } => "notam.flight",
+            Self::DescribeAirportNotams { .. } => "notam.airport",
             Self::SetRadar { .. } => "weather.radar",
             Self::IngestGdl90 { .. } => "traffic.gdl90",
             Self::IngestNmea { .. } => "traffic.nmea",
@@ -806,6 +833,12 @@ pub enum Outcome {
     WeatherLoaded(WeatherLoad),
     /// Antwort auf [`Command::DescribeWeather`].
     Weather(Box<AirportWeather>),
+    /// Antwort auf [`Command::LoadNotams`]: der Stand danach.
+    NotamsLoaded(NotamStatus),
+    /// Antwort auf [`Command::DescribeFlightNotams`].
+    FlightNotams(Box<FlightNotams>),
+    /// Antwort auf [`Command::DescribeAirportNotams`].
+    Notams(Vec<NotamView>),
     /// Antwort auf [`Command::DescribeTraffic`]; `None`, solange nie etwas
     /// von einem Empfänger kam.
     Traffic(Option<Box<TrafficPicture>>),
@@ -931,6 +964,10 @@ pub enum CoreError {
         /// Was nicht stimmt.
         detail: String,
     },
+    /// Das Paket ist in Ordnung, enthält aber keine NOTAMs.
+    NotNotams,
+    /// Die NOTAM-Datei eines geprüften Pakets ließ sich nicht lesen.
+    Notam(ofd_notam::NotamError),
     /// Eine Checkliste ist unbrauchbar.
     Checklist(ChecklistError),
     /// Eine Checkliste mit dieser Kennung gibt es nicht, oder sie gehört
@@ -1030,6 +1067,8 @@ impl fmt::Display for CoreError {
                 ofd_flight::MAX_RESERVE.as_secs() / 3600
             ),
             Self::Weather { detail } => write!(f, "Wetter nicht geladen: {detail}"),
+            Self::NotNotams => f.write_str("das Paket enthält keine NOTAMs"),
+            Self::Notam(err) => write!(f, "{err}"),
             Self::Checklist(err) => write!(f, "{err}"),
             Self::UnknownChecklist { id } => write!(
                 f,
@@ -1068,6 +1107,12 @@ impl std::error::Error for CoreError {}
 impl From<PackageError> for CoreError {
     fn from(err: PackageError) -> Self {
         Self::Package(err)
+    }
+}
+
+impl From<ofd_notam::NotamError> for CoreError {
+    fn from(err: ofd_notam::NotamError) -> Self {
+        Self::Notam(err)
     }
 }
 
@@ -1277,6 +1322,12 @@ mod tests {
             },
             Command::DescribeWeather {
                 airport: WaypointRef::Airport("EDAZ".to_owned()),
+                clock,
+            },
+            Command::LoadNotams { clock },
+            Command::DescribeFlightNotams { clock },
+            Command::DescribeAirportNotams {
+                icao: "EDAZ".to_owned(),
                 clock,
             },
             Command::SetRadar { on: true },

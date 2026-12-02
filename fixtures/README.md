@@ -131,3 +131,11 @@ Einzelheiten in `wx/aviationweather-2026-12-01/README.md`.
 | `flarm-nachgestellt.capture` mit `.expected.json` | TRF-002, TRF-003 | 15 Sekunden NMEA eines FLARM mit den erwarteten Zielen | erfunden, nach der Schnittstellenbeschreibung gebaut; erwartete Werte unabhängig vom Kern gerechnet | nicht möglich, erfunden |
 
 Echte Mitschnitte fehlen noch. Einzelheiten in `traffic/README.md`.
+
+## notam/
+
+| Datei | Test-ID | Inhalt | Quelle | Mensch |
+| --- | --- | --- | --- | --- |
+| `nms-nachgestellt.json` | NTM-001, NTM-003, NTM-004, ARS-001, BRF-004, CLI-010 | Eine Antwort in der Form des NOTAM-Dienstes der FAA (NMS, GeoJSON) mit 30 Einträgen: NOTAMs für Start- und Zielplatz, entlang der Route EDAZ nach EDBM, gebietsweit, ein per NOTAM aktiviertes ED-R, dazu Ersatz, Aufhebung, Prüfliste, ein wortgleich weitergegebenes und ein unlesbares NOTAM | erfunden von `tools/notam-fixtures/make_nms.py`; kein Amt hat diese NOTAMs herausgegeben. Flugplätze und Gebiete sind echt, damit der Kern sie gegen `openaip/` halten kann | nicht möglich, erfunden |
+
+Echte Antworten des Dienstes stehen nicht im Repository: Die Lizenz der NOTAM-Daten ist nicht geklärt. Einzelheiten in `notam/README.md`.

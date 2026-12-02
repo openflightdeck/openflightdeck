@@ -57,6 +57,13 @@ const LAYERS: &[Layer] = &[
         allowed: &["ofd-units", "ofd-geo"],
     },
     Layer {
+        name: "ofd-notam",
+        license: MIT_APACHE,
+        // `ofd-wx` nur für die Zeitpunkte, damit es eine einzige Art von
+        // Zeitpunkt für Wetter und NOTAMs gibt.
+        allowed: &["ofd-units", "ofd-geo", "ofd-wx"],
+    },
+    Layer {
         name: "ofd-flight",
         license: MIT_APACHE,
         allowed: &["ofd-units", "ofd-geo"],
@@ -75,6 +82,7 @@ const LAYERS: &[Layer] = &[
             "ofd-navdata",
             "ofd-wx",
             "ofd-traffic",
+            "ofd-notam",
             "ofd-flight",
             "ofd-alerts",
         ],
@@ -92,6 +100,7 @@ const LAYERS: &[Layer] = &[
             "ofd-navdata",
             "ofd-wx",
             "ofd-traffic",
+            "ofd-notam",
             "ofd-alerts",
         ],
     },
@@ -105,6 +114,7 @@ const LAYERS: &[Layer] = &[
             "ofd-navdata",
             "ofd-wx",
             "ofd-traffic",
+            "ofd-notam",
             "ofd-flight",
             "ofd-alerts",
         ],
@@ -112,7 +122,7 @@ const LAYERS: &[Layer] = &[
     Layer {
         name: "ofd-pipeline",
         license: MPL,
-        allowed: &["ofd-units", "ofd-geo", "ofd-navdata"],
+        allowed: &["ofd-units", "ofd-geo", "ofd-navdata", "ofd-notam"],
     },
     Layer {
         name: "xtask",

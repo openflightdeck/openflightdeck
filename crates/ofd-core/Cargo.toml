@@ -19,6 +19,7 @@ ofd-geo.workspace = true
 ofd-navdata.workspace = true
 ofd-wx.workspace = true
 ofd-traffic.workspace = true
+ofd-notam.workspace = true
 ofd-flight.workspace = true
 ofd-alerts.workspace = true
 # Liste der Releases lesen, GeoJSON und Kartenstil schreiben.

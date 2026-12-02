@@ -1320,7 +1320,8 @@ fn brf_003_mass_and_balance_row() {
             "fuel",
             "mass-balance",
             "daylight",
-            "weather"
+            "weather",
+            "notams"
         ]
     );
 

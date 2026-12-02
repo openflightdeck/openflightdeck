@@ -86,6 +86,14 @@ pub const SOURCE_OVERLAY: &str = "overlay";
 /// Quelle für die Wetterstationen (WX-007); die Oberfläche setzt ihr
 /// GeoJSON aus `Core::weather_geojson`, wenn sich `weather_stamp` ändert.
 pub const SOURCE_WEATHER: &str = "wetter";
+/// Quelle für die Gebiete und Punkte der NOTAMs (NTM-003); die Oberfläche
+/// setzt ihr GeoJSON aus `Core::notam_geojson`, wenn sich `notam_stamp`
+/// ändert.
+pub const SOURCE_NOTAM: &str = "notam";
+/// Farbe eines Sperr- oder Beschränkungsgebiets, das ein NOTAM meldet.
+pub const NOTAM_RESTRICTED: &str = "#d6303a";
+/// Farbe der übrigen Gebiete und Punkte aus NOTAMs.
+pub const NOTAM_OTHER: &str = "#e07b00";
 /// Schicht ohne eigenes Bild, über der die Oberfläche das Niederschlagsradar
 /// einfügt (WX-011): über Land, Gewässern und Straßen, unter Lufträumen,
 /// Schrift und Symbolen.
@@ -1234,6 +1242,92 @@ fn base_label_layers(l: &mut Layers) {
     ));
 }
 
+/// Ab dieser Zoomstufe zeigt die Karte auch Gebiete aus NOTAMs, die kein
+/// Sperr- oder Beschränkungsgebiet melden.
+pub const NOTAM_AREA_MIN_ZOOM: f64 = 7.0;
+/// Ab dieser Zoomstufe zeigt die Karte den groben Kreis der Q-Zeile.
+pub const NOTAM_CIRCLE_MIN_ZOOM: f64 = 8.0;
+/// Ab dieser Zoomstufe zeigt die Karte die Punkte aus NOTAMs.
+pub const NOTAM_POINT_MIN_ZOOM: f64 = 8.0;
+
+/// Die Gebiete der NOTAMs (NTM-003), über den Lufträumen und unter der
+/// Schrift. Eine Grenze aus dem Text oder den Navigationsdaten ist eine
+/// gefüllte Fläche mit festem Rand; der grobe Kreis der Q-Zeile nur ein
+/// gestrichelter Rand, denn er sagt nicht, wo das Gebiet endet. Was jetzt
+/// wirkt, ist kräftig; was erst später wirkt oder nur für Instrumentenflüge
+/// gilt, tritt zurück.
+fn notam_area_layers(l: &mut Layers) {
+    let color = json!([
+        "case",
+        ["==", ["get", "restricted"], true],
+        NOTAM_RESTRICTED,
+        NOTAM_OTHER
+    ]);
+    let quiet = json!([
+        "any",
+        ["==", ["get", "active"], false],
+        ["==", ["get", "ifr"], true]
+    ]);
+    let is = |shape: &str| json!(["==", ["get", "shape"], shape]);
+    // In der Übersicht stehen nur Sperr- und Beschränkungsgebiete; alles
+    // andere kommt erst beim Hineinzoomen dazu, sonst deckt es die Karte zu.
+    let area = json!([
+        "all",
+        is("area"),
+        [
+            "any",
+            ["==", ["get", "restricted"], true],
+            [">=", ["zoom"], NOTAM_AREA_MIN_ZOOM]
+        ]
+    ]);
+    l.push(json!({
+        "id": "notam-flaeche", "type": "fill", "source": SOURCE_NOTAM,
+        "filter": area.clone(),
+        "paint": {
+            "fill-color": color.clone(),
+            "fill-opacity": ["case", quiet.clone(), 0.06, 0.2],
+        },
+    }));
+    l.push(json!({
+        "id": "notam-rand", "type": "line", "source": SOURCE_NOTAM,
+        "filter": area,
+        "paint": {
+            "line-color": color.clone(),
+            "line-width": by_zoom(&[(6.0, 1.5), (10.0, 2.5)]),
+            "line-opacity": ["case", quiet.clone(), 0.5, 0.95],
+        },
+    }));
+    l.push(json!({
+        "id": "notam-kreis", "type": "line", "source": SOURCE_NOTAM,
+        "minzoom": NOTAM_CIRCLE_MIN_ZOOM,
+        "filter": is("circle"),
+        "paint": {
+            "line-color": color,
+            "line-width": 1.5,
+            "line-dasharray": [3, 3],
+            "line-opacity": ["case", quiet, 0.4, 0.8],
+        },
+    }));
+}
+
+/// Die Punkte der NOTAMs (NTM-003), etwa ein gemeldetes Hindernis: ein
+/// Ring über den Symbolen der Karte.
+fn notam_point_layers(l: &mut Layers) {
+    let p = l.palette;
+    l.push(json!({
+        "id": "notam-punkt", "type": "circle", "source": SOURCE_NOTAM,
+        "minzoom": NOTAM_POINT_MIN_ZOOM,
+        "filter": ["==", ["get", "shape"], "point"],
+        "paint": {
+            "circle-radius": by_zoom(&[(8.0, 4.0), (11.0, 7.0)]),
+            "circle-color": NOTAM_OTHER,
+            "circle-opacity": ["case", ["==", ["get", "active"], false], 0.35, 0.9],
+            "circle-stroke-color": p.halo,
+            "circle-stroke-width": 1.5,
+        },
+    }));
+}
+
 /// Die Wetterstationen (WX-007): eine Scheibe in der Farbe der
 /// Flugkategorie unter dem Symbol des Flugplatzes. Eine veraltete Meldung
 /// ist ein leerer grauer Ring: Ihre Kategorie gilt nicht mehr.
@@ -1477,7 +1571,7 @@ pub fn map_style(inputs: &StyleInputs) -> Value {
             }),
         );
     }
-    for source in [SOURCE_OVERLAY, SOURCE_DRAFT, SOURCE_WEATHER] {
+    for source in [SOURCE_OVERLAY, SOURCE_DRAFT, SOURCE_WEATHER, SOURCE_NOTAM] {
         sources.insert(
             source.to_owned(),
             json!({ "type": "geojson", "data": { "type": "FeatureCollection", "features": [] } }),
@@ -1511,6 +1605,7 @@ pub fn map_style(inputs: &StyleInputs) -> Value {
     if aero {
         airspace_layers(&mut l);
     }
+    notam_area_layers(&mut l);
     if base {
         base_label_layers(&mut l);
     }
@@ -1518,6 +1613,7 @@ pub fn map_style(inputs: &StyleInputs) -> Value {
     if aero {
         aero_point_layers(&mut l);
     }
+    notam_point_layers(&mut l);
     overlay_layers(&mut l);
 
     let mut style = json!({

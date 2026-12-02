@@ -1,0 +1,818 @@
+{
+ "status": "Success",
+ "erfunden": "Nachgestellt von tools/notam-fixtures/make_nms.py. Kein Amt hat diese NOTAMs herausgegeben.",
+ "data": {
+  "geojson": [
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8001/26",
+       "number": "A8001/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-11-30T08:12:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8001/26 NOTAMN\r\nQ) EDWW/QMRLC/IV/NBO/A /000/999/5212N01310E005\r\nA) EDAZ B) 2612010600 C) 2612201600\r\nE) RWY 07/25 GRASS CLSD DUE TO WIP."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_ORIGINAL",
+       "number": "ORIGINAL",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-11-28T10:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "081204 EUECYIYN\r\nNOTAM REPLACED BY A8006/26\r\nORIGINAL NOTAM\r\n(A8005/26 NOTAMN\r\nQ) EDWW/QFUAU/IV/NBO/A /000/999/5212N01310E005\r\nA) EDAZ B) 2611280900 C) 2612051600\r\nE) FUEL AVGAS 100LL NOT AVBL.)"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8006/26",
+       "number": "A8006/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T15:30:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8006/26 NOTAMR A8005/26\r\nQ) EDWW/QFUAU/IV/NBO/A /000/999/5212N01310E005\r\nA) EDAZ B) 2612011530 C) 2612101600\r\nE) FUEL AVGAS 100LL NOT AVBL."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8032/26",
+       "number": "A8032/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-11-20T09:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8032/26 NOTAMN\r\nQ) EDWW/QFALT/IV/NBO/A /000/999/5212N01310E005\r\nA) EDAZ B) 2611200900 C) 2612011200\r\nE) AD OPR HR LTD DUE TO STAFF SHORTAGE."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8033/26",
+       "number": "A8033/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T12:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8033/26 NOTAMN\r\nQ) EDWW/QFALC/IV/NBO/A /000/999/5212N01310E005\r\nA) EDAZ B) 2612100600 C) 2612101800\r\nE) AD CLSD DUE TO EVENT."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8034/26",
+       "number": "A8034/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T12:05:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8034/26 NOTAMN\r\nQ) EDWW/QFALT/IV/NBO/A /000/999/5212N01310E005\r\nA) EDAZ B) 2612021200 C) 2612021800\r\nE) AD OPS LTD DUE TO RESCUE EXER. EXP DLA."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8002/26",
+       "number": "A8002/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-11-30T07:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8002/26 NOTAMN\r\nQ) EDWW/QFAAH/IV/BO /A /000/999/5204N01138E005\r\nA) EDBM B) 2612010000 C) 2612312359\r\nD) MON-FRI 0800-1600\r\nE) AD OPR HR CHANGED: MON-FRI 0800-1600. PPR OUTSIDE THESE HR."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8004/26",
+       "number": "A8004/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-11-30T07:10:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8004/26 NOTAMN\r\nQ) EDWW/QFALC/IV/NBO/A /000/999/5204N01138E005\r\nA) EDBM B) 2612010000 C) 2612072200\r\nD) DAILY 1800-2200\r\nE) AD CLSD DUE TO NIGHT FLYING TRAINING OF LOCAL CLUB."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8003/26",
+       "number": "A8003/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-11-29T18:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8003/26 NOTAMN\r\nQ) EDWW/QMXLC/IV/M  /A /000/999/5222N01331E005\r\nA) EDDB B) 2612010500 C) 2612152000\r\nE) TWY K CLSD BTN TWY K3 AND TWY K4."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_D8010/26",
+       "number": "D8010/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T06:07:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "D8010/26 NOTAMN\r\nQ) EDWW/QRRCA/IV/BO /W /000/107/5208N01216E006\r\nA) EDWW B) 2612030700 C) 2612041500\r\nD) 03-04 0700-1500\r\nE) RESTRICTED AREA EDR73C (ALTENGRABOW) ACTIVE.\r\nF) GND G) 10700FT AMSL"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_D8011/26",
+       "number": "D8011/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T06:08:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "D8011/26 NOTAMN\r\nQ) EDWW/QRRCA/IV/BO /W /000/030/5258N01306E003\r\nA) EDWW B) 2612030700 C) 2612031500\r\nE) RESTRICTED AREA EDR50 (MESEBERG) ACTIVE.\r\nF) GND G) 3000FT AMSL"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_D8012/26",
+       "number": "D8012/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T06:09:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "D8012/26 NOTAMN\r\nQ) EDWW/QRRCA/IV/BO /W /000/107/5212N01210E006\r\nA) EDWW B) 2612030700 C) 2612031500\r\nE) RESTRICTED AREA EDR73B (ALTENGRABOW) ACTIVE.\r\nF) GND G) 10700FT AMSL"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_D8013/26",
+       "number": "D8013/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T16:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "D8013/26 NOTAMC D8012/26\r\nQ) EDWW/QRRCN/IV/BO /W /000/107/5212N01210E006\r\nA) EDWW B) 2612011600\r\nE) RESTRICTED AREA EDR73B (ALTENGRABOW) ACTIVATION CNL."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_B8024/26",
+       "number": "B8024/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T06:20:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "B8024/26 NOTAMN\r\nQ) EDWW/QRTCA/IV/BO /W /100/245/5206N01200E010\r\nA) EDWW B) 2612030600 C) 2612031600\r\nE) TEMPORARY RESTRICTED AREA ACT FOR MIL EXER. ENTRY PROHIBITED.\r\nF) FL100 G) FL245"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_B8020/26",
+       "number": "B8020/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T09:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "B8020/26 NOTAMN\r\nQ) EDWW/QWPLW/IV/M  /W /000/100/5210N01248E002\r\nA) EDWW B) 2612030800 C) 2612031400\r\nE) PJE WILL TAKE PLACE WI RADIUS 2NM CENTERED ON 521024N 0124800E.\r\nF) GND G) FL100"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_ORIGINAL",
+       "number": "ORIGINAL",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-11-15T07:30:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "ORIGINAL NOTAM\r\n(E8021/26 NOTAMN\r\nQ) EDWW/QOBCE/IV/M  /AE/000/005/5207N01200E001\r\nA) EDXX B) 2611150700 C) 2612012359EST\r\nE) MOBILE CRANE ERECTED PSN 520700N 0120012E.\r\nELEV 420FT 190FT AGL. LGTD.)"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_B8022/26",
+       "number": "B8022/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T09:10:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "B8022/26 NOTAMN\r\nQ) EDWW/QWULW/IV/BO /W /000/015/5215N01230E003\r\nA) EDWW B) 2612030600 C) 2612031800\r\nE) UNMANNED ACFT ACTIVITY WI AREA:\r\n521700N 0122600E - 521700N 0123400E -\r\n521300N 0123400E - 521300N 0122600E.\r\nF) GND G) 1500FT AMSL"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_B8023/26",
+       "number": "B8023/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T09:20:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "B8023/26 NOTAMN\r\nQ) EDWW/QWPLW/IV/M  /W /000/100/5338N01000E003\r\nA) EDWW B) 2612030800 C) 2612031400\r\nE) PJE WILL TAKE PLACE WI RADIUS 3NM CENTERED ON 533800N 0100000E.\r\nF) GND G) FL100"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_B8025/26",
+       "number": "B8025/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T09:30:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "B8025/26 NOTAMN\r\nQ) EDWW/QNVAS/I /BO /E /000/999/5201N01231E025\r\nA) EDWW B) 2612010800 C) 2612052359\r\nE) VOR/DME U/S DUE TO MAINT."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_B8026/26",
+       "number": "B8026/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T09:40:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "B8026/26 NOTAMN\r\nQ) EDWW/QWBLW/IV/M  /W /000/050/5214N01300E003\r\nA) EDWW B) 2612010700 C) 2612101500\r\nD) WED 0400-1200 EXC DEC 09\r\nE) AEROBATICS WI RADIUS 3NM CENTERED ON 521400N 0130000E.\r\nF) GND G) 5000FT AMSL"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_ETCZYOYX_D8010/26",
+       "number": "D8010/26",
+       "classification": "INTL",
+       "accountId": "ETCZYOYX",
+       "lastUpdated": "2026-12-01T10:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "D8010/26 NOTAMN\r\nQ) EDWW/QWMLW/IV/BO /W /000/030/5205N01255E001\r\nA) EDWW B) 2612030800 C) 2612031200\r\nE) GUN FIRING WILL TAKE PLACE WI RADIUS 1NM CENTERED ON 520500N 0125500E.\r\nF) GND G) 3000FT AMSL"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8030/26",
+       "number": "A8030/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-11-30T12:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8030/26 NOTAMN\r\nQ) EDWW/QGWXX/IV/NBO/E /000/999/5330N01000E999\r\nA) EDWW B) 2612010000 C) 2612152359\r\nE) GNSS INTERFERENCE MAY OCCUR IN FIR BREMEN. PILOTS ARE ADVISED TO\r\nREPORT LOSS OF GNSS SIGNAL TO ATC."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8031/26",
+       "number": "A8031/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-11-30T12:10:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8031/26 NOTAMN\r\nQ) EDMM/QGWXX/IV/NBO/E /000/999/4900N01200E999\r\nA) EDMM B) 2612010000 C) 2612152359\r\nE) GNSS INTERFERENCE MAY OCCUR IN FIR MUENCHEN."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_B8027/26",
+       "number": "B8027/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T13:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "B8027/26 NOTAMN\r\nQ) EDXX/QAFXX/IV/NBO/E /000/999/5123N01019E262\r\nA) EDGG EDWW EDMM B) 2612011300 C) 2612312359\r\nE) SECURITY - HAZARDOUS SITUATION IN THE AIRSPACE OF EXAMPLE STATE.\r\nOPERATORS ARE ADVISED NOT TO ENTER FIR EXAMPLE."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EUECYIYN_B8027/26",
+       "number": "B8027/26",
+       "classification": "INTL",
+       "accountId": "EUECYIYN",
+       "lastUpdated": "2026-12-01T13:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "B8027/26 NOTAMN\r\nQ) EDXX/QAFXX/IV/NBO/E /000/999/5123N01019E262\r\nA) EDGG EDWW EDMM B) 2612011300 C) 2612312359\r\nE) SECURITY - HAZARDOUS SITUATION IN THE AIRSPACE OF EXAMPLE STATE.\r\nOPERATORS ARE ADVISED NOT TO ENTER FIR EXAMPLE."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_B8028/26",
+       "number": "B8028/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T13:10:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "B8028/26 NOTAMN\r\nQ) EDMM/QSPLT/IV/BO /E /000/245/4800N01130E100\r\nA) EDMM B) 2612011300 C) 2612312359\r\nE) APPROACH CONTROL SERVICE LIMITED DUE TO STAFF SHORTAGE. EXP DLA."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8041/26",
+       "number": "A8041/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T00:10:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8041/26 NOTAMR A7999/26\r\nQ) EDWW/QKKKK/K /K  /K /000/999/5330N01000E999\r\nA) EDWW B) 2612010010 C) 2701010010EST\r\nE) CHECKLIST\r\nYEAR=2026 8001 8002 8003 8004 8006 8030 8031 8033 8034\r\nLATEST PUBLICATIONS\r\nAIP AMDT 12/26"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8040/26",
+       "number": "A8040/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T11:00:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8040/26 NOTAMN\r\nQ) EDWW/QMRLC/IV/NBO/A /000/999/5212N01310E005\r\nA) EDAZ B) 2613010600 C) 2612201600\r\nE) RWY 07/25 CLSD."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8042/26",
+       "number": "A8042/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-12-01T11:30:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "LOCAL_FORMAT",
+        "simpleText": "A8042/26 NOTAMN\nNUR ORTSFORMAT"
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   },
+   {
+    "type": "Feature",
+    "properties": {
+     "coreNOTAMData": {
+      "notamEvent": {
+       "scenario": "erfunden"
+      },
+      "notam": {
+       "id": "ERFUNDEN_EDDZYNYX_A8001/26",
+       "number": "A8001/26",
+       "classification": "INTL",
+       "accountId": "EDDZYNYX",
+       "lastUpdated": "2026-11-30T08:12:00.000Z"
+      },
+      "notamTranslation": [
+       {
+        "type": "ICAO",
+        "formattedText": "A8001/26 NOTAMN\r\nQ) EDWW/QMRLC/IV/NBO/A /000/999/5212N01310E005\r\nA) EDAZ B) 2612010600 C) 2612201600\r\nE) RWY 07/25 GRASS CLSD DUE TO WIP."
+       }
+      ]
+     }
+    },
+    "geometry": {
+     "type": "GeometryCollection",
+     "geometries": []
+    }
+   }
+  ]
+ }
+}

@@ -131,6 +131,18 @@ struct InspectionSheet: View {
                     }
                 }
 
+                if !inspection.notams.isEmpty {
+                    Section {
+                        ForEach(inspection.notams, id: \.key) { notam in
+                            NotamRow(notam: notam)
+                        }
+                    } header: {
+                        Text("NOTAMs an diesem Ort")
+                    } footer: {
+                        Text("NOTAMs, deren Gebiet hier liegt und die in den nächsten 24 Stunden gelten. NOTAMs zu einem Flugplatz stehen beim Flugplatz, NOTAMs für ein ganzes Gebiet bei den NOTAMs zum Flug. \(inspection.notamSource ?? ""). Ersetzt keine Flugberatung.")
+                    }
+                }
+
                 if let terrain = inspection.terrain {
                     Section("Gelände") {
                         LabeledContent(

@@ -17,10 +17,11 @@ use ofd_core::next_zone::contact_line;
 use ofd_core::time::german_date;
 use ofd_core::{
     AirportWeather, AlertDisplay, Briefing, ChecklistBoard, DataStatus, DisplayState, FetchStatus,
-    FlightReport, FlightStatus, FrequencyRole, FuelState, LoadingState, MetarView, NavlogState,
-    NearbyAirport, NextZone, ReadLine, RoutePlan, SearchHit, TafView, TrafficPicture, WeatherKind,
-    WeatherLoad, WeatherStatus, calculation_basis, category_label, climb_assumption,
-    conditions_lines, deviation_label, height_label, metar_lines, runway_wind_text, vertical_lines,
+    FlightNotams, FlightReport, FlightStatus, FrequencyRole, FuelState, LoadingState, MetarView,
+    NOTAM_CAVEAT, NavlogState, NearbyAirport, NextZone, NotamStatus, NotamView, ReadLine,
+    RoutePlan, SearchHit, TafView, TrafficPicture, WeatherKind, WeatherLoad, WeatherStatus,
+    calculation_basis, category_label, climb_assumption, conditions_lines, deviation_label,
+    height_label, metar_lines, runway_wind_text, vertical_lines,
 };
 use ofd_flight::{FuelAtWaypoint, FuelVerdict, Navlog};
 use ofd_geo::{LatLon, Traversal, VerticalLimit};
@@ -314,9 +315,10 @@ pub(crate) fn briefing(
     let _ = writeln!(text);
     let _ = writeln!(
         text,
-        "Die Liste nennt, was der Kern geprüft hat, und kein Gesamturteil. NOTAMs prüft er \
-         nicht. Masse und Schwerpunkt rechnet er aus dem Beladeblatt, das der Pilot angelegt \
-         hat; maßgeblich bleibt das Flughandbuch."
+        "Die Liste nennt, was der Kern geprüft hat, und kein Gesamturteil. NOTAMs wählt er \
+         nur aus einem geladenen NOTAM-Paket aus; das ersetzt keine Flugberatung. Masse und \
+         Schwerpunkt rechnet er aus dem Beladeblatt, das der Pilot angelegt hat; maßgeblich \
+         bleibt das Flughandbuch."
     );
     if let Some(status) = status {
         let _ = writeln!(text);
@@ -1539,5 +1541,89 @@ pub(crate) fn traffic(
          nicht weiter."
     );
     let _ = writeln!(text, "Entwicklungsstand. Nicht für die Navigation.");
+    text
+}
+
+/// Ein NOTAM: Kopfzeile mit Nummer und Klartext, Hinweise zur Einordnung,
+/// Gültigkeit, Höhe, und immer der Wortlaut.
+fn notam_lines(text: &mut String, notam: &NotamView, with_group: bool) {
+    let mut head = format!("{}  {}", notam.id, notam.title);
+    let place = notam.place();
+    if !place.is_empty() {
+        let _ = write!(head, "  ({place})");
+    }
+    let _ = writeln!(text, "{head}");
+    for note in notam.notes() {
+        let _ = writeln!(text, "    {note}");
+    }
+    let _ = writeln!(text, "    {}", notam.valid_line());
+    if let Some(limits) = &notam.limits {
+        let _ = writeln!(text, "    Höhe: {limits}");
+    }
+    let origin = notam.origin_line(with_group);
+    if !origin.is_empty() {
+        let _ = writeln!(text, "    {origin}");
+    }
+    for line in notam.raw.lines() {
+        let _ = writeln!(text, "    | {line}");
+    }
+}
+
+/// Fußzeile mit Herkunft und Alter der NOTAMs und dem Satz, dass die
+/// Auswahl keine Flugberatung ersetzt.
+fn notam_footer(text: &mut String, status: &NotamStatus) {
+    let _ = writeln!(text);
+    let _ = writeln!(text, "NOTAMs: {}", status.label());
+    for line in status.detail_lines() {
+        let _ = writeln!(text, "  {line}");
+    }
+    let _ = writeln!(text, "{NOTAM_CAVEAT}");
+    let _ = writeln!(text);
+}
+
+/// Ausgabe von `notam.flight`: die NOTAMs zum Flug in Gruppen (CLI-010).
+pub(crate) fn flight_notams(notams: &FlightNotams, plan: Option<&RoutePlan>) -> String {
+    let mut text = String::new();
+    let names: Vec<&str> = plan
+        .map(|plan| {
+            plan.route
+                .waypoints()
+                .iter()
+                .map(|w| w.name.as_str())
+                .collect()
+        })
+        .unwrap_or_default();
+    let _ = writeln!(text, "NOTAMs zum Flug {}", names.join(" – "));
+    let _ = writeln!(text, "{}", notams.window_label());
+    if notams.status.origin.is_some() && notams.notams.is_empty() {
+        let _ = writeln!(text);
+        let _ = writeln!(text, "Keine NOTAMs zu Start, Ziel und Route gefunden.");
+    }
+    for group in notams.groups() {
+        let _ = writeln!(text);
+        let _ = writeln!(text, "{}: {}", group.label, group.notams.len());
+        for notam in group.notams {
+            notam_lines(&mut text, notam, group.minor);
+        }
+    }
+    notam_footer(&mut text, &notams.status);
+    text
+}
+
+/// Ausgabe von `notam.airport`: die NOTAMs eines Flugplatzes (CLI-010).
+pub(crate) fn airport_notams(icao: &str, notams: &[NotamView], status: &NotamStatus) -> String {
+    let mut text = String::new();
+    let _ = writeln!(
+        text,
+        "NOTAMs für {icao} in den nächsten 24 Stunden: {}",
+        notams.len()
+    );
+    if !notams.is_empty() {
+        let _ = writeln!(text);
+    }
+    for notam in notams {
+        notam_lines(&mut text, notam, false);
+    }
+    notam_footer(&mut text, status);
     text
 }

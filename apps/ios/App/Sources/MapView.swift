@@ -88,6 +88,9 @@ struct MapView: UIViewRepresentable {
         /// Die Quelle der Wetterstationen und der Stand, den sie zeigt.
         private var weather: MLNShapeSource?
         private var weatherStamp: UInt64?
+        /// Die Quelle der Gebiete aus NOTAMs und der Stand, den sie zeigt.
+        private var notams: MLNShapeSource?
+        private var notamStamp: UInt64?
         /// Quelle und Bild des Niederschlagsradars, solange es auf der Karte
         /// liegt.
         private var radarSource: MLNRasterTileSource?
@@ -115,6 +118,8 @@ struct MapView: UIViewRepresentable {
             // von vorher; der nächste Takt setzt beides neu.
             weather = style.source(withIdentifier: "wetter") as? MLNShapeSource
             weatherStamp = nil
+            notams = style.source(withIdentifier: "notam") as? MLNShapeSource
+            notamStamp = nil
             radarSource = nil
             radarFrame = nil
         }
@@ -123,6 +128,8 @@ struct MapView: UIViewRepresentable {
         func styleGone() {
             weather = nil
             weatherStamp = nil
+            notams = nil
+            notamStamp = nil
             radarSource = nil
             radarFrame = nil
         }
@@ -135,6 +142,16 @@ struct MapView: UIViewRepresentable {
                   let shape = try? MLNShape(data: data, encoding: String.Encoding.utf8.rawValue) else { return }
             weather.shape = shape
             weatherStamp = stamp
+        }
+
+        /// Die Gebiete und Punkte aus NOTAMs (NTM-004), nach demselben
+        /// Muster wie die Wetterstationen.
+        private func applyNotams(_ stamp: UInt64) {
+            guard stamp != notamStamp, let notams else { return }
+            guard let json = model.notamGeojson(), let data = json.data(using: .utf8),
+                  let shape = try? MLNShape(data: data, encoding: String.Encoding.utf8.rawValue) else { return }
+            notams.shape = shape
+            notamStamp = stamp
         }
 
         /// Das Niederschlagsradar des DWD als Schicht über der Karte
@@ -351,6 +368,7 @@ struct MapView: UIViewRepresentable {
                 lastOverlay = frame.overlayGeojson
             }
             applyWeather(frame.weatherStamp)
+            applyNotams(frame.notamStamp)
             applyRadar(frame.radar)
 
             // Bei Kurs oben sitzt das Flugzeug im unteren Drittel: Was vor

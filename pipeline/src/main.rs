@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use ofd_navdata::{CalendarDate, DEFAULT_PART_BYTES, NavStore, join_parts, split_file};
 use ofd_pipeline::compare::{CompareConfig, compare_reporting_points};
 use ofd_pipeline::layers::write_layers;
+use ofd_pipeline::notam::{NotamConfig, build_notam_package};
 use ofd_pipeline::relief::{ReliefConfig, build_relief};
 use ofd_pipeline::seal::seal_package;
 use ofd_pipeline::terrain::{TerrainConfig, build_terrain};
@@ -29,6 +30,7 @@ Befehle:
   split        Eine große Datei für die Ablage in Teile schneiden
   join         Teile wieder zur Datei zusammensetzen und prüfen
   compare      Meldepunkte von openAIP und open flightmaps vergleichen
+  notam        Aus den Antworten des NOTAM-Dienstes ein signiertes NOTAM-Paket bauen
 
 Optionen für build (alle nötig, wenn nicht anders vermerkt):
   --input <ordner>        Ordner mit den Exportdateien
@@ -95,6 +97,16 @@ Optionen für compare:
   --ofmx-as-of <JJJJ-MM-TT>      Tag, an dem diese Datei geholt wurde
   --out <datei>                  Protokoll, darf noch nicht existieren
 
+Optionen für notam:
+  --input <ordner>        Ordner mit den Antworten des Dienstes (*.json, Format GEOJSON)
+  --region <name>         Gebiet des Abrufs, z.B. DE
+  --fetched <sekunden>    Zeitpunkt des Abrufs in Sekunden seit 1970 (date +%s)
+  --source <name>         Name der Quelle, z.B. FAA NMS
+  --license <text>        Lizenz der Daten, wie mit der Quelle geklärt
+  --attribution <text>    Namensnennung der Quelle
+  --out <ordner>          Ausgabeordner, darf noch nicht existieren
+  --key-file <datei>      Geheimer Schlüssel, 64 Hex-Zeichen
+
 Schlüssel anlegen:  openssl rand -hex 32 > pipeline.key
 Die Schlüsseldatei gehört nie ins Repository.
 
@@ -114,6 +126,7 @@ fn main() -> ExitCode {
         "split" => split(&rest),
         "join" => join(&rest),
         "compare" => compare(&rest),
+        "notam" => notam(&rest),
         "" | "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(ExitCode::SUCCESS)
@@ -428,6 +441,69 @@ fn compare(args: &[String]) -> Result<ExitCode, PipelineError> {
         report.conflicts.len(),
         report.issues.len(),
         config.output.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn notam(args: &[String]) -> Result<ExitCode, PipelineError> {
+    let mut options = options(args)?;
+    let config = NotamConfig {
+        input_dir: PathBuf::from(required(&mut options, "input")?),
+        region: required(&mut options, "region")?,
+        fetched: number(&mut options, "fetched")?,
+        source_name: required(&mut options, "source")?,
+        source_license: required(&mut options, "license")?,
+        source_attribution: required(&mut options, "attribution")?,
+        output_dir: PathBuf::from(required(&mut options, "out")?),
+        signing_key: read_signing_key(&PathBuf::from(required(&mut options, "key-file")?))?,
+    };
+    no_leftovers(&options)?;
+
+    let (manifest, report) = build_notam_package(&config)?;
+    println!(
+        "{} Antworten gelesen, {} Einträge im Paket ({} wortgleich mehrfach, {} ohne Wortlaut).",
+        report.responses, report.records, report.repeated, report.without_wording
+    );
+    println!(
+        "{} geltende NOTAMs. Nicht dabei: {} ersetzt oder aufgehoben, {} Aufhebungen, {} \
+         Prüflisten, {} doppelt, {} von einer zweiten Stelle wortgleich weitergegeben, {} \
+         nicht lesbar.",
+        report.valid,
+        report.superseded,
+        report.cancellations,
+        report.checklists,
+        report.duplicates,
+        report.relayed,
+        report.rejected.len()
+    );
+    for rejected in &report.rejected {
+        println!("  nicht lesbar: {} ({})", rejected.head, rejected.error);
+    }
+    println!(
+        "Zeitplan: {} NOTAMs, davon {} nicht gelesen (sie zählen für ihre ganze Gültigkeit).",
+        report.with_schedule,
+        report.schedule_unread.len()
+    );
+    for unread in &report.schedule_unread {
+        println!("  Zeitplan nicht gelesen: {unread}");
+    }
+    println!(
+        "Höhengrenzen: {} NOTAMs, {} Grenzen nicht gelesen.",
+        report.with_limits,
+        report.limit_unread.len()
+    );
+    for unread in &report.limit_unread {
+        println!("  Grenze nicht gelesen: {unread}");
+    }
+    println!(
+        "Geometrie aus dem Text: {} Kreise, {} Vielecke, {} mit einzelnen Punkten.",
+        report.circles, report.polygons, report.points
+    );
+    println!(
+        "Paket {} {} signiert und gegengeprüft: {}",
+        manifest.region,
+        manifest.version,
+        config.output_dir.display()
     );
     Ok(ExitCode::SUCCESS)
 }

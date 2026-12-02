@@ -36,6 +36,8 @@ struct Hud: Equatable {
     var qnhSource: String?
     /// Quelle und Alter des Wetters auf der Karte; fehlt ohne Meldungen.
     var weatherLabel: String?
+    /// Quelle und Alter der NOTAMs auf der Karte; fehlt ohne NOTAMs.
+    var notamLabel: String?
     /// Das Niederschlagsradar, solange es eingeschaltet ist: Zeit und Alter
     /// des Bildes und die Quelle (WX-011).
     var radar: RadarHud?
@@ -180,6 +182,8 @@ final class AppModel {
     var message: String?
     var inspection: InspectionView?
     var showsData = false
+    /// Ob die NOTAMs zum offenen Flug offen sind.
+    var showsNotams = false
     /// Die Route, wie der Kern sie nach dem letzten Schritt gemeldet hat.
     private(set) var route: RouteView?
     /// Die angelegten Flugzeuge.
@@ -346,6 +350,7 @@ final class AppModel {
         // Nur für Bildschirmfotos: den Bildschirm „Daten“ oder das Blatt
         // eines Flugplatzes öffnen, dieses erst, wenn das Wetter da ist.
         if arguments.bool(forKey: "ofdData") { showsData = true }
+        if arguments.bool(forKey: "ofdNotams") { showsNotams = true }
         if let code = arguments.string(forKey: "ofdAirport") {
             Task { [weak self] in
                 for _ in 0..<60 {
@@ -482,6 +487,7 @@ final class AppModel {
         hud.qnhStation = frame.qnhStation
         hud.qnhSource = frame.qnhSource
         hud.weatherLabel = frame.weatherLabel
+        hud.notamLabel = frame.notamLabel
         hud.radar = frame.radar.map { RadarHud(label: $0.label, attribution: $0.attribution) }
         hud.traffic = frame.traffic.map { TrafficHud(line: $0.line, connected: $0.connected) }
         hud.phase = PhaseHud(
@@ -600,6 +606,7 @@ final class AppModel {
         case .fly:
             showsPlan = false
             showsData = false
+            showsNotams = false
         case .debrief:
             showsPlan = false
             showsProfile = false
@@ -753,6 +760,34 @@ final class AppModel {
     /// Quelle und Stand der Abrufe, für den Bildschirm „Daten“.
     func weatherStatus() -> WeatherStatusView? {
         try? core?.weatherStatus(monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// Die Gebiete und Punkte aus NOTAMs für die Karte, als GeoJSON
+    /// (NTM-004).
+    func notamGeojson() -> String? {
+        try? core?.notamGeojson(monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// Liest das neueste NOTAM-Paket aus der Paketablage (NTM-001) und
+    /// liefert den Stand danach.
+    @discardableResult
+    func loadNotams() -> NotamStatusView? {
+        try? core?.loadNotams(monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// Quelle und Stand der NOTAMs, für den Bildschirm „Daten“.
+    func notamStatus() -> NotamStatusView? {
+        try? core?.notamStatus(monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// Die NOTAMs zum offenen Flug, in Gruppen (NTM-004).
+    func flightNotams() -> FlightNotamsView? {
+        try? core?.flightNotams(monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// Die NOTAMs eines Flugplatzes für die nächsten 24 Stunden.
+    func airportNotams(_ icao: String) -> [NotamItemView] {
+        (try? core?.airportNotams(icao: icao, monotonicS: CACurrentMediaTime(), unixS: unixNow)) ?? []
     }
 
     /// Das Verkehrsbild mit allen Zielen; `nil`, solange kein Empfänger

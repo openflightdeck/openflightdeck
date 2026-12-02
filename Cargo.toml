@@ -17,6 +17,7 @@ ofd-geo = { path = "crates/ofd-geo" }
 ofd-navdata = { path = "crates/ofd-navdata" }
 ofd-wx = { path = "crates/ofd-wx" }
 ofd-traffic = { path = "crates/ofd-traffic" }
+ofd-notam = { path = "crates/ofd-notam" }
 ofd-flight = { path = "crates/ofd-flight" }
 ofd-alerts = { path = "crates/ofd-alerts" }
 ofd-core = { path = "crates/ofd-core" }

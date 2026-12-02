@@ -18,9 +18,10 @@ use std::path::PathBuf;
 
 use ofd_core::Theme;
 use ofd_core::mapstyle::{
-    AIRSPACES_NOT_DRAWN, FONTS, GLYPH_RANGES, ICONS, SOURCE_AERO, SOURCE_BASE, SOURCE_DRAFT,
-    SOURCE_OVERLAY, SOURCE_RELIEF, SOURCE_WEATHER, StyleInputs, airspace_group, glyph_is_shipped,
-    label_text, map_style,
+    AIRSPACES_NOT_DRAWN, FONTS, GLYPH_RANGES, ICONS, NOTAM_AREA_MIN_ZOOM, NOTAM_CIRCLE_MIN_ZOOM,
+    NOTAM_OTHER, NOTAM_POINT_MIN_ZOOM, NOTAM_RESTRICTED, SOURCE_AERO, SOURCE_BASE, SOURCE_DRAFT,
+    SOURCE_NOTAM, SOURCE_OVERLAY, SOURCE_RELIEF, SOURCE_WEATHER, StyleInputs, airspace_group,
+    glyph_is_shipped, label_text, map_style,
 };
 use ofd_navdata::{AirspaceClass, AirspaceKind, map_layers};
 use serde_json::{Value, json};
@@ -280,6 +281,15 @@ fn map_006_style_only_reads_what_the_tiles_contain() {
                     );
                 }
             }
+            SOURCE_NOTAM => {
+                // Das GeoJSON der NOTAMs (NTM-003).
+                for field in &read {
+                    assert!(
+                        ["shape", "restricted", "active", "ifr"].contains(&field.as_str()),
+                        "{id}: Feld {field}"
+                    );
+                }
+            }
             SOURCE_DRAFT => {
                 // Die Linie beim Ziehen am Gummiband hat keine Felder.
                 assert!(read.is_empty(), "{id}: {read:?}");
@@ -436,6 +446,100 @@ fn map_002_labels_stay_readable_when_the_map_turns() {
     }
 }
 
+/// NTM-003: Die Gebiete der NOTAMs liegen über den Lufträumen und unter
+/// Schrift und Symbolen, die Punkte über den Symbolen. Ein gemeldetes
+/// Sperr- oder Beschränkungsgebiet ist rot, alles andere orange; der grobe
+/// Kreis der Q-Zeile ist nur ein gestrichelter Rand ohne Fläche.
+#[test]
+fn ntm_003_notam_layers() {
+    let style = map_style(&inputs(Theme::Day));
+    let order = ids(&style);
+    let at = |id: &str| {
+        order
+            .iter()
+            .position(|found| found == id)
+            .unwrap_or_else(|| panic!("{id} fehlt"))
+    };
+    let last_airspace = layers(&style)
+        .iter()
+        .rposition(|layer| {
+            layer["source"] == SOURCE_AERO
+                && layer["source-layer"] == map_layers::AIRSPACES
+                && layer["type"] != "symbol"
+        })
+        .unwrap();
+    assert!(at("notam-flaeche") > last_airspace);
+    assert!(at("notam-flaeche") < at("notam-rand"));
+    assert!(at("notam-rand") < at("notam-kreis"));
+    assert!(at("notam-kreis") < at("wetter-stationen"));
+    assert!(at("notam-punkt") > at("wetter-stationen"));
+    assert!(at("notam-punkt") < at("route"));
+
+    let layer = |id: &str| layers(&style)[at(id)].clone();
+    for id in ["notam-flaeche", "notam-rand", "notam-kreis", "notam-punkt"] {
+        assert_eq!(layer(id)["source"], SOURCE_NOTAM, "{id}");
+    }
+    let colour = json!([
+        "case",
+        ["==", ["get", "restricted"], true],
+        NOTAM_RESTRICTED,
+        NOTAM_OTHER
+    ]);
+    // Sperr- und Beschränkungsgebiete stehen in jeder Zoomstufe, andere
+    // Gebiete erst beim Hineinzoomen.
+    let area = json!([
+        "all",
+        ["==", ["get", "shape"], "area"],
+        [
+            "any",
+            ["==", ["get", "restricted"], true],
+            [">=", ["zoom"], NOTAM_AREA_MIN_ZOOM]
+        ]
+    ]);
+    assert_eq!(layer("notam-flaeche")["type"], "fill");
+    assert_eq!(layer("notam-flaeche")["filter"], area);
+    assert!(layer("notam-flaeche").get("minzoom").is_none());
+    assert_eq!(layer("notam-flaeche")["paint"]["fill-color"], colour);
+    assert_eq!(layer("notam-rand")["filter"], area);
+    assert_eq!(
+        layer("notam-kreis")["minzoom"],
+        json!(NOTAM_CIRCLE_MIN_ZOOM)
+    );
+    assert_eq!(layer("notam-punkt")["minzoom"], json!(NOTAM_POINT_MIN_ZOOM));
+    assert_eq!(layer("notam-rand")["paint"]["line-color"], colour);
+    assert!(layer("notam-rand")["paint"].get("line-dasharray").is_none());
+    assert_eq!(layer("notam-kreis")["type"], "line");
+    assert_eq!(
+        layer("notam-kreis")["filter"],
+        json!(["==", ["get", "shape"], "circle"])
+    );
+    assert_eq!(
+        layer("notam-kreis")["paint"]["line-dasharray"],
+        json!([3, 3])
+    );
+    assert_eq!(layer("notam-punkt")["type"], "circle");
+    assert_eq!(
+        layer("notam-punkt")["filter"],
+        json!(["==", ["get", "shape"], "point"])
+    );
+    assert_eq!(layer("notam-punkt")["paint"]["circle-color"], NOTAM_OTHER);
+    // Was nicht wirkt oder nur für Instrumentenflüge gilt, tritt zurück.
+    assert_eq!(
+        layer("notam-flaeche")["paint"]["fill-opacity"],
+        json!([
+            "case",
+            [
+                "any",
+                ["==", ["get", "active"], false],
+                ["==", ["get", "ifr"], true]
+            ],
+            0.06,
+            0.2
+        ])
+    );
+    assert_ne!(NOTAM_RESTRICTED, NOTAM_OTHER);
+}
+
 /// MAP-006: Tag und Nacht haben dieselben Layer in derselben Reihenfolge und
 /// unterscheiden sich in den Farben.
 #[test]
@@ -567,14 +671,18 @@ fn map_006_missing_packages_remove_only_their_layers() {
     // Auch ohne jedes Paket bleiben die Hervorhebung einer angetippten
     // Zeile (PLN-009), die Grenzen der Lufträume, vor denen gewarnt wird,
     // die Route, die Marken und das Flugzeug. Seit M8 kommen die Stelle für
-    // das Niederschlagsradar, die Wetterstationen und der Verkehr dazu: Sie
-    // brauchen kein Paket.
+    // das Niederschlagsradar, die Wetterstationen und der Verkehr dazu,
+    // seit M10 die Gebiete und Punkte der NOTAMs: Sie brauchen kein Paket.
     assert_eq!(
         ids(&style),
         [
             "land",
             "radar-anker",
+            "notam-flaeche",
+            "notam-rand",
+            "notam-kreis",
             "wetter-stationen",
+            "notam-punkt",
             "hervorhebung-flaeche",
             "hervorhebung-rand",
             "hervorhebung-punkt",
@@ -593,8 +701,9 @@ fn map_006_missing_packages_remove_only_their_layers() {
             "flugzeug"
         ]
     );
-    assert_eq!(style["sources"].as_object().unwrap().len(), 3);
+    assert_eq!(style["sources"].as_object().unwrap().len(), 4);
     assert_eq!(style["sources"][SOURCE_WEATHER]["type"], "geojson");
+    assert_eq!(style["sources"][SOURCE_NOTAM]["type"], "geojson");
     assert_eq!(style["sources"][SOURCE_DRAFT]["type"], "geojson");
 
     let mut no_aero = inputs(Theme::Day);
