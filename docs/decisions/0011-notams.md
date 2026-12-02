@@ -1,6 +1,6 @@
 # 0011 NOTAMs und aktive Sperrgebiete: Festlegungen
 
-Stand: 2.12.2026 · Status: vorgeschlagen; Renes Durchsicht im Pull Request zu M10 steht aus
+Stand: 2.12.2026 · Status: gilt; mit Pull Request 28 von Rene am 2.12.2026 freigegeben. Die Schwellen unter „Offen“ hat er dabei nicht einzeln bestätigt
 
 ## Kontext
 

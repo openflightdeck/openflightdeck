@@ -10,11 +10,11 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Flug und Flugzeug (30.11.2026):** Rene will Reisegeschwindigkeit und Verbrauch nicht mehr je Flug eintippen, sondern ein benanntes Flugzeug auswählen. Er hat entschieden, das als neuen Meilenstein M7c direkt nach M7b und vor M8 zu bauen. M7c bringt das Flugzeugprofil in seiner ersten Stufe, den Flug als eigenes Ding im Kern (Flugzeug, Route, Höhe, Abflugzeit, Kraftstoff an Bord), ein Urteil zum Kraftstoff, Abflugzeit mit Tageslicht, die Liste „Bereit zum Flug“, die Frequenzen in Flugreihenfolge und den Tipp auf eine Zeile, der den Ort auf der Karte zeigt. Steigleistung, Masse und Schwerpunkt und Checklisten bleiben in M9. Die Regeln stehen im Implementierungsplan unter „Flug und Flugzeug“, die Zeilen in `parity.md` unter M7c (ACFT-001, ACFT-003 bis 005, PLN-006 bis 009, FUEL-001 und 002, BRF-001). Der Vorschlag mit allen Ideen: <https://claude.ai/artifact/TnbRdvkGF6hKTBd1FeEM1o>. Gebaut am 1.12.2026, siehe unten.
 
-## M10 NOTAMs und aktive Sperrgebiete (gebaut am 2.12.2026, im Pull Request; Vollständigkeit, Lizenz und TRA offen)
+## M10 NOTAMs und aktive Sperrgebiete (in `main` seit dem 2.12.2026, Pull Request 28; Vollständigkeit, Lizenz und TRA offen)
 
 Abnahmekriterium: NOTAMs grafisch und im Klartext entlang der Route, aktive ED-R und TRA auf der Karte. Gebaut im Kern, in der Pipeline, im Programm `ofd` und in der App; was am Bildschirm zu sehen ist und was offen bleibt, steht in [notam-m10.md](notam-m10.md), die Festlegungen in [decisions/0011](decisions/0011-notams.md). `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. **Die Auswahl ersetzt keine Flugberatung, und die App sagt das an jeder Liste.**
 
-`cargo xtask ci` ist grün (2.12.2026, 595 Tests), `cargo deny check` ebenfalls. Pull Request 28.
+`cargo xtask ci` ist grün (2.12.2026, 595 Tests, auch auf GitHub), `cargo deny check` ebenfalls. Rene hat Pull Request 28 am 2.12.2026 freigegeben („Schaut gut aus“). Der iOS-Job auf GitHub bekam 15 Minuten lang keinen Rechner und wurde abgebrochen (kein Pflicht-Check); auf Renes Mac sind Simulator- und iPad-Build am selben Tag durchgelaufen.
 
 | Punkt | Stand |
 | --- | --- |
@@ -26,7 +26,7 @@ Abnahmekriterium: NOTAMs grafisch und im Klartext entlang der Route, aktive ED-R
 | Zeile „NOTAMs“ in „Bereit zum Flug“, nie „in Ordnung“ | erledigt (BRF-004) |
 | Karte: Gebiete, Kreise und Punkte aus NOTAMs; „Was ist hier“ und das Blatt eines Flugplatzes nennen die NOTAMs | erledigt (NTM-003, NTM-004) |
 | Programm `ofd`: neuer Befehl `notam`, `brief` mit `--notams` | erledigt (CLI-010) |
-| iPad-App: Blatt „NOTAMs zum Flug“, NOTAMs am Flugplatz und in „Was ist hier“, Abschnitt „NOTAMs“ im Bildschirm „Daten“, Karte | gebaut und am 2.12.2026 im Simulator auf Renes Mac mit dem echten Abruf geprüft (Route EDSA nach EDTZ durch das aktive ED-R132B); Nachtstil nicht geprüft. Seit dem 2.12.2026 auf Renes iPad installiert, mit dem NOTAM-Paket des Abrufs von 10:08 UTC in der Paketablage; **dort von hier aus nicht gestartet, am echten iPad noch nicht gesehen** |
+| iPad-App: Blatt „NOTAMs zum Flug“, NOTAMs am Flugplatz und in „Was ist hier“, Abschnitt „NOTAMs“ im Bildschirm „Daten“, Karte | gebaut und am 2.12.2026 im Simulator auf Renes Mac mit dem echten Abruf geprüft (Route EDSA nach EDTZ durch das aktive ED-R132B); Nachtstil nicht geprüft. Seit dem 2.12.2026 auf Renes iPad installiert, mit dem NOTAM-Paket des Abrufs von 10:08 UTC in der Paketablage; dort von hier aus nicht gestartet; was Rene am iPad im Einzelnen geprobt hat, hat er nicht gesagt |
 
 Was M10 bewusst nicht hat: Warnungen im Flug aus NOTAMs (`ofd-alerts` kennt sie nicht); einen eigenen Abruf in der App; SNOWTAM; einen Schalter, der NOTAMs auf der Karte ausblendet; die Verknüpfung der Liste „Lufträume entlang der Route“ mit dem geladenen NOTAM; „Problem“ für einen als geschlossen gemeldeten Flugplatz.
 

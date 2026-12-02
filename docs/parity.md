@@ -230,7 +230,7 @@ Wo die Nachweise für M9 stehen: `crates/ofd-units/tests/units.rs` (UNITS-005), 
 
 ## M10 NOTAMs und Sperrgebiete
 
-Begonnen und gebaut am 2.12.2026 auf Renes Wort; im Pull Request, noch nicht in `main`. Der Meilenstein bringt NOTAMs in den Kern: lesen, zum Flug auswählen, im Klartext und auf der Karte zeigen, und Sperr- und Beschränkungsgebiete erkennen, die ein NOTAM aktiviert. Was beim Bauen festgelegt wurde, steht in [decisions/0011-notams.md](decisions/0011-notams.md). **Die Auswahl ersetzt keine Flugberatung; ob die Quelle vollständig ist, ist nicht nachgewiesen (NTM-002).**
+Begonnen und gebaut am 2.12.2026 auf Renes Wort, in `main` seit dem 2.12.2026 (Pull Request 28). Der Meilenstein bringt NOTAMs in den Kern: lesen, zum Flug auswählen, im Klartext und auf der Karte zeigen, und Sperr- und Beschränkungsgebiete erkennen, die ein NOTAM aktiviert. Was beim Bauen festgelegt wurde, steht in [decisions/0011-notams.md](decisions/0011-notams.md). **Die Auswahl ersetzt keine Flugberatung; ob die Quelle vollständig ist, ist nicht nachgewiesen (NTM-002).**
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
 | --- | --- | --- | --- | --- |
