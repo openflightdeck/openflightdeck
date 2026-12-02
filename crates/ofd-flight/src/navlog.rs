@@ -27,10 +27,17 @@
 //!   beide treffen. Ohne diese Angaben rechnet das Navlog wie bisher mit
 //!   der Reisegeschwindigkeit von Platz zu Platz.
 //!
-//! Ein Wind für die ganze Route: Wind je Höhe und Leg kommt mit dem
-//! Höhenwind (M11). Im Steig- und Sinkflug gilt eine Rate und eine
-//! Geschwindigkeit für alle Höhen; dass ein Flugzeug oben schlechter steigt,
-//! bildet der Pilot mit einem mittleren Wert aus dem Flughandbuch ab.
+//! - **Wind je Leg** (WX-004): [`Navlog::compute_with_winds`] nimmt für
+//!   jedes Leg einen eigenen Wind, etwa den Höhenwind aus der Vorhersage in
+//!   der Reiseflughöhe. Derselbe Wind gilt auf dem Leg auch im Steig- und
+//!   Sinkflug: Unterhalb der Reiseflughöhe weht der Wind meist schwächer
+//!   und aus anderer Richtung, das bildet das Navlog nicht ab.
+//!   [`Navlog::compute_with_profile`] rechnet mit einem Wind für die ganze
+//!   Route.
+//!
+//! Im Steig- und Sinkflug gilt eine Rate und eine Geschwindigkeit für alle
+//! Höhen; dass ein Flugzeug oben schlechter steigt, bildet der Pilot mit
+//! einem mittleren Wert aus dem Flughandbuch ab.
 
 use std::fmt;
 use std::time::Duration;
@@ -69,6 +76,19 @@ pub enum NavlogError {
         /// Nummer des Legs, ab 1.
         leg: usize,
     },
+    /// Die Zahl der Winde passt nicht zur Zahl der Legs.
+    WindCount {
+        /// Legs der Route.
+        legs: usize,
+        /// Angegebene Winde.
+        winds: usize,
+    },
+    /// Eine Zwischenlandung liegt nicht zwischen dem ersten und dem letzten
+    /// Wegpunkt oder nicht hinter der Zwischenlandung davor.
+    InvalidStop {
+        /// Nummer des Wegpunkts, ab 0.
+        waypoint: usize,
+    },
     /// Eine Zeit oder Strecke ließ sich nicht darstellen.
     Units(UnitsError),
 }
@@ -91,7 +111,30 @@ impl fmt::Display for NavlogError {
                 "Leg {leg}: Der Gegenwind ist so stark wie die Reisegeschwindigkeit; \
                  es bleibt keine Fahrt über Grund"
             ),
+            Self::WindCount { legs, winds } => write!(
+                f,
+                "für {legs} Legs sind {winds} Winde angegeben; es braucht einen je Leg"
+            ),
+            Self::InvalidStop { waypoint } => write!(
+                f,
+                "Wegpunkt {} kann keine Zwischenlandung sein: Sie muss zwischen Start und \
+                 Ziel liegen, und die Zwischenlandungen müssen in Flugrichtung geordnet sein",
+                waypoint + 1
+            ),
             Self::Units(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl NavlogError {
+    /// Derselbe Fehler mit um `offset` verschobener Nummer des Legs: für
+    /// ein Navlog, das für einen Teil einer längeren Route gerechnet wurde.
+    #[must_use]
+    pub fn with_leg_offset(self, offset: usize) -> Self {
+        match self {
+            Self::WindTooStrong { leg } => Self::WindTooStrong { leg: leg + offset },
+            Self::NoProgress { leg } => Self::NoProgress { leg: leg + offset },
+            other => other,
         }
     }
 }
@@ -313,6 +356,9 @@ pub struct NavlogLeg {
     /// Die geplante Höhe am Ende des Legs, wenn mit Steig- und Sinkflug
     /// gerechnet ist.
     pub end_altitude: Option<AltitudeAmsl>,
+    /// Der Wind, mit dem auf diesem Leg gerechnet wurde; `None` heißt
+    /// Windstille.
+    pub wind: Option<Wind>,
 }
 
 /// Das Navlog einer Route.
@@ -322,7 +368,9 @@ pub struct Navlog {
     pub legs: Vec<NavlogLeg>,
     /// Womit gerechnet wurde.
     pub performance: Performance,
-    /// Der Wind, mit dem gerechnet wurde; `None` heißt Windstille.
+    /// Der Wind, wenn auf allen Legs mit demselben gerechnet wurde. `None`
+    /// heißt Windstille oder, bei Wind je Leg, dass er an den Legs steht
+    /// ([`NavlogLeg::wind`]).
     pub wind: Option<Wind>,
     /// Gesamtlänge der Route.
     pub total_distance: Distance,
@@ -407,6 +455,21 @@ impl Navlog {
         vertical: Option<VerticalPlan>,
         variation_at: &dyn Fn(LatLon) -> Option<MagneticVariation>,
     ) -> Result<Self, NavlogError> {
+        let winds = vec![wind; route.legs().len()];
+        Self::compute_with_winds(route, performance, &winds, vertical, variation_at)
+    }
+
+    /// Rechnet das Navlog wie [`Self::compute_with_profile`], aber mit
+    /// einem Wind je Leg (WX-004): `winds` nennt für jedes Leg der Route
+    /// den Wind, `None` heißt Windstille auf diesem Leg. Der Wind eines
+    /// Legs gilt dort auch im Steig- und Sinkflug.
+    pub fn compute_with_winds(
+        route: &Route,
+        performance: Performance,
+        winds: &[Option<Wind>],
+        vertical: Option<VerticalPlan>,
+        variation_at: &dyn Fn(LatLon) -> Option<MagneticVariation>,
+    ) -> Result<Self, NavlogError> {
         if performance.true_airspeed.as_mps() <= 0.0 {
             return Err(NavlogError::InvalidAirspeed);
         }
@@ -414,9 +477,21 @@ impl Navlog {
             from: TrueCourse::NORTH,
             speed: Speed::ZERO,
         };
-        let blowing = wind.unwrap_or(calm);
         let route_legs = route.legs();
         let count = route_legs.len();
+        if winds.len() != count {
+            return Err(NavlogError::WindCount {
+                legs: count,
+                winds: winds.len(),
+            });
+        }
+        let wind_on = |index: usize| winds.get(index).copied().flatten().unwrap_or(calm);
+        // Derselbe Wind auf allen Legs steht auch am Navlog im Ganzen.
+        let wind = winds
+            .first()
+            .copied()
+            .flatten()
+            .filter(|first| winds.iter().all(|other| *other == Some(*first)));
         // Die Wegpunkte als Strecke ab dem ersten, in Seemeilen.
         let mut stations = Vec::with_capacity(count + 1);
         stations.push(0.0_f64);
@@ -453,8 +528,12 @@ impl Navlog {
                     *first = field;
                 }
                 for (index, leg) in route_legs.iter().enumerate() {
-                    let solution =
-                        solve_wind(leg.mid_course, phase.true_airspeed, blowing, index + 1)?;
+                    let solution = solve_wind(
+                        leg.mid_course,
+                        phase.true_airspeed,
+                        wind_on(index),
+                        index + 1,
+                    )?;
                     if let Some(slot) = solutions.get_mut(index) {
                         *slot = Some(solution);
                     }
@@ -494,8 +573,12 @@ impl Navlog {
                     *last = field;
                 }
                 for (index, leg) in route_legs.iter().enumerate().rev() {
-                    let solution =
-                        solve_wind(leg.mid_course, phase.true_airspeed, blowing, index + 1)?;
+                    let solution = solve_wind(
+                        leg.mid_course,
+                        phase.true_airspeed,
+                        wind_on(index),
+                        index + 1,
+                    )?;
                     if let Some(slot) = solutions.get_mut(index) {
                         *slot = Some(solution);
                     }
@@ -636,7 +719,12 @@ impl Navlog {
             let whole = cuts.len() == 2;
 
             let cruise_solution = |number: usize| {
-                solve_wind(leg.mid_course, performance.true_airspeed, blowing, number)
+                solve_wind(
+                    leg.mid_course,
+                    performance.true_airspeed,
+                    wind_on(index),
+                    number,
+                )
             };
             let mut time = Duration::ZERO;
             let mut fuel = performance.fuel_flow.map(|_| FuelVolume::ZERO);
@@ -667,7 +755,7 @@ impl Navlog {
                         Some(slope) => solve_wind(
                             leg.mid_course,
                             slope.performance.true_airspeed,
-                            blowing,
+                            wind_on(index),
                             number,
                         )?,
                         None => cruise_solution(number)?,
@@ -758,6 +846,7 @@ impl Navlog {
                 } else {
                     None
                 },
+                wind: winds.get(index).copied().flatten(),
             });
         }
         // Beginnt der Sinkflug am ersten Wegpunkt, hat ihn kein Stückende
@@ -1322,5 +1411,102 @@ mod tests {
             ),
             Err(NavlogError::WindTooStrong { leg: 1 })
         );
+    }
+
+    /// WX-004: Ein Wind je Leg. Hin und zurück über einen Breitengrad mit
+    /// 120 kt: auf dem Hinweg 20 kt aus Nord, also 100 kt über Grund, auf
+    /// dem Rückweg Windstille, also 120 kt. Jedes Leg nennt seinen Wind;
+    /// derselbe Wind auf allen Legs steht auch am Navlog.
+    #[test]
+    fn wx_004_one_wind_per_leg() {
+        let route = meridian(&[51.0, 52.0, 51.0]);
+        let performance = Performance::cruise(
+            kt(120.0),
+            Some(FuelFlow::from_liters_per_hour(24.0).unwrap()),
+            Duration::ZERO,
+        );
+        let north = wind(0.0, 20.0);
+        let log =
+            Navlog::compute_with_winds(&route, performance, &[Some(north), None], None, &|_| None)
+                .unwrap();
+        assert!((log.legs[0].ground_speed.as_kt() - 100.0).abs() < 1e-6);
+        assert!((log.legs[1].ground_speed.as_kt() - 120.0).abs() < 1e-6);
+        assert_eq!(log.legs[0].wind, Some(north));
+        assert_eq!(log.legs[1].wind, None);
+        assert_eq!(log.wind, None, "zwei verschiedene Winde");
+        // 60,074 NM mit 100 kt und mit 120 kt.
+        assert!((log.legs[0].time.as_secs_f64() - 2162.7).abs() < 0.1);
+        assert!((log.legs[1].time.as_secs_f64() - 1802.2).abs() < 0.1);
+        assert!((log.total_time.as_secs_f64() - 3964.9).abs() < 0.2);
+
+        // Seitenwind nur auf dem zweiten Leg: Nur dort wird vorgehalten.
+        let west = wind(270.0, 30.0);
+        let crossed =
+            Navlog::compute_with_winds(&route, performance, &[None, Some(west)], None, &|_| None)
+                .unwrap();
+        assert!(crossed.legs[0].wind_correction_deg.abs() < 1e-9);
+        // Kurs 180 mit Wind von rechts: Luvwinkel nach rechts, asin(30/120).
+        assert!((crossed.legs[1].wind_correction_deg - 14.4775).abs() < 1e-3);
+
+        // Derselbe Wind auf beiden Legs ist dasselbe wie ein Wind für die
+        // ganze Route.
+        let both = Navlog::compute_with_winds(
+            &route,
+            performance,
+            &[Some(north), Some(north)],
+            None,
+            &|_| None,
+        )
+        .unwrap();
+        let whole = Navlog::compute(&route, performance, Some(north), &|_| None).unwrap();
+        assert_eq!(both, whole);
+        assert_eq!(both.wind, Some(north));
+
+        // Ein Wind zu wenig oder zu viel ist ein Fehler, kein stilles Raten.
+        assert_eq!(
+            Navlog::compute_with_winds(&route, performance, &[Some(north)], None, &|_| None),
+            Err(NavlogError::WindCount { legs: 2, winds: 1 })
+        );
+        // Der Fehler nennt das Leg, auf dem der Wind zu stark ist.
+        assert_eq!(
+            Navlog::compute_with_winds(
+                &route,
+                performance,
+                &[None, Some(wind(90.0, 130.0))],
+                None,
+                &|_| None
+            ),
+            Err(NavlogError::WindTooStrong { leg: 2 })
+        );
+        assert_eq!(
+            NavlogError::WindTooStrong { leg: 2 }.with_leg_offset(3),
+            NavlogError::WindTooStrong { leg: 5 }
+        );
+    }
+
+    /// WX-004: Der Wind eines Legs gilt dort auch im Steigflug. Von einem
+    /// Platz auf Meereshöhe auf 3000 ft mit 500 ft/min und 80 kt: bei
+    /// Windstille 6 min und 8 NM; mit 20 kt Gegenwind auf dem ersten Leg
+    /// dieselben 6 min, aber nur 6 NM.
+    #[test]
+    fn wx_004_leg_wind_applies_in_the_climb() {
+        let route = meridian(&[51.0, 52.0, 53.0]);
+        let plan = heights(3000.0, Some(0.0), None);
+        let calm =
+            Navlog::compute_with_winds(&route, with_climb(), &[None, None], Some(plan), &|_| None)
+                .unwrap();
+        let climb = calm.vertical.unwrap().climb.unwrap();
+        assert!((climb.distance.as_nm() - 8.0).abs() < 1e-6);
+        let headwind = Navlog::compute_with_winds(
+            &route,
+            with_climb(),
+            &[Some(wind(0.0, 20.0)), None],
+            Some(plan),
+            &|_| None,
+        )
+        .unwrap();
+        let climb = headwind.vertical.unwrap().climb.unwrap();
+        assert!((climb.distance.as_nm() - 6.0).abs() < 1e-6);
+        assert!((climb.time.as_secs_f64() - 360.0).abs() < 1e-6);
     }
 }

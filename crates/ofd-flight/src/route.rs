@@ -149,6 +149,38 @@ impl Route {
     pub fn positions(&self) -> Vec<LatLon> {
         self.waypoints.iter().map(|w| w.position).collect()
     }
+
+    /// Der Teil der Route vom Wegpunkt `first` bis zum Wegpunkt `last`
+    /// (beide ab 0, beide eingeschlossen) als eigene Route, etwa eine Etappe
+    /// zwischen zwei Landungen (FLT-006). Die Legs sind dieselben; ihre
+    /// Strecke zählt ab dem Wegpunkt `first`. `None`, wenn der Teil keine
+    /// zwei Wegpunkte hat oder über die Route hinausreicht.
+    #[must_use]
+    pub fn section(&self, first: usize, last: usize) -> Option<Self> {
+        if first >= last {
+            return None;
+        }
+        let waypoints = self.waypoints.get(first..=last)?.to_vec();
+        let offset = self.legs.get(first)?.start_distance;
+        let mut total = Distance::ZERO;
+        let legs = self
+            .legs
+            .get(first..last)?
+            .iter()
+            .map(|leg| {
+                total = total + leg.distance;
+                Leg {
+                    start_distance: leg.start_distance - offset,
+                    ..*leg
+                }
+            })
+            .collect();
+        Some(Self {
+            waypoints,
+            legs,
+            total,
+        })
+    }
 }
 
 #[cfg(test)]

@@ -17,8 +17,8 @@ use ofd_core::packages::parse_public_key;
 use ofd_core::plan::DEFAULT_RESERVE;
 use ofd_core::sim::{PathPoint, SimulatedFlight};
 use ofd_core::{
-    AircraftId, Clock, Command, Core, Outcome, Phase, PhaseChange, PlanRoute, WaypointRef,
-    WeatherKind,
+    AircraftId, Clock, Command, Core, Outcome, Phase, PhaseChange, PilotInfo, PlanRoute,
+    PlannedStop, RouteEdit, WaypointRef, WeatherKind,
 };
 use ofd_flight::{AircraftProfile, FuelFlow, FuelVolume, LoadSheet, SpeedUnit, Wind};
 use ofd_geo::LatLon;
@@ -59,11 +59,34 @@ const HELP: &str = "Befehle:
           --qnh <hPa>           QNH für Grenzen als Flugfläche
           --terrain <paket>     Geländepaket: Abstand zum Gelände und Grenzen
                                 über Grund
+        Zwischenlandungen teilen den Flug in Etappen, jede mit eigenem Navlog
+        und Kraftstoff:
+          --stop <kennung>[=<min>[,<l>]]
+                                Zwischenlandung an diesem Flugplatz der Route,
+                                mit der Zeit am Boden in Minuten (sonst 0) und,
+                                wenn dort getankt wird, dem Kraftstoff an Bord
+                                beim Weiterflug in Litern; je Platz einmal
+        Ohne --wind rechnet das Navlog mit dem Höhenwind aus einer
+        Windvorhersage, wenn der Aufruf eine nennt und --altitude und
+        --departure dazu:
+          --winds <datei>       Antwort von Open-Meteo (Modell ICON), wie die App
+                                sie lädt und fixtures/wx/open-meteo-2026-12-02
+                                sie zeigt
+          --at <zeit>           Zeitpunkt des Abrufs in UTC, JJJJ-MM-TTThh:mmZ
+                                (sonst jetzt)
+  fpl --data <paketordner> [wie plan] [--pilot <name>] [--phone <nummer>]
+      [--persons <zahl>] [--alternate <kennung> ...] [--remarks <text>]
+      <wegpunkt> <wegpunkt> [<wegpunkt> ...]
+        Der VFR-Flugplan zum Flug, je Etappe einer: die Felder des
+        ICAO-Formulars, was noch fehlt, und die Meldung zum Aufgeben, sobald
+        nichts mehr fehlt. Was der Flugplan über das Flugzeug wissen will,
+        steht in der Flugzeugdatei unter „flight_plan“. Das Programm gibt den
+        Flugplan nicht auf; das tut der Pilot bei der Flugberatung.
   brief --data <paketordner> [wie plan] <wegpunkt> <wegpunkt> [<wegpunkt> ...]
         Die Liste „Bereit zum Flug“ für diesen Flug: was der Kern geprüft hat
         (Daten, Gelände, Lufträume, Kraftstoff, Masse und Schwerpunkt,
-        Tageslicht, Wetter, NOTAMs) und was er nicht prüfen kann. Ein
-        Gesamturteil gibt es nicht. Für Masse und Schwerpunkt braucht es
+        Tageslicht, Wetter, NOTAMs, Flugplan) und was er nicht prüfen kann.
+        Ein Gesamturteil gibt es nicht. Für Masse und Schwerpunkt braucht es
         --aircraft und die Beladung:
           --load <station>=<masse>   Masse an einer Station des Beladeblatts,
                                      in dessen Einheit; die Station mit Namen
@@ -102,7 +125,8 @@ const HELP: &str = "Befehle:
         ohne Wegpunkte zwei Platzrunden in Schönhagen mit Touch-and-go. Gibt
         aus, wann die App den Bereich wechselt, wann der Kern Abheben und
         Aufsetzen erkennt, was die Zeile „Nächste Zone“ nennt, jede
-        Luftraumwarnung und am Ende die Zeiten des Flugs. Ohne --terrain
+        Luftraumwarnung und am Ende die Zeiten des Flugs und den Eintrag im
+        Logbuch, als Simulation gekennzeichnet. Ohne --terrain
         entscheidet nur die Geschwindigkeit über Abheben und Aufsetzen; ein
         Touch-and-go ist dann nicht zu erkennen.
   search --data <paketordner> <text>
@@ -147,7 +171,16 @@ fn main() -> ExitCode {
     let command = args.next().unwrap_or_default();
     let rest: Vec<String> = args.collect();
     let result = match command.as_str() {
-        "plan" => with_core(&rest, &PLAN_OPTIONS, |arguments| flight(arguments, "plan")),
+        "plan" => with_core(&rest, &PLAN_OPTIONS, |arguments| {
+            let mut commands = flight(arguments, "plan")?;
+            // Zwischenlandungen und Höhenwind ändern den Plan nach
+            // `route.plan`; der letzte Command nennt ihn, wie er dann ist.
+            if arguments.option("--stop").is_some() || arguments.option("--winds").is_some() {
+                commands.push(Command::DescribeRoute);
+            }
+            Ok(commands)
+        }),
+        "fpl" => with_core(&rest, &FPL_OPTIONS, flight_plan),
         "brief" => with_core(&rest, &BRIEF_OPTIONS, |arguments| {
             let mut commands = flight(arguments, "brief")?;
             commands.push(Command::DescribeBriefing {
@@ -238,7 +271,10 @@ enum Failure {
 }
 
 /// Optionen, die `plan` kennt.
-const PLAN_OPTIONS: [&str; 12] = [
+const PLAN_OPTIONS: [&str; 15] = [
+    "--stop",
+    "--winds",
+    "--at",
     "--aircraft",
     "--tas",
     "--unit",
@@ -251,6 +287,31 @@ const PLAN_OPTIONS: [&str; 12] = [
     "--date",
     "--altitude",
     "--qnh",
+];
+
+/// Optionen von `fpl`: die von `plan` und die Angaben des Piloten zum
+/// Flugplan.
+const FPL_OPTIONS: [&str; 20] = [
+    "--stop",
+    "--winds",
+    "--at",
+    "--aircraft",
+    "--tas",
+    "--unit",
+    "--wind",
+    "--burn",
+    "--tank",
+    "--reserve",
+    "--fuel",
+    "--departure",
+    "--date",
+    "--altitude",
+    "--qnh",
+    "--pilot",
+    "--phone",
+    "--persons",
+    "--alternate",
+    "--remarks",
 ];
 
 /// Optionen von `brief` und `wb`: die von `plan` und die Beladung.
@@ -271,7 +332,9 @@ const LOAD_OPTIONS: [&str; 13] = [
 ];
 
 /// Optionen von `brief` und `notam`: die von `wb` und der Zeitpunkt „jetzt“.
-const BRIEF_OPTIONS: [&str; 14] = [
+const BRIEF_OPTIONS: [&str; 16] = [
+    "--stop",
+    "--winds",
     "--aircraft",
     "--tas",
     "--unit",
@@ -303,8 +366,112 @@ fn flight(arguments: &Arguments, command: &str) -> Result<Vec<Command>, Failure>
     let mut commands = planning(arguments, file.as_ref())?;
     commands.extend(altitude(arguments)?);
     commands.push(route(arguments)?);
+    commands.extend(stops(arguments)?);
+    commands.extend(winds(arguments)?);
     // Die Beladung zuletzt: Die Landung braucht den Kraftstoff der Route.
     commands.extend(loads(arguments, file.as_ref())?);
+    Ok(commands)
+}
+
+/// Baut aus jedem `--stop <kennung>[=<min>[,<l>]]` den Schritt `route.stop`
+/// (FLT-006). Die Kennung meint den Wegpunkt der Route, der so heißt.
+fn stops(arguments: &Arguments) -> Result<Vec<Command>, Failure> {
+    let usage = |text: String| Failure::Usage(text);
+    let mut commands = Vec::new();
+    let mut seen = Vec::new();
+    for text in arguments.all("--stop") {
+        let wrong = || {
+            usage(format!(
+                "--stop erwartet Kennung, Kennung=Minuten oder Kennung=Minuten,Liter wie \
+                 „EDAK=30,80“, nicht „{text}“"
+            ))
+        };
+        let (code, rest) = text.split_once('=').unwrap_or((text, ""));
+        let code = code.trim().to_uppercase();
+        let index = arguments
+            .positional
+            .iter()
+            .position(|waypoint| waypoint.to_uppercase() == code)
+            .ok_or_else(|| usage(format!("--stop: „{code}“ ist kein Wegpunkt der Route")))?;
+        if seen.contains(&index) {
+            return Err(usage(format!("--stop nennt „{code}“ zweimal")));
+        }
+        seen.push(index);
+        let (minutes, liters) = rest.split_once(',').unwrap_or((rest, ""));
+        let number = |text: &str| -> Result<Option<f64>, Failure> {
+            match text.trim() {
+                "" => Ok(None),
+                text => text
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|value| value.is_finite() && *value >= 0.0)
+                    .map(Some)
+                    .ok_or_else(wrong),
+            }
+        };
+        let ground_time = Duration::try_from_secs_f64(number(minutes)?.unwrap_or(0.0) * 60.0)
+            .map_err(|_| wrong())?;
+        let fuel_on_departure = number(liters)?
+            .map(FuelVolume::from_liters)
+            .transpose()
+            .map_err(|err| usage(format!("--stop „{text}“: {err}")))?;
+        commands.push(Command::EditRoute(RouteEdit::SetStop {
+            index,
+            stop: Some(PlannedStop {
+                ground_time,
+                fuel_on_departure,
+            }),
+        }));
+    }
+    Ok(commands)
+}
+
+/// Baut aus `--winds <datei>` den Command `winds.ingest` (WX-004). Der
+/// Zeitpunkt des Abrufs ist `--at`, sonst jetzt.
+fn winds(arguments: &Arguments) -> Result<Vec<Command>, Failure> {
+    let Some(file) = arguments.option("--winds") else {
+        return Ok(Vec::new());
+    };
+    let body =
+        std::fs::read_to_string(file).map_err(|err| Failure::Failed(format!("{file}: {err}")))?;
+    Ok(vec![Command::IngestWinds {
+        body,
+        clock: at_or_now(arguments)?,
+    }])
+}
+
+/// Baut die Commands von `ofd fpl` (FPL-001): der Flug wie bei `plan`, dazu
+/// `aircraft.flight-plan`, `pilot.set`, `flightplan.details` und zuletzt
+/// `flightplan.describe`.
+fn flight_plan(arguments: &Arguments) -> Result<Vec<Command>, Failure> {
+    let mut commands = flight(arguments, "fpl")?;
+    let clock = now()?;
+    if let Some(data) = aircraft_file(arguments)?.and_then(|file| file.flight_plan) {
+        commands.push(Command::SetAircraftFlightPlan {
+            id: CLI_AIRCRAFT,
+            data: Some(data),
+            clock,
+        });
+    }
+    let text = |name: &str| arguments.option(name).unwrap_or_default().to_owned();
+    commands.push(Command::SetPilot(PilotInfo {
+        name: text("--pilot"),
+        phone: text("--phone"),
+    }));
+    let persons = arguments
+        .number("--persons", 1.0, 999.0)?
+        .map(|persons| persons.round() as u16);
+    commands.push(Command::SetFlightPlanDetails {
+        persons,
+        alternates: arguments
+            .all("--alternate")
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        remarks: text("--remarks"),
+        clock,
+    });
+    commands.push(Command::DescribeFlightPlan);
     Ok(commands)
 }
 
@@ -773,6 +940,14 @@ fn with_core(
     match outcome {
         Some(Outcome::Data(status)) => print!("{}", render::data(&status)),
         Some(Outcome::RoutePlanned(plan)) => print!("{}", render::route_plan(&plan)),
+        Some(Outcome::Route(status)) => match &status.plan {
+            Some(plan) => print!("{}", render::route_plan(plan)),
+            None => return Err(Failure::Failed("die Route hat keine Legs".to_owned())),
+        },
+        Some(Outcome::FlightPlan(view)) => {
+            let data = core.data().cloned();
+            print!("{}", render::flight_plan(&view, data.as_ref()));
+        }
         Some(Outcome::Briefing(briefing)) => {
             let data = core.data().cloned();
             print!(
@@ -794,7 +969,6 @@ fn with_core(
             Outcome::Done
             | Outcome::Ignored
             | Outcome::Inspected(_)
-            | Outcome::Route(_)
             | Outcome::RouteHit(_)
             | Outcome::Acknowledged(_)
             | Outcome::Profile(_)
@@ -810,7 +984,11 @@ fn with_core(
             | Outcome::Checklists(_)
             | Outcome::NotamsLoaded(_)
             | Outcome::FlightNotams(_)
-            | Outcome::Notams(_),
+            | Outcome::Notams(_)
+            | Outcome::WindsPlan(_)
+            | Outcome::WindsLoaded(_)
+            | Outcome::Logbook(_)
+            | Outcome::Export(_),
         )
         | None => {
             return Err(Failure::Failed(
@@ -1287,6 +1465,14 @@ fn fly(args: &[String]) -> Result<(), Failure> {
     match state.phase.last_flight {
         Some(report) => print!("{}", render::flight_summary(&report)),
         None => return Err(Failure::Failed("kein Flug erkannt".to_owned())),
+    }
+    // Der beendete Flug steht im Logbuch (LOG-001).
+    match core
+        .execute(Command::ListLogbook)
+        .map_err(|err| failed(&err))?
+    {
+        Outcome::Logbook(logbook) => print!("{}", render::logbook(&logbook)),
+        other => return Err(Failure::Failed(format!("unerwartetes Ergebnis: {other:?}"))),
     }
     match core.data() {
         Some(data) => print!("{}", render::data(data)),

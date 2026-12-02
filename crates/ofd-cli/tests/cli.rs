@@ -1803,3 +1803,355 @@ fn cli_010_notam_errors_are_plain() {
 fn package_path() -> &'static std::path::Path {
     package().as_path()
 }
+
+/// Die Windvorhersage der Nachweise: die echte Antwort von Open-Meteo
+/// (Modell ICON) vom 2.12.2026 um 13:40 UTC für Schönhagen – Großenhain –
+/// Dresden am 3.12.2026.
+fn winds_file() -> String {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/wx/open-meteo-2026-12-02/winds.json")
+        .to_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn aircraft_path() -> String {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/flight/aircraft-zweisitzer.json")
+        .to_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// CLI-011, WX-004 und FLT-006: `ofd plan` rechnet mit dem Höhenwind aus
+/// einer Windvorhersage und nennt ihn je Leg mit Quelle und Stand; eine
+/// Zwischenlandung teilt den Flug in Etappen mit eigenen Zeiten und eigenem
+/// Kraftstoff.
+#[test]
+fn cli_011_plan_uses_forecast_winds_and_stops() {
+    let winds = winds_file();
+    let flight = [
+        "--tas",
+        "110",
+        "--burn",
+        "28",
+        "--tank",
+        "150",
+        "--reserve",
+        "45",
+        "--fuel",
+        "112",
+        "--departure",
+        "2026-12-03T10:00Z",
+        "--altitude",
+        "3500",
+    ];
+    let with = |more: &[&str]| {
+        let mut arguments: Vec<&str> = flight.to_vec();
+        arguments.extend_from_slice(more);
+        arguments.extend_from_slice(&["EDAZ", "EDAK", "EDDC"]);
+        ofd_with_data("plan", &arguments)
+    };
+    // Ohne Vorhersage: Windstille, wie bisher.
+    let calm = stdout(&with(&[]));
+    assert!(
+        calm.contains("Navlog: TAS 110 kt, Windstille, Verbrauch 28,0 l/h"),
+        "{calm}"
+    );
+    assert!(
+        !calm.contains("Etappen:") && !calm.contains("Open-Meteo"),
+        "{calm}"
+    );
+
+    let output = with(&[
+        "--winds",
+        &winds,
+        "--at",
+        "2026-12-02T13:40Z",
+        "--stop",
+        "EDAK=30",
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "Navlog: TAS 110 kt, Höhenwind je Leg aus der Vorhersage, Verbrauch 28,0 l/h",
+        // Rückenwind aus Nordwest auf dem Weg nach Südsüdost: schneller
+        // als die 110 kt in der Luft.
+        "  EDAZ – EDAK              56,0  164  159    +2  166  161   117   0:29    13,3",
+        "  EDAK – EDDC              13,0  143  138    -1  142  137   116   0:07     3,1",
+        "Wind je Leg (rechtweisend): EDAZ – EDAK 320°/8 kt, EDAK – EDDC 342°/6 kt.",
+        "Höhenwind je Leg aus der Vorhersage in der geplanten Flughöhe: Open-Meteo, Modell ICON \
+         (Deutscher Wetterdienst), geladen am 02.12.2026 um 13:40 UTC.",
+        "Wetterdaten: Open-Meteo (https://open-meteo.com), CC BY 4.0, Modell ICON des Deutschen \
+         Wetterdienstes.",
+        "Etappen:",
+        "  1  EDAZ – EDAK: 56,0 NM, Flugzeit 0:29, Abflug 10:00 UTC, Landung 10:29 UTC, danach \
+         30 min am Boden",
+        "     Kraftstoff: an Bord 112,0 l, Rest bei der Landung 98,7 l: reicht.",
+        "  2  EDAK – EDDC: 13,0 NM, Flugzeit 0:07, Abflug 10:59 UTC, Landung 11:05 UTC",
+        "     Kraftstoff: an Bord 98,7 l, Rest bei der Landung 95,5 l: reicht.",
+        "Der ganze Flug dauert mit der Zeit am Boden 1:05 h. Die Reserve gilt für jede Landung.",
+        // Die Ankunft am Ziel rechnet die Zeit am Boden mit.
+        "Abflug 10:00 UTC. Ankunft 11:05 UTC,",
+        "   56,0 NM  Stopp EDAK GROSSENHAIN: GROSSENHAIN RADIO 128,360; openAIP, Stand 28.11.2026",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+
+    // Wird getankt, fliegt die zweite Etappe mit der genannten Menge.
+    let refuelled = stdout(&with(&["--stop", "EDAK=30,60"]));
+    assert!(
+        refuelled.contains("     Kraftstoff: an Bord 60,0 l (getankt), Rest bei der Landung"),
+        "{refuelled}"
+    );
+    // Der Wind des Piloten geht der Vorhersage vor.
+    let manual = stdout(&with(&["--winds", &winds, "--wind", "270/20"]));
+    assert!(
+        manual.contains("Wind 270°/20 kt (rechtweisend)"),
+        "{manual}"
+    );
+    assert!(!manual.contains("Wind je Leg"), "{manual}");
+    // Ohne Flughöhe gibt es keinen Höhenwind, und das steht da.
+    let no_altitude = ofd_with_data(
+        "plan",
+        &[
+            "--tas",
+            "110",
+            "--departure",
+            "2026-12-03T10:00Z",
+            "--winds",
+            &winds,
+            "EDAZ",
+            "EDAK",
+            "EDDC",
+        ],
+    );
+    assert!(
+        stdout(&no_altitude)
+            .contains("Mit Windstille gerechnet: für den Höhenwind fehlt die geplante Flughöhe."),
+        "{}",
+        stdout(&no_altitude)
+    );
+    // Ein Flug nach dem Zeitraum der Vorhersage: Windstille mit Grund.
+    let late = ofd_with_data(
+        "plan",
+        &[
+            "--tas",
+            "110",
+            "--altitude",
+            "3500",
+            "--departure",
+            "2026-12-05T10:00Z",
+            "--winds",
+            &winds,
+            "EDAZ",
+            "EDAK",
+            "EDDC",
+        ],
+    );
+    assert!(
+        stdout(&late).contains(
+            "Mit Windstille gerechnet: die Zeit des Flugs liegt außerhalb der geladenen \
+             Windvorhersage."
+        ),
+        "{}",
+        stdout(&late)
+    );
+}
+
+/// CLI-011 und FPL-001: `ofd fpl` nennt je Etappe die Felder des
+/// Flugplans, was fehlt, und die Meldung, sobald nichts mehr fehlt. Es
+/// gibt nichts auf und sagt das.
+#[test]
+fn cli_011_fpl_prints_the_flight_plan() {
+    let aircraft = aircraft_path();
+    let flight = [
+        "--aircraft",
+        &aircraft,
+        "--departure",
+        "2026-12-03T10:00Z",
+        "--altitude",
+        "3500",
+    ];
+    let with = |more: &[&str]| {
+        let mut arguments: Vec<&str> = flight.to_vec();
+        arguments.extend_from_slice(more);
+        arguments.extend_from_slice(&["EDAZ", "EDDC"]);
+        ofd_with_data("fpl", &arguments)
+    };
+    // Ohne die Angaben des Piloten fehlt etwas, und es steht da, was.
+    let output = with(&[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "VFR-Flugplan: EDAZ – EDDC",
+        "  Feld  7  Kennzeichen: DETWO",
+        "  Feld 13  Startplatz und Abflugzeit (UTC): EDAZ1000",
+        "  Keine Meldung, solange etwas fehlt:",
+        "    Höchstflugdauer fehlt, weil der Kraftstoff an Bord oder der Verbrauch fehlt",
+        "    Zahl der Personen an Bord fehlt",
+        "    Name des verantwortlichen Piloten fehlt",
+        "  Stand: Nicht aufgegeben",
+        "Die App gibt ihn nicht auf; sie stellt ihn zusammen.",
+        "AIS-Portal der DFS: https://secais.dfs.de/pilotservice/",
+        "Datenpaket DE 2026-11-28.test",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    assert!(!text.contains("(FPL-"), "{text}");
+
+    let output = with(&[
+        "--fuel",
+        "80",
+        "--pilot",
+        "Erika Muster",
+        "--phone",
+        "0049 30 1234567",
+        "--persons",
+        "2",
+        "--alternate",
+        "EDAB",
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "  Meldung zum Aufgeben:",
+        "    (FPL-DETWO-VG",
+        // Ein Muster ohne ICAO-Typenbezeichnung steht als ZZZZ mit TYP/.
+        "    -ZZZZ/L-Y/S",
+        "    -EDAZ1000",
+        "    -N0110VFR DCT",
+        "TYP/ZWEISITZER",
+        "DOF/261203",
+        "P/2 R/E",
+        "A/WEISS MIT ROTEM STREIFEN",
+        "C/ERIKA MUSTER",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    assert!(!text.contains("solange etwas fehlt"), "{text}");
+
+    // Mit Zwischenlandung: je Etappe ein Flugplan.
+    let staged = ofd_with_data(
+        "fpl",
+        &[
+            "--aircraft",
+            &aircraft,
+            "--departure",
+            "2026-12-03T10:00Z",
+            "--stop",
+            "EDAK=30",
+            "EDAZ",
+            "EDAK",
+            "EDDC",
+        ],
+    );
+    let text = stdout(&staged);
+    for expected in [
+        "VFR-Flugplan Etappe 1 von 2: EDAZ – EDAK",
+        "VFR-Flugplan Etappe 2 von 2: EDAK – EDDC",
+        "Hinweis: Jede Etappe ist ein eigener Flug und braucht ihren eigenen Flugplan.",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+}
+
+/// CLI-011 und LOG-001: Nach `ofd fly` steht der Flug im Logbuch, als
+/// Simulation gekennzeichnet und in keiner Summe.
+#[test]
+fn cli_011_fly_writes_the_logbook() {
+    let output = ofd_with_data("fly", &[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    let logbook = &text[text.find("Logbuch\n").unwrap()..];
+    for expected in [
+        "  EDAZ – EDAZ  Blockzeit 0:14, Flugzeit 0:13, Landungen 1, 14,7 NM  (Simulation: zählt \
+         in keiner Summe)",
+        "  Summe ohne Simulation: Flüge 0, Blockzeit 0:00, Flugzeit 0:00, Landungen 0",
+    ] {
+        assert!(
+            logbook.contains(expected),
+            "„{expected}“ fehlt in:\n{logbook}"
+        );
+    }
+}
+
+/// CLI-011: Falsche Angaben zu Zwischenlandung, Windvorhersage und Flugplan
+/// sind Fehler in einem Satz.
+#[test]
+fn cli_011_errors_are_plain() {
+    let plan = |more: &[&str]| {
+        let mut arguments = vec!["--tas", "110"];
+        arguments.extend_from_slice(more);
+        arguments.extend_from_slice(&["EDAZ", "EDAK", "EDDC"]);
+        ofd_with_data("plan", &arguments)
+    };
+    // Ein Platz, der nicht an der Route liegt: falscher Aufruf.
+    let unknown = plan(&["--stop", "EDAB"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(stderr(&unknown).contains("--stop: „EDAB“ ist kein Wegpunkt der Route"));
+    let twice = plan(&["--stop", "EDAK", "--stop", "edak=10"]);
+    assert_eq!(twice.status.code(), Some(2));
+    assert!(stderr(&twice).contains("--stop nennt „EDAK“ zweimal"));
+    let garbled = plan(&["--stop", "EDAK=bald"]);
+    assert_eq!(garbled.status.code(), Some(2));
+    assert!(stderr(&garbled).contains("--stop erwartet Kennung"));
+    // Am Start oder Ziel landet der Flug ohnehin: Das lehnt der Kern ab.
+    let at_start = plan(&["--stop", "EDAZ"]);
+    assert_eq!(at_start.status.code(), Some(1));
+    assert!(
+        stderr(&at_start).contains("zwischen Start und Ziel"),
+        "{}",
+        stderr(&at_start)
+    );
+    // Eine Datei, die keine Windvorhersage ist.
+    let aircraft = aircraft_path();
+    let not_winds = plan(&["--winds", &aircraft]);
+    assert_eq!(not_winds.status.code(), Some(1));
+    assert!(!stderr(&not_winds).is_empty());
+    let missing = plan(&["--winds", "/gibt/es/nicht.json"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(stderr(&missing).contains("/gibt/es/nicht.json"));
+    // Ein Ausweichplatz ohne ICAO-Ortskennung.
+    let alternate = ofd_with_data(
+        "fpl",
+        &["--tas", "110", "--alternate", "Wiese", "EDAZ", "EDDC"],
+    );
+    assert_eq!(alternate.status.code(), Some(1));
+    assert!(!stderr(&alternate).is_empty());
+    // Eine Flugzeugdatei mit einer Ausrüstung, die es nicht gibt.
+    let dir = std::env::temp_dir().join(format!("ofd-cli-fpl-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("flugzeug.json");
+    std::fs::write(
+        &file,
+        r#"{"name": "Falsch", "cruise_speed": 100,
+            "flight_plan": {"type": "C172", "equipment": "Q9", "surveillance": "S"}}"#,
+    )
+    .unwrap();
+    let equipment = ofd_with_data(
+        "fpl",
+        &["--aircraft", file.to_str().unwrap(), "EDAZ", "EDDC"],
+    );
+    assert_eq!(equipment.status.code(), Some(1));
+    assert!(
+        stderr(&equipment).contains("gibt es in Feld 10a (Funk und Navigation) nicht"),
+        "{}",
+        stderr(&equipment)
+    );
+    std::fs::write(
+        &file,
+        r#"{"name": "Falsch", "flight_plan": {"type": "C172", "jackets": ["gelb"]}}"#,
+    )
+    .unwrap();
+    let jackets = ofd_with_data(
+        "fpl",
+        &["--aircraft", file.to_str().unwrap(), "EDAZ", "EDDC"],
+    );
+    assert_eq!(jackets.status.code(), Some(1));
+    assert!(
+        stderr(&jackets).contains("„jackets“ kennt light, fluorescein, uhf, vhf"),
+        "{}",
+        stderr(&jackets)
+    );
+}

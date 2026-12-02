@@ -12,6 +12,7 @@ pub mod briefing;
 pub mod checklists;
 pub mod command;
 pub mod daylight;
+pub mod flightplan;
 pub mod flights;
 pub mod focus;
 pub mod frequencies;
@@ -19,6 +20,7 @@ pub mod install;
 pub mod labels;
 pub mod library;
 pub mod loading;
+pub mod logbook;
 pub mod mapstyle;
 pub mod moving_map;
 pub mod next_zone;
@@ -33,6 +35,7 @@ pub mod state;
 pub mod time;
 pub mod traffic;
 pub mod weather;
+pub mod winds;
 
 pub use alerting::{AlertDisplay, AlertMonitoring, Contact};
 pub use briefing::{Briefing, BriefingRow, BriefingState, BriefingTarget, BriefingTopic};
@@ -56,8 +59,9 @@ pub use notams::{
 };
 pub use phase::{FlightReport, Phase, PhaseChange, PhaseContent, PhaseStatus};
 pub use plan::{
-    FuelGap, FuelState, NavlogState, PlannedWaypoint, Planning, RouteHit, RoutePlan, RouteStatus,
-    RouteTerrain, WaypointKind, calculation_basis, climb_assumption, vertical_lines,
+    FuelGap, FuelState, MAX_GROUND_TIME, NavlogState, PlannedStage, PlannedStop, PlannedWaypoint,
+    Planning, RouteHit, RoutePlan, RouteStatus, RouteTerrain, WaypointKind, WindBasis,
+    calculation_basis, climb_assumption, plan_vertical_lines, vertical_lines,
 };
 pub use points::{NamedPoint, NearbyAirport, PointIndex, PointKey, PointKind, SearchHit};
 pub use profile::{
@@ -76,6 +80,16 @@ pub use weather::{
 
 /// Version des Kerns, wie sie in der App und im CLI angezeigt wird.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub use flightplan::{
+    AIS_PORTAL_URL, FiledPlan, FilingMark, FilingState, FlightPlanView, FplDetails, PilotInfo,
+    StageFlightPlan,
+};
+pub use logbook::{LogEdit, LogEntry, LogEntryId, LogTotals, LogbookView, log_time};
+pub use winds::{
+    WINDS_ATTRIBUTION, WINDS_MODEL_NAME, WINDS_SOURCE, WINDS_STALE_AFTER, WindsBook, WindsGap,
+    WindsLoad, WindsNeed, WindsOrigin, WindsPlan, WindsRequest, WindsStatus,
+};
 
 #[cfg(test)]
 mod tests {

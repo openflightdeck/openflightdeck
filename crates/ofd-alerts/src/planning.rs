@@ -23,7 +23,7 @@ use crate::vertical::{Ground, Uncertain, limit_spans};
 pub const SHALLOWEST_GRADIENT_FT_PER_NM: f64 = 200.0;
 
 /// Was über die Höhen eines geplanten Flugs bekannt ist.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AltitudePlan {
     cruise: AltitudeAmsl,
     departure: Option<AltitudeAmsl>,
@@ -33,6 +33,8 @@ pub struct AltitudePlan {
     climb_ft_per_nm: f64,
     /// Flachster Sinkflug in Fuß je Seemeile.
     descent_ft_per_nm: f64,
+    /// Zwischenlandungen: Strecke ab dem ersten Wegpunkt und Platzhöhe.
+    stops: Vec<(Distance, AltitudeAmsl)>,
 }
 
 impl AltitudePlan {
@@ -55,6 +57,19 @@ impl AltitudePlan {
             length,
             climb_ft_per_nm: SHALLOWEST_GRADIENT_FT_PER_NM,
             descent_ft_per_nm: SHALLOWEST_GRADIENT_FT_PER_NM,
+            stops: Vec::new(),
+        }
+    }
+
+    /// Derselbe Plan mit Zwischenlandungen (FLT-006): je Landung die
+    /// Strecke ab dem ersten Wegpunkt und die Platzhöhe. Zu jeder sinkt der
+    /// Flug und steigt von dort wieder; um sie gilt deshalb dasselbe wie um
+    /// Start und Ziel.
+    #[must_use]
+    pub fn with_stops(&self, stops: Vec<(Distance, AltitudeAmsl)>) -> Self {
+        Self {
+            stops,
+            ..self.clone()
         }
     }
 
@@ -65,7 +80,7 @@ impl AltitudePlan {
     /// flachste Verlauf damit nie; eine Angabe, die nicht größer als null
     /// ist, zählt nicht.
     #[must_use]
-    pub fn with_planned_gradients(mut self, climb: Option<f64>, descent: Option<f64>) -> Self {
+    pub fn with_planned_gradients(&self, climb: Option<f64>, descent: Option<f64>) -> Self {
         let flatter = |planned: Option<f64>| {
             planned
                 .filter(|gradient| gradient.is_finite() && *gradient > 0.0)
@@ -73,9 +88,11 @@ impl AltitudePlan {
                     gradient.min(SHALLOWEST_GRADIENT_FT_PER_NM)
                 })
         };
-        self.climb_ft_per_nm = flatter(climb);
-        self.descent_ft_per_nm = flatter(descent);
-        self
+        Self {
+            climb_ft_per_nm: flatter(climb),
+            descent_ft_per_nm: flatter(descent),
+            ..self.clone()
+        }
     }
 
     /// Die Reiseflughöhe.
@@ -86,7 +103,8 @@ impl AltitudePlan {
 
     /// Die tiefste Höhe, in der das Flugzeug bei `distance` ab dem ersten
     /// Wegpunkt sein kann: auf dem flachsten Steigflug vom Startplatz oder
-    /// dem flachsten Sinkflug zum Zielplatz, höchstens die Reiseflughöhe.
+    /// von einer Zwischenlandung, auf dem flachsten Sinkflug zum Zielplatz
+    /// oder zu einer Zwischenlandung, höchstens die Reiseflughöhe.
     #[must_use]
     pub fn lowest_at(&self, distance: Distance) -> AltitudeAmsl {
         let cruise = self.cruise.as_ft();
@@ -101,7 +119,32 @@ impl AltitudePlan {
             self.length - distance,
             self.descent_ft_per_nm,
         );
-        AltitudeAmsl::from_ft(cruise.min(climbing).min(descending)).unwrap_or(self.cruise)
+        let mut lowest = cruise.min(climbing).min(descending);
+        for (at, elevation) in &self.stops {
+            // Vor der Landung der Sinkflug dorthin, danach der Steigflug.
+            let near = if distance <= *at {
+                slope(Some(*elevation), *at - distance, self.descent_ft_per_nm)
+            } else {
+                slope(Some(*elevation), distance - *at, self.climb_ft_per_nm)
+            };
+            lowest = lowest.min(near);
+        }
+        AltitudeAmsl::from_ft(lowest).unwrap_or(self.cruise)
+    }
+
+    /// Die tiefste Höhe, in der das Flugzeug im Abschnitt von `from` bis
+    /// `to` (Strecke ab dem ersten Wegpunkt) sein kann. Ohne
+    /// Zwischenlandung liegt sie an einem Ende des Abschnitts; liegt eine
+    /// Zwischenlandung darin, ist es deren Platzhöhe.
+    #[must_use]
+    pub fn lowest_between(&self, from: Distance, to: Distance) -> AltitudeAmsl {
+        let mut lowest = self.lowest_at(from).as_ft().min(self.lowest_at(to).as_ft());
+        for (at, elevation) in &self.stops {
+            if *at >= from && *at <= to {
+                lowest = lowest.min(elevation.as_ft().min(self.cruise.as_ft()));
+            }
+        }
+        AltitudeAmsl::from_ft(lowest).unwrap_or(self.cruise)
     }
 }
 
@@ -184,8 +227,9 @@ pub fn planned_crossing(
         let (from, to) = (traversal.entry.distance, traversal.exit.distance);
         let spans = limit_spans(bounds, qnh, ground(from, to));
         let (lower, upper) = (spans.lower, spans.upper);
-        // Die tiefste mögliche Höhe im Abschnitt liegt an einem seiner Enden.
-        let lowest = plan.lowest_at(from).as_ft().min(plan.lowest_at(to).as_ft());
+        // Die tiefste mögliche Höhe im Abschnitt liegt an einem seiner Enden
+        // oder an einer Zwischenlandung darin.
+        let lowest = plan.lowest_between(from, to).as_ft();
 
         let fit = if cruise >= lower.max && cruise <= upper.min {
             PlannedFit::Cruise

@@ -17,6 +17,8 @@ struct PlanPanel: View {
     @State private var query = ""
     @State private var hits: [PointView] = []
     @FocusState private var searching: Bool
+    /// Die Zwischenlandung, die gerade eingetragen wird.
+    @State private var stopDraft: StopDraft?
 
     private var route: RouteView? { model.route }
     private var waypoints: [RouteWaypointView] { route?.waypoints ?? [] }
@@ -41,6 +43,7 @@ struct PlanPanel: View {
                             .id(flight.id)
                     }
                     navlogSection
+                    stagesSection
                     fuelSection
                     loadingSection
                     daylightSection
@@ -60,6 +63,9 @@ struct PlanPanel: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 18))
         .shadow(radius: 8, y: 2)
+        .sheet(item: $stopDraft) { draft in
+            StopEditor(model: model, draft: draft)
+        }
     }
 
     private var header: some View {
@@ -250,9 +256,38 @@ struct PlanPanel: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            menuRow("Flugplan", symbol: "doc.text") {
+                model.showsFlightPlan = true
+            }
+            menuRow("Logbuch", symbol: "book.closed") {
+                model.refreshLogbook()
+                model.showsLogbook = true
+            }
         } header: {
             Text("Flugzeug und Flug")
         }
+    }
+
+    /// Eine Zeile, die ein Blatt öffnet.
+    private func menuRow(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button {
+            searching = false
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 30)
+                Text(title)
+                    .font(.headline)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// Wie viele Checklisten das gewählte Flugzeug hat und welche als
@@ -279,7 +314,13 @@ struct PlanPanel: View {
                     number: index + 1,
                     waypoint: waypoint,
                     isTarget: route?.target.map(Int.init) == index,
-                    show: { model.focus(.waypoint(index: UInt32(index))) }
+                    show: { model.focus(.waypoint(index: UInt32(index))) },
+                    // Eine Zwischenlandung gibt es nur an einem Flugplatz
+                    // mitten in der Route, und nur beim Planen (FLT-006).
+                    stop: editing && waypoint.canStop ? {
+                        searching = false
+                        stopDraft = StopDraft(index: index, waypoint: waypoint)
+                    } : nil
                 ) {
                     if let key = waypoint.key, waypoint.kind == "airport" { model.showAirport(key) }
                 }
@@ -350,14 +391,43 @@ struct PlanPanel: View {
                 if let totals = route.navlog {
                     NavlogTotals(route: route, totals: totals)
                 }
+                if route.navlog != nil, let wind = route.windText {
+                    WindBasisRow(basis: route.windBasis, text: wind, status: model.windsStatus())
+                }
             } header: {
                 Text(route.navlog == nil ? "Legs" : "Navlog")
             } footer: {
                 if route.navlog != nil {
-                    Text("mwK: missweisender Kurs in der Mitte des Legs. mwSK: missweisender Steuerkurs, ohne Deviation. Steht rw davor, ließ sich die Missweisung nicht bestimmen, und die Angabe ist rechtweisend. Ein Wind für die ganze Route. \(route.navlog?.basis ?? "")")
+                    Text("mwK: missweisender Kurs in der Mitte des Legs. mwSK: missweisender Steuerkurs, ohne Deviation. Steht rw davor, ließ sich die Missweisung nicht bestimmen, und die Angabe ist rechtweisend. Der Wind steht je Leg rechtweisend da. \(route.navlog?.basis ?? "")")
                 } else if route.navlogProblem == nil {
                     Text("\(route.flight.navlogGap ?? "Kein Navlog"). Mit einem Flugzeug und seiner Reisegeschwindigkeit rechnet der Kern das Navlog: Steuerkurs, Zeit und Kraftstoff je Leg.")
                 }
+            }
+        }
+    }
+
+    // MARK: Etappen
+
+    /// Die Etappen eines Flugs mit Zwischenlandung (FLT-006): je Etappe
+    /// Strecke, Zeiten und das Urteil zum Kraftstoff.
+    @ViewBuilder
+    private var stagesSection: some View {
+        if let route, route.stages.count > 1 {
+            Section {
+                ForEach(Array(route.stages.enumerated()), id: \.offset) { index, stage in
+                    StageRow(number: index + 1, stage: stage)
+                }
+                if let duration = route.durationS {
+                    LabeledContent("Ganzer Flug mit der Zeit am Boden") {
+                        Text("\(Format.hoursMinutes(duration)) h")
+                            .monospacedDigit()
+                            .fontWeight(.semibold)
+                    }
+                }
+            } header: {
+                Text("Etappen")
+            } footer: {
+                Text("Jede Etappe ist ein eigener Flug: mit eigener Reserve bei der Landung und, wo einer nötig ist, mit eigenem Flugplan. Zeiten in Ortszeit, in Klammern UTC.")
             }
         }
     }
@@ -452,7 +522,7 @@ struct PlanPanel: View {
             } header: {
                 Text("Tageslicht")
             } footer: {
-                Text("Ankunft ist Abflugzeit plus Flugzeit des Navlogs, \((route.navlog?.vertical.isEmpty ?? true) ? "ohne Rollen, Steig- und Sinkflug" : "mit Steig- und Sinkflug, ohne Rollen"). Sonnenuntergang und Ende der bürgerlichen Dämmerung sind für den Zielplatz gerechnet, ohne Berge am Horizont.")
+                Text("Ankunft ist Abflugzeit plus Flugzeit des Navlogs, \((route.navlog?.vertical.isEmpty ?? true) ? "ohne Rollen, Steig- und Sinkflug" : "mit Steig- und Sinkflug, ohne Rollen")\(route.stages.count > 1 ? ", mit der Zeit am Boden bei jeder Zwischenlandung" : ""). Sonnenuntergang und Ende der bürgerlichen Dämmerung sind für den Zielplatz gerechnet, ohne Berge am Horizont.")
             }
         }
     }
@@ -531,6 +601,7 @@ struct PlanPanel: View {
         case .aircraft: model.showsAircraft = true
         case .route: model.showRouteOnMap()
         case .notams: model.showsNotams = true
+        case .flightPlan: model.showsFlightPlan = true
         case .weather:
             // METAR und TAF stehen im Blatt des Flugplatzes: Es öffnet sich
             // das zum Ziel, sonst das zum Start.
@@ -767,6 +838,9 @@ private struct WaypointRow: View {
     let isTarget: Bool
     /// Zeigt den Wegpunkt auf der Karte.
     let show: () -> Void
+    /// Öffnet die Angaben zur Zwischenlandung; fehlt, wo es keine geben
+    /// kann.
+    let stop: (() -> Void)?
     let info: () -> Void
 
     var body: some View {
@@ -786,6 +860,11 @@ private struct WaypointRow: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
+                        if let planned = waypoint.stop {
+                            Label(StopDraft.summary(planned), systemImage: "airplane.arrival")
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                        }
                         if let origin = waypoint.origin {
                             Text(origin)
                                 .font(.caption2)
@@ -799,6 +878,17 @@ private struct WaypointRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Zeigt den Wegpunkt auf der Karte")
+            if let stop {
+                Button(action: stop) {
+                    Image(systemName: waypoint.stop == nil ? "airplane.arrival" : "airplane.circle.fill")
+                        .font(.system(size: 22))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(waypoint.stop == nil
+                    ? "Zwischenlandung in \(waypoint.name) eintragen"
+                    : "Zwischenlandung in \(waypoint.name) ändern")
+            }
             if waypoint.kind == "airport" {
                 Button(action: info) {
                     Image(systemName: "info.circle")
@@ -1171,6 +1261,15 @@ private struct LegRow: View {
                         value("Liter", Format.decimal(fuel, 1))
                     }
                 }
+                // Der Wind, mit dem dieses Leg gerechnet ist (WX-004).
+                if let from = leg.windFromDeg, let speed = leg.windSpeedKt {
+                    Text(speed < 0.5
+                        ? "Wind: still"
+                        : "Wind \(Format.degrees(from))/\(Format.decimal(speed, 0)) kt")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
                 // Was am Ende des Legs noch im Tank ist (FUEL-001).
                 if let left = leg.fuelLeftL {
                     Text(left >= 0
@@ -1200,6 +1299,191 @@ private struct LegRow: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Woher der Wind im Navlog stammt (WX-004): von Hand, aus der Vorhersage
+/// oder Windstille, weil keine Vorhersage da ist. Zur Vorhersage stehen
+/// Quelle, Alter und Namensnennung dabei.
+private struct WindBasisRow: View {
+    let basis: String?
+    let text: String
+    let status: WindsStatusView?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(text, systemImage: "wind")
+                .font(.subheadline.weight(basis == "calm" ? .semibold : .regular))
+            if basis == "forecast", let status {
+                if let label = status.label {
+                    Text(label)
+                        .font(.caption.weight(status.stale ? .bold : .regular))
+                        .foregroundStyle(status.stale ? Design.caution : Color.secondary)
+                }
+                if let span = status.span {
+                    Text(span)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(status.attribution)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            if basis != "manual", let problem = status?.problem {
+                Text("Letzter Abruf des Höhenwinds: \(problem).")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+        .padding(.vertical, 2)
+        .listRowBackground(basis == "calm" ? Design.caution.opacity(0.35) : nil)
+    }
+}
+
+/// Eine Etappe: von wo nach wo, Strecke, Flugzeit, Abflug und Landung, die
+/// Zeit am Boden danach und das Urteil zum Kraftstoff.
+private struct StageRow: View {
+    let number: Int
+    let stage: RouteStageView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(number). \(stage.from) → \(stage.to)")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                Spacer()
+                Text(stage.timeS.map { "\(Format.nauticalMiles(stage.distanceNm)) · \(Format.hoursMinutes($0)) h" }
+                    ?? Format.nauticalMiles(stage.distanceNm))
+                    .font(.subheadline)
+                    .monospacedDigit()
+            }
+            if let departs = stage.departureUnixS, let arrives = stage.arrivalUnixS {
+                // Auf volle Minuten gerundet wie die Flugzeit daneben, damit
+                // Abflug, Flugzeit und Landung zusammenpassen.
+                let departure = (departs / 60).rounded() * 60
+                let arrival = (arrives / 60).rounded() * 60
+                Text("Abflug \(Format.clock(departure)) (\(Format.utcClock(departure))), Landung \(Format.clock(arrival)) (\(Format.utcClock(arrival)))")
+                    .font(.caption)
+                    .monospacedDigit()
+            }
+            if stage.groundTimeS > 0 {
+                Text("Danach \(Format.flightTime(stage.groundTimeS)) am Boden")
+                    .font(.caption)
+                    .monospacedDigit()
+            }
+            if let fuel = stage.fuel {
+                Label {
+                    Text(fuel.headline)
+                        .font(.caption.weight(.semibold))
+                } icon: {
+                    Image(systemName: fuel.verdict.symbol)
+                        .foregroundStyle(fuel.verdict.color)
+                }
+            } else if let trip = stage.tripFuelL {
+                Text("Kraftstoff für die Etappe ohne Reserve \(Format.decimal(trip, 1)) l")
+                    .font(.caption)
+                    .monospacedDigit()
+            }
+        }
+        .padding(.vertical, 2)
+        .listRowBackground(stage.fuel?.verdict.background)
+    }
+}
+
+/// Die Angaben zu einer Zwischenlandung, solange sie getippt werden.
+struct StopDraft: Identifiable {
+    let index: Int
+    let name: String
+    /// Ob dort schon eine Zwischenlandung geplant ist.
+    let planned: Bool
+    var ground: String
+    var fuel: String
+
+    var id: Int { index }
+
+    init(index: Int, waypoint: RouteWaypointView) {
+        self.index = index
+        name = waypoint.name
+        planned = waypoint.stop != nil
+        ground = Format.input(waypoint.stop?.groundMin ?? 30)
+        fuel = Format.input(waypoint.stop?.fuelOnDepartureL)
+    }
+
+    /// Die Zwischenlandung in einer Zeile.
+    static func summary(_ stop: StopView) -> String {
+        let ground = "Zwischenlandung, \(Format.decimal(stop.groundMin, 0)) min am Boden"
+        guard let fuel = stop.fuelOnDepartureL else { return "\(ground), ohne Tanken" }
+        return "\(ground), Weiterflug mit \(Format.decimal(fuel, 0)) l"
+    }
+}
+
+/// Trägt eine Zwischenlandung ein, ändert sie oder nimmt sie zurück
+/// (FLT-006). Gerechnet wird im Kern.
+private struct StopEditor: View {
+    let model: AppModel
+    @State var draft: StopDraft
+    @Environment(\.dismiss) private var dismiss
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Zeit am Boden (min)") {
+                        TextField("30", text: $draft.ground)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                    }
+                    LabeledContent("An Bord beim Weiterflug (l)") {
+                        TextField("ohne Tanken", text: $draft.fuel)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                    }
+                } footer: {
+                    Text("Ohne Angabe zum Kraftstoff fliegt der Rest der vorigen Etappe weiter. Mit der Zwischenlandung rechnet der Kern jede Etappe für sich: Zeiten, Kraftstoff und Reserve bei jeder Landung.")
+                }
+                if let problem {
+                    Section {
+                        Text(problem)
+                            .foregroundStyle(.red)
+                    }
+                }
+                if draft.planned {
+                    Section {
+                        Button("Zwischenlandung zurücknehmen", role: .destructive) {
+                            if model.setStop(at: draft.index, nil) { dismiss() }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Zwischenlandung in \(draft.name)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Abbrechen") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Übernehmen") { save() }
+                }
+            }
+        }
+    }
+
+    private func save() {
+        guard let ground = Format.number(draft.ground), (0...1440).contains(ground) else {
+            problem = "Die Zeit am Boden ist eine Zahl von 0 bis 1440 Minuten."
+            return
+        }
+        let fuelText = draft.fuel.trimmingCharacters(in: .whitespaces)
+        let fuel = Format.number(fuelText)
+        if !fuelText.isEmpty, fuel == nil {
+            problem = "Der Kraftstoff ist eine Zahl in Litern, oder das Feld bleibt leer."
+            return
+        }
+        if model.setStop(at: draft.index, StopView(groundMin: ground, fuelOnDepartureL: fuel)) { dismiss() }
     }
 }
 

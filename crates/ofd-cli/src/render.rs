@@ -14,14 +14,15 @@ use ofd_core::labels::{
     frequency_kind, is_wide_area, runway_status, surface,
 };
 use ofd_core::next_zone::contact_line;
-use ofd_core::time::german_date;
+use ofd_core::time::{german_date, unix_seconds, utc_from_unix};
 use ofd_core::{
     AirportWeather, AlertDisplay, Briefing, ChecklistBoard, DataStatus, DisplayState, FetchStatus,
-    FlightNotams, FlightReport, FlightStatus, FrequencyRole, FuelState, LoadingState, MetarView,
-    NOTAM_CAVEAT, NavlogState, NearbyAirport, NextZone, NotamStatus, NotamView, ReadLine,
-    RoutePlan, SearchHit, TafView, TrafficPicture, WeatherKind, WeatherLoad, WeatherStatus,
+    FlightNotams, FlightPlanView, FlightReport, FlightStatus, FrequencyRole, FuelState,
+    LoadingState, LogbookView, MetarView, NOTAM_CAVEAT, NavlogState, NearbyAirport, NextZone,
+    NotamStatus, NotamView, ReadLine, RoutePlan, SearchHit, TafView, TrafficPicture,
+    WINDS_ATTRIBUTION, WeatherKind, WeatherLoad, WeatherStatus, WindBasis, WindsGap,
     calculation_basis, category_label, climb_assumption, conditions_lines, deviation_label,
-    height_label, metar_lines, runway_wind_text, vertical_lines,
+    height_label, log_time, metar_lines, plan_vertical_lines, runway_wind_text,
 };
 use ofd_flight::{FuelAtWaypoint, FuelVerdict, Navlog};
 use ofd_geo::{LatLon, Traversal, VerticalLimit};
@@ -125,6 +126,7 @@ pub(crate) fn route_plan(plan: &RoutePlan) -> String {
     }
 
     fuel_lines(&mut text, plan);
+    stage_lines(&mut text, plan);
     daylight_lines(&mut text, plan);
     terrain_lines(&mut text, plan);
     match (&plan.altitudes, plan.cruise) {
@@ -209,6 +211,95 @@ fn fuel_lines(text: &mut String, plan: &RoutePlan) {
     }
 }
 
+/// Die Etappen eines Flugs mit Zwischenlandungen (FLT-006): je Etappe
+/// Strecke, Flugzeit, Zeiten und Kraftstoff.
+fn stage_lines(text: &mut String, plan: &RoutePlan) {
+    if plan.stages.len() < 2 {
+        return;
+    }
+    let liters = |volume: ofd_flight::FuelVolume| one_decimal(volume.as_liters());
+    let departure = plan.daylight.as_ref().map(|daylight| daylight.departure);
+    let moment = |after: Duration| {
+        departure
+            // Auf die volle Minute, wie die Flugzeit daneben.
+            .and_then(|start| {
+                let seconds = unix_seconds(start) + after.as_secs_f64();
+                utc_from_unix((seconds / 60.0).round() * 60.0).ok()
+            })
+            .map(|time| clock_text(time, None))
+    };
+    let waypoints = plan.route.waypoints();
+    let name = |index: usize| waypoints.get(index).map_or("?", |w| w.name.as_str());
+    let _ = writeln!(text);
+    let _ = writeln!(text, "Etappen:");
+    for (index, stage) in plan.stages.iter().enumerate() {
+        let distance: f64 = plan
+            .route
+            .legs()
+            .iter()
+            .skip(stage.first_waypoint)
+            .take(stage.last_waypoint.saturating_sub(stage.first_waypoint))
+            .map(|leg| leg.distance.as_nm())
+            .sum();
+        let mut line = format!(
+            "  {}  {} – {}: {} NM",
+            index + 1,
+            name(stage.first_waypoint),
+            name(stage.last_waypoint),
+            one_decimal(distance)
+        );
+        if let Some(log) = &stage.navlog {
+            let _ = write!(line, ", Flugzeit {}", hours_minutes(log.total_time));
+            if let Some(after) = stage.departs_after
+                && let (Some(off), Some(on)) =
+                    (moment(after), moment(after.saturating_add(log.total_time)))
+            {
+                let _ = write!(line, ", Abflug {off}, Landung {on}");
+            }
+        }
+        if index + 1 < plan.stages.len() {
+            let _ = write!(
+                line,
+                ", danach {:.0} min am Boden",
+                stage.ground_time.as_secs_f64() / 60.0
+            );
+        }
+        let _ = writeln!(text, "{line}");
+        if let Some(fuel) = &stage.fuel {
+            let verdict = match fuel.verdict {
+                FuelVerdict::Sufficient => "reicht".to_owned(),
+                FuelVerdict::IntoReserve { taken } => format!(
+                    "reicht nur mit Griff in die Reserve ({} l davon gebraucht)",
+                    liters(taken)
+                ),
+                FuelVerdict::Insufficient { missing } => format!(
+                    "reicht nicht: Bis zur Landung fehlen {} l, mit Reserve {} l",
+                    liters(missing),
+                    liters(fuel.short_of_reserve)
+                ),
+            };
+            let _ = writeln!(
+                text,
+                "     Kraftstoff: an Bord {} l{}, Rest bei der Landung {} l: {verdict}.",
+                liters(fuel.on_board),
+                if stage.fuel_on_departure.is_some() {
+                    " (getankt)"
+                } else {
+                    ""
+                },
+                liters(fuel.at_landing)
+            );
+        }
+    }
+    if let Some(duration) = plan.duration {
+        let _ = writeln!(
+            text,
+            "Der ganze Flug dauert mit der Zeit am Boden {} h. Die Reserve gilt für jede Landung.",
+            hours_minutes(duration)
+        );
+    }
+}
+
 /// Ankunft und Tageslicht (PLN-007), wenn eine Abflugzeit angegeben ist.
 fn daylight_lines(text: &mut String, plan: &RoutePlan) {
     let Some(daylight) = &plan.daylight else {
@@ -246,6 +337,7 @@ fn frequency_lines(text: &mut String, plan: &RoutePlan) {
             FrequencyRole::Fis => "FIS",
             FrequencyRole::Airspace => "Zone",
             FrequencyRole::Destination => "Ziel",
+            FrequencyRole::Stop => "Stopp",
         };
         let contact = match &entry.contact {
             Some(contact) => {
@@ -776,6 +868,9 @@ fn navlog(text: &mut String, plan: &RoutePlan, log: &Navlog) {
             degrees(wind.from.as_degrees()),
             wind.speed.as_kt()
         ),
+        None if matches!(plan.wind, WindBasis::Forecast(_)) => {
+            "Höhenwind je Leg aus der Vorhersage".to_owned()
+        }
         None => "Windstille".to_owned(),
     };
     let unit = plan.speed_unit;
@@ -861,7 +956,37 @@ fn navlog(text: &mut String, plan: &RoutePlan, log: &Navlog) {
         hours_minutes(log.total_time),
         total_fuel,
     );
-    for line in vertical_lines(log) {
+    match plan.wind {
+        WindBasis::Forecast(_) => {
+            let winds: Vec<String> = log
+                .legs
+                .iter()
+                .zip(names.windows(2))
+                .map(|(leg, pair)| {
+                    let wind = leg.wind.map_or_else(
+                        || "Windstille".to_owned(),
+                        |wind| {
+                            format!(
+                                "{}°/{:.0} kt",
+                                degrees(wind.from.as_degrees()),
+                                wind.speed.as_kt()
+                            )
+                        },
+                    );
+                    format!("{} {wind}", pair.join(" – "))
+                })
+                .collect();
+            let _ = writeln!(text, "Wind je Leg (rechtweisend): {}.", winds.join(", "));
+            let _ = writeln!(text, "{}.", plan.wind.text());
+            let _ = writeln!(text, "{WINDS_ATTRIBUTION}.");
+        }
+        // Ohne geladene Vorhersage ist Windstille die Angabe des Aufrufs.
+        WindBasis::Calm(WindsGap::NotLoaded) | WindBasis::Manual(_) => {}
+        WindBasis::Calm(_) => {
+            let _ = writeln!(text, "{}.", plan.wind.text());
+        }
+    }
+    for line in plan_vertical_lines(plan) {
         let _ = writeln!(text, "{line}.");
     }
     if let (Some(reserve), Some(required)) = (log.reserve_fuel, log.required_fuel) {
@@ -877,6 +1002,100 @@ fn navlog(text: &mut String, plan: &RoutePlan, log: &Navlog) {
             calculation_basis(log),
         );
     }
+}
+
+/// Ausgabe von `ofd fpl`: der Flugplan je Etappe (FPL-001) mit den Feldern,
+/// den Lücken und der Meldung.
+pub(crate) fn flight_plan(view: &FlightPlanView, data: Option<&DataStatus>) -> String {
+    let mut text = String::new();
+    let count = view.stages.len();
+    for stage in &view.stages {
+        let _ = writeln!(
+            text,
+            "VFR-Flugplan{}: {} – {}",
+            if count > 1 {
+                format!(" Etappe {} von {count}", stage.stage + 1)
+            } else {
+                String::new()
+            },
+            stage.from,
+            stage.to
+        );
+        for item in &stage.draft.items {
+            let _ = writeln!(
+                text,
+                "  Feld {:>2}  {}: {}",
+                item.number,
+                item.label,
+                item.value.as_deref().unwrap_or("fehlt")
+            );
+        }
+        match &stage.draft.message {
+            Some(message) => {
+                let _ = writeln!(text, "  Meldung zum Aufgeben:");
+                for line in message.lines() {
+                    let _ = writeln!(text, "    {line}");
+                }
+            }
+            None => {
+                let _ = writeln!(text, "  Keine Meldung, solange etwas fehlt:");
+                for gap in &stage.draft.gaps {
+                    let _ = writeln!(text, "    {gap}");
+                }
+            }
+        }
+        let _ = writeln!(text, "  Stand: {}", stage.filing.text());
+        let _ = writeln!(text);
+    }
+    if view.stages.is_empty() {
+        let _ = writeln!(text, "Kein Flugplan: Die Route hat keine Legs.\n");
+    }
+    for hint in &view.hints {
+        let _ = writeln!(text, "Hinweis: {hint}");
+    }
+    let _ = writeln!(text, "AIS-Portal der DFS: {}", view.portal_url);
+    let _ = writeln!(text);
+    if let Some(data) = data {
+        data_footer(&mut text, data);
+    }
+    text
+}
+
+/// Das Logbuch (LOG-001) nach `ofd fly`: die Einträge und die Summen.
+pub(crate) fn logbook(view: &LogbookView) -> String {
+    let mut text = String::new();
+    let _ = writeln!(text, "Logbuch");
+    for entry in &view.entries {
+        let place = |place: &Option<String>| place.clone().unwrap_or_else(|| "?".to_owned());
+        let date = entry
+            .moment()
+            .map_or_else(String::new, |moment| german_date(moment.date()));
+        let _ = writeln!(
+            text,
+            "  {date}  {} – {}  Blockzeit {}, Flugzeit {}, Landungen {}, {} NM{}",
+            place(&entry.from),
+            place(&entry.to),
+            log_time(entry.block_time),
+            log_time(entry.flight_time),
+            entry.landings,
+            nautical_miles(entry.distance),
+            if entry.simulated {
+                "  (Simulation: zählt in keiner Summe)"
+            } else {
+                ""
+            }
+        );
+    }
+    let totals = &view.totals;
+    let _ = writeln!(
+        text,
+        "  Summe ohne Simulation: Flüge {}, Blockzeit {}, Flugzeit {}, Landungen {}\n",
+        totals.flights,
+        log_time(totals.block_time),
+        log_time(totals.flight_time),
+        totals.landings
+    );
+    text
 }
 
 /// Ausgabe von `ofd wb`: Masse und Schwerpunkt des Flugs (WB-003) mit dem

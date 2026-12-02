@@ -24,6 +24,7 @@ use crate::alerting::{AlertDisplay, AlertMonitoring, Contact, contact_for, descr
 use crate::briefing::{Briefing, BriefingInputs, WeatherInputs, briefing};
 use crate::checklists::ChecklistBoard;
 use crate::command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
+use crate::flightplan::{FiledPlan, FilingMark, FlightPlanView, flight_plans};
 use crate::flights::{
     AircraftId, ChecklistId, FlightBook, FlightEntry, FlightExtras, FlightId, FlightList,
     FlightSetup, FlightStatus, FlownSummary, Hangar, LEGACY_AIRCRAFT_NAME, LegacyPlanning,
@@ -32,6 +33,7 @@ use crate::flights::{
 use crate::focus::{FocusTarget, Highlight, MapFocus};
 use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES};
 use crate::loading::{LoadingState, loading_state};
+use crate::logbook::{LogEntry, LogEntryId, Logbook};
 use crate::mapstyle::{StyleInputs, map_style};
 use crate::moving_map::{
     DataNotice, DataSummary, DisplayState, FuelInFlight, InspectMap, InspectedTerrain, Inspection,
@@ -50,7 +52,7 @@ use crate::packages::trusted_package_keys;
 use crate::phase::Session;
 use crate::plan::{
     PlanContext, PlannedWaypoint, Planning, RoutePlan, RouteState, RouteStatus, altitude_plan,
-    snapshot_reversed, snapshot_title,
+    snapshot_reversed, snapshot_title, snapshot_without_stop_fuel,
 };
 use crate::points::{PointIndex, landable};
 use crate::profile::{
@@ -64,6 +66,7 @@ use crate::weather::{
     AirportWeather, ForecastMoment, MetarView, QnhSource, ROUTE_CORRIDOR_NM, StationQnh,
     WeatherBook,
 };
+use crate::winds::{WindsBook, WindsStatus};
 
 /// Datei mit den Navigationsdaten in einem Paket.
 pub const NAVDATA_FILE: &str = "navdata.sqlite";
@@ -95,6 +98,10 @@ pub const NEXT_ZONE_MAX_AGE: Duration = Duration::from_secs(10);
 /// So oft prüft der Kern im Flug, ob die Route noch mit dem geltenden QNH
 /// gerechnet ist.
 pub const QNH_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Näher als so viele Meter liegt ein Flugplatz am Ort des Abhebens oder Aufsetzens,
+/// damit das Logbuch ihn als Start- oder Landeort nennt (LOG-001).
+pub const LOG_PLACE_REACH_M: f64 = 3000.0;
 
 /// Platzhöhe von Schönhagen in Fuß, für die simulierte Platzrunde ohne
 /// Geländepaket.
@@ -197,6 +204,10 @@ pub struct Core {
     qnh: Option<Qnh>,
     /// Die Wettermeldungen.
     weather: WeatherBook,
+    /// Der Höhenwind aus der Vorhersage.
+    winds: WindsBook,
+    /// Das Logbuch.
+    logbook: Logbook,
     /// Die NOTAMs.
     notams: NotamBook,
     /// Ob das Niederschlagsradar über der Karte liegt.
@@ -316,6 +327,8 @@ impl Core {
             pending_route: None,
             qnh: None,
             weather: WeatherBook::default(),
+            winds: WindsBook::default(),
+            logbook: Logbook::default(),
             notams: NotamBook::default(),
             radar: false,
             receiver: Receiver::default(),
@@ -695,14 +708,21 @@ impl Core {
                 // simulierter wird nicht festgehalten.
                 if let Some(report) = self.session.status(clock.monotonic).last_flight
                     && Some(report) != before
-                    && !report.simulated
                 {
-                    self.book.mark_flown(FlownSummary {
-                        ended: report.ended,
-                        flight_time: report.times.flight_time,
-                        block_time: report.times.block_time,
-                        landings: report.times.landings,
-                    });
+                    if !report.simulated {
+                        self.book.mark_flown(FlownSummary {
+                            ended: report.ended,
+                            flight_time: report.times.flight_time,
+                            block_time: report.times.block_time,
+                            landings: report.times.landings,
+                        });
+                    }
+                    // Ins Logbuch kommt, was geflogen ist (LOG-001). Wer nur
+                    // gerollt ist, hat keinen Flug gemacht.
+                    if report.times.takeoffs > 0 || report.times.takeoff_unseen {
+                        let entry = self.log_entry(&report);
+                        self.logbook.add(entry);
+                    }
                 }
                 Ok(Outcome::Phase(change))
             }
@@ -768,7 +788,7 @@ impl Core {
                 self.book.delete_aircraft(id)?;
                 if self.flight.aircraft == Some(id) {
                     self.flight.aircraft = None;
-                    self.extras = FlightExtras::default();
+                    self.extras = self.extras.for_other_aircraft();
                     self.replan()?;
                 }
                 Ok(Outcome::Hangar(self.hangar(None)))
@@ -785,7 +805,7 @@ impl Core {
                 // beginnen sie leer.
                 let before = self.extras.clone();
                 if self.flight.aircraft != aircraft {
-                    self.extras = FlightExtras::default();
+                    self.extras = self.extras.for_other_aircraft();
                 }
                 let changed = self.change_flight(clock, |flight| flight.aircraft = aircraft);
                 if changed.is_err() {
@@ -989,6 +1009,106 @@ impl Core {
                 let points = self.points().ok();
                 self.weather.restore(&snapshot, &clock, points.as_deref())?;
                 self.qnh_may_have_changed();
+                Ok(Outcome::Done)
+            }
+            Command::SetAircraftFlightPlan { id, data, clock } => {
+                self.last_clock.set(Some(clock));
+                self.book.set_aircraft_flight_plan(id, data, clock.utc)?;
+                Ok(Outcome::Hangar(self.hangar(Some(id))))
+            }
+            Command::SetFlightPlanDetails {
+                persons,
+                alternates,
+                remarks,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                let (persons, alternates, remarks) =
+                    crate::flights::checked_fpl_details(persons, &alternates, &remarks)?;
+                let details = &mut self.extras.flight_plan;
+                details.persons = persons;
+                details.alternates = alternates;
+                details.remarks = remarks;
+                Ok(Outcome::FlightPlan(Box::new(self.flight_plan())))
+            }
+            Command::SetPilot(pilot) => {
+                self.book.set_pilot(pilot)?;
+                Ok(Outcome::FlightPlan(Box::new(self.flight_plan())))
+            }
+            Command::MarkFlightPlan { stage, mark, clock } => {
+                self.last_clock.set(Some(clock));
+                let view = self.flight_plan();
+                let current = view
+                    .stages
+                    .get(stage)
+                    .ok_or(CoreError::UnknownStage { stage })?;
+                let filed = &mut self.extras.flight_plan.filed;
+                match mark {
+                    FilingMark::NotFiled => filed.retain(|plan| plan.stage != stage),
+                    FilingMark::Filed | FilingMark::Acknowledged => {
+                        // Aufgegeben sein kann nur, was vollständig ist.
+                        let message = current
+                            .draft
+                            .message
+                            .clone()
+                            .ok_or(CoreError::FlightPlanIncomplete)?;
+                        // Wird nur die Bestätigung nachgetragen, bleibt der
+                        // Zeitpunkt des Aufgebens.
+                        let at = filed
+                            .iter()
+                            .find(|plan| plan.stage == stage && plan.message == message)
+                            .map_or(clock.utc, |plan| plan.at);
+                        filed.retain(|plan| plan.stage != stage);
+                        filed.push(FiledPlan {
+                            stage,
+                            message,
+                            at,
+                            acknowledged: mark == FilingMark::Acknowledged,
+                        });
+                        filed.sort_by_key(|plan| plan.stage);
+                    }
+                }
+                Ok(Outcome::FlightPlan(Box::new(self.flight_plan())))
+            }
+            Command::DescribeFlightPlan => Ok(Outcome::FlightPlan(Box::new(self.flight_plan()))),
+            Command::ListLogbook => Ok(Outcome::Logbook(self.logbook.view())),
+            Command::UpdateLogEntry { id, edit } => {
+                self.logbook.update(id, &edit)?;
+                Ok(Outcome::Logbook(self.logbook.view()))
+            }
+            Command::DeleteLogEntry { id } => {
+                self.logbook.delete(id)?;
+                Ok(Outcome::Logbook(self.logbook.view()))
+            }
+            Command::RestoreLogbook { snapshot } => {
+                self.logbook = Logbook::restored(&snapshot)?;
+                Ok(Outcome::Logbook(self.logbook.view()))
+            }
+            Command::ExportLogbook => Ok(Outcome::Export(self.logbook.csv())),
+            Command::PlanWinds { clock } => {
+                self.last_clock.set(Some(clock));
+                let need = self.winds_need(&clock);
+                Ok(Outcome::WindsPlan(self.winds.plan(need.as_ref(), &clock)))
+            }
+            Command::IngestWinds { body, clock } => {
+                self.last_clock.set(Some(clock));
+                let load = self.winds.ingest(&body, &clock)?;
+                self.winds_changed(clock);
+                Ok(Outcome::WindsLoaded(load))
+            }
+            Command::WindsFailed {
+                status,
+                retry_after,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                self.winds.failed(status, retry_after, &clock);
+                Ok(Outcome::Done)
+            }
+            Command::RestoreWinds { snapshot, clock } => {
+                self.last_clock.set(Some(clock));
+                self.winds.restore(&snapshot, &clock)?;
+                self.winds_changed(clock);
                 Ok(Outcome::Done)
             }
             Command::LoadNotams { clock } => {
@@ -1602,8 +1722,108 @@ impl Core {
             terrain: self.terrain.as_ref().map(|terrain| &terrain.store),
             altitude: self.flight.altitude,
             qnh: self.effective_qnh(),
+            winds: Some(&self.winds),
         };
         work(&context, self)
+    }
+
+    /// Wofür der offene Flug Höhenwind braucht: die Punkte entlang der
+    /// Route und die Zeit des Flugs. `None` ohne Route oder ohne Navlog.
+    fn winds_need(&self, clock: &Clock) -> Option<crate::winds::WindsNeed> {
+        let plan = self.route.state.plan.as_ref()?;
+        PlanContext::winds_need(plan, self.flight.departure.unwrap_or(clock.utc))
+    }
+
+    /// Neuer Höhenwind ändert das Navlog: Die Route wird neu gerechnet.
+    /// Ohne Abflugzeit gilt der Wind für jetzt. Scheitert das Rechnen,
+    /// bleibt die Route, wie sie war; der geladene Wind bleibt.
+    fn winds_changed(&mut self, clock: Clock) {
+        if self.flight.departure.is_none() {
+            self.plan_clock = Some(clock);
+        }
+        let _ = self.replan();
+    }
+
+    /// Der geladene Höhenwind als Text, den die App sichern und nach einem
+    /// Neustart mit `winds.restore` wieder übergeben kann (WX-004).
+    #[must_use]
+    pub fn winds_snapshot(&self) -> Option<String> {
+        self.winds.snapshot()
+    }
+
+    /// Der Stand des Höhenwinds: Quelle, Alter, letzter Fehler.
+    #[must_use]
+    pub fn winds_status(&self, clock: Clock) -> WindsStatus {
+        self.winds.status(&clock)
+    }
+
+    /// Der Flugplan zum offenen Flug (FPL-001).
+    #[must_use]
+    pub fn flight_plan(&self) -> FlightPlanView {
+        flight_plans(
+            self.route.state.plan.as_ref(),
+            &self.flight_status(),
+            self.book.pilot(),
+        )
+    }
+
+    /// Das Logbuch als Text, den die App sichern und nach einem Neustart
+    /// mit `logbook.restore` wieder übergeben kann (LOG-001).
+    #[must_use]
+    pub fn logbook_snapshot(&self) -> Option<String> {
+        self.logbook.snapshot()
+    }
+
+    /// Der Flugplatz, an dem das Flugzeug an `position` gestartet oder
+    /// gelandet ist: der nächste landbare innerhalb von
+    /// [`LOG_PLACE_REACH_M`]. Seine ICAO-Ortskennung, sonst sein Name.
+    fn log_place(&mut self, position: Option<LatLon>) -> Option<String> {
+        let position = position?;
+        let points = self.points().ok()?;
+        let nearest = points
+            .nearest_airports(position, 1, &landable)
+            .into_iter()
+            .next()?;
+        (nearest.distance.as_m() <= LOG_PLACE_REACH_M).then(|| {
+            nearest
+                .airport
+                .icao
+                .clone()
+                .unwrap_or_else(|| nearest.airport.name.clone())
+        })
+    }
+
+    /// Der Eintrag im Logbuch zu einem beendeten Flug.
+    fn log_entry(&mut self, report: &crate::phase::FlightReport) -> LogEntry {
+        let from = self.log_place(report.takeoff_position);
+        let to = self.log_place(report.landing_position);
+        let aircraft = self.flight_aircraft();
+        LogEntry {
+            id: LogEntryId(0),
+            aircraft: aircraft
+                .map(|aircraft| aircraft.profile.name.clone())
+                .unwrap_or_default(),
+            registration: aircraft.and_then(|aircraft| aircraft.profile.registration.clone()),
+            aircraft_type: aircraft
+                .and_then(|aircraft| aircraft.flight_plan.as_ref())
+                .map(|data| data.type_designator.clone()),
+            from,
+            to,
+            off_block: report.off_block,
+            takeoff: report.takeoff,
+            landing: report.landing,
+            on_block: report.on_block,
+            ended: report.ended,
+            block_time: report.times.block_time,
+            flight_time: report.times.flight_time,
+            landings: report.times.landings,
+            distance: report.times.flown,
+            pilot: self.book.pilot().name.clone(),
+            remarks: String::new(),
+            takeoff_unseen: report.times.takeoff_unseen,
+            simulated: report.simulated,
+            edited: false,
+        }
     }
 
     /// Das Flugzeug des offenen Flugs, wenn eines gewählt ist.
@@ -1755,6 +1975,9 @@ impl Core {
         } else {
             source.route
         };
+        // Was bei einer Zwischenlandung getankt wird, gehört zum Tag wie
+        // der Kraftstoff an Bord.
+        let route = route.map(|route| snapshot_without_stop_fuel(&route).unwrap_or(route));
         let setup = FlightSetup {
             aircraft: source.setup.aircraft,
             altitude: source.setup.altitude,
@@ -1891,6 +2114,23 @@ impl Core {
             _ => {}
         }
 
+        if let RouteEdit::SetStop {
+            stop: Some(stop), ..
+        } = &edit
+        {
+            let usable = self
+                .flight_aircraft()
+                .and_then(|aircraft| aircraft.profile.usable_fuel);
+            if let (Some(on_board), Some(usable)) = (stop.fuel_on_departure, usable)
+                && on_board > usable
+            {
+                return Err(CoreError::Fuel(FuelError::MoreThanTank {
+                    on_board,
+                    usable,
+                }));
+            }
+        }
+
         let direct_to = matches!(edit, RouteEdit::DirectTo { .. });
         let restore = matches!(edit, RouteEdit::Restore { .. });
         let state = self.with_plan_context(|context, core| {
@@ -1905,6 +2145,7 @@ impl Core {
                 }
                 RouteEdit::Remove { index } => current.removed(*index)?,
                 RouteEdit::Move { from, to } => current.moved(*from, *to)?,
+                RouteEdit::SetStop { index, stop } => current.with_stop(*index, *stop)?,
                 RouteEdit::Reverse => current.reversed(),
                 RouteEdit::DirectTo { target, clock } => {
                     let ownship = core.ownship(clock).ok_or(CoreError::NoPosition)?;
@@ -2248,6 +2489,7 @@ impl Core {
             local_offset_s,
             weather: self.weather_inputs(clock),
             notams: self.flight_notams(clock),
+            flight_plan: self.flight_plan(),
         })
     }
 

@@ -672,6 +672,7 @@ name = "ofd-wx"
 version = "0.0.0"
 dependencies = [
  "ofd-units",
+ "serde_json",
 ]
 
 [[package]]

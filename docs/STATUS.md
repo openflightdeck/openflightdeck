@@ -10,6 +10,37 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Flug und Flugzeug (30.11.2026):** Rene will Reisegeschwindigkeit und Verbrauch nicht mehr je Flug eintippen, sondern ein benanntes Flugzeug auswählen. Er hat entschieden, das als neuen Meilenstein M7c direkt nach M7b und vor M8 zu bauen. M7c bringt das Flugzeugprofil in seiner ersten Stufe, den Flug als eigenes Ding im Kern (Flugzeug, Route, Höhe, Abflugzeit, Kraftstoff an Bord), ein Urteil zum Kraftstoff, Abflugzeit mit Tageslicht, die Liste „Bereit zum Flug“, die Frequenzen in Flugreihenfolge und den Tipp auf eine Zeile, der den Ort auf der Karte zeigt. Steigleistung, Masse und Schwerpunkt und Checklisten bleiben in M9. Die Regeln stehen im Implementierungsplan unter „Flug und Flugzeug“, die Zeilen in `parity.md` unter M7c (ACFT-001, ACFT-003 bis 005, PLN-006 bis 009, FUEL-001 und 002, BRF-001). Der Vorschlag mit allen Ideen: <https://claude.ai/artifact/TnbRdvkGF6hKTBd1FeEM1o>. Gebaut am 1.12.2026, siehe unten.
 
+## M11 Höhenwind, Etappen, Flugplan, Logbuch (Pull Request offen, wartet auf Renes Freigabe; Aufgeben des Flugplans nicht möglich)
+
+Abnahmekriterium: eine Reise mit Zwischenlandung von der Planung über den Flugplan bis zum Logbuch. Gebaut im Kern, im Programm `ofd` und in der App; was am Bildschirm zu sehen ist und was offen bleibt, steht in [reise-m11.md](reise-m11.md), die Festlegungen in [decisions/0012](decisions/0012-hoehenwind-etappen-flugplan-logbuch.md). **Eine Crate mit Review-Pflicht ist geändert:** `ofd-alerts` (um eine Zwischenlandung gilt für die Lufträume dasselbe wie um Start und Ziel; das weitet den Bereich möglicher Lufträume und verengt ihn nie). `ofd-units` und `ofd-geo` sind unverändert. **Die App gibt keinen Flugplan auf:** Sie stellt die Meldung zusammen, der Pilot gibt sie bei der Flugberatung auf.
+
+`cargo xtask ci` ist grün (2.12.2026, 641 Tests), `cargo deny check` ebenfalls.
+
+| Punkt | Stand |
+| --- | --- |
+| Höhenwind lesen: Antwort von Open-Meteo (Modell ICON des DWD), zehn Druckflächen bis 500 hPa und der Wind in 10 m, Wind in einer Höhe zu einer Zeit (`ofd_wx::aloft`) | erledigt für ICON (WX-004). **ECMWF ist nicht gebaut.** Wie gut die Vorhersage zum Wind am Flugtag passt, zeigt kein Test |
+| Höhenwind im Kern: Stützstellen entlang der Route, Laden nach dem Muster des Wetters, ein Wind je Leg in der geplanten Flughöhe, ganz oder gar nicht, Wind von Hand geht vor (`ofd_core::winds`) | erledigt (WX-004). Die Abfrage nennt der Quelle Route und Zeitraum. **Die kostenlose Schnittstelle ist nur für nicht kommerzielle Nutzung** |
+| Etappen: Zwischenlandung an einem Flugplatz der Route mit Zeit am Boden und Kraftstoff beim Weiterflug; je Etappe Navlog, Kraftstoff und Urteil (`ofd_flight::stages`) | erledigt (FLT-006) |
+| Lufträume um eine Zwischenlandung wie um Start und Ziel (`ofd-alerts`) | erledigt (FLT-006); **Durchsicht durch Rene mit dem Pull Request** |
+| VFR-Flugplan je Etappe nach ICAO Doc 4444: Felder, benannte Lücken, Meldung; Angaben zu Flug, Pilot und Flugzeug; Hinweis auf eine Pflicht bei Landung im Ausland und bei Nacht (`ofd_flight::flightplan`, `ofd_core::flightplan`) | in Arbeit (FPL-001): Die App stellt zusammen und hält fest, was der Pilot aufgegeben hat. **Aufgeben und die Bestätigung empfangen kann sie nicht:** Es gibt keine offene Schnittstelle, und das AIS-Portal der DFS erlaubt keine automatisierte Bedienung. Kein Mensch hat eine erzeugte Meldung bei der Flugberatung aufgegeben |
+| Zeile „Flugplan“ in „Bereit zum Flug“ | erledigt (BRF-005) |
+| Logbuch: Eintrag bei „Flug beenden“ mit Orten aus den Navigationsdaten, Zeiten, Landungen, Strecke und Pilot; Ändern, Löschen, Summen, Tabelle als CSV; simulierte Flüge gekennzeichnet und nicht gezählt (`ofd_core::logbook`) | erledigt (LOG-001) |
+| Programm `ofd`: `plan` mit `--stop` und `--winds`, neuer Befehl `fpl`, `brief` mit der Zeile „Flugplan“, `fly` mit dem Eintrag im Logbuch | erledigt (CLI-011) |
+| iPad-App: Wind je Leg und Quelle am Navlog, Zwischenlandung an der Route, Abschnitt „Etappen“, Blatt „Flugplan“, Blatt „Logbuch“ | gebaut und am 2.12.2026 im Simulator auf Renes Mac geprüft, mit echtem Abruf des Höhenwinds und einem Flug aus Positionen des Simulators von Schönhagen nach Saarmund; Nachtstil nicht geprüft. Die App für das iPad ist gebaut, aber noch nicht auf Renes iPad installiert: Das iPad war am 2.12.2026 vom Mac aus nicht erreichbar. |
+
+Was M11 bewusst nicht hat: das Aufgeben des Flugplans; Wind aus den Höhen des Steig- und Sinkflugs; ein zweites Wettermodell; Masse und Schwerpunkt je Etappe; eine Liste der Lufträume je Etappe; eine Landung an der Zwischenlandung im Bereich „Fliegen“ und in der Simulation; ein Flugbuch nach FCL.050; den Abgleich des Logbuchs zwischen Geräten.
+
+Was auffiel und nicht zu M11 gehört: Fehlen nach der Landung minutenlang Positionen mit Geschwindigkeit, endet die Blockzeit beim letzten Fix in Bewegung, die Zeit „Stillstand“ nennt aber den ersten Fix im Stand danach. Beide stehen so im Logbuch. Gesehen im Simulator mit einer Lücke von vier Minuten; die Regel stammt aus M7b (`ofd_flight::flightlog`).
+
+Offen für Rene:
+
+- **Weg des Flugplans zur Flugberatung:** Anfrage an die DFS nach einer Schnittstelle oder Erlaubnis, oder ein Dienstleister mit Anschluss an das Flugplannetz. Bis dahin kopiert der Pilot die Meldung.
+- **Eine erzeugte Meldung bei der Flugberatung aufgeben** und sehen, ob sie angenommen wird (auch mit `ZZZZ`, mit Telefonnummer in Feld 19 und für zwei Etappen).
+- **Open-Meteo:** Die kostenlose Schnittstelle ist nur für nicht kommerzielle Nutzung, und die Abfrage nennt die Route. Vor einer Veröffentlichung zu entscheiden: dabei bleiben, bezahlter Zugang, oder ein eigener Dienst aus den offenen Daten des DWD.
+- **Schwellen bestätigen:** 30 NM zwischen den Stützstellen, drei Stunden bis zum Erneuern, sechs Stunden bis „veraltet“, 3 km um einen Flugplatz für den Ort im Logbuch.
+
+Nächster Schritt nach M11: M12 Beta, auf Renes Wort.
+
 ## M10 NOTAMs und aktive Sperrgebiete (in `main` seit dem 2.12.2026, Pull Request 28; Vollständigkeit, Lizenz und TRA offen)
 
 Abnahmekriterium: NOTAMs grafisch und im Klartext entlang der Route, aktive ED-R und TRA auf der Karte. Gebaut im Kern, in der Pipeline, im Programm `ofd` und in der App; was am Bildschirm zu sehen ist und was offen bleibt, steht in [notam-m10.md](notam-m10.md), die Festlegungen in [decisions/0011](decisions/0011-notams.md). `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. **Die Auswahl ersetzt keine Flugberatung, und die App sagt das an jeder Liste.**
@@ -38,7 +69,7 @@ Offen für Rene:
 - **Freie Quelle für aktive TRA** (AUP/UUP).
 - **Schwellen bestätigen:** 10 NM, 60 NM für „gebietsweit“, 12 Stunden bis „veraltet“, 1000 ft über der Flughöhe.
 
-Nächster Schritt nach M10: M11 Höhenwind, Etappen, Flugplan, Logbuch, auf Renes Wort.
+Nächster Schritt nach M10: M11 Höhenwind, Etappen, Flugplan, Logbuch; gebaut am 2.12.2026, siehe oben.
 
 ## M9 Flugzeug und Checklisten (in `main` seit dem 2.12.2026, Pull Request 26; Vergleich mit einem echten Flughandbuch offen)
 
