@@ -1,6 +1,6 @@
 # M9 Flugzeug und Checklisten: was gebaut ist, was am Bildschirm geprüft wurde und was offen ist
 
-Stand: 1.12.2026, im Pull Request zu M9; die App ist auf Renes Mac gebaut und am 1.12.2026 im Simulator geprüft
+Stand: 2.12.2026, in `main` seit dem 2.12.2026 (Pull Request 26); die App ist auf Renes Mac gebaut, am 1.12.2026 im Simulator geprüft und auf Renes iPad installiert
 
 Abnahmekriterium laut Fahrplan: Steig- und Sinkflug aus dem Flugzeugprofil im Navlog, Masse und Schwerpunkt stimmt mit der Handrechnung aus dem Flughandbuch, eigene Checklisten im Flugmodus bedienbar. Was sich rechnen lässt, ist mit Tests belegt (`docs/parity.md`, UNITS-005, ACFT-002, ACFT-006, FUEL-003, WB-001 bis WB-003, BRF-003, CHK-001, CHK-002, PHASE-011, CLI-009); die Festlegungen dahinter stehen in [decisions/0010](decisions/0010-flugzeug-und-checklisten.md). Hier steht, was sich am Bildschirm zeigt und was offen ist.
 
@@ -131,7 +131,7 @@ Nicht geprüft: die Einheiten lb, mm und Zoll am Bildschirm, das Umordnen und L�
 
 1. **Vergleich mit einem echten Flughandbuch.** Die Rechnung ist gegen eine unabhängige Rechnung mit erfundenen Flugzeugen geprüft. Das Abnahmekriterium nennt die Handrechnung aus dem Flughandbuch: Rene trägt das Beladeblatt eines seiner Flugzeuge ein und vergleicht das Beladebeispiel aus dem Handbuch mit dem, was die App zeigt. Bis dahin bleibt WB-001 „in Arbeit“.
 2. **Steig- und Sinkflug gegen das Flughandbuch.** Gleiches gilt für Zeit und Kraftstoff im Steigflug: gegen die Tabelle im Handbuch eines echten Flugzeugs hat das noch niemand gehalten.
-3. **Durchsicht von `ofd-units` und `ofd-alerts`** durch Rene, wie bei jeder Änderung an diesen Crates.
+3. **Der erste Start am iPad.** Die App ist über die vorhandene installiert; ob Renes Flugzeuge und Flüge danach noch da sind, hat noch niemand bestätigt. Die Einstellungen von vorher sind auf Renes Mac gesichert (`~/Code/openflightdeck-daten/ipad-sicherung-vor-m9/`).
 4. **Die vier Testprofile aus M7c** (DA 20-A1, DA 40-180, Cessna 152, Cessna 172 N) haben noch keine Angaben der Stufe 2. Sie sind weiter ungeprüft; mit Steigleistung und Beladeblatt ergänzt werden sie am besten in einem Zug mit der Prüfung gegen die Flughandbücher.
 
 Was M9 bewusst nicht hat: Checklisten, die zur Flugphase von selbst erscheinen; eine Steigtabelle je Höhe und Temperatur; Hüllkurven als Moment über Masse; Start- und Landestrecken; ein Beladeblatt für Flugzeuge, deren Hebelarme nach vorn wachsen.
