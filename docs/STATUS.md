@@ -10,6 +10,34 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Flug und Flugzeug (30.11.2026):** Rene will Reisegeschwindigkeit und Verbrauch nicht mehr je Flug eintippen, sondern ein benanntes Flugzeug auswählen. Er hat entschieden, das als neuen Meilenstein M7c direkt nach M7b und vor M8 zu bauen. M7c bringt das Flugzeugprofil in seiner ersten Stufe, den Flug als eigenes Ding im Kern (Flugzeug, Route, Höhe, Abflugzeit, Kraftstoff an Bord), ein Urteil zum Kraftstoff, Abflugzeit mit Tageslicht, die Liste „Bereit zum Flug“, die Frequenzen in Flugreihenfolge und den Tipp auf eine Zeile, der den Ort auf der Karte zeigt. Steigleistung, Masse und Schwerpunkt und Checklisten bleiben in M9. Die Regeln stehen im Implementierungsplan unter „Flug und Flugzeug“, die Zeilen in `parity.md` unter M7c (ACFT-001, ACFT-003 bis 005, PLN-006 bis 009, FUEL-001 und 002, BRF-001). Der Vorschlag mit allen Ideen: <https://claude.ai/artifact/TnbRdvkGF6hKTBd1FeEM1o>. Gebaut am 1.12.2026, siehe unten.
 
+## M10 NOTAMs und aktive Sperrgebiete (gebaut am 2.12.2026, im Pull Request; Vollständigkeit, Lizenz und TRA offen)
+
+Abnahmekriterium: NOTAMs grafisch und im Klartext entlang der Route, aktive ED-R und TRA auf der Karte. Gebaut im Kern, in der Pipeline, im Programm `ofd` und in der App; was am Bildschirm zu sehen ist und was offen bleibt, steht in [notam-m10.md](notam-m10.md), die Festlegungen in [decisions/0011](decisions/0011-notams.md). `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. **Die Auswahl ersetzt keine Flugberatung, und die App sagt das an jeder Liste.**
+
+| Punkt | Stand |
+| --- | --- |
+| Quelle: NOTAM-Dienst der FAA (NMS), Testumgebung, mit Renes Zugang; Abruf für Deutschland in 20 Abfragen (`tools/notam/abruf.sh`) | läuft; am 2.12.2026 09:33 UTC 3033 Einträge, 2800 geltende NOTAMs. **Ob das alle sind, ist nicht nachgewiesen (NTM-002)** |
+| NOTAM-Leser: Wortlaut nach ICAO, Q-Zeile, Gültigkeit, Zeitplan, Höhen, Geometrie aus dem Text, Klartext aus dem Q-Code, Ersetzen und Aufheben (neue Crate `ofd-notam`) | erledigt (NTM-001, NTM-003). Was der Leser nicht versteht, wird gezählt und genannt; ein ungelesener Zeitplan schränkt nichts ein. Die Q-Code-Tabellen hat kein Mensch gegen ICAO Doc 8126 gelesen |
+| Signiertes NOTAM-Paket aus den Antworten (`ofd-pipeline notam`); die App hat keine Zugangsdaten und ruft nicht selbst ab | erledigt (NTM-001). **Der Weg aufs iPad ist Handarbeit; kein NOTAM-Paket wird veröffentlicht, solange die Lizenz ungeklärt ist** |
+| Auswahl zum Flug: Startplatz, Zielplatz, 10 NM um die Route, gebietsweit; Zeitfenster des Flugs mit einer Stunde davor und danach, ohne Abflugzeit 24 Stunden; was voraussichtlich nicht betrifft, steht am Ende (`ofd_core::notams`) | erledigt (NTM-003). Die Schwellen sind erste Einstellungen und von Rene nicht bestätigt |
+| Sperr- und Beschränkungsgebiete, die ein NOTAM aktiviert: Kennung aus dem Text, Umriss aus den Navigationsdaten, „die Route führt durch das Gebiet“ | in Arbeit (ARS-001): für ED-R per NOTAM gebaut und mit dem echten ED-R132B gesehen. **Für die tägliche Nutzung von TRA (AUP/UUP) fehlt eine freie Quelle** |
+| Zeile „NOTAMs“ in „Bereit zum Flug“, nie „in Ordnung“ | erledigt (BRF-004) |
+| Karte: Gebiete, Kreise und Punkte aus NOTAMs; „Was ist hier“ und das Blatt eines Flugplatzes nennen die NOTAMs | erledigt (NTM-003, NTM-004) |
+| Programm `ofd`: neuer Befehl `notam`, `brief` mit `--notams` | erledigt (CLI-010) |
+| iPad-App: Blatt „NOTAMs zum Flug“, NOTAMs am Flugplatz und in „Was ist hier“, Abschnitt „NOTAMs“ im Bildschirm „Daten“, Karte | gebaut und am 2.12.2026 im Simulator auf Renes Mac mit dem echten Abruf geprüft (Route EDSA nach EDTZ durch das aktive ED-R132B); Nachtstil nicht geprüft |
+
+Was M10 bewusst nicht hat: Warnungen im Flug aus NOTAMs (`ofd-alerts` kennt sie nicht); einen eigenen Abruf in der App; SNOWTAM; einen Schalter, der NOTAMs auf der Karte ausblendet; die Verknüpfung der Liste „Lufträume entlang der Route“ mit dem geladenen NOTAM; „Problem“ für einen als geschlossen gemeldeten Flugplatz.
+
+Offen für Rene:
+
+- **NTM-002:** zehn Routen durch Deutschland gegen das Briefing der DFS halten.
+- **Lizenz und Weitergabe der NOTAM-Daten:** Die Anfragen an FAA (NMS) und DFS sind ohne Antwort. Bis dahin bleiben echte NOTAMs auf Renes Rechner und Geräten.
+- **Regelmäßiger Weg des Pakets aufs iPad** und der Wechsel von der Testumgebung auf den Betriebsdienst.
+- **Freie Quelle für aktive TRA** (AUP/UUP).
+- **Schwellen bestätigen:** 10 NM, 60 NM für „gebietsweit“, 12 Stunden bis „veraltet“, 1000 ft über der Flughöhe.
+
+Nächster Schritt nach M10: M11 Höhenwind, Etappen, Flugplan, Logbuch, auf Renes Wort.
+
 ## M9 Flugzeug und Checklisten (in `main` seit dem 2.12.2026, Pull Request 26; Vergleich mit einem echten Flughandbuch offen)
 
 Abnahmekriterium: Steig- und Sinkflug aus dem Flugzeugprofil im Navlog, Masse und Schwerpunkt stimmt mit der Handrechnung aus dem Flughandbuch, eigene Checklisten im Flugmodus bedienbar. Gebaut im Kern, im Programm `ofd` und in der App; was am Bildschirm zu sehen ist und was offen bleibt, steht in [flugzeug-m9.md](flugzeug-m9.md), die Festlegungen in [decisions/0010](decisions/0010-flugzeug-und-checklisten.md). **Zwei Crates mit Review-Pflicht sind geändert:** `ofd-units` (Masse, Strecken in mm und Zoll, Steigrate) und `ofd-alerts` (der geplante Steig- und Sinkflug kann den Bereich möglicher Lufträume um Start und Ziel weiten, nie verengen). `ofd-geo` ist unverändert. Rene hat Pull Request 26 am 2.12.2026 zum Mergen freigegeben.
@@ -27,13 +55,13 @@ Abnahmekriterium: Steig- und Sinkflug aus dem Flugzeugprofil im Navlog, Masse un
 | Eigene Checklisten je Flugzeug, normal und Notfall; Haken je Flug (`ofd_flight::checklist`, `ofd_core::checklists`) | erledigt (CHK-001, CHK-002); am 1.12.2026 im Simulator im Bereich Fliegen abgehakt, **am echten iPad noch nicht gesehen** |
 | Schwellen für Abheben und Aufsetzen aus der Mindestgeschwindigkeit des Flugzeugs | erledigt (PHASE-011) |
 | Programm `ofd`: `plan` und `brief` mit Flugzeugdatei, neue Befehle `wb` und `checklist` | erledigt (CLI-009) |
-| iPad-App: Flugzeug mit Steig- und Sinkflug, Beladeblatt und Checklisten; Abschnitt „Masse und Schwerpunkt“ mit Hüllkurve in der Spalte „Planen“; Checklisten beim Planen und im Flug; geplanter Verlauf im Höhenprofil | gebaut und am 1.12.2026 im Simulator auf Renes Mac geprüft, ohne Übersetzungsfehler; was zu sehen war und was auffiel, steht in [flugzeug-m9.md](flugzeug-m9.md). Dabei behoben: überlappende Schrift in der Hüllkurve, Autokorrektur in den Namen von Checklisten und Stationen. Seit dem 1.12.2026 auf Renes iPad installiert (über die vorhandene App, Flugzeuge und Pakete sind erhalten); dort von hier aus nicht gestartet, weil das iPad gesperrt war; **ob Renes Flugzeuge nach dem ersten Start noch da sind, ist nicht bestätigt** |
+| iPad-App: Flugzeug mit Steig- und Sinkflug, Beladeblatt und Checklisten; Abschnitt „Masse und Schwerpunkt“ mit Hüllkurve in der Spalte „Planen“; Checklisten beim Planen und im Flug; geplanter Verlauf im Höhenprofil | gebaut und am 1.12.2026 im Simulator auf Renes Mac geprüft, ohne Übersetzungsfehler; was zu sehen war und was auffiel, steht in [flugzeug-m9.md](flugzeug-m9.md). Dabei behoben: überlappende Schrift in der Hüllkurve, Autokorrektur in den Namen von Checklisten und Stationen. Seit dem 1.12.2026 auf Renes iPad installiert (über die vorhandene App, Flugzeuge und Pakete sind erhalten); dort von hier aus nicht gestartet, weil das iPad gesperrt war. Rene hat am 2.12.2026 bestätigt: Seine Flugzeuge (DA20, „Mein Flugzeug“) sind nach M9 noch da |
 
 `cargo xtask ci` ist grün (1.12.2026, auch auf dem letzten Stand des Pull Requests).
 
 Was M9 bewusst nicht hat: Checklisten, die zur Flugphase von selbst erscheinen; eine Steigtabelle je Höhe und Temperatur; Hüllkurven als Moment über Masse; Start- und Landestrecken. Die vier Testprofile aus M7c haben noch keine Angaben der Stufe 2.
 
-Nächster Schritt nach M9: M10 NOTAMs und Sperrgebiete, auf Renes Wort.
+Nächster Schritt nach M9: M10 NOTAMs und Sperrgebiete; begonnen am 2.12.2026, siehe oben.
 
 ## M8 Wetter und Verkehr (in `main` seit dem 1.12.2026, Pull Request 24; Probe mit echtem Empfänger offen)
 

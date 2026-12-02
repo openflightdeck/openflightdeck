@@ -16,13 +16,15 @@
 //! schreiben ([`layers`]), ein Höhenmodell in die Geländedatei der App
 //! umrechnen ([`terrain`]), aus demselben Höhenmodell die Höhenkacheln für
 //! die Geländeschummerung rechnen ([`relief`]) und beliebige Dateien zu
-//! einem signierten Paket machen ([`seal`]).
+//! einem signierten Paket machen ([`seal`]). Aus den Antworten des
+//! NOTAM-Dienstes entsteht ein NOTAM-Paket ([`notam`]).
 //!
 //! Dieses Programm läuft nur in der Pipeline. Der geheime Signaturschlüssel
 //! kommt aus einer Datei, die nie im Repository liegt.
 
 pub mod compare;
 pub mod layers;
+pub mod notam;
 pub mod pmtiles;
 pub mod png;
 pub mod relief;
@@ -69,6 +71,8 @@ pub enum PipelineError {
     Navdata(NavdataError),
     /// Manifest, Signatur oder Gegenprüfung sind gescheitert.
     Package(PackageError),
+    /// Die NOTAM-Datei ließ sich nicht schreiben oder lesen.
+    Notam(ofd_notam::NotamError),
     /// Der Aufruf ist unvollständig oder widersprüchlich.
     Usage(String),
 }
@@ -87,6 +91,7 @@ impl fmt::Display for PipelineError {
             }
             Self::Navdata(err) => write!(f, "{err}"),
             Self::Package(err) => write!(f, "{err}"),
+            Self::Notam(err) => write!(f, "{err}"),
             Self::Usage(text) => write!(f, "{text}"),
         }
     }
@@ -103,6 +108,12 @@ impl From<NavdataError> for PipelineError {
 impl From<PackageError> for PipelineError {
     fn from(err: PackageError) -> Self {
         Self::Package(err)
+    }
+}
+
+impl From<ofd_notam::NotamError> for PipelineError {
+    fn from(err: ofd_notam::NotamError) -> Self {
+        Self::Notam(err)
     }
 }
 

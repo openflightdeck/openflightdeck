@@ -516,7 +516,7 @@ struct PlanPanel: View {
             } header: {
                 Text("Bereit zum Flug")
             } footer: {
-                Text("Die Liste sagt, was die App geprüft hat, und nennt kein Gesamturteil. Das Wetter ordnet sie nur nach Flugkategorie ein; das ersetzt keine Flugwetterberatung. NOTAMs prüft sie nicht. Masse und Schwerpunkt rechnet sie aus dem Beladeblatt, das du angelegt hast; maßgeblich bleibt das Flughandbuch.")
+                Text("Die Liste sagt, was die App geprüft hat, und nennt kein Gesamturteil. Das Wetter ordnet sie nur nach Flugkategorie ein; das ersetzt keine Flugwetterberatung. NOTAMs wählt sie nur aus einem geladenen NOTAM-Paket aus; das ersetzt keine Flugberatung. Masse und Schwerpunkt rechnet sie aus dem Beladeblatt, das du angelegt hast; maßgeblich bleibt das Flughandbuch.")
             }
         }
     }
@@ -530,6 +530,7 @@ struct PlanPanel: View {
         case .airspace(let source, let recordId): model.focus(.airspace(source: source, recordId: recordId))
         case .aircraft: model.showsAircraft = true
         case .route: model.showRouteOnMap()
+        case .notams: model.showsNotams = true
         case .weather:
             // METAR und TAF stehen im Blatt des Flugplatzes: Es öffnet sich
             // das zum Ziel, sonst das zum Start.

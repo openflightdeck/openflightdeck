@@ -115,6 +115,24 @@ Das Skript lädt Copernicus DEM GLO-30 für Deutschland (94 Dateien, rund 3 GB) 
 
 Das Höhenmodell ist ein Oberflächenmodell (Wald und Gebäude zählen mit) und muss in der App mit seinem Pflichtvermerk genannt werden; der Wortlaut steht im Skript.
 
+## NOTAM-Paket
+
+```
+tools/notam/abruf.sh <datenordner>
+cargo run --release -p ofd-pipeline -- notam \
+  --input <datenordner>/antworten-<JJJJ-MM-TT.hhmm> \
+  --region DE --fetched <sekunden seit 1970> \
+  --source "FAA NMS (Staging)" --license "<wie mit der Quelle geklärt>" \
+  --attribution "<Namensnennung der Quelle>" \
+  --out <datenordner>/notam-de-<JJJJ-MM-TT.hhmm> --key-file <schlüsseldatei>
+```
+
+Das Skript ruft den NOTAM-Dienst der FAA für Deutschland ab (20 Abfragen: je herausgebender Stelle, je Fluginformationsgebiet, in zwölf Kreisen von 100 NM) und nennt am Ende den Aufruf der Pipeline mit dem Zeitpunkt des Abrufs. Die Zugangsdaten liest es aus `~/.config/openflightdeck/nms.env`; sie stehen nie im Repository und nie in der Ausgabe. Scheitert eine Abfrage, bricht es ab.
+
+Der zweite Schritt liest jede Antwort, legt wortgleiche Einträge zusammen und schreibt `notam.json` mit dem Wortlaut jedes NOTAM, der herausgebenden Stelle und dem Zeitpunkt der letzten Änderung, dazu `manifest.json` und `manifest.sig`. Der Bericht `<ausgabeordner>-bericht.txt` nennt, was gelesen wurde und was nicht: ersetzte und aufgehobene NOTAMs, Prüflisten, Einträge, die der Leser nicht versteht, ungelesene Zeitpläne. Ohne ein einziges lesbares NOTAM entsteht kein Paket.
+
+Das Paket gehört in die Paketablage der App (`Library/Pakete`); die App liest das neueste. **Die Lizenz der NOTAM-Daten ist nicht geklärt: Antworten und Pakete bleiben außerhalb des Repositorys und werden nicht veröffentlicht** (siehe [docs/decisions/0011-notams.md](../docs/decisions/0011-notams.md)).
+
 ## Pakete für Karte und Gelände
 
 Karte, Gelände und Navigationsdaten sind getrennte Pakete, jedes mit eigener Version und eigener Signatur. Für Karte und Gelände beschreibt eine kleine JSON-Datei, was ins Paket gehört:

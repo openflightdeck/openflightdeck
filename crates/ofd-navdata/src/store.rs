@@ -226,6 +226,24 @@ impl NavStore {
         Ok(found)
     }
 
+    /// Alle Lufträume, deren Name mit `prefix` beginnt, in der Reihenfolge
+    /// der Datenbank. Groß- und Kleinschreibung zählen. So findet der Kern
+    /// zu einer Kennung aus einem NOTAM (`ED-R73C`) das Gebiet, auch wenn
+    /// der Name weitergeht (`ED-R73C ALTENGRABOW NOTAM`); ob das Zeichen
+    /// nach der Kennung dazu passt, prüft, wer fragt.
+    pub fn airspaces_named(&self, prefix: &str) -> Result<Vec<Arc<Airspace>>, NavdataError> {
+        if prefix.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id FROM airspace WHERE substr(name, 1, length(?1)) = ?1 ORDER BY id",
+        )?;
+        let ids = statement
+            .query_map(params![prefix], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<i64>, _>>()?;
+        ids.into_iter().map(|id| self.airspace(id)).collect()
+    }
+
     /// Lufträume entlang der Route: alle, deren seitliche Grenze die Route
     /// kreuzt oder in denen sie beginnt, endet oder ganz verläuft, ohne
     /// Rücksicht auf die Höhe. Geordnet nach dem ersten Eintritt, bei

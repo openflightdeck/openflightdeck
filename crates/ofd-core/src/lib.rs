@@ -22,6 +22,7 @@ pub mod loading;
 pub mod mapstyle;
 pub mod moving_map;
 pub mod next_zone;
+pub mod notams;
 pub mod packages;
 pub mod phase;
 pub mod plan;
@@ -49,6 +50,10 @@ pub use library::{InstalledPackage, Library, PackageId, PackageKind};
 pub use loading::{LoadTotal, LoadingGap, LoadingReport, LoadingState};
 pub use moving_map::{DisplayState, FuelInFlight, InspectMap, Inspection, Orientation, Theme};
 pub use next_zone::NextZone;
+pub use notams::{
+    FlightNotams, NO_NOTAM_BRIEFING, NOTAM_CAVEAT, NOTAM_FILE, NOTAM_MINOR_LABEL, NotamBook,
+    NotamGroup, NotamOrigin, NotamRelevance, NotamStatus, NotamView,
+};
 pub use phase::{FlightReport, Phase, PhaseChange, PhaseContent, PhaseStatus};
 pub use plan::{
     FuelGap, FuelState, NavlogState, PlannedWaypoint, Planning, RouteHit, RoutePlan, RouteStatus,

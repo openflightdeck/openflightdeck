@@ -384,6 +384,10 @@ pub struct DisplayState {
     /// haben kann: Dann holt die Oberfläche das GeoJSON der Stationen neu
     /// (WX-007).
     pub weather_stamp: u64,
+    /// Ändert sich, wann immer sich das Bild der NOTAMs auf der Karte
+    /// geändert haben kann: Dann holt die Oberfläche ihr GeoJSON neu
+    /// (NTM-003).
+    pub notam_stamp: u64,
     /// Das Niederschlagsradar, wenn es eingeschaltet ist (WX-011).
     pub radar: Option<RadarDisplay>,
     /// Der Verkehrsempfänger (TRF-005); `None`, solange nie etwas von einem
@@ -786,6 +790,12 @@ pub struct Inspection {
     pub from_ownship: Option<FromOwnship>,
     /// Geländehöhe, wenn ein Geländepaket geladen ist und den Ort abdeckt.
     pub terrain: Option<InspectedTerrain>,
+    /// Die NOTAMs, deren Gebiet am Ort liegt und die in den nächsten 24
+    /// Stunden gelten (NTM-003). NOTAMs, die nur einen Flugplatz betreffen,
+    /// stehen beim Flugplatz.
+    pub notams: Vec<crate::notams::NotamView>,
+    /// Quelle und Alter der NOTAMs; `None`, solange keine geladen sind.
+    pub notam_source: Option<String>,
     /// Aus welchen Navigationsdaten die Auskunft stammt.
     pub data: DataStatus,
 }

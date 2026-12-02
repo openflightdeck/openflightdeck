@@ -1372,7 +1372,8 @@ fn cli_009_brief_lists_mass_and_balance() {
          gerechnet, mit Rollen und Steigflug",
         "  Masse und Schwerpunkt    in Ordnung     Im zulässigen Bereich: Abflug 740,4 kg, \
          Schwerpunkt 0,272 m; Landung 726,9 kg, Schwerpunkt 0,261 m",
-        "NOTAMs prüft er nicht.",
+        // Seit M10 wählt der Kern NOTAMs aus; der Satz dazu steht in CLI-010.
+        "das ersetzt keine Flugberatung.",
         "maßgeblich bleibt das Flughandbuch.",
     ] {
         assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
@@ -1531,4 +1532,274 @@ fn cli_009_checklists_and_plain_errors() {
     }
     let missing = ofd(&["wb", "--aircraft", "gibt-es-nicht.json"]);
     assert_eq!(missing.status.code(), Some(1));
+}
+
+/// Ein signiertes NOTAM-Paket aus der nachgestellten Antwort des Dienstes,
+/// gebaut wie von der Pipeline. `key` signiert es.
+fn notam_package(name: &str, key: &[u8; 32]) -> PathBuf {
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let json = std::fs::read_to_string(fixture("notam/nms-nachgestellt.json")).unwrap();
+    let response = ofd_notam::read_nms(&json).unwrap();
+    let file = ofd_notam::NotamFile {
+        format: ofd_notam::NOTAM_FILE_FORMAT,
+        source: "Nachgestellt".to_owned(),
+        region: "DE".to_owned(),
+        // 2.12.2026, 09:00 UTC.
+        fetched: 1_796_202_000,
+        notams: response.records,
+    };
+    std::fs::write(directory.join("notam.json"), file.to_json().unwrap()).unwrap();
+    let day = CalendarDate::new(2026, 12, 2).unwrap();
+    let manifest = Manifest::describe(
+        &directory,
+        "DE",
+        "2026-12-02.0900",
+        day,
+        vec![PackageSource {
+            name: "Nachgestellt".to_owned(),
+            as_of: day,
+            license: "erfunden".to_owned(),
+            attribution: "Erfundene Testdaten".to_owned(),
+        }],
+        &["notam.json"],
+    )
+    .unwrap();
+    sign_package(&directory, &manifest, key).unwrap();
+    directory
+}
+
+/// `ofd <befehl> … --notams <testpaket> --at <zeit> <rest>`.
+fn ofd_notam(command: &str, package: &std::path::Path, at: &str, rest: &[&str]) -> Output {
+    let mut args = vec!["--notams", package.to_str().unwrap(), "--at", at];
+    args.extend_from_slice(rest);
+    ofd_with_data(command, &args)
+}
+
+/// Der gedachte Abruf der nachgestellten NOTAMs war am 2.12.2026 um 09:00
+/// UTC; die Ausgaben hier entstehen eine halbe Stunde später.
+const NOTAM_NOW: &str = "2026-12-02T09:30Z";
+
+const NOTAM_FOOTER: &str = "NOTAMs: Nachgestellt, Abruf vor 30 min\n  \
+     Paket DE 2026-12-02.0900, Lizenz erfunden\n  \
+     22 geltende NOTAMs im Bestand, 1 Eintrag nicht lesbar\n\
+     Ersetzt keine Flugberatung. Ob die Quelle alle NOTAMs liefert, ist nicht nachgewiesen; \
+     Gebiete, die nicht per NOTAM aktiviert werden, kennt der Kern nicht.";
+
+/// CLI-010: `ofd notam` nennt zum Flug die NOTAMs nach Startplatz,
+/// Zielplatz, Route und Gebiet, jedes mit Klartext und Wortlaut, und sagt,
+/// woher sie stammen und wie alt sie sind.
+#[test]
+fn cli_010_notam_lists_the_notams_of_the_flight() {
+    let package = notam_package("cli-notam-flug", &TEST_KEY);
+    let output = ofd_notam(
+        "notam",
+        &package,
+        NOTAM_NOW,
+        &[
+            "--altitude",
+            "3000",
+            "--tas",
+            "100",
+            "--departure",
+            "2026-12-03T10:00Z",
+            "EDAZ",
+            "EDBM",
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "NOTAMs zum Flug EDAZ – EDBM\n\
+         Zeitfenster des Flugs: 03.12.2026 09:00 UTC bis 03.12.2026 11:34 UTC\n",
+        "\nStartplatz: 2\n\
+         A8001/26  Piste: geschlossen  (EDAZ)\n    \
+         Gültig 01.12.2026 06:00 UTC bis 20.12.2026 16:00 UTC\n    \
+         Stelle EDDZYNYX\n    \
+         | A8001/26 NOTAMN\n    \
+         | Q) EDWW/QMRLC/IV/NBO/A /000/999/5212N01310E005\n    \
+         | A) EDAZ B) 2612010600 C) 2612201600\n    \
+         | E) RWY 07/25 GRASS CLSD DUE TO WIP.\n",
+        "\nZielplatz: 1\nA8002/26  Flugplatz: Betriebszeiten jetzt  (EDBM)\n",
+        // Das per NOTAM aktivierte Beschränkungsgebiet steht mit dem Namen
+        // aus den Navigationsdaten vorn.
+        "\nEntlang der Route: 6\n\
+         D8010/26  Beschränkungsgebiet: aktiviert  (EDWW; ED-R73C ALTENGRABOW NOTAM)\n    \
+         Die Route führt durch das Gebiet\n    \
+         Gültig 03.12.2026 07:00 UTC bis 04.12.2026 15:00 UTC, Zeitplan: 03-04 0700-1500\n    \
+         Höhe: GND bis 10700 ft AMSL\n    \
+         Stelle EDDZYNYX, Abstand zur Route 0,0 NM\n",
+        "    Zeitplan nicht sicher gelesen: zählt für die ganze Gültigkeit\n",
+        // Dieselbe Nummer von einer anderen Stelle ist ein anderes NOTAM.
+        "D8010/26  Schießen mit Flugkörpern, Geschützen oder Raketen: findet statt  (EDWW)\n    \
+         Gültig 03.12.2026 08:00 UTC bis 03.12.2026 12:00 UTC\n    \
+         Höhe: GND bis 3000 ft AMSL\n    \
+         Stelle ETCZYOYX, Abstand zur Route 5,0 NM\n",
+        // Ein NOTAM für ein ganzes Gebiet nennt keinen Abstand.
+        "\nGebietsweit: 2\n\
+         A8030/26  Satellitennavigation im Gebiet: siehe Text  (EDWW)\n    \
+         Gültig 01.12.2026 00:00 UTC bis 15.12.2026 23:59 UTC\n    \
+         Stelle EDDZYNYX\n",
+        "B8027/26  Fluginformationsgebiet: siehe Text  (EDGG EDWW EDMM)\n",
+        // Was voraussichtlich nicht betrifft, steht hinten und sagt, warum.
+        "\nVoraussichtlich ohne Bedeutung für diesen Flug: 3\n\
+         A8004/26  Flugplatz: geschlossen  (EDBM)\n    \
+         Gilt, wirkt laut Zeitplan im Zeitfenster aber nicht\n",
+        "    Untergrenze über der geplanten Flughöhe\n",
+        "    Gilt nur für Instrumentenflüge\n",
+        NOTAM_FOOTER,
+        "openAIP, Stand 28.11.2026",
+        "Entwicklungsstand. Nicht für die Navigation.",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // Das weitergegebene NOTAM steht einmal da; was nicht zum Flug gehört
+    // oder nicht mehr gilt, steht nicht da.
+    assert_eq!(text.matches("B8027/26  ").count(), 1, "{text}");
+    for absent in [
+        "A8003/26",
+        "A8005/26  ",
+        "A8031/26",
+        "A8032/26",
+        "B8023/26",
+        "B8028/26",
+    ] {
+        assert!(!text.contains(absent), "„{absent}“ steht in:\n{text}");
+    }
+}
+
+/// CLI-010: Mit einer einzelnen Ortskennung nennt `ofd notam` die NOTAMs
+/// dieses Flugplatzes für die nächsten 24 Stunden.
+#[test]
+fn cli_010_notam_lists_the_notams_of_an_airport() {
+    let package = notam_package("cli-notam-platz", &TEST_KEY);
+    let output = ofd_notam("notam", &package, NOTAM_NOW, &["EDAZ"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "NOTAMs für EDAZ in den nächsten 24 Stunden: 3\n\n\
+         A8001/26  Piste: geschlossen  (EDAZ)\n",
+        "A8006/26  Kraftstoff: nicht verfügbar  (EDAZ)\n",
+        // Gilt am Nachmittag des 2.12. und zählt darum hier.
+        "A8034/26  Flugplatz: eingeschränkt  (EDAZ)\n    \
+         Gültig 02.12.2026 12:00 UTC bis 02.12.2026 18:00 UTC\n    \
+         Stelle EDDZYNYX\n    \
+         | A8034/26 NOTAMN\n",
+        NOTAM_FOOTER,
+        "Entwicklungsstand. Nicht für die Navigation.",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // Ein Flugplatz ohne NOTAM sagt das, mit demselben Vorbehalt.
+    let none = ofd_notam("notam", &package, NOTAM_NOW, &["EDDC"]);
+    assert!(none.status.success(), "{}", stderr(&none));
+    let text = stdout(&none);
+    assert!(
+        text.contains("NOTAMs für EDDC in den nächsten 24 Stunden: 0\n"),
+        "{text}"
+    );
+    assert!(text.contains(NOTAM_FOOTER), "{text}");
+}
+
+/// CLI-010, BRF-004: `ofd brief --notams` führt die Zeile „NOTAMs“; ohne
+/// NOTAM-Paket ist sie nicht geprüft, und nach zwölf Stunden gelten die
+/// NOTAMs als veraltet.
+#[test]
+fn cli_010_brief_lists_the_notam_row() {
+    let package = notam_package("cli-notam-brief", &TEST_KEY);
+    let flight = [
+        "--altitude",
+        "3000",
+        "--tas",
+        "100",
+        "--departure",
+        "2026-12-03T10:00Z",
+        "EDAZ",
+        "EDBM",
+    ];
+    let output = ofd_notam("brief", &package, NOTAM_NOW, &flight);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    for expected in [
+        "  NOTAMs                   Problem        Die Route führt durch ein per NOTAM \
+         gemeldetes Sperr- oder Beschränkungsgebiet: ED-R73C ALTENGRABOW NOTAM (D8010/26). \
+         11 NOTAMs zum Flug: Start 2, Ziel 1, entlang der Route 6, gebietsweit 2, dazu 3, die \
+         voraussichtlich nicht betreffen. Nachgestellt, Abruf vor 30 min. Ersetzt keine \
+         Flugberatung\n",
+        "NOTAMs wählt er nur aus einem geladenen NOTAM-Paket aus; das ersetzt keine \
+         Flugberatung.",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+
+    let stale = stdout(&ofd_notam("brief", &package, "2026-12-02T22:00Z", &flight));
+    assert!(
+        stale.contains(
+            "  NOTAMs                   nicht geprüft  Die geladenen NOTAMs sind veraltet: \
+             Nachgestellt, Abruf vor 13 h 00 min, veraltet. Ersetzt keine Flugberatung\n"
+        ),
+        "{stale}"
+    );
+
+    let mut bare = vec!["--at", NOTAM_NOW];
+    bare.extend_from_slice(&flight);
+    let without = stdout(&ofd_with_data("brief", &bare));
+    assert!(
+        without.contains(
+            "  NOTAMs                   nicht geprüft  Keine NOTAMs geladen. Ersetzt keine \
+             Flugberatung\n"
+        ),
+        "{without}"
+    );
+}
+
+/// CLI-010: Fehler sind Klartext. Ein NOTAM-Paket mit fremder Signatur
+/// wird abgelehnt.
+#[test]
+fn cli_010_notam_errors_are_plain() {
+    let package = notam_package("cli-notam-fehler", &TEST_KEY);
+
+    // Ohne NOTAM-Paket gibt es nichts zu nennen.
+    let missing = ofd_with_data("notam", &["EDAZ", "EDBM"]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(
+        stderr(&missing).contains("notam braucht --notams mit einem NOTAM-Paket"),
+        "{}",
+        stderr(&missing)
+    );
+
+    // Ein einzelner Wegpunkt, der kein Flugplatz ist.
+    let point = ofd_notam("notam", &package, NOTAM_NOW, &["52.1,12.5"]);
+    assert_eq!(point.status.code(), Some(2));
+    assert!(
+        stderr(&point).contains("ist keine ICAO-Ortskennung"),
+        "{}",
+        stderr(&point)
+    );
+
+    // Eine Zeit, die keine ist.
+    let time = ofd_notam("notam", &package, "gestern", &["EDAZ"]);
+    assert_eq!(time.status.code(), Some(2));
+
+    // Fremd signiert: Das Paket wird nicht geladen, und nichts wird genannt.
+    let foreign = notam_package("cli-notam-fremd", &[24; 32]);
+    let rejected = ofd_notam("notam", &foreign, NOTAM_NOW, &["EDAZ"]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(stdout(&rejected).is_empty(), "{}", stdout(&rejected));
+    assert!(
+        stderr(&rejected).contains("Signatur"),
+        "{}",
+        stderr(&rejected)
+    );
+
+    // Ein Ordner, der kein NOTAM-Paket ist.
+    let navdata = ofd_notam("notam", package_path(), NOTAM_NOW, &["EDAZ"]);
+    assert_eq!(navdata.status.code(), Some(1));
+    assert!(stdout(&navdata).is_empty(), "{}", stdout(&navdata));
+}
+
+/// Das Navigationsdatenpaket als Pfad.
+fn package_path() -> &'static std::path::Path {
+    package().as_path()
 }

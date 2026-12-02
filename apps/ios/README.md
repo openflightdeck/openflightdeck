@@ -11,19 +11,20 @@ Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen
 | `App/Sources/WeatherLoader.swift` | Lädt METAR und TAF, wann der Kern es verlangt, und meldet ihm Antwort oder Fehler; sichert die letzten Meldungen |
 | `App/Sources/TrafficSource.swift` | Hört im WLAN auf einen Verkehrsempfänger (GDL90 über UDP 4000, NMEA über UDP 10110 oder TCP) und reicht die Bytes an den Kern |
 | `App/Sources/ContentView.swift` | Umschalter zwischen den drei Bereichen und was jeder zeigt: Datenleiste, nächste Zone, Hinweise, Schaltflächen, „Flug beenden“, die Zusammenfassung nach dem Flug und die Zeile mit Quelle und Stand der Daten. Was ein Bereich zeigt, sagt der Kern |
-| `App/Sources/InspectionSheet.swift` | Die Auskunft „Was ist hier“ mit Direct-To und „Zur Route“ |
+| `App/Sources/InspectionSheet.swift` | Die Auskunft „Was ist hier“ mit Direct-To und „Zur Route“, dazu die NOTAMs an diesem Ort |
 | `App/Sources/PlanPanel.swift` | Die Spalte neben der Karte: beim Planen Flugzeug und Flug, Suche, Route, Angaben zum Flug, Navlog, Kraftstoff, Tageslicht, Gelände, Frequenzen in Flugreihenfolge, Lufträume entlang der Route, „Bereit zum Flug“ und „Flug starten“; im Flug dieselbe Spalte nur zum Lesen. Ein Tipp auf eine Zeile zeigt ihren Ort auf der Karte |
 | `App/Sources/FlightSheets.swift` | Die Liste der Flugzeuge mit Anlegen und Ändern, und die Liste „Meine Flüge“ |
 | `App/Sources/LoadSheetEditor.swift` | Das Beladeblatt eines Flugzeugs: Einheiten, Leermasse, Höchstmassen, Stationen, Kraftstoff, Punkte der Hüllkurve |
 | `App/Sources/LoadingSection.swift` | Der Abschnitt „Masse und Schwerpunkt“ der Spalte: Beladung je Station, Beladeplan, Urteil und die Zeichnung der Hüllkurve. Gerechnet wird im Kern |
 | `App/Sources/ChecklistSheets.swift` | Checklisten eines Flugzeugs anlegen, ändern, ordnen; Checklisten im Flug mit großen Zeilen und dem Knopf „Bestätigen“ |
 | `App/Sources/NearestSheet.swift` | Die nächsten Flugplätze; ein Tipp ist Direct-To |
-| `App/Sources/AirportSheet.swift` | Flugplatzinfos: Höhe, Pisten, Frequenzen, dazu METAR, Wind je Piste und TAF |
+| `App/Sources/AirportSheet.swift` | Flugplatzinfos: Höhe, Pisten, Frequenzen, dazu METAR, Wind je Piste und TAF und die NOTAMs des Platzes |
+| `App/Sources/NotamSheet.swift` | Die NOTAMs zum Flug in Gruppen, die Zeile eines NOTAM mit Klartext und Wortlaut, Quelle und Alter der NOTAMs |
 | `App/Sources/AlertBanner.swift` | Die Luftraumwarnungen in drei Farben; ein Tipp quittiert |
 | `App/Sources/AlertSound.swift` | Der Warnton (in der App erzeugt) und die Mitteilung bei gesperrtem Bildschirm |
 | `App/Sources/ProfilePanel.swift` | Das Vertikalprofil unter der Karte |
 | `App/Sources/Format.swift` | Zahlen in deutscher Schreibweise |
-| `App/Sources/DataScreen.swift`, `PackageDownloads.swift` | Pakete auf dem Gerät mit Quellen, Pakete von der Ablage laden; Stand des Wetters; Verkehrsempfänger ein- und ausschalten und was er meldet |
+| `App/Sources/DataScreen.swift`, `PackageDownloads.swift` | Pakete auf dem Gerät mit Quellen, Pakete von der Ablage laden; Stand des Wetters und der NOTAMs; Verkehrsempfänger ein- und ausschalten und was er meldet |
 | `App/Resources/Schriften/` | Schriften der Karte |
 
 Die Karte selbst steckt nicht in der App. Sie kommt aus signierten Datenpaketen, die die App von den Releases auf GitHub lädt und unter `Library/Pakete` ablegt: Basiskarte, Luftfahrtlayer, Navigationsdaten, Gelände und Geländeschummerung.

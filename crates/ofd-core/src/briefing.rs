@@ -18,6 +18,11 @@
 //! Seit M9 gibt es die Zeile „Masse und Schwerpunkt“ (BRF-003). Sie steht
 //! nach dem Kraftstoff, weil sie von ihm abhängt. Ohne Beladeblatt, ohne
 //! Angabe zur Beladung oder ohne Kraftstoffmenge ist sie „nicht geprüft“.
+//!
+//! Seit M10 gibt es die Zeile „NOTAMs“ (BRF-004). Sie ist nie „in
+//! Ordnung“: Solange nicht nachgewiesen ist, dass die Quelle alle NOTAMs
+//! liefert (NTM-002), kann der Kern nicht sagen, dass es keine gibt. Sie
+//! ersetzt keine Flugberatung und sagt das in jedem Zustand.
 
 use std::fmt;
 
@@ -30,6 +35,7 @@ use crate::frequencies::FrequencyRole;
 use crate::loading::{LoadingGap, LoadingState};
 use crate::moving_map::{DataNotice, OUTDATED_AFTER_DAYS};
 use crate::next_zone::contact_line;
+use crate::notams::{FlightNotams, NO_NOTAM_BRIEFING, NotamRelevance, NotamView};
 use crate::plan::{FuelGap, FuelState, RoutePlan};
 use crate::state::DataStatus;
 use crate::time::{days_between, german_date};
@@ -56,11 +62,13 @@ pub enum BriefingTopic {
     Daylight,
     /// Das Wetter am Start, am Ziel und entlang der Route.
     Weather,
+    /// Die NOTAMs zu Start, Ziel und Route.
+    Notams,
 }
 
 impl BriefingTopic {
     /// Die Zeilen in der Reihenfolge der Liste.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Data,
         Self::Terrain,
         Self::Airspaces,
@@ -68,6 +76,7 @@ impl BriefingTopic {
         Self::MassBalance,
         Self::Daylight,
         Self::Weather,
+        Self::Notams,
     ];
 
     /// Feste Kennung, für die Oberfläche und das CLI.
@@ -81,6 +90,7 @@ impl BriefingTopic {
             Self::MassBalance => "mass-balance",
             Self::Daylight => "daylight",
             Self::Weather => "weather",
+            Self::Notams => "notams",
         }
     }
 }
@@ -95,6 +105,7 @@ impl fmt::Display for BriefingTopic {
             Self::MassBalance => "Masse und Schwerpunkt",
             Self::Daylight => "Tageslicht",
             Self::Weather => "Wetter",
+            Self::Notams => "NOTAMs",
         })
     }
 }
@@ -164,6 +175,8 @@ pub enum BriefingTarget {
     Route,
     /// Das Wetter am Zielplatz, ohne Zielplatz am Startplatz.
     Weather,
+    /// Die NOTAMs zum Flug.
+    Notams,
 }
 
 /// Eine Zeile der Liste.
@@ -205,6 +218,8 @@ pub(crate) struct BriefingInputs<'a> {
     pub local_offset_s: Option<i32>,
     /// Das Wetter zur Route.
     pub weather: WeatherInputs,
+    /// Die NOTAMs zum Flug.
+    pub notams: FlightNotams,
 }
 
 /// Was der Kern vom Wetter zur Route weiß.
@@ -789,6 +804,93 @@ fn weather_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
 }
 
 /// Stellt die Liste zusammen.
+/// Die Zeile „NOTAMs“ (BRF-004).
+fn notam_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
+    use BriefingState::{NotChecked, Notice, Problem};
+    let topic = BriefingTopic::Notams;
+    if inputs.plan.is_none() {
+        return row(
+            topic,
+            NotChecked,
+            format!("Keine Route. {NO_NOTAM_BRIEFING}"),
+            BriefingTarget::Route,
+        );
+    }
+    let notams = &inputs.notams;
+    let source = notams.status.label();
+    let done = |state, reason: String| {
+        row(
+            topic,
+            state,
+            format!("{reason}. {NO_NOTAM_BRIEFING}"),
+            BriefingTarget::Notams,
+        )
+    };
+    if notams.status.origin.is_none() {
+        return done(NotChecked, source);
+    }
+    if notams.status.stale {
+        return done(
+            NotChecked,
+            format!("Die geladenen NOTAMs sind veraltet: {source}"),
+        );
+    }
+
+    let major: Vec<&NotamView> = notams.notams.iter().filter(|view| !view.minor()).collect();
+    let minor = notams.notams.len() - major.len();
+    let count = |relevance: NotamRelevance| {
+        major
+            .iter()
+            .filter(|view| view.relevance == relevance)
+            .count()
+    };
+    let parts: Vec<String> = [
+        ("Start", NotamRelevance::Departure),
+        ("Ziel", NotamRelevance::Destination),
+        ("Flugplätze der Route", NotamRelevance::Aerodrome),
+        ("entlang der Route", NotamRelevance::EnRoute),
+        ("gebietsweit", NotamRelevance::Fir),
+    ]
+    .into_iter()
+    .filter_map(|(title, relevance)| match count(relevance) {
+        0 => None,
+        found => Some(format!("{title} {found}")),
+    })
+    .collect();
+    let crossed: Vec<String> = major
+        .iter()
+        .filter(|view| view.restricted && view.crosses_route)
+        .map(|view| match view.areas.first() {
+            Some(area) => format!("{area} ({})", view.id),
+            None => view.id.clone(),
+        })
+        .collect();
+
+    let mut reason = match (crossed.as_slice(), major.len()) {
+        ([], 0) => "Keine NOTAMs zu Start, Ziel und Route gefunden; ob die Quelle alle NOTAMs \
+                    liefert, ist nicht nachgewiesen"
+            .to_owned(),
+        ([], 1) => format!("1 NOTAM zum Flug: {}", parts.join(", ")),
+        ([], found) => format!("{found} NOTAMs zum Flug: {}", parts.join(", ")),
+        (areas, found) => format!(
+            "Die Route führt durch ein per NOTAM gemeldetes Sperr- oder Beschränkungsgebiet: \
+             {}. {found} NOTAMs zum Flug: {}",
+            areas.join(", "),
+            parts.join(", ")
+        ),
+    };
+    if minor > 0 {
+        reason.push_str(&format!(
+            ", dazu {minor}, die voraussichtlich nicht betreffen"
+        ));
+    }
+    if !notams.planned {
+        reason.push_str(". Ohne Abflugzeit für die nächsten 24 Stunden geprüft");
+    }
+    reason.push_str(&format!(". {source}"));
+    done(if crossed.is_empty() { Notice } else { Problem }, reason)
+}
+
 pub(crate) fn briefing(inputs: &BriefingInputs<'_>) -> Briefing {
     Briefing {
         rows: vec![
@@ -799,6 +901,7 @@ pub(crate) fn briefing(inputs: &BriefingInputs<'_>) -> Briefing {
             mass_balance_row(inputs),
             daylight_row(inputs),
             weather_row(inputs),
+            notam_row(inputs),
         ],
     }
 }

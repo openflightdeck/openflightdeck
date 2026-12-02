@@ -74,6 +74,7 @@ openflightdeck/
     ofd-navdata    Import openAIP/open flightmaps, SQLite mit R*Tree, Abfragen
     ofd-wx         METAR/TAF-Parser, Flugkategorien, Radar-Metadaten
     ofd-traffic    GDL90, FLARM-NMEA, Geräteerkennung
+    ofd-notam      NOTAM-Leser: Wortlaut nach ICAO, Zeitplan, Geometrie, Q-Code (seit M10)
     ofd-flight     Route, Navlog, Kraftstoff, Flugzustand, Track-Aufzeichnung
     ofd-alerts     Luftraum-Vorausschau, Priorisierung, Entprellung
     ofd-core       App-Zustand, Commands, Effekte

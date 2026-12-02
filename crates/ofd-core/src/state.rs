@@ -43,6 +43,9 @@ use crate::moving_map::{
 use crate::next_zone::{
     NEXT_ZONE_INTERVAL, NEXT_ZONE_SETTLE, NextZone, ZoneInput, destination_zone, next_zone,
 };
+use crate::notams::{
+    FlightNotams, FlightQuery, NOTAM_FILE, NOTAM_PACKAGE_PREFIX, NotamBook, NotamStatus, NotamView,
+};
 use crate::packages::trusted_package_keys;
 use crate::phase::Session;
 use crate::plan::{
@@ -64,6 +67,15 @@ use crate::weather::{
 
 /// Datei mit den Navigationsdaten in einem Paket.
 pub const NAVDATA_FILE: &str = "navdata.sqlite";
+
+/// Die Uhr als Zeitpunkt, wie Wetter und NOTAMs ihn rechnen.
+fn unix_time(clock: &Clock) -> ofd_wx::UnixTime {
+    unix_of(clock.utc)
+}
+
+fn unix_of(time: ofd_navdata::UtcTime) -> ofd_wx::UnixTime {
+    ofd_wx::UnixTime::from_seconds(unix_seconds(time).floor() as i64)
+}
 
 /// So viele Treffer liefert die Suche höchstens.
 pub const MAX_SEARCH_HITS: usize = 30;
@@ -185,6 +197,8 @@ pub struct Core {
     qnh: Option<Qnh>,
     /// Die Wettermeldungen.
     weather: WeatherBook,
+    /// Die NOTAMs.
+    notams: NotamBook,
     /// Ob das Niederschlagsradar über der Karte liegt.
     radar: bool,
     /// Der Verkehrsempfänger und sein Verkehrsbild.
@@ -302,6 +316,7 @@ impl Core {
             pending_route: None,
             qnh: None,
             weather: WeatherBook::default(),
+            notams: NotamBook::default(),
             radar: false,
             receiver: Receiver::default(),
             qnh_checked_at: None,
@@ -365,7 +380,114 @@ impl Core {
             library = core.scan_library()?;
         }
         core.adopt_library(library);
+        // Ein NOTAM-Paket, das schon in der Ablage liegt, gilt ab dem Start.
+        core.load_notams();
         Ok(core)
+    }
+
+    /// Öffnet ein NOTAM-Paket, wie das CLI es mit `--notams` tut.
+    /// Angenommen wird es nur, wenn seine Signatur zu einem Schlüssel
+    /// passt, dem dieser Kern vertraut, und jede Datei ihre Prüfsumme hat.
+    pub fn open_notams(&mut self, package: &Path) -> Result<(), CoreError> {
+        let (file, manifest) = self.read_notam_package(package)?;
+        self.adopt_notams(&file, &manifest);
+        Ok(())
+    }
+
+    /// Prüft ein NOTAM-Paket und liest seine Datei.
+    fn read_notam_package(
+        &self,
+        package: &Path,
+    ) -> Result<(ofd_notam::NotamFile, Manifest), CoreError> {
+        let manifest = open_package(package, &self.trusted_keys)?;
+        if !manifest.files.iter().any(|file| file.path == NOTAM_FILE) {
+            return Err(CoreError::NotNotams);
+        }
+        let path = package.join(NOTAM_FILE);
+        let json = std::fs::read_to_string(&path).map_err(|err| PackageError::Io {
+            path,
+            detail: err.to_string(),
+        })?;
+        Ok((ofd_notam::NotamFile::parse(&json)?, manifest))
+    }
+
+    fn adopt_notams(&mut self, file: &ofd_notam::NotamFile, manifest: &Manifest) {
+        let license = manifest
+            .sources
+            .first()
+            .map(|source| source.license.clone())
+            .unwrap_or_default();
+        self.adopt_notam_file(file, &manifest.version, &license);
+    }
+
+    /// Übernimmt NOTAMs aus einer schon gelesenen Datei, ohne Paket und
+    /// ohne Prüfung der Signatur. Für Tests und Werkzeuge, wie
+    /// [`Core::with_store`]; die App lädt nur geprüfte Pakete.
+    pub fn adopt_notam_file(&mut self, file: &ofd_notam::NotamFile, version: &str, license: &str) {
+        self.notams.load(file, version, license);
+        self.resolve_notam_areas();
+    }
+
+    /// Sucht zu den Gebieten, die die NOTAMs nennen, die Lufträume der
+    /// Navigationsdaten (ARS-001).
+    fn resolve_notam_areas(&mut self) {
+        let Some(nav) = &self.nav else {
+            self.notams.resolve_areas(|_| Vec::new());
+            return;
+        };
+        let store = &nav.store;
+        self.notams
+            .resolve_areas(|designator| store.airspaces_named(designator).unwrap_or_default());
+    }
+
+    /// Liest das neueste geprüfte NOTAM-Paket der Paketablage, wenn es
+    /// neuer ist als der Bestand, und räumt ältere weg. Ein Paket, das die
+    /// Prüfung nicht besteht, wird nie benutzt; der Grund steht im Stand.
+    fn load_notams(&mut self) {
+        let Some(root) = self.library_root.clone() else {
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            return;
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().is_dir())
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.starts_with(NOTAM_PACKAGE_PREFIX))
+            .collect();
+        names.sort();
+
+        let mut newest: Option<(String, ofd_notam::NotamFile, Manifest)> = None;
+        let mut older: Vec<String> = Vec::new();
+        let mut problem = None;
+        for name in names {
+            match self.read_notam_package(&root.join(&name)) {
+                Ok((file, manifest)) => {
+                    let is_newer = newest
+                        .as_ref()
+                        .is_none_or(|(_, best, _)| file.fetched > best.fetched);
+                    if is_newer {
+                        older.extend(newest.take().map(|(name, _, _)| name));
+                        newest = Some((name, file, manifest));
+                    } else {
+                        older.push(name);
+                    }
+                }
+                Err(err) => problem = Some(format!("Paket {name} abgelehnt: {err}")),
+            }
+        }
+        if let Some((_, file, manifest)) = &newest
+            && self.notams.fetched() != Some(file.fetched_at())
+        {
+            self.adopt_notams(file, manifest);
+        }
+        self.notams.note_problem(problem);
+        for name in older {
+            // Bleibt ein alter Ordner liegen, schadet das nicht: Benutzt
+            // wird immer der neueste Abruf.
+            let _ = std::fs::remove_dir_all(root.join(name));
+        }
     }
 
     fn scan_library(&self) -> Result<Library, PackageError> {
@@ -477,6 +599,10 @@ impl Core {
             let _ = self.replan();
         }
         self.library = library;
+        if !same_nav {
+            // Die Gebiete der NOTAMs gehören zu den alten Daten.
+            self.resolve_notam_areas();
+        }
     }
 
     /// Führt einen Command aus.
@@ -865,6 +991,22 @@ impl Core {
                 self.qnh_may_have_changed();
                 Ok(Outcome::Done)
             }
+            Command::LoadNotams { clock } => {
+                self.last_clock.set(Some(clock));
+                self.load_notams();
+                Ok(Outcome::NotamsLoaded(self.notam_status(clock)))
+            }
+            Command::DescribeFlightNotams { clock } => {
+                self.last_clock.set(Some(clock));
+                Ok(Outcome::FlightNotams(Box::new(self.flight_notams(&clock))))
+            }
+            Command::DescribeAirportNotams { icao, clock } => {
+                self.last_clock.set(Some(clock));
+                Ok(Outcome::Notams(self.notams.for_airport(
+                    icao.trim().to_ascii_uppercase().as_str(),
+                    unix_time(&clock),
+                )))
+            }
             Command::DescribeWeather { airport, clock } => {
                 self.last_clock.set(Some(clock));
                 let waypoint = self.resolve(&airport)?;
@@ -1199,6 +1341,95 @@ impl Core {
             arrival_known: arrival_time.is_some(),
             en_route,
         }
+    }
+
+    /// Die NOTAMs zum offenen Flug (NTM-003).
+    fn flight_notams(&self, clock: &Clock) -> FlightNotams {
+        let now = unix_time(clock);
+        let state = &self.route.state;
+        let icao = |waypoint: &PlannedWaypoint| {
+            waypoint
+                .airport
+                .as_ref()
+                .and_then(|airport| airport.icao.clone())
+        };
+        let Some(first) = state.waypoints.first() else {
+            // Ohne Route gibt es keinen Flug, zu dem etwas auszuwählen wäre.
+            let mut none = NotamBook::default().for_flight(&FlightQuery::default(), now);
+            none.status = self.notams.status(now);
+            return none;
+        };
+        let last = state.waypoints.last().filter(|_| state.waypoints.len() > 1);
+        let middle = state
+            .waypoints
+            .get(1..state.waypoints.len().saturating_sub(1))
+            .unwrap_or_default();
+        // Die Lufträume an der Route: aus dem Plan, bei einem einzelnen
+        // Wegpunkt die an seinem Ort.
+        let around: Vec<Arc<Airspace>> = match (&state.plan, &self.nav) {
+            (Some(plan), _) => plan
+                .airspaces
+                .iter()
+                .map(|crossing| crossing.airspace.clone())
+                .collect(),
+            (None, Some(nav)) => nav.store.airspaces_at(first.position).unwrap_or_default(),
+            (None, None) => Vec::new(),
+        };
+        let firs = around
+            .iter()
+            .filter(|airspace| airspace.kind == ofd_navdata::AirspaceKind::Fir)
+            .flat_map(|airspace| {
+                airspace
+                    .name
+                    .split(|c: char| !c.is_ascii_uppercase())
+                    .filter(|word| word.len() == 4)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let window = state
+            .plan
+            .as_ref()
+            .and_then(|plan| plan.daylight)
+            .map(|daylight| (unix_of(daylight.departure), unix_of(daylight.arrival)));
+        self.notams.for_flight(
+            &FlightQuery {
+                route: state.waypoints.iter().map(|point| point.position).collect(),
+                departure: icao(first),
+                destination: last.and_then(icao),
+                aerodromes: middle.iter().filter_map(icao).collect(),
+                firs,
+                crossed: around
+                    .iter()
+                    .map(|airspace| airspace.name.clone())
+                    .collect(),
+                cruise: state.plan.as_ref().and_then(|plan| plan.cruise),
+                from: window.map(|(from, _)| from),
+                until: window.map(|(_, until)| until),
+            },
+            now,
+        )
+    }
+
+    /// Stand der NOTAMs: Quelle, Alter des Abrufs, Zahl.
+    #[must_use]
+    pub fn notam_status(&self, clock: Clock) -> NotamStatus {
+        self.notams.status(unix_time(&clock))
+    }
+
+    /// Die Gebiete und Punkte der NOTAMs als GeoJSON für die Karte
+    /// (NTM-003). Die Anzeige nennt mit `notam_stamp`, wann es sich geändert
+    /// haben kann.
+    #[must_use]
+    pub fn notam_geojson(&self, clock: Clock) -> String {
+        self.notams.geojson(unix_time(&clock))
+    }
+
+    /// Die NOTAMs, die einen Flugplatz nennen und in den nächsten 24
+    /// Stunden gelten.
+    #[must_use]
+    pub fn airport_notams(&self, icao: &str, clock: Clock) -> Vec<NotamView> {
+        self.notams.for_airport(icao, unix_time(&clock))
     }
 
     /// Sichert das Wetter als Text, den die App ablegt und nach einem
@@ -2016,6 +2247,7 @@ impl Core {
             flight: &self.flight_status(),
             local_offset_s,
             weather: self.weather_inputs(clock),
+            notams: self.flight_notams(clock),
         })
     }
 
@@ -2439,6 +2671,13 @@ impl Core {
             point,
             from_ownship,
             terrain,
+            notams: self
+                .notams
+                .at(position, radius, unix_time(&parameters.clock)),
+            notam_source: self
+                .notams
+                .fetched()
+                .map(|_| self.notams.status(unix_time(&parameters.clock)).label()),
             data: nav.data.clone(),
         })
     }
@@ -2491,6 +2730,13 @@ impl Core {
                 .revision()
                 .wrapping_mul(100_000)
                 .wrapping_add((now.as_seconds() / 60).rem_euclid(100_000).unsigned_abs()),
+            // Was wirkt, ändert sich mit der Zeit; die Karte zeichnet alle
+            // zehn Minuten neu.
+            notam_stamp: self
+                .notams
+                .revision()
+                .wrapping_mul(100_000)
+                .wrapping_add((now.as_seconds() / 600).rem_euclid(100_000).unsigned_abs()),
             radar: self.radar.then(|| RadarDisplay::at(now)).flatten(),
             traffic: self.receiver.status(&targets, clock.monotonic),
             fuel: self.fuel_in_flight(&phase),

@@ -47,3 +47,5 @@ uniffi = "0.32"
 flate2 = "1"
 # Das GeoJSON der Karte in Tests lesen.
 serde_json = "1"
+# Die nachgestellten NOTAMs für die Tests lesen.
+ofd-notam.workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "ofd-notam"
+description = "NOTAMs lesen: Wortlaut nach ICAO, Q-Code, Zeitplan, Geometrie aus dem Text"
+license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ofd-units.workspace = true
+ofd-geo.workspace = true
+# Nur für die Zeitpunkte (`UnixTime`, `CivilTime`), damit es im Kern eine
+# einzige Art von Zeitpunkt für Wetter und NOTAMs gibt.
+ofd-wx.workspace = true
+# Die Antwort des NOTAM-Dienstes und die eigene NOTAM-Datei sind JSON.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

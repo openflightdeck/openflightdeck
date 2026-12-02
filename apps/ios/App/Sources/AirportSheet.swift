@@ -51,6 +51,9 @@ struct AirportDetail: View {
     let done: () -> Void
     /// METAR, Wind je Piste und TAF, wie der Kern sie zum Platz nennt.
     @State private var weather: AirportWeatherView?
+    /// Die NOTAMs des Platzes und ihr Stand (NTM-004).
+    @State private var notams: [NotamItemView] = []
+    @State private var notamStatus: NotamStatusView?
 
     var body: some View {
         List {
@@ -153,6 +156,25 @@ struct AirportDetail: View {
                 }
             }
 
+            if let notamStatus, airport.icao != nil {
+                Section {
+                    if !notamStatus.loaded {
+                        Text("Keine NOTAMs geladen.")
+                            .foregroundStyle(.secondary)
+                    } else if notams.isEmpty {
+                        Text("Kein NOTAM nennt diesen Platz für die nächsten 24 Stunden.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(notams, id: \.key) { notam in
+                        NotamRow(notam: notam)
+                    }
+                } header: {
+                    Text("NOTAMs")
+                } footer: {
+                    Text("\(notamStatus.label). \(notamStatus.caveat)")
+                }
+            }
+
             Section {
                 Text("Die Platzrunde steht nicht in den Daten. Maßgeblich sind das Luftfahrthandbuch (AIP) und die Sichtanflugkarte.")
                     .font(.subheadline)
@@ -174,6 +196,8 @@ struct AirportDetail: View {
             // eine neue kommen.
             while !Task.isCancelled {
                 weather = model.airportWeather(airport.key)
+                notamStatus = model.notamStatus()
+                notams = airport.icao.map { model.airportNotams($0) } ?? []
                 try? await Task.sleep(for: .seconds(20))
             }
         }

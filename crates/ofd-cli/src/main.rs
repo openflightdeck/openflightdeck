@@ -62,12 +62,25 @@ const HELP: &str = "Befehle:
   brief --data <paketordner> [wie plan] <wegpunkt> <wegpunkt> [<wegpunkt> ...]
         Die Liste „Bereit zum Flug“ für diesen Flug: was der Kern geprüft hat
         (Daten, Gelände, Lufträume, Kraftstoff, Masse und Schwerpunkt,
-        Tageslicht, Wetter) und was er nicht prüfen kann. Ein Gesamturteil
-        gibt es nicht. Für Masse und Schwerpunkt braucht es --aircraft und
-        die Beladung:
+        Tageslicht, Wetter, NOTAMs) und was er nicht prüfen kann. Ein
+        Gesamturteil gibt es nicht. Für Masse und Schwerpunkt braucht es
+        --aircraft und die Beladung:
           --load <station>=<masse>   Masse an einer Station des Beladeblatts,
                                      in dessen Einheit; die Station mit Namen
                                      oder Nummer, je Station einmal
+        Für die Zeile „NOTAMs“ braucht es --notams (siehe Optionen):
+          --at <zeit>   jetzt, in UTC, JJJJ-MM-TTThh:mmZ; daran misst sich das
+                        Alter der NOTAMs (sonst die Uhr des Rechners)
+  notam --data <paketordner> --notams <notam-paket> [wie plan] [--at <zeit>]
+        <wegpunkt> [<wegpunkt> ...]
+        Die NOTAMs zu einem Flug: die der Flugplätze der Route, die entlang
+        der Route und die gebietsweiten, für das Zeitfenster des Flugs (mit
+        --departure und Navlog, sonst die nächsten 24 Stunden). Jedes NOTAM
+        steht mit Klartext und im Wortlaut da; was voraussichtlich nicht
+        betrifft, steht am Ende. Mit nur einer Kennung die NOTAMs dieses
+        Flugplatzes. Ersetzt keine Flugberatung.
+          --at <zeit>   jetzt, in UTC, JJJJ-MM-TTThh:mmZ (sonst die Uhr des
+                        Rechners)
   wb --aircraft <datei> [--fuel <l>] [--load <station>=<masse> ...]
      [--data <paketordner> [wie plan] <wegpunkt> <wegpunkt> ...]
         Masse und Schwerpunkt aus dem Beladeblatt der Flugzeugdatei: der
@@ -121,6 +134,9 @@ Optionen:
   --data <paketordner>   Navigationsdatenpaket mit navdata.sqlite, manifest.json
                          und manifest.sig. Es wird nur benutzt, wenn Signatur
                          und Prüfsummen stimmen.
+  --notams <paket>       NOTAM-Paket mit notam.json, wie `ofd-pipeline notam` es
+                         baut. Auch es wird nur benutzt, wenn Signatur und
+                         Prüfsummen stimmen.
   --also-trust <hex>     Zusätzlich einem öffentlichen Schlüssel vertrauen, für
                          selbst gebaute Testpakete.
 
@@ -132,14 +148,15 @@ fn main() -> ExitCode {
     let rest: Vec<String> = args.collect();
     let result = match command.as_str() {
         "plan" => with_core(&rest, &PLAN_OPTIONS, |arguments| flight(arguments, "plan")),
-        "brief" => with_core(&rest, &LOAD_OPTIONS, |arguments| {
+        "brief" => with_core(&rest, &BRIEF_OPTIONS, |arguments| {
             let mut commands = flight(arguments, "brief")?;
             commands.push(Command::DescribeBriefing {
-                clock: now()?,
+                clock: at_or_now(arguments)?,
                 local_offset_s: None,
             });
             Ok(commands)
         }),
+        "notam" => notam(&rest),
         "replay" => replay(&rest),
         "fly" => fly(&rest),
         "search" => with_core(&rest, &[], |arguments| {
@@ -251,6 +268,24 @@ const LOAD_OPTIONS: [&str; 13] = [
     "--altitude",
     "--qnh",
     "--load",
+];
+
+/// Optionen von `brief` und `notam`: die von `wb` und der Zeitpunkt „jetzt“.
+const BRIEF_OPTIONS: [&str; 14] = [
+    "--aircraft",
+    "--tas",
+    "--unit",
+    "--wind",
+    "--burn",
+    "--tank",
+    "--reserve",
+    "--fuel",
+    "--departure",
+    "--date",
+    "--altitude",
+    "--qnh",
+    "--load",
+    "--at",
 ];
 
 /// Das Flugzeug, das aus den Angaben der Befehlszeile entsteht: das erste
@@ -420,6 +455,18 @@ fn now() -> Result<Clock, Failure> {
         .unwrap_or(Duration::ZERO)
         .as_secs_f64();
     Clock::from_seconds(0.0, unix).map_err(|err| Failure::Failed(err.to_string()))
+}
+
+/// Der Zeitpunkt aus `--at`, sonst jetzt nach der Uhr des Rechners.
+fn at_or_now(arguments: &Arguments) -> Result<Clock, Failure> {
+    match arguments.option("--at") {
+        Some(text) => {
+            let time = utc_time("--at", text)?;
+            Clock::from_seconds(0.0, ofd_core::time::unix_seconds(time))
+                .map_err(|err| Failure::Usage(err.to_string()))
+        }
+        None => now(),
+    }
 }
 
 /// Mittag in UTC am Tag `text` (`JJJJ-MM-TT`).
@@ -609,6 +656,7 @@ fn altitude(arguments: &Arguments) -> Result<Vec<Command>, Failure> {
 struct Packages {
     data: PathBuf,
     terrain: Option<PathBuf>,
+    notams: Option<PathBuf>,
     also_trusted: Vec<[u8; 32]>,
 }
 
@@ -620,6 +668,10 @@ impl Packages {
         let mut core = Core::open_trusting(&self.data, &self.also_trusted).map_err(failed)?;
         if let Some(terrain) = &self.terrain {
             core.open_terrain(terrain).map_err(failed)?;
+        }
+        if let Some(notams) = &self.notams {
+            core.open_notams(notams)
+                .map_err(|err| Failure::Failed(format!("{}: {err}", notams.display())))?;
         }
         Ok(core)
     }
@@ -655,6 +707,7 @@ fn parse_without_packages(args: &[String], known: &[&str]) -> Result<Arguments, 
 fn parse(args: &[String], known: &[&str]) -> Result<(Packages, Arguments), Failure> {
     let mut data = None;
     let mut terrain = None;
+    let mut notams = None;
     let mut also_trusted = Vec::new();
     let mut arguments = Arguments {
         positional: Vec::new(),
@@ -670,6 +723,7 @@ fn parse(args: &[String], known: &[&str]) -> Result<(Packages, Arguments), Failu
         match arg.as_str() {
             "--data" => data = Some(PathBuf::from(value("--data")?)),
             "--terrain" => terrain = Some(PathBuf::from(value("--terrain")?)),
+            "--notams" => notams = Some(PathBuf::from(value("--notams")?)),
             "--also-trust" => {
                 let key = parse_public_key(&value("--also-trust")?).map_err(|_| {
                     Failure::Usage("--also-trust erwartet 64 Hex-Zeichen".to_owned())
@@ -692,6 +746,7 @@ fn parse(args: &[String], known: &[&str]) -> Result<(Packages, Arguments), Failu
         Packages {
             data,
             terrain,
+            notams,
             also_trusted,
         },
         arguments,
@@ -752,7 +807,10 @@ fn with_core(
             | Outcome::Weather(_)
             | Outcome::Traffic(_)
             | Outcome::Loading(_)
-            | Outcome::Checklists(_),
+            | Outcome::Checklists(_)
+            | Outcome::NotamsLoaded(_)
+            | Outcome::FlightNotams(_)
+            | Outcome::Notams(_),
         )
         | None => {
             return Err(Failure::Failed(
@@ -837,6 +895,69 @@ fn wx(args: &[String]) -> Result<(), Failure> {
         None => return Err(Failure::Failed("keine Navigationsdaten geladen".to_owned())),
     }
     Ok(())
+}
+
+/// `notam`: die NOTAMs zu einem Flug oder Flugplatz aus einem NOTAM-Paket,
+/// über die Commands des Kerns (CLI-010).
+fn notam(args: &[String]) -> Result<(), Failure> {
+    let (packages, arguments) = parse(args, &BRIEF_OPTIONS)?;
+    if packages.notams.is_none() {
+        return Err(Failure::Usage(
+            "notam braucht --notams mit einem NOTAM-Paket".to_owned(),
+        ));
+    }
+    let clock = at_or_now(&arguments)?;
+    let failed = |err: ofd_core::CoreError| Failure::Failed(err.to_string());
+    // Mit einer einzelnen Kennung: die NOTAMs dieses Flugplatzes.
+    if let [only] = arguments.positional.as_slice() {
+        let Ok(WaypointRef::Airport(icao)) = WaypointRef::parse(only) else {
+            return Err(Failure::Usage(format!(
+                "„{only}“ ist keine ICAO-Ortskennung; für einen Flug braucht notam mindestens \
+                 zwei Wegpunkte"
+            )));
+        };
+        let mut core = packages.open()?;
+        let command = Command::DescribeAirportNotams {
+            icao: icao.clone(),
+            clock,
+        };
+        match core.execute(command).map_err(failed)? {
+            Outcome::Notams(notams) => {
+                print!(
+                    "{}",
+                    render::airport_notams(&icao, &notams, &core.notam_status(clock))
+                );
+            }
+            other => return Err(Failure::Failed(format!("unerwartetes Ergebnis: {other:?}"))),
+        }
+        return data_footer(&core);
+    }
+    let commands = flight(&arguments, "notam")?;
+    let mut core = packages.open()?;
+    for command in commands {
+        core.execute(command).map_err(failed)?;
+    }
+    match core
+        .execute(Command::DescribeFlightNotams { clock })
+        .map_err(failed)?
+    {
+        Outcome::FlightNotams(notams) => {
+            print!("{}", render::flight_notams(&notams, core.route()));
+        }
+        other => return Err(Failure::Failed(format!("unerwartetes Ergebnis: {other:?}"))),
+    }
+    data_footer(&core)
+}
+
+/// Die Fußzeile mit Herkunft und Stand der Navigationsdaten.
+fn data_footer(core: &Core) -> Result<(), Failure> {
+    match core.data() {
+        Some(data) => {
+            print!("{}", render::data(data));
+            Ok(())
+        }
+        None => Err(Failure::Failed("keine Navigationsdaten geladen".to_owned())),
+    }
 }
 
 /// `traffic`: spielt den Mitschnitt eines Verkehrsempfängers durch die

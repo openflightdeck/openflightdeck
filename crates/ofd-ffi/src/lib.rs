@@ -44,6 +44,7 @@ use ofd_core::{
     WeatherKind, WeatherStatus, age_text, category_label, conditions_lines, deviation_label,
     height_label, metar_lines, runway_wind_text,
 };
+use ofd_core::{FlightNotams, NOTAM_CAVEAT, NotamStatus, NotamView};
 use ofd_flight::{
     AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EnvelopePoint,
     FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, LoadSheet, LoadStation, MassUnit,
@@ -215,6 +216,13 @@ pub struct Frame {
     /// haben kann. Dann holt die App [`FlightDeck::weather_geojson`] neu
     /// (WX-007).
     pub weather_stamp: u64,
+    /// Quelle und Alter der NOTAMs, wie sie auf der Karte stehen, solange
+    /// Gebiete aus NOTAMs darauf zu sehen sind; fehlt ohne geladene NOTAMs.
+    pub notam_label: Option<String>,
+    /// Ändert sich, wann immer sich das Bild der NOTAMs auf der Karte
+    /// geändert haben kann. Dann holt die App
+    /// [`FlightDeck::notam_geojson`] neu (NTM-003).
+    pub notam_stamp: u64,
     /// Das Niederschlagsradar, wenn es eingeschaltet ist (WX-011).
     pub radar: Option<RadarView>,
     /// Der Verkehrsempfänger (TRF-005); fehlt, solange nie etwas von einem
@@ -687,6 +695,9 @@ impl From<DisplayState> for Frame {
             // Den Stand des Wetters kennt nur der Kern; `frame` trägt ihn nach.
             weather_label: None,
             weather_stamp: state.weather_stamp,
+            // Ebenso den Stand der NOTAMs.
+            notam_label: None,
+            notam_stamp: state.notam_stamp,
             radar: state.radar.map(|radar| RadarView {
                 tiles: radar.tiles,
                 frame_unix_s: unix_seconds(radar.frame),
@@ -997,6 +1008,10 @@ pub struct InspectionView {
     pub from_ownship: Option<WayView>,
     /// Geländehöhe, wenn bekannt.
     pub terrain: Option<TerrainView>,
+    /// NOTAMs, deren Gebiet am Ort liegt, das nächste zuerst (NTM-003).
+    pub notams: Vec<NotamItemView>,
+    /// Quelle und Alter der NOTAMs; fehlt, solange keine geladen sind.
+    pub notam_source: Option<String>,
     /// Aus welchen Daten die Auskunft stammt, z.B.
     /// `openAIP, Stand 28.11.2026 (Paket DE 2026-11-28.1)`.
     pub data: String,
@@ -1036,6 +1051,12 @@ impl From<Inspection> for InspectionView {
                 elevation_m: terrain.elevation.as_m(),
                 origin: format!("{}, Stand {}", terrain.source, german_date(terrain.as_of)),
             }),
+            notams: inspection
+                .notams
+                .iter()
+                .map(|notam| notam_item(notam, false))
+                .collect(),
+            notam_source: inspection.notam_source.clone(),
             data: data_text(&inspection.data),
         }
     }
@@ -2420,6 +2441,8 @@ pub enum BriefingTargetView {
     Route,
     /// Das Wetter zu Start und Ziel.
     Weather,
+    /// Die NOTAMs zum Flug (BRF-004).
+    Notams,
 }
 
 /// Eine Zeile der Liste „Bereit zum Flug“ (BRF-001).
@@ -2463,6 +2486,7 @@ impl From<&BriefingRow> for BriefingRowView {
                 BriefingTarget::Departure => BriefingTargetView::Departure,
                 BriefingTarget::Route => BriefingTargetView::Route,
                 BriefingTarget::Weather => BriefingTargetView::Weather,
+                BriefingTarget::Notams => BriefingTargetView::Notams,
             },
         }
     }
@@ -3497,6 +3521,140 @@ impl From<&AirportWeather> for AirportWeatherView {
     }
 }
 
+/// Ein NOTAM für die Anzeige (NTM-003): der Klartext als Lesehilfe und
+/// immer der Wortlaut.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NotamItemView {
+    /// Eindeutige Bezeichnung im Bestand: Stelle und Nummer.
+    pub key: String,
+    /// Nummer, etwa `D4126/26`.
+    pub id: String,
+    /// Der Q-Code in Worten, etwa `Beschränkungsgebiet: aktiviert`.
+    pub title: String,
+    /// Wofür es gilt: Ortskennungen und Gebiete. Leer, wenn es nichts
+    /// davon nennt.
+    pub place: String,
+    /// Hinweise zur Einordnung, je einer pro Zeile.
+    pub notes: Vec<String>,
+    /// Gültigkeit und Zeitplan in einer Zeile, in UTC.
+    pub valid: String,
+    /// Die Höhengrenzen in Worten, wenn das NOTAM welche nennt.
+    pub limits: Option<String>,
+    /// Herausgebende Stelle und Abstand in einer Zeile; in der Gruppe
+    /// dessen, was voraussichtlich nichts bedeutet, auch der Grund, warum
+    /// es zum Flug gehört.
+    pub origin: String,
+    /// Das ganze NOTAM im Wortlaut.
+    pub raw: String,
+    /// Ob es ein Sperr- oder Beschränkungsgebiet meldet.
+    pub restricted: bool,
+    /// Ob die Route durch sein Gebiet führt.
+    pub crosses_route: bool,
+    /// Ob es für den Flug voraussichtlich nichts bedeutet.
+    pub minor: bool,
+    /// Breite eines Ortes, an dem die Karte das NOTAM zeigen kann.
+    pub lat: Option<f64>,
+    /// Länge dazu.
+    pub lon: Option<f64>,
+}
+
+fn notam_item(notam: &NotamView, with_group: bool) -> NotamItemView {
+    NotamItemView {
+        key: notam.key.clone(),
+        id: notam.id.clone(),
+        title: notam.title.clone(),
+        place: notam.place(),
+        notes: notam.notes(),
+        valid: notam.valid_line(),
+        limits: notam.limits.clone(),
+        origin: notam.origin_line(with_group),
+        raw: notam.raw.clone(),
+        restricted: notam.restricted,
+        crosses_route: notam.crosses_route,
+        minor: notam.minor(),
+        lat: notam.anchor.map(|anchor| anchor.lat()),
+        lon: notam.anchor.map(|anchor| anchor.lon()),
+    }
+}
+
+/// Stand der NOTAMs für die Anzeige (NTM-001): Quelle, Alter des Abrufs,
+/// Umfang.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NotamStatusView {
+    /// Ob NOTAMs geladen sind.
+    pub loaded: bool,
+    /// Ob der Abruf so alt ist, dass die NOTAMs als veraltet gelten.
+    pub stale: bool,
+    /// Quelle und Alter in einer Zeile, etwa `FAA NMS, Abruf vor 3 h`.
+    pub label: String,
+    /// Paket, Lizenz und Umfang, je eine Zeile.
+    pub lines: Vec<String>,
+    /// Warum das letzte Laden scheiterte, wenn es scheiterte.
+    pub problem: Option<String>,
+    /// Was eine Liste von NOTAMs nicht leistet, in ganzen Sätzen.
+    pub caveat: String,
+}
+
+impl From<&NotamStatus> for NotamStatusView {
+    fn from(status: &NotamStatus) -> Self {
+        Self {
+            loaded: status.origin.is_some(),
+            stale: status.stale,
+            label: status.label(),
+            lines: status.detail_lines(),
+            problem: status.problem.clone(),
+            caveat: NOTAM_CAVEAT.to_owned(),
+        }
+    }
+}
+
+/// Eine Gruppe in der Liste der NOTAMs zum Flug.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NotamGroupView {
+    /// Überschrift, etwa `Entlang der Route`.
+    pub label: String,
+    /// Ob die Gruppe sammelt, was voraussichtlich nichts bedeutet.
+    pub minor: bool,
+    /// Die NOTAMs der Gruppe.
+    pub notams: Vec<NotamItemView>,
+}
+
+/// Die NOTAMs zum offenen Flug (NTM-003).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FlightNotamsView {
+    /// Das geprüfte Zeitfenster in Worten.
+    pub window: String,
+    /// Die NOTAMs in Gruppen; leere Gruppen fehlen.
+    pub groups: Vec<NotamGroupView>,
+    /// Zahl der NOTAMs über alle Gruppen.
+    pub count: u32,
+    /// Quelle und Stand.
+    pub status: NotamStatusView,
+}
+
+impl From<&FlightNotams> for FlightNotamsView {
+    fn from(notams: &FlightNotams) -> Self {
+        Self {
+            window: notams.window_label(),
+            groups: notams
+                .groups()
+                .into_iter()
+                .map(|group| NotamGroupView {
+                    label: group.label.to_owned(),
+                    minor: group.minor,
+                    notams: group
+                        .notams
+                        .into_iter()
+                        .map(|notam| notam_item(notam, group.minor))
+                        .collect(),
+                })
+                .collect(),
+            count: u32::try_from(notams.notams.len()).unwrap_or(u32::MAX),
+            status: (&notams.status).into(),
+        }
+    }
+}
+
 /// Ein Ziel im Verkehrsbild (TRF-004).
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TrafficTargetView {
@@ -3722,6 +3880,11 @@ impl FlightDeck {
         })?;
         let mut frame: Frame = core.display(clock).into();
         frame.weather_label = core.weather_status(clock).map_label();
+        let notams = core.notam_status(clock);
+        frame.notam_label = notams
+            .origin
+            .is_some()
+            .then(|| format!("NOTAMs: {}", notams.label()));
         Ok(frame)
     }
 
@@ -4783,6 +4946,60 @@ impl FlightDeck {
             Outcome::Weather(weather) => Ok((&*weather).into()),
             other => Err(unexpected(&other)),
         }
+    }
+
+    /// Liest das neueste geprüfte NOTAM-Paket aus der Paketablage
+    /// (NTM-001) und liefert den Stand danach.
+    pub fn load_notams(&self, monotonic_s: f64, unix_s: f64) -> Result<NotamStatusView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        match self.execute(Command::LoadNotams { clock })? {
+            Outcome::NotamsLoaded(status) => Ok((&status).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Quelle und Stand der NOTAMs.
+    pub fn notam_status(&self, monotonic_s: f64, unix_s: f64) -> Result<NotamStatusView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        Ok((&self.core().notam_status(clock)).into())
+    }
+
+    /// Die NOTAMs zum offenen Flug, in Gruppen (NTM-003).
+    pub fn flight_notams(
+        &self,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<FlightNotamsView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        match self.execute(Command::DescribeFlightNotams { clock })? {
+            Outcome::FlightNotams(notams) => Ok((&*notams).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Die NOTAMs, die einen Flugplatz nennen und in den nächsten 24
+    /// Stunden gelten (NTM-003).
+    pub fn airport_notams(
+        &self,
+        icao: String,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<Vec<NotamItemView>, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        match self.execute(Command::DescribeAirportNotams { icao, clock })? {
+            Outcome::Notams(notams) => Ok(notams
+                .iter()
+                .map(|notam| notam_item(notam, false))
+                .collect()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Die Gebiete und Punkte der NOTAMs als GeoJSON für die Quelle `notam`
+    /// des Kartenstils (NTM-003).
+    pub fn notam_geojson(&self, monotonic_s: f64, unix_s: f64) -> Result<String, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        Ok(self.core().notam_geojson(clock))
     }
 
     /// Schaltet das Niederschlagsradar ein oder aus (WX-011).
@@ -5988,9 +6205,9 @@ mod tests {
         assert_eq!(berlin.contact, "Frequenz nicht in den Daten");
         assert!(list.iter().any(|entry| entry.role == "FIS"));
 
-        // Bereit zum Flug: sieben Zeilen (seit M8 mit dem Wetter, BRF-002,
-        // seit M9 mit Masse und Schwerpunkt, BRF-003), jede mit Zustand,
-        // Grund und Ziel.
+        // Bereit zum Flug: acht Zeilen (seit M8 mit dem Wetter, BRF-002,
+        // seit M9 mit Masse und Schwerpunkt, BRF-003, seit M10 mit den
+        // NOTAMs, BRF-004), jede mit Zustand, Grund und Ziel.
         let rows = app.briefing(unix).unwrap();
         assert_eq!(
             rows.iter()
@@ -6003,7 +6220,8 @@ mod tests {
                 "Kraftstoff",
                 "Masse und Schwerpunkt",
                 "Tageslicht",
-                "Wetter"
+                "Wetter",
+                "NOTAMs"
             ]
         );
         assert_eq!(rows[0].state, BriefingStateView::Ok);
@@ -6698,6 +6916,199 @@ mod tests {
             "Kein Wetter geladen. Ersetzt keine Flugwetterberatung"
         );
         assert_eq!(weather.target, BriefingTargetView::Weather);
+    }
+
+    /// Sekunden seit 1970 am 2.12.2026 um 09:00 UTC: der gedachte Abruf der
+    /// nachgestellten NOTAMs in `fixtures/notam/nms-nachgestellt.json`.
+    const NOTAM_UNIX: f64 = 1_796_202_000.0;
+
+    /// NTM-004 durch die Brücke: Die App bekommt den Stand der NOTAMs, die
+    /// NOTAMs zum Flug in Gruppen, die eines Flugplatzes, die Gebiete für
+    /// die Karte, die NOTAMs an einem Ort und die Zeile in „Bereit zum
+    /// Flug“, jeweils mit Quelle und Alter.
+    #[test]
+    fn ntm_004_notams_through_the_bridge() {
+        let app = app_over_germany();
+        let now = NOTAM_UNIX + 1800.0;
+
+        // Ohne NOTAMs: Der Stand sagt es, und die Karte nennt keine Quelle.
+        let status = app.load_notams(0.0, now).unwrap();
+        assert!(!status.loaded && !status.stale);
+        assert_eq!(status.label, "Keine NOTAMs geladen");
+        assert!(status.lines.is_empty());
+        assert!(status.caveat.starts_with("Ersetzt keine Flugberatung."));
+        let frame = app.frame(0.0, now).unwrap();
+        assert_eq!(frame.notam_label, None);
+        let stamp = frame.notam_stamp;
+        let empty: serde_json::Value =
+            serde_json::from_str(&app.notam_geojson(0.0, now).unwrap()).unwrap();
+        assert_eq!(empty["features"].as_array().unwrap().len(), 0);
+
+        let response = ofd_notam::read_nms(&fixture("notam/nms-nachgestellt.json")).unwrap();
+        let file = ofd_notam::NotamFile {
+            format: ofd_notam::NOTAM_FILE_FORMAT,
+            source: "Nachgestellt".to_owned(),
+            region: "DE".to_owned(),
+            fetched: 1_796_202_000,
+            notams: response.records,
+        };
+        app.core()
+            .adopt_notam_file(&file, "2026-12-02.0900", "erfunden");
+
+        let status = app.notam_status(1.0, now).unwrap();
+        assert!(status.loaded && !status.stale);
+        assert_eq!(status.label, "Nachgestellt, Abruf vor 30 min");
+        assert_eq!(
+            status.lines,
+            [
+                "Paket DE 2026-12-02.0900, Lizenz erfunden",
+                "22 geltende NOTAMs im Bestand, 1 Eintrag nicht lesbar"
+            ]
+        );
+        assert_eq!(status.problem, None);
+        let frame = app.frame(1.0, now).unwrap();
+        assert_eq!(
+            frame.notam_label.as_deref(),
+            Some("NOTAMs: Nachgestellt, Abruf vor 30 min")
+        );
+        assert_ne!(frame.notam_stamp, stamp);
+        // Nach zwölf Stunden gelten sie als veraltet.
+        let late = app.notam_status(2.0, NOTAM_UNIX + 13.0 * 3600.0).unwrap();
+        assert!(late.stale);
+        assert_eq!(late.label, "Nachgestellt, Abruf vor 13 h 00 min, veraltet");
+
+        // Ohne Route gibt es nichts auszuwählen.
+        let none = app.flight_notams(1.0, now).unwrap();
+        assert!(none.groups.is_empty());
+        assert_eq!(none.count, 0);
+        assert!(none.status.loaded);
+
+        for code in ["edaz", "edbm"] {
+            let hits = app.search(code.to_owned(), None, None, 1.0, now).unwrap();
+            app.route_append(WaypointInput::Record {
+                key: hits[0].key.clone(),
+            })
+            .unwrap();
+        }
+        // Ohne Abflugzeit prüft der Kern die nächsten 24 Stunden.
+        let flight = app.flight_notams(2.0, now).unwrap();
+        assert!(
+            flight.window.starts_with(
+                "Ohne Abflugzeit geprüft für die nächsten 24 Stunden: 02.12.2026 09:30 UTC"
+            ),
+            "{}",
+            flight.window
+        );
+        let labels: Vec<(&str, bool, usize)> = flight
+            .groups
+            .iter()
+            .map(|group| (group.label.as_str(), group.minor, group.notams.len()))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                ("Startplatz", false, 3),
+                ("Zielplatz", false, 2),
+                ("Entlang der Route", false, 7),
+                ("Gebietsweit", false, 2),
+                ("Voraussichtlich ohne Bedeutung für diesen Flug", true, 1),
+            ]
+        );
+        assert_eq!(flight.count, 15);
+        let departure = &flight.groups[0].notams[0];
+        assert_eq!(departure.key, "EDDZYNYX A8001/26");
+        assert_eq!(departure.id, "A8001/26");
+        assert_eq!(departure.title, "Piste: geschlossen");
+        assert_eq!(departure.place, "EDAZ");
+        assert_eq!(
+            departure.valid,
+            "Gültig 01.12.2026 06:00 UTC bis 20.12.2026 16:00 UTC"
+        );
+        assert_eq!(departure.origin, "Stelle EDDZYNYX");
+        assert!(departure.raw.starts_with("A8001/26 NOTAMN\nQ) EDWW/QMRLC/"));
+        assert!(!departure.minor && !departure.restricted);
+        // Jedes NOTAM hat seinen Wortlaut.
+        assert!(
+            flight
+                .groups
+                .iter()
+                .flat_map(|group| &group.notams)
+                .all(|notam| notam.raw.contains("Q) ") && notam.raw.contains("E) "))
+        );
+        // Was voraussichtlich nichts bedeutet, sagt selbst, warum und wozu
+        // es gehört.
+        let minor = &flight.groups[4].notams[0];
+        assert_eq!(minor.id, "B8025/26");
+        assert!(minor.minor);
+        assert_eq!(minor.notes, ["Gilt nur für Instrumentenflüge"]);
+        assert!(
+            minor
+                .origin
+                .starts_with("Entlang der Route, Stelle EDDZYNYX")
+        );
+
+        // Die NOTAMs eines Flugplatzes.
+        let airport = app.airport_notams("EDAZ".to_owned(), 2.0, now).unwrap();
+        let ids: Vec<&str> = airport.iter().map(|notam| notam.id.as_str()).collect();
+        assert_eq!(ids, ["A8001/26", "A8006/26", "A8034/26"]);
+        assert!(
+            app.airport_notams("EDDC".to_owned(), 2.0, now)
+                .unwrap()
+                .is_empty()
+        );
+
+        // Die Karte.
+        let map: serde_json::Value =
+            serde_json::from_str(&app.notam_geojson(2.0, now).unwrap()).unwrap();
+        let features = map["features"].as_array().unwrap();
+        assert!(!features.is_empty());
+        assert!(features.iter().all(|feature| {
+            let shape = feature["properties"]["shape"].as_str().unwrap();
+            ["area", "circle", "point"].contains(&shape) && feature["properties"]["key"].is_string()
+        }));
+
+        // „Was ist hier“ im Beschränkungsgebiet ED-R73C, das am 3.12. per
+        // NOTAM aktiv ist.
+        let day_later = NOTAM_UNIX + 20.0 * 3600.0;
+        let here = app.inspect(52.132, 12.313, 500.0, 3.0, day_later).unwrap();
+        let area = here
+            .notams
+            .iter()
+            .find(|notam| notam.id == "D8010/26")
+            .unwrap();
+        assert!(area.restricted);
+        assert_eq!(area.title, "Beschränkungsgebiet: aktiviert");
+        assert_eq!(area.place, "EDWW; ED-R73C ALTENGRABOW NOTAM");
+        assert_eq!(area.limits.as_deref(), Some("GND bis 10700 ft AMSL"));
+        assert_eq!(area.origin, "Stelle EDDZYNYX, Abstand 0,0 NM");
+        assert_eq!(
+            here.notam_source.as_deref(),
+            Some("Nachgestellt, Abruf vor 20 h 00 min, veraltet")
+        );
+
+        // Die Zeile in „Bereit zum Flug“ führt zu den NOTAMs.
+        let rows = app.briefing(now).unwrap();
+        let row = rows.iter().find(|row| row.topic == "NOTAMs").unwrap();
+        // Ohne Abflugzeit zählen die nächsten 24 Stunden, und darin ist das
+        // Beschränkungsgebiet auf der Route aktiv.
+        assert_eq!(row.state, BriefingStateView::Problem);
+        assert_eq!(row.target, BriefingTargetView::Notams);
+        assert!(
+            row.reason.starts_with(
+                "Die Route führt durch ein per NOTAM gemeldetes Sperr- oder \
+                 Beschränkungsgebiet: ED-R73C ALTENGRABOW NOTAM (D8010/26). 14 NOTAMs zum Flug: \
+                 Start 3, Ziel 2, entlang der Route 7, gebietsweit 2, dazu 1, die \
+                 voraussichtlich nicht betreffen."
+            ),
+            "{}",
+            row.reason
+        );
+        assert!(
+            row.reason
+                .ends_with("Nachgestellt, Abruf vor 30 min. Ersetzt keine Flugberatung"),
+            "{}",
+            row.reason
+        );
     }
 
     /// TRF-004 bis TRF-007 durch die Brücke: Die App reicht durch, was vom

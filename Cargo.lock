@@ -555,6 +555,7 @@ dependencies = [
  "ofd-flight",
  "ofd-geo",
  "ofd-navdata",
+ "ofd-notam",
  "ofd-traffic",
  "ofd-units",
  "ofd-wx",
@@ -570,6 +571,7 @@ dependencies = [
  "ofd-flight",
  "ofd-geo",
  "ofd-navdata",
+ "ofd-notam",
  "ofd-traffic",
  "ofd-units",
  "ofd-wx",
@@ -587,6 +589,7 @@ dependencies = [
  "ofd-flight",
  "ofd-geo",
  "ofd-navdata",
+ "ofd-notam",
  "ofd-traffic",
  "ofd-units",
  "ofd-wx",
@@ -627,12 +630,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofd-notam"
+version = "0.0.0"
+dependencies = [
+ "ofd-geo",
+ "ofd-units",
+ "ofd-wx",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ofd-pipeline"
 version = "0.0.0"
 dependencies = [
  "flate2",
  "ofd-geo",
  "ofd-navdata",
+ "ofd-notam",
  "ofd-units",
  "serde",
  "serde_json",
