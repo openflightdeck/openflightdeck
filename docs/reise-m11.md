@@ -1,6 +1,6 @@
 # M11 Höhenwind, Etappen, Flugplan und Logbuch: was gebaut ist, was am Bildschirm geprüft wurde und was offen ist
 
-Stand: 2.12.2026, Vorschlag mit Pull Request; die App ist auf Renes Mac gebaut, am 2.12.2026 im Simulator geprüft und noch nicht auf Renes iPad installiert (das iPad war vom Mac aus nicht erreichbar)
+Stand: 2.12.2026, Vorschlag mit Pull Request; die App ist auf Renes Mac gebaut, am 2.12.2026 im Simulator geprüft und auf Renes iPad installiert
 
 Abnahmekriterium laut Fahrplan: eine Reise mit Zwischenlandung von der Planung über den Flugplan bis zum Logbuch. Was sich rechnen lässt, ist mit Tests belegt (`docs/parity.md`, WX-004, FLT-006, FPL-001, LOG-001, BRF-005, CLI-011); die Festlegungen dahinter stehen in [decisions/0012](decisions/0012-hoehenwind-etappen-flugplan-logbuch.md). Hier steht, was sich am Bildschirm zeigt und was offen bleibt.
 
