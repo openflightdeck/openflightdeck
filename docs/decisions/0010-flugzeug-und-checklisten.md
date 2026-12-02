@@ -1,6 +1,6 @@
 # 0010 Flugzeug und Checklisten: Festlegungen
 
-Stand: 1.12.2026 · Status: vorgeschlagen mit dem Pull Request zu M9, zur Durchsicht durch Rene
+Stand: 2.12.2026 · Status: angenommen; Rene hat Pull Request 26 am 2.12.2026 zum Mergen freigegeben
 
 ## Kontext
 
