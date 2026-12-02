@@ -1,0 +1,49 @@
+{
+  "name": "Zweisitzer",
+  "registration": "D-ETWO",
+  "kind": "aeroplane",
+  "speed_unit": "kt",
+  "cruise_speed": 110,
+  "fuel_flow_lph": 28,
+  "usable_fuel_l": 100,
+  "reserve_min": 45,
+  "climb": {"rate_fpm": 600, "speed": 75, "fuel_flow_lph": 36},
+  "descent": {"rate_fpm": 500, "speed": 115, "fuel_flow_lph": 18},
+  "taxi_fuel_l": 3,
+  "stall_speed": 45,
+  "load_sheet": {
+    "mass_unit": "kg",
+    "arm_unit": "m",
+    "empty_mass": 530,
+    "empty_arm": 0.245,
+    "max_takeoff_mass": 750,
+    "stations": [
+      {"name": "Pilot und Fluggast", "arm": 0.143},
+      {"name": "Gepäck", "arm": 0.824, "max_mass": 20}
+    ],
+    "fuel_arm": 0.824,
+    "fuel_density_kg_per_l": 0.72,
+    "envelope": [[0.202, 520], [0.202, 730], [0.208, 750], [0.386, 750], [0.386, 520]]
+  },
+  "checklists": [
+    {
+      "name": "Vor dem Anlassen",
+      "kind": "normal",
+      "items": [
+        "Vorflugkontrolle .... durchgeführt",
+        "Gurte .... angelegt",
+        "Parkbremse .... gesetzt",
+        "Kraftstoffhahn .... AUF"
+      ]
+    },
+    {
+      "name": "Motorausfall im Flug",
+      "kind": "emergency",
+      "items": [
+        "Geschwindigkeit .... bestes Gleiten",
+        "Landefeld .... wählen",
+        "Kraftstoffhahn .... prüfen"
+      ]
+    }
+  ]
+}

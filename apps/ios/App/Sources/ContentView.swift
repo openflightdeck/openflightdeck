@@ -117,6 +117,10 @@ struct ContentView: View {
             FlightsSheet(model: model)
                 .presentationBackground(Color(uiColor: .systemGroupedBackground))
         }
+        .sheet(isPresented: $model.showsChecklists) {
+            ChecklistsSheet(model: model)
+                .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        }
         .sheet(item: $model.nearest) { list in
             NearestSheet(model: model, list: list)
                 .presentationBackground(Color(uiColor: .systemBackground))
@@ -714,6 +718,13 @@ private struct Controls: View {
             if content.profile {
                 MapButton(symbol: "chart.xyaxis.line", label: "Profil", highlighted: model.showsProfile) {
                     model.showsProfile.toggle()
+                }
+            }
+            // Die Checklisten des gewählten Flugzeugs (CHK-002). Die Taste
+            // steht nur da, wenn es welche gibt.
+            if let board = model.checklists, !board.lists.isEmpty {
+                MapButton(symbol: "checklist", label: "Checkliste") {
+                    model.showsChecklists = true
                 }
             }
             // Das Niederschlagsradar liegt über der Karte und muss sich

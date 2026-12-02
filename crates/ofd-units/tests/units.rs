@@ -1,11 +1,11 @@
-//! Nachweise für die Zeilen UNITS-001 bis UNITS-004 in `docs/parity.md`.
+//! Nachweise für die Zeilen UNITS-001 bis UNITS-005 in `docs/parity.md`.
 
 use std::ops::{Add, Sub};
 use std::time::Duration;
 
 use ofd_units::{
-    AltitudeAmsl, Distance, FlightLevel, HeightAgl, MagneticCourse, MagneticVariation, Qnh, Speed,
-    TrueCourse, UnitsError,
+    AltitudeAmsl, Distance, FlightLevel, HeightAgl, MagneticCourse, MagneticVariation, Mass, Qnh,
+    Speed, TrueCourse, UnitsError,
 };
 
 /// Bricht die Übersetzung ab, wenn `$ty` das Trait `$bound` implementiert.
@@ -624,4 +624,98 @@ fn units_error_messages() {
             .contains("Geschwindigkeit")
     );
     let _: &dyn std::error::Error = &UnitsError::NotMoving;
+}
+
+// ---------------------------------------------------------------------------
+// UNITS-005 Masse, Hebelarm, Steigrate
+// ---------------------------------------------------------------------------
+
+/// UNITS-005: Die Umrechnungsfaktoren sind die exakten Definitionen: ein
+/// Pfund sind 0,453 592 37 kg, ein Zoll 25,4 mm, und 1000 ft/min sind
+/// 5,08 m/s.
+#[test]
+fn units_005_exact_definitions() {
+    assert_eq!(Mass::from_lb(1.0).unwrap().as_kg(), 0.453_592_37);
+    assert_relative(
+        Mass::from_kg(1.0).unwrap().as_lb(),
+        2.204_622_621_848_776,
+        1e-15,
+    );
+    assert_eq!(Distance::from_in(1.0).unwrap().as_m(), 0.0254);
+    assert_relative(Distance::from_in(1.0).unwrap().as_mm(), 25.4, 1e-15);
+    assert_eq!(Distance::from_mm(1.0).unwrap().as_m(), 0.001);
+    assert_relative(Distance::from_m(2.5).unwrap().as_mm(), 2500.0, 1e-15);
+    assert_relative(Distance::from_ft(1.0).unwrap().as_in(), 12.0, 1e-15);
+    assert_relative(
+        Speed::from_ft_per_min(1000.0).unwrap().as_mps(),
+        5.08,
+        1e-15,
+    );
+    assert_relative(
+        Speed::from_mps(5.08).unwrap().as_ft_per_min(),
+        1000.0,
+        1e-15,
+    );
+    // 600 ft/min bei 90 kt sind 400 ft je Seemeile.
+    let rate = Speed::from_ft_per_min(600.0).unwrap();
+    let forward = Speed::from_kt(90.0).unwrap();
+    let per_nm = rate.as_ft_per_min() * 60.0 / forward.as_kt();
+    assert_relative(per_nm, 400.0, 1e-12);
+}
+
+/// UNITS-005: kg und lb, mm, Zoll und m, ft/min und m/s gehen innerhalb
+/// 1e-9 relativ hin und zurück.
+#[test]
+fn units_005_round_trips() {
+    let mut rng = Lcg(6);
+    for _ in 0..10_000 {
+        let sign = if rng.unit() < 0.5 { -1.0 } else { 1.0 };
+        let value = sign * 10f64.powf(rng.range(-3.0, 5.0));
+
+        assert_relative(Mass::from_kg(value).unwrap().as_kg(), value, 1e-9);
+        assert_relative(Mass::from_lb(value).unwrap().as_lb(), value, 1e-9);
+        let lb = Mass::from_kg(value).unwrap().as_lb();
+        assert_relative(Mass::from_lb(lb).unwrap().as_kg(), value, 1e-9);
+
+        assert_relative(Distance::from_mm(value).unwrap().as_mm(), value, 1e-9);
+        assert_relative(Distance::from_in(value).unwrap().as_in(), value, 1e-9);
+        let inches = Distance::from_mm(value).unwrap().as_in();
+        assert_relative(Distance::from_in(inches).unwrap().as_mm(), value, 1e-9);
+
+        assert_relative(
+            Speed::from_ft_per_min(value).unwrap().as_ft_per_min(),
+            value,
+            1e-9,
+        );
+        let mps = Speed::from_ft_per_min(value).unwrap().as_mps();
+        assert_relative(Speed::from_mps(mps).unwrap().as_ft_per_min(), value, 1e-9);
+    }
+}
+
+/// UNITS-005: Rechnen mit Massen; nicht endliche Werte werden abgelehnt,
+/// und die Anzeige nennt die Einheit.
+#[test]
+fn units_005_mass_arithmetic_and_validation() {
+    let empty = Mass::from_kg(750.0).unwrap();
+    let load = Mass::from_kg(182.5).unwrap();
+    assert_relative((empty + load).as_kg(), 932.5, 1e-12);
+    assert_relative((empty - load).as_kg(), 567.5, 1e-12);
+    // Der Abstand zu einer überschrittenen Höchstmasse ist negativ.
+    assert_relative((load - empty).as_kg(), -567.5, 1e-12);
+    assert!(load < empty);
+    assert_eq!(Mass::ZERO.as_kg(), 0.0);
+    assert_eq!(empty.to_string(), "750.0 kg");
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(matches!(
+            Mass::from_kg(bad),
+            Err(UnitsError::NonFinite { quantity: "Masse" })
+        ));
+        assert!(Mass::from_lb(bad).is_err());
+        assert!(Distance::from_mm(bad).is_err());
+        assert!(Distance::from_in(bad).is_err());
+        assert!(Speed::from_ft_per_min(bad).is_err());
+    }
+    // Eine Summe, die überläuft, bleibt endlich.
+    let huge = Mass::from_kg(f64::MAX).unwrap();
+    assert!((huge + huge).as_kg().is_finite());
 }

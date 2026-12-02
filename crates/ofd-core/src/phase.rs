@@ -18,7 +18,10 @@
 use std::fmt;
 use std::time::Duration;
 
-use ofd_flight::{FlightDetector, FlightEvent, FlightLog, FlightTimes, MotionSample, PositionFix};
+use ofd_flight::{
+    FlightDetector, FlightEvent, FlightLog, FlightThresholds, FlightTimes, MotionSample,
+    PositionFix,
+};
 use ofd_navdata::UtcTime;
 use ofd_units::{AltitudeAmsl, Distance};
 use serde::{Deserialize, Serialize};
@@ -73,8 +76,9 @@ impl Phase {
     /// Was dieser Bereich zeigt (PHASE-006). Die Oberfläche richtet sich
     /// danach und entscheidet nichts selbst.
     ///
-    /// Warnungen, „Was ist hier“, Flugplatzinfos und Tag oder Nacht gibt es
-    /// in jedem Bereich; sie stehen deshalb nicht in der Tabelle.
+    /// Warnungen, „Was ist hier“, Flugplatzinfos, Tag oder Nacht und die
+    /// Checklisten gibt es in jedem Bereich; sie stehen deshalb nicht in der
+    /// Tabelle. Bearbeitet werden Checklisten und Beladung beim Planen.
     #[must_use]
     pub fn content(self) -> PhaseContent {
         match self {
@@ -236,6 +240,12 @@ impl Session {
     /// Der Bereich.
     pub(crate) fn phase(&self) -> Phase {
         self.phase
+    }
+
+    /// Setzt die Schwellen für Abheben und Aufsetzen, die vom Flugzeug des
+    /// offenen Flugs abhängen (PHASE-011).
+    pub(crate) fn set_thresholds(&mut self, thresholds: FlightThresholds) {
+        self.detector.set_thresholds(thresholds);
     }
 
     /// Nimmt einen Fix an: Flugzustand und Zeiten laufen in jedem Bereich

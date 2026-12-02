@@ -10,6 +10,31 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Flug und Flugzeug (30.11.2026):** Rene will Reisegeschwindigkeit und Verbrauch nicht mehr je Flug eintippen, sondern ein benanntes Flugzeug auswählen. Er hat entschieden, das als neuen Meilenstein M7c direkt nach M7b und vor M8 zu bauen. M7c bringt das Flugzeugprofil in seiner ersten Stufe, den Flug als eigenes Ding im Kern (Flugzeug, Route, Höhe, Abflugzeit, Kraftstoff an Bord), ein Urteil zum Kraftstoff, Abflugzeit mit Tageslicht, die Liste „Bereit zum Flug“, die Frequenzen in Flugreihenfolge und den Tipp auf eine Zeile, der den Ort auf der Karte zeigt. Steigleistung, Masse und Schwerpunkt und Checklisten bleiben in M9. Die Regeln stehen im Implementierungsplan unter „Flug und Flugzeug“, die Zeilen in `parity.md` unter M7c (ACFT-001, ACFT-003 bis 005, PLN-006 bis 009, FUEL-001 und 002, BRF-001). Der Vorschlag mit allen Ideen: <https://claude.ai/artifact/TnbRdvkGF6hKTBd1FeEM1o>. Gebaut am 1.12.2026, siehe unten.
 
+## M9 Flugzeug und Checklisten (gebaut am 1.12.2026, im Pull Request; App auf dem Mac gebaut und im Simulator geprüft, Durchsicht durch Rene offen)
+
+Abnahmekriterium: Steig- und Sinkflug aus dem Flugzeugprofil im Navlog, Masse und Schwerpunkt stimmt mit der Handrechnung aus dem Flughandbuch, eigene Checklisten im Flugmodus bedienbar. Gebaut im Kern, im Programm `ofd` und in der App; was am Bildschirm zu sehen ist und was offen bleibt, steht in [flugzeug-m9.md](flugzeug-m9.md), die Festlegungen in [decisions/0010](decisions/0010-flugzeug-und-checklisten.md). **Zwei Crates mit Review-Pflicht sind geändert:** `ofd-units` (Masse, Strecken in mm und Zoll, Steigrate) und `ofd-alerts` (der geplante Steig- und Sinkflug kann den Bereich möglicher Lufträume um Start und Ziel weiten, nie verengen). `ofd-geo` ist unverändert. Der Pull Request wird erst nach Renes Durchsicht gemergt.
+
+| Punkt | Stand |
+| --- | --- |
+| Einheiten: Masse in kg und lb, Strecken in mm und Zoll, Steigrate in ft/min und m/s (`ofd-units`) | erledigt (UNITS-005); **Durchsicht durch Rene offen** |
+| Flugzeugprofil, Stufe 2: Steig- und Sinkflug, Kraftstoff fürs Rollen, Mindestgeschwindigkeit, Beladeblatt; der Stand aus M7c wird weiter gelesen | erledigt (ACFT-006) |
+| Steig- und Sinkflug im Navlog mit Wind, über mehrere Legs, auch wenn die Route für die Reiseflughöhe zu kurz ist (`ofd_flight::navlog`) | erledigt als Rechnung (ACFT-002): neun Routen gegen eine unabhängige Rechnung auf 1 s und 0,01 l; **Vergleich mit einem Flughandbuch offen** |
+| Lufträume um Start und Ziel: Der geplante Verlauf gilt, wenn er flacher ist als 200 ft je NM (`ofd-alerts`) | erledigt (ACFT-002, PLN-005); **Durchsicht durch Rene offen** |
+| Kraftstoff mit Rollen, Steig- und Sinkflug; das Urteil sagt, was es enthält | erledigt (FUEL-003) |
+| Masse und Schwerpunkt: Beladeplan, Hüllkurve, Abflug, Landung, ohne Kraftstoff und jeder Stand dazwischen (`ofd_flight::massbalance`) | in Arbeit (WB-001): 16 erfundene Fälle gegen eine unabhängige Rechnung auf 0,1 kg und 1 mm; **Vergleich mit dem Beladebeispiel eines echten Flughandbuchs durch Rene offen** |
+| Beladung je Flug über Commands, Urteil mit Betrag jeder Überschreitung (`ofd_core::loading`) | erledigt (WB-002, WB-003) |
+| Zeile „Masse und Schwerpunkt“ in „Bereit zum Flug“ | erledigt (BRF-003) |
+| Eigene Checklisten je Flugzeug, normal und Notfall; Haken je Flug (`ofd_flight::checklist`, `ofd_core::checklists`) | erledigt (CHK-001, CHK-002); am 1.12.2026 im Simulator im Bereich Fliegen abgehakt, **am echten iPad noch nicht gesehen** |
+| Schwellen für Abheben und Aufsetzen aus der Mindestgeschwindigkeit des Flugzeugs | erledigt (PHASE-011) |
+| Programm `ofd`: `plan` und `brief` mit Flugzeugdatei, neue Befehle `wb` und `checklist` | erledigt (CLI-009) |
+| iPad-App: Flugzeug mit Steig- und Sinkflug, Beladeblatt und Checklisten; Abschnitt „Masse und Schwerpunkt“ mit Hüllkurve in der Spalte „Planen“; Checklisten beim Planen und im Flug; geplanter Verlauf im Höhenprofil | gebaut und am 1.12.2026 im Simulator auf Renes Mac geprüft, ohne Übersetzungsfehler; was zu sehen war und was auffiel, steht in [flugzeug-m9.md](flugzeug-m9.md). Dabei behoben: überlappende Schrift in der Hüllkurve, Autokorrektur in den Namen von Checklisten und Stationen. Seit dem 1.12.2026 auf Renes iPad installiert (über die vorhandene App, Flugzeuge und Pakete sind erhalten); dort noch nicht gestartet, weil das iPad gesperrt war |
+
+`cargo xtask ci` ist grün (1.12.2026).
+
+Was M9 bewusst nicht hat: Checklisten, die zur Flugphase von selbst erscheinen; eine Steigtabelle je Höhe und Temperatur; Hüllkurven als Moment über Masse; Start- und Landestrecken. Die vier Testprofile aus M7c haben noch keine Angaben der Stufe 2.
+
+Nächster Schritt nach M9: M10 NOTAMs und Sperrgebiete, auf Renes Wort.
+
 ## M8 Wetter und Verkehr (in `main` seit dem 1.12.2026, Pull Request 24; Probe mit echtem Empfänger offen)
 
 Abnahmekriterium: METAR und TAF auf der Karte, DWD-Radar, Verkehr von Stratux und FLARM mit relativer Höhe. Gebaut im Kern, im Programm `ofd` und in der App; was am Bildschirm zu sehen ist und was offen bleibt, steht in [wetter-verkehr-m8.md](wetter-verkehr-m8.md), die Festlegungen in [decisions/0009](decisions/0009-wetter-und-verkehr.md). `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Das QNH aus dem METAR geht in Warnungen und Planung ein; Rene hat sich die Regel am 1.12.2026 erklären lassen und den Pull Request danach freigegeben.

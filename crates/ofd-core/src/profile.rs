@@ -142,6 +142,10 @@ pub struct Profile {
     /// kann (flachster Steig- und Sinkflug), als Linienzug. Leer ohne
     /// geplante Flughöhe und im Flug.
     pub lowest: Vec<(Distance, AltitudeAmsl)>,
+    /// Der geplante Höhenverlauf mit Steig- und Sinkflug aus dem
+    /// Flugzeugprofil (ACFT-002), als Linienzug. Leer, wenn das Flugzeug
+    /// keine Steig- oder Sinkrate nennt, ohne Navlog und im Flug.
+    pub planned_altitude: Vec<(Distance, AltitudeAmsl)>,
     /// Der geringste Abstand zum Gelände samt Zuschlag: im Flug von der
     /// eigenen Höhe aus, sonst von der geplanten Flughöhe.
     pub clearance: Option<TerrainClearance>,
@@ -173,6 +177,7 @@ pub(crate) struct ProfileParts<'a> {
     pub own_altitude: Option<AltitudeAmsl>,
     pub cruise: Option<AltitudeAmsl>,
     pub altitude_plan: Option<AltitudePlan>,
+    pub planned_altitude: Vec<(Distance, AltitudeAmsl)>,
     pub terrain_source: Option<TerrainSource>,
     pub qnh: Option<Qnh>,
     pub utc: UtcTime,
@@ -404,6 +409,7 @@ pub(crate) fn build(parts: ProfileParts<'_>) -> Profile {
         own_altitude: parts.own_altitude,
         cruise: parts.cruise,
         lowest,
+        planned_altitude: parts.planned_altitude,
         clearance,
         terrain_source: parts.terrain_source,
         qnh: parts.qnh,

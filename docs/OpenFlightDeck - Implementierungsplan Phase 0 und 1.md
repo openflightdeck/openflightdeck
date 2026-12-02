@@ -172,7 +172,7 @@ Bis M6 stand alles auf einem Bildschirm. Am 29.11.2026 hat Rene entschieden, die
 - Zurück nach Planen geht im Flug nur mit Bestätigung, solange sich das Flugzeug bewegt.
 - Bei Positionsverlust und nach einem Neustart der App im Flug bleibt die App im Bereich Fliegen oder kehrt dorthin zurück.
 - **Der Bereich bestimmt nur die Anzeige.** Position, Warnungen und Aufzeichnung laufen unabhängig vom Bereich, sobald sich das Flugzeug bewegt. Eine Warnung erscheint auch, wenn der Pilot im Flug im Bereich Planen ist.
-- Abheben und Aufsetzen erkennt der Kern getrennt vom Bereich, für Flugzeiten und Logbuch. Die Schwelle kommt mit M9 aus dem Flugzeugprofil, bis dahin gilt ein fester Wert.
+- Abheben und Aufsetzen erkennt der Kern getrennt vom Bereich, für Flugzeiten und Logbuch. Die Schwelle kommt seit M9 aus dem Flugzeugprofil, wenn es die Mindestgeschwindigkeit nennt; sonst gilt ein fester Wert.
 
 Der Bereich ist Zustand im Kern (`ofd-core`) und wird über Commands gewechselt; die Erkennung von Rollen, Abheben und Aufsetzen liegt in `ofd-flight`. Die Oberfläche zeigt nur an. Was beim Bauen von M7b dazu festgelegt wurde, steht in `docs/decisions/0007-bereiche-nach-flugphase.md`.
 
@@ -201,7 +201,7 @@ Bis M7 tippt der Pilot beim Planen sieben Zahlen ein: Reisegeschwindigkeit, Verb
 - Jeder Nutzer legt sein Flugzeug selbst an; die App ist nicht auf bestimmte Muster zugeschnitten (Rene, 30.11.2026). Mitgelieferte Zahlen für gängige Muster gibt es in Stufe 1 nicht, weil ungeprüfte Leistungsdaten nicht in die App gehören. Das Profil zeigt, wann seine Angaben zuletzt geändert wurden.
 - Die Einheit folgt dem Flugzeug: Steht im Profil km/h, zeigt die App für dieses Flugzeug Geschwindigkeiten in km/h. Umgerechnet wird nur über `ofd-units`.
 
-**Stufe 2 (M9)** bleibt, was gegen das Flughandbuch geprüft werden muss: Steig- und Sinkflug im Navlog, Masse und Schwerpunkt mit Hüllkurve, Checklisten pro Flugzeug, die Schwelle für Abheben und Aufsetzen.
+**Stufe 2 (M9)** bleibt, was gegen das Flughandbuch geprüft werden muss: Steig- und Sinkflug im Navlog, Masse und Schwerpunkt mit Hüllkurve, Checklisten pro Flugzeug, die Schwelle für Abheben und Aufsetzen. Gebaut am 1.12.2026; wie, steht in [decisions/0010](decisions/0010-flugzeug-und-checklisten.md). Checklisten, die zur Flugphase von selbst angeboten werden, sind nicht dabei.
 
 **Der Flug.** Ein Flug fasst zusammen, was zusammengehört: Flugzeug, Route, geplante Höhe, Abflugzeit und Kraftstoff an Bord, später Beladung (M9) und Etappen (M11). Derselbe Flug wird geplant, geflogen und steht danach mit seinen Zeiten im Logbuch. Die Bereiche aus M7b sagen, in welcher Phase der Pilot ist; der Flug sagt, wovon gerade die Rede ist. Eine Liste „Meine Flüge“ bietet „Noch einmal fliegen“ und „Rückflug“.
 

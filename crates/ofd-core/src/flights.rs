@@ -13,19 +13,34 @@
 //!
 //! Die Zahlen eines Profils gibt der Pilot ein. Der Kern liefert keine mit
 //! und erfindet keine: Fehlt die Reisegeschwindigkeit, gibt es kein Navlog.
+//!
+//! Seit M9 gehören zum Flugzeug auch seine Checklisten (CHK-001) und, im
+//! Profil, das Beladeblatt. Zum Flug gehören die Beladung (WB-002) und die
+//! abgehakten Punkte der Checklisten (CHK-002); beides steht in
+//! [`FlightExtras`] neben dem [`FlightSetup`].
 
 use std::time::Duration;
 
-use ofd_flight::{AircraftKind, AircraftProfile, FuelFlow, FuelVolume, SpeedUnit, Wind};
+use ofd_flight::{
+    AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistItem, ChecklistKind, EnvelopePoint,
+    FuelFlow, FuelVolume, LoadSheet, LoadStation, Loading, MAX_CHECKLISTS, MassUnit, SpeedUnit,
+    VerticalPerformance, Wind,
+};
 use ofd_navdata::UtcTime;
-use ofd_units::{AltitudeAmsl, Speed, TrueCourse};
+use ofd_units::{AltitudeAmsl, Distance, Mass, Speed, TrueCourse};
 use serde::{Deserialize, Serialize};
 
 use crate::command::CoreError;
 use crate::time::{unix_seconds, utc_from_unix};
 
-/// Fassung des gesicherten Stands.
-const SNAPSHOT_FORMAT: u32 = 1;
+/// Fassung des gesicherten Stands. Fassung 2 (M9) kennt zusätzlich Steig-
+/// und Sinkflug, Beladeblatt und Checklisten am Flugzeug sowie Beladung und
+/// abgehakte Punkte am Flug.
+const SNAPSHOT_FORMAT: u32 = 2;
+
+/// Die älteste Fassung, die noch gelesen wird: der Stand von M7c und M8.
+/// Ihm fehlt nur, was M9 dazugebracht hat.
+const OLDEST_SNAPSHOT_FORMAT: u32 = 1;
 
 /// Name des Profils, das aus den Eingaben vor M7c entsteht (ACFT-004).
 pub const LEGACY_AIRCRAFT_NAME: &str = "Mein Flugzeug";
@@ -39,6 +54,20 @@ pub struct AircraftId(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FlightId(pub u64);
 
+/// Kennung einer Checkliste im Kern. Sie bleibt, solange es die Checkliste
+/// gibt, und wird nicht neu vergeben.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ChecklistId(pub u64);
+
+/// Eine Checkliste eines Flugzeugs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredChecklist {
+    /// Die Kennung.
+    pub id: ChecklistId,
+    /// Name, Art und Punkte.
+    pub checklist: Checklist,
+}
+
 /// Ein angelegtes Flugzeug.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredAircraft {
@@ -46,8 +75,78 @@ pub struct StoredAircraft {
     pub id: AircraftId,
     /// Die Angaben des Piloten.
     pub profile: AircraftProfile,
+    /// Die Checklisten in der Reihenfolge, in der der Pilot sie abarbeitet.
+    pub checklists: Vec<StoredChecklist>,
     /// Wann die Angaben zuletzt geändert wurden.
     pub modified: UtcTime,
+}
+
+/// Die abgehakten Punkte einer Checkliste.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChecklistTicks {
+    /// Die Checkliste.
+    pub checklist: ChecklistId,
+    /// Die Nummern der abgehakten Punkte, ab 0, aufsteigend.
+    pub items: Vec<usize>,
+}
+
+/// Was ein Flug außer Route und [`FlightSetup`] hält: die Beladung (WB-002)
+/// und die abgehakten Punkte der Checklisten (CHK-002). Beides gehört zum
+/// Flug und zum Flugzeug; wechselt das Flugzeug, beginnt beides leer.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FlightExtras {
+    /// Was an welcher Station des Beladeblatts liegt.
+    pub loading: Loading,
+    /// Die abgehakten Punkte je Checkliste.
+    pub checks: Vec<ChecklistTicks>,
+}
+
+impl FlightExtras {
+    /// Die abgehakten Punkte der Checkliste `id`.
+    #[must_use]
+    pub fn ticked(&self, id: ChecklistId) -> &[usize] {
+        self.checks
+            .iter()
+            .find(|ticks| ticks.checklist == id)
+            .map_or(&[], |ticks| ticks.items.as_slice())
+    }
+
+    /// Hakt den Punkt `item` der Checkliste `id` ab oder nimmt den Haken
+    /// zurück.
+    pub(crate) fn set_tick(&mut self, id: ChecklistId, item: usize, on: bool) {
+        let position = self.checks.iter().position(|ticks| ticks.checklist == id);
+        let index = match (position, on) {
+            (Some(index), _) => index,
+            (None, false) => return,
+            (None, true) => {
+                self.checks.push(ChecklistTicks {
+                    checklist: id,
+                    items: Vec::new(),
+                });
+                self.checks.len() - 1
+            }
+        };
+        let Some(ticks) = self.checks.get_mut(index) else {
+            return;
+        };
+        ticks.items.retain(|ticked| *ticked != item);
+        if on {
+            ticks.items.push(item);
+            ticks.items.sort_unstable();
+        }
+        if ticks.items.is_empty() {
+            self.checks.remove(index);
+        }
+    }
+
+    /// Nimmt alle Haken der Checkliste `id` zurück, ohne Angabe die aller
+    /// Checklisten.
+    pub(crate) fn reset_ticks(&mut self, id: Option<ChecklistId>) {
+        match id {
+            Some(id) => self.checks.retain(|ticks| ticks.checklist != id),
+            None => self.checks.clear(),
+        }
+    }
 }
 
 /// Was ein Flug außer seiner Route hält.
@@ -142,6 +241,10 @@ pub struct FlightStatus {
     pub speed_unit: SpeedUnit,
     /// Die Zeiten, wenn der Flug geflogen ist.
     pub flown: Option<FlownSummary>,
+    /// Die Beladung, wie der Pilot sie angegeben hat.
+    pub extras: FlightExtras,
+    /// Masse und Schwerpunkt des Flugs (WB-003).
+    pub loading: crate::loading::LoadingState,
 }
 
 /// Die Angaben fürs Navlog, wie die App sie vor M7c gesichert hat
@@ -168,6 +271,7 @@ pub struct LegacyPlanning {
 pub(crate) struct StoredFlight {
     pub id: FlightId,
     pub setup: FlightSetup,
+    pub extras: FlightExtras,
     pub route: Option<String>,
     pub modified: Option<UtcTime>,
     pub flown: Option<FlownSummary>,
@@ -178,6 +282,7 @@ pub(crate) struct StoredFlight {
 pub(crate) struct FlightBook {
     aircraft: Vec<StoredAircraft>,
     next_aircraft: u64,
+    next_checklist: u64,
     /// Alle Flüge samt dem offenen. Der Eintrag des offenen Flugs wird aus
     /// dem lebenden Stand des Kerns aufgefrischt, bevor er gebraucht wird.
     flights: Vec<StoredFlight>,
@@ -192,9 +297,11 @@ impl Default for FlightBook {
         Self {
             aircraft: Vec::new(),
             next_aircraft: 1,
+            next_checklist: 1,
             flights: vec![StoredFlight {
                 id: FlightId(1),
                 setup: FlightSetup::default(),
+                extras: FlightExtras::default(),
                 route: None,
                 modified: None,
                 flown: None,
@@ -236,6 +343,7 @@ impl FlightBook {
         self.aircraft.push(StoredAircraft {
             id,
             profile,
+            checklists: Vec::new(),
             modified: now,
         });
         Ok(id)
@@ -262,7 +370,8 @@ impl FlightBook {
 
     /// `aircraft.duplicate`: legt eine Kopie an. Sie heißt wie das Vorbild
     /// mit dem Zusatz „(Kopie)“ und hat kein Kennzeichen, weil zwei
-    /// Flugzeuge nicht dasselbe tragen.
+    /// Flugzeuge nicht dasselbe tragen. Beladeblatt und Checklisten kommen
+    /// mit; der Pilot prüft sie für das andere Flugzeug.
     pub(crate) fn duplicate_aircraft(
         &mut self,
         id: AircraftId,
@@ -278,23 +387,164 @@ impl FlightBook {
         let room = ofd_flight::MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
         profile.name = profile.name.chars().take(room).collect::<String>() + suffix;
         profile.registration = None;
-        self.create_aircraft(profile, now)
+        let lists: Vec<Checklist> = self
+            .aircraft
+            .get(index)
+            .map(|aircraft| {
+                aircraft
+                    .checklists
+                    .iter()
+                    .map(|stored| stored.checklist.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let copy = self.create_aircraft(profile, now)?;
+        for checklist in lists {
+            self.create_checklist(copy, checklist, now)?;
+        }
+        Ok(copy)
     }
 
     /// `aircraft.delete`: entfernt ein Flugzeug. Flüge, die es benutzt
-    /// haben, haben danach keines.
+    /// haben, haben danach keines und damit auch keine Beladung und keine
+    /// abgehakten Checklisten mehr.
     pub(crate) fn delete_aircraft(&mut self, id: AircraftId) -> Result<(), CoreError> {
         let index = self.known(id)?;
         self.aircraft.remove(index);
         for flight in &mut self.flights {
             if flight.setup.aircraft == Some(id) {
                 flight.setup.aircraft = None;
+                flight.extras = FlightExtras::default();
             }
         }
         if self.last_aircraft == Some(id) {
             self.last_aircraft = None;
         }
         Ok(())
+    }
+
+    /// Das Flugzeug, zu dem die Checkliste `id` gehört, und ihre Stelle
+    /// dort.
+    fn checklist_place(&self, id: ChecklistId) -> Result<(usize, usize), CoreError> {
+        self.aircraft
+            .iter()
+            .enumerate()
+            .find_map(|(aircraft, stored)| {
+                stored
+                    .checklists
+                    .iter()
+                    .position(|list| list.id == id)
+                    .map(|list| (aircraft, list))
+            })
+            .ok_or(CoreError::UnknownChecklist { id })
+    }
+
+    /// Die Checkliste `id` mit dem Flugzeug, zu dem sie gehört.
+    pub(crate) fn checklist(
+        &self,
+        id: ChecklistId,
+    ) -> Result<(&StoredAircraft, &StoredChecklist), CoreError> {
+        let (aircraft, list) = self.checklist_place(id)?;
+        self.aircraft
+            .get(aircraft)
+            .and_then(|aircraft| Some((aircraft, aircraft.checklists.get(list)?)))
+            .ok_or(CoreError::UnknownChecklist { id })
+    }
+
+    /// `checklist.create`: hängt dem Flugzeug eine Checkliste an.
+    pub(crate) fn create_checklist(
+        &mut self,
+        aircraft: AircraftId,
+        checklist: Checklist,
+        now: UtcTime,
+    ) -> Result<ChecklistId, CoreError> {
+        let index = self.known(aircraft)?;
+        let checklist = checklist.checked().map_err(CoreError::Checklist)?;
+        let id = ChecklistId(self.next_checklist);
+        let stored = self
+            .aircraft
+            .get_mut(index)
+            .ok_or(CoreError::UnknownAircraft { id: aircraft })?;
+        if stored.checklists.len() >= MAX_CHECKLISTS {
+            return Err(CoreError::TooManyChecklists);
+        }
+        stored.checklists.push(StoredChecklist { id, checklist });
+        stored.modified = now;
+        self.next_checklist += 1;
+        Ok(id)
+    }
+
+    /// `checklist.update`: ersetzt Name, Art und Punkte einer Checkliste.
+    /// Ändert sich etwas, gelten ihre Haken in keinem Flug mehr: Die Punkte
+    /// sind andere. Liefert, ob sich etwas geändert hat.
+    pub(crate) fn update_checklist(
+        &mut self,
+        id: ChecklistId,
+        checklist: Checklist,
+        now: UtcTime,
+    ) -> Result<bool, CoreError> {
+        let (aircraft, list) = self.checklist_place(id)?;
+        let checklist = checklist.checked().map_err(CoreError::Checklist)?;
+        let Some(owner) = self.aircraft.get_mut(aircraft) else {
+            return Err(CoreError::UnknownChecklist { id });
+        };
+        let Some(stored) = owner.checklists.get_mut(list) else {
+            return Err(CoreError::UnknownChecklist { id });
+        };
+        if stored.checklist == checklist {
+            return Ok(false);
+        }
+        let items_changed = stored.checklist.items != checklist.items;
+        stored.checklist = checklist;
+        owner.modified = now;
+        if items_changed {
+            for flight in &mut self.flights {
+                flight.extras.reset_ticks(Some(id));
+            }
+        }
+        Ok(items_changed)
+    }
+
+    /// `checklist.delete`: entfernt eine Checkliste samt ihren Haken.
+    pub(crate) fn delete_checklist(
+        &mut self,
+        id: ChecklistId,
+        now: UtcTime,
+    ) -> Result<AircraftId, CoreError> {
+        let (aircraft, list) = self.checklist_place(id)?;
+        let owner = self
+            .aircraft
+            .get_mut(aircraft)
+            .ok_or(CoreError::UnknownChecklist { id })?;
+        owner.checklists.remove(list);
+        owner.modified = now;
+        let owner = owner.id;
+        for flight in &mut self.flights {
+            flight.extras.reset_ticks(Some(id));
+        }
+        Ok(owner)
+    }
+
+    /// `checklist.move`: stellt eine Checkliste an die Stelle `to` in der
+    /// Reihenfolge ihres Flugzeugs, ab 0; hinter dem Ende heißt ans Ende.
+    pub(crate) fn move_checklist(
+        &mut self,
+        id: ChecklistId,
+        to: usize,
+        now: UtcTime,
+    ) -> Result<AircraftId, CoreError> {
+        let (aircraft, list) = self.checklist_place(id)?;
+        let owner = self
+            .aircraft
+            .get_mut(aircraft)
+            .ok_or(CoreError::UnknownChecklist { id })?;
+        let to = to.min(owner.checklists.len().saturating_sub(1));
+        if to != list {
+            let moved = owner.checklists.remove(list);
+            owner.checklists.insert(to, moved);
+            owner.modified = now;
+        }
+        Ok(owner.id)
     }
 
     /// Der offene Flug.
@@ -331,14 +581,16 @@ impl FlightBook {
     pub(crate) fn store_current(
         &mut self,
         setup: FlightSetup,
+        extras: &FlightExtras,
         route: Option<String>,
         now: Option<UtcTime>,
     ) {
         let current = self.current;
         if let Some(flight) = self.flights.iter_mut().find(|flight| flight.id == current)
-            && (flight.setup != setup || flight.route != route)
+            && (flight.setup != setup || flight.route != route || flight.extras != *extras)
         {
             flight.setup = setup;
+            flight.extras = extras.clone();
             flight.route = route;
             if now.is_some() {
                 flight.modified = now;
@@ -366,6 +618,7 @@ impl FlightBook {
         self.flights.push(StoredFlight {
             id,
             setup,
+            extras: FlightExtras::default(),
             route,
             modified: now,
             flown: None,
@@ -414,7 +667,10 @@ impl FlightBook {
     pub(crate) fn is_untouched(&self) -> bool {
         self.aircraft.is_empty()
             && matches!(self.flights.as_slice(), [only]
-                if only.setup == FlightSetup::default() && only.route.is_none() && only.flown.is_none())
+                if only.setup == FlightSetup::default()
+                    && only.extras == FlightExtras::default()
+                    && only.route.is_none()
+                    && only.flown.is_none())
     }
 
     /// Sichert alles als Text, den [`FlightBook::restored`] wieder liest.
@@ -423,6 +679,7 @@ impl FlightBook {
             format: SNAPSHOT_FORMAT,
             aircraft: self.aircraft.iter().map(SavedAircraft::from).collect(),
             next_aircraft: self.next_aircraft,
+            next_checklist: self.next_checklist,
             flights: self.flights.iter().map(SavedFlight::from).collect(),
             next_flight: self.next_flight,
             current: self.current.0,
@@ -438,7 +695,7 @@ impl FlightBook {
         let unreadable = |detail: String| CoreError::Snapshot { detail };
         let saved: Snapshot =
             serde_json::from_str(snapshot).map_err(|err| unreadable(err.to_string()))?;
-        if saved.format != SNAPSHOT_FORMAT {
+        if !(OLDEST_SNAPSHOT_FORMAT..=SNAPSHOT_FORMAT).contains(&saved.format) {
             return Err(unreadable(format!(
                 "Format {} statt {SNAPSHOT_FORMAT}",
                 saved.format
@@ -460,8 +717,13 @@ impl FlightBook {
             sorted.dedup();
             sorted.len() == ids.len()
         };
+        let checklist_ids: Vec<u64> = aircraft
+            .iter()
+            .flat_map(|aircraft| aircraft.checklists.iter().map(|list| list.id.0))
+            .collect();
         if !unique(aircraft.iter().map(|aircraft| aircraft.id.0).collect())
             || !unique(flights.iter().map(|flight| flight.id.0).collect())
+            || !unique(checklist_ids.clone())
         {
             return Err(unreadable("eine Kennung kommt doppelt vor".to_owned()));
         }
@@ -473,10 +735,19 @@ impl FlightBook {
                 .is_some_and(|id| !aircraft.iter().any(|aircraft| aircraft.id == id))
             {
                 flight.setup.aircraft = None;
+                flight.extras = FlightExtras::default();
             }
+            // Haken gelten nur für Checklisten, die es gibt.
+            flight
+                .extras
+                .checks
+                .retain(|ticks| checklist_ids.contains(&ticks.checklist.0));
         }
         let highest = |ids: &mut dyn Iterator<Item = u64>| ids.max().unwrap_or(0);
         let mut book = Self {
+            next_checklist: saved
+                .next_checklist
+                .max(highest(&mut checklist_ids.iter().copied()) + 1),
             next_aircraft: saved
                 .next_aircraft
                 .max(highest(&mut aircraft.iter().map(|aircraft| aircraft.id.0)) + 1),
@@ -505,6 +776,8 @@ struct Snapshot {
     format: u32,
     aircraft: Vec<SavedAircraft>,
     next_aircraft: u64,
+    #[serde(default)]
+    next_checklist: u64,
     flights: Vec<SavedFlight>,
     next_flight: u64,
     current: u64,
@@ -532,6 +805,222 @@ struct SavedAircraft {
     reserve_s: f64,
     speed_unit: String,
     modified_unix: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    climb: Option<SavedPhase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    descent: Option<SavedPhase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    taxi_fuel_l: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stall_mps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    load_sheet: Option<SavedLoadSheet>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    checklists: Vec<SavedChecklist>,
+}
+
+/// Steig- oder Sinkflug im gesicherten Stand.
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedPhase {
+    rate_mps: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tas_mps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fuel_flow_lph: Option<f64>,
+}
+
+impl From<VerticalPerformance> for SavedPhase {
+    fn from(phase: VerticalPerformance) -> Self {
+        Self {
+            rate_mps: phase.rate.as_mps(),
+            tas_mps: phase.true_airspeed.map(Speed::as_mps),
+            fuel_flow_lph: phase.fuel_flow.map(FuelFlow::as_liters_per_hour),
+        }
+    }
+}
+
+impl SavedPhase {
+    fn stored(&self, what: &str) -> Result<VerticalPerformance, CoreError> {
+        Ok(VerticalPerformance {
+            rate: Speed::from_mps(self.rate_mps).map_err(|_| unreadable(what))?,
+            true_airspeed: self
+                .tas_mps
+                .map(|mps| Speed::from_mps(mps).map_err(|_| unreadable(what)))
+                .transpose()?,
+            fuel_flow: self
+                .fuel_flow_lph
+                .map(|flow| FuelFlow::from_liters_per_hour(flow).map_err(|_| unreadable(what)))
+                .transpose()?,
+        })
+    }
+}
+
+/// Das Beladeblatt im gesicherten Stand: Massen in Kilogramm, Hebelarme in
+/// Metern, wie der Kern sie hält. Die Einheiten nennen nur, wie der Pilot
+/// sie sieht.
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedLoadSheet {
+    mass_unit: String,
+    arm_unit: String,
+    empty_kg: f64,
+    empty_arm_m: f64,
+    max_takeoff_kg: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_landing_kg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_zero_fuel_kg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    stations: Vec<SavedStation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fuel_arm_m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fuel_density_kg_per_l: Option<f64>,
+    /// Die Punkte der Hüllkurve, je Schwerpunktlage in Metern und Masse in
+    /// Kilogramm.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    envelope: Vec<[f64; 2]>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedStation {
+    id: u32,
+    name: String,
+    arm_m: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_kg: Option<f64>,
+}
+
+impl From<&LoadSheet> for SavedLoadSheet {
+    fn from(sheet: &LoadSheet) -> Self {
+        Self {
+            mass_unit: sheet.mass_unit.code().to_owned(),
+            arm_unit: sheet.arm_unit.code().to_owned(),
+            empty_kg: sheet.empty_mass.as_kg(),
+            empty_arm_m: sheet.empty_arm.as_m(),
+            max_takeoff_kg: sheet.max_takeoff_mass.as_kg(),
+            max_landing_kg: sheet.max_landing_mass.map(Mass::as_kg),
+            max_zero_fuel_kg: sheet.max_zero_fuel_mass.map(Mass::as_kg),
+            stations: sheet
+                .stations
+                .iter()
+                .map(|station| SavedStation {
+                    id: station.id,
+                    name: station.name.clone(),
+                    arm_m: station.arm.as_m(),
+                    max_kg: station.max_mass.map(Mass::as_kg),
+                })
+                .collect(),
+            fuel_arm_m: sheet.fuel_arm.map(Distance::as_m),
+            fuel_density_kg_per_l: sheet.fuel_density_kg_per_l,
+            envelope: sheet
+                .envelope
+                .iter()
+                .map(|point| [point.arm.as_m(), point.mass.as_kg()])
+                .collect(),
+        }
+    }
+}
+
+impl SavedLoadSheet {
+    fn stored(&self) -> Result<LoadSheet, CoreError> {
+        let what = "Beladeblatt";
+        let mass = |kg: f64| Mass::from_kg(kg).map_err(|_| unreadable(what));
+        let arm = |m: f64| Distance::from_m(m).map_err(|_| unreadable(what));
+        Ok(LoadSheet {
+            mass_unit: MassUnit::from_code(&self.mass_unit).ok_or_else(|| unreadable(what))?,
+            arm_unit: ArmUnit::from_code(&self.arm_unit).ok_or_else(|| unreadable(what))?,
+            empty_mass: mass(self.empty_kg)?,
+            empty_arm: arm(self.empty_arm_m)?,
+            max_takeoff_mass: mass(self.max_takeoff_kg)?,
+            max_landing_mass: self.max_landing_kg.map(mass).transpose()?,
+            max_zero_fuel_mass: self.max_zero_fuel_kg.map(mass).transpose()?,
+            stations: self
+                .stations
+                .iter()
+                .map(|station| {
+                    Ok(LoadStation {
+                        id: station.id,
+                        name: station.name.clone(),
+                        arm: arm(station.arm_m)?,
+                        max_mass: station.max_kg.map(mass).transpose()?,
+                    })
+                })
+                .collect::<Result<Vec<_>, CoreError>>()?,
+            fuel_arm: self.fuel_arm_m.map(arm).transpose()?,
+            fuel_density_kg_per_l: self.fuel_density_kg_per_l,
+            envelope: self
+                .envelope
+                .iter()
+                .map(|[arm_m, kg]| {
+                    Ok(EnvelopePoint {
+                        arm: arm(*arm_m)?,
+                        mass: mass(*kg)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, CoreError>>()?,
+        })
+    }
+}
+
+/// Eine Checkliste im gesicherten Stand.
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedChecklist {
+    id: u64,
+    name: String,
+    kind: String,
+    items: Vec<SavedItem>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedItem {
+    text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    response: Option<String>,
+}
+
+impl From<&StoredChecklist> for SavedChecklist {
+    fn from(stored: &StoredChecklist) -> Self {
+        Self {
+            id: stored.id.0,
+            name: stored.checklist.name.clone(),
+            kind: stored.checklist.kind.code().to_owned(),
+            items: stored
+                .checklist
+                .items
+                .iter()
+                .map(|item| SavedItem {
+                    text: item.text.clone(),
+                    response: item.response.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl SavedChecklist {
+    fn stored(&self) -> Result<StoredChecklist, CoreError> {
+        let checklist = Checklist {
+            name: self.name.clone(),
+            kind: ChecklistKind::from_code(&self.kind)
+                .ok_or_else(|| unreadable("Art der Checkliste"))?,
+            items: self
+                .items
+                .iter()
+                .map(|item| ChecklistItem {
+                    text: item.text.clone(),
+                    response: item.response.clone(),
+                })
+                .collect(),
+        }
+        .checked()
+        .map_err(|err| CoreError::Snapshot {
+            detail: format!("Checkliste „{}“: {err}", self.name),
+        })?;
+        Ok(StoredChecklist {
+            id: ChecklistId(self.id),
+            checklist,
+        })
+    }
 }
 
 impl From<&StoredAircraft> for SavedAircraft {
@@ -548,6 +1037,16 @@ impl From<&StoredAircraft> for SavedAircraft {
             reserve_s: profile.reserve.as_secs_f64(),
             speed_unit: profile.speed_unit.code().to_owned(),
             modified_unix: unix_seconds(aircraft.modified),
+            climb: profile.climb.map(SavedPhase::from),
+            descent: profile.descent.map(SavedPhase::from),
+            taxi_fuel_l: profile.taxi_fuel.map(FuelVolume::as_liters),
+            stall_mps: profile.stall_speed.map(Speed::as_mps),
+            load_sheet: profile.load_sheet.as_ref().map(SavedLoadSheet::from),
+            checklists: aircraft
+                .checklists
+                .iter()
+                .map(SavedChecklist::from)
+                .collect(),
         }
     }
 }
@@ -589,6 +1088,32 @@ impl SavedAircraft {
             reserve: duration(self.reserve_s, "Reserve")?,
             speed_unit: SpeedUnit::from_code(&self.speed_unit)
                 .ok_or_else(|| unreadable("Einheit der Geschwindigkeit"))?,
+            climb: self
+                .climb
+                .as_ref()
+                .map(|phase| phase.stored("Steigflug"))
+                .transpose()?,
+            descent: self
+                .descent
+                .as_ref()
+                .map(|phase| phase.stored("Sinkflug"))
+                .transpose()?,
+            taxi_fuel: self
+                .taxi_fuel_l
+                .map(|liters| {
+                    FuelVolume::from_liters(liters)
+                        .map_err(|_| unreadable("Kraftstoff fürs Rollen"))
+                })
+                .transpose()?,
+            stall_speed: self
+                .stall_mps
+                .map(|mps| Speed::from_mps(mps).map_err(|_| unreadable("Mindestgeschwindigkeit")))
+                .transpose()?,
+            load_sheet: self
+                .load_sheet
+                .as_ref()
+                .map(SavedLoadSheet::stored)
+                .transpose()?,
         }
         .checked()
         .map_err(|err| CoreError::Snapshot {
@@ -597,6 +1122,11 @@ impl SavedAircraft {
         Ok(StoredAircraft {
             id: AircraftId(self.id),
             profile,
+            checklists: self
+                .checklists
+                .iter()
+                .map(SavedChecklist::stored)
+                .collect::<Result<Vec<_>, _>>()?,
             modified: utc_from_unix(self.modified_unix.floor())
                 .map_err(|_| unreadable("Zeitpunkt der Änderung"))?,
         })
@@ -628,6 +1158,24 @@ struct SavedFlight {
     modified_unix: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     flown: Option<SavedFlown>,
+    /// Die Beladung: je Station die Masse in Kilogramm.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    loading: Vec<SavedLoad>,
+    /// Die abgehakten Punkte je Checkliste.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    checks: Vec<SavedTicks>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedLoad {
+    station: u32,
+    kg: f64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedTicks {
+    checklist: u64,
+    items: Vec<usize>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -659,6 +1207,25 @@ impl From<&StoredFlight> for SavedFlight {
                 block_s: flown.block_time.as_secs_f64(),
                 landings: flown.landings,
             }),
+            loading: flight
+                .extras
+                .loading
+                .loads
+                .iter()
+                .map(|load| SavedLoad {
+                    station: load.station,
+                    kg: load.mass.as_kg(),
+                })
+                .collect(),
+            checks: flight
+                .extras
+                .checks
+                .iter()
+                .map(|ticks| SavedTicks {
+                    checklist: ticks.checklist.0,
+                    items: ticks.items.clone(),
+                })
+                .collect(),
         }
     }
 }
@@ -674,8 +1241,22 @@ impl SavedFlight {
             }),
             _ => None,
         };
+        let mut extras = FlightExtras::default();
+        for load in &self.loading {
+            let mass = Mass::from_kg(load.kg).map_err(|_| unreadable("Beladung"))?;
+            if mass.as_kg() < 0.0 {
+                return Err(unreadable("Beladung"));
+            }
+            extras.loading.set(load.station, Some(mass));
+        }
+        for ticks in &self.checks {
+            for item in &ticks.items {
+                extras.set_tick(ChecklistId(ticks.checklist), *item, true);
+            }
+        }
         Ok(StoredFlight {
             id: FlightId(self.id),
+            extras,
             setup: FlightSetup {
                 aircraft: self.aircraft.map(AircraftId),
                 altitude: self

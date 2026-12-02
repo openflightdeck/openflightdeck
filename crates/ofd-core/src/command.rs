@@ -11,16 +11,18 @@ use std::sync::Arc;
 
 use ofd_alerts::AlertSettings;
 use ofd_flight::{
-    AircraftError, AircraftProfile, FuelError, FuelVolume, PositionError, PositionFix, RouteError,
-    Wind,
+    AircraftError, AircraftProfile, Checklist, ChecklistError, FuelError, FuelVolume,
+    PositionError, PositionFix, RouteError, Wind,
 };
 use ofd_geo::LatLon;
 use ofd_navdata::{Airport, NavdataError, PackageError, Source, UtcTime};
-use ofd_units::{AltitudeAmsl, Distance, Qnh};
+use ofd_units::{AltitudeAmsl, Distance, Mass, Qnh};
 
 use crate::briefing::Briefing;
-use crate::flights::{AircraftId, FlightId, FlightList, Hangar, LegacyPlanning};
+use crate::checklists::ChecklistBoard;
+use crate::flights::{AircraftId, ChecklistId, FlightId, FlightList, Hangar, LegacyPlanning};
 use crate::focus::{FocusTarget, MapFocus};
+use crate::loading::LoadingState;
 use crate::moving_map::{InspectMap, Inspection, Orientation, Theme};
 use crate::phase::{Phase, PhaseChange};
 use crate::plan::{RouteHit, RoutePlan, RouteStatus};
@@ -376,6 +378,82 @@ pub enum Command {
     /// Vergisst Empfänger und Ziele, etwa wenn der Pilot die Verbindung
     /// trennt.
     ClearTraffic,
+    /// Sagt, was an einer Station des Beladeblatts liegt (WB-002). Die
+    /// Beladung gehört zum offenen Flug; `None` nimmt die Angabe zurück.
+    SetStationLoad {
+        /// Kennung der Station im Beladeblatt des gewählten Flugzeugs.
+        station: u32,
+        /// Die Masse dort.
+        mass: Option<Mass>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Hängt einem Flugzeug eine Checkliste an (CHK-001).
+    CreateChecklist {
+        /// Das Flugzeug.
+        aircraft: AircraftId,
+        /// Name, Art und Punkte.
+        checklist: Checklist,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Ersetzt Name, Art und Punkte einer Checkliste. Ändern sich die
+    /// Punkte, sind ihre Haken zurückgenommen.
+    UpdateChecklist {
+        /// Die Checkliste.
+        id: ChecklistId,
+        /// Name, Art und Punkte.
+        checklist: Checklist,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Entfernt eine Checkliste.
+    DeleteChecklist {
+        /// Die Checkliste.
+        id: ChecklistId,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Stellt eine Checkliste an eine andere Stelle in der Reihenfolge
+    /// ihres Flugzeugs.
+    MoveChecklist {
+        /// Die Checkliste.
+        id: ChecklistId,
+        /// Die neue Stelle, ab 0.
+        to: usize,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Hakt einen Punkt einer Checkliste im offenen Flug ab oder nimmt den
+    /// Haken zurück (CHK-002).
+    CheckItem {
+        /// Die Checkliste; sie gehört zum Flugzeug des offenen Flugs.
+        checklist: ChecklistId,
+        /// Nummer des Punkts, ab 0.
+        item: usize,
+        /// Abgehakt oder nicht.
+        checked: bool,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Hakt den ersten offenen Punkt einer Checkliste ab: der große Knopf
+    /// im Flug.
+    CheckNextItem {
+        /// Die Checkliste.
+        checklist: ChecklistId,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Nimmt die Haken einer Checkliste zurück, ohne Angabe die aller
+    /// Checklisten des offenen Flugs.
+    ResetChecklist {
+        /// Die Checkliste.
+        checklist: Option<ChecklistId>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Die Checklisten des offenen Flugs mit ihrem Stand.
+    DescribeChecklists,
 }
 
 /// Ein Schritt beim Bearbeiten der Route.
@@ -459,7 +537,7 @@ impl RouteEdit {
 impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] stehen an dessen Stelle.
-    pub const IDS: [&'static str; 67] = [
+    pub const IDS: [&'static str; 76] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -527,6 +605,15 @@ impl Command {
         "traffic.nmea",
         "traffic.describe",
         "traffic.clear",
+        "flight.loading",
+        "checklist.create",
+        "checklist.update",
+        "checklist.delete",
+        "checklist.move",
+        "checklist.check",
+        "checklist.check-next",
+        "checklist.reset",
+        "checklist.describe",
     ];
 
     /// Feste Kennung des Commands, z.B. für Protokolle und den MCP-Kanal.
@@ -590,6 +677,15 @@ impl Command {
             Self::IngestNmea { .. } => "traffic.nmea",
             Self::DescribeTraffic { .. } => "traffic.describe",
             Self::ClearTraffic => "traffic.clear",
+            Self::SetStationLoad { .. } => "flight.loading",
+            Self::CreateChecklist { .. } => "checklist.create",
+            Self::UpdateChecklist { .. } => "checklist.update",
+            Self::DeleteChecklist { .. } => "checklist.delete",
+            Self::MoveChecklist { .. } => "checklist.move",
+            Self::CheckItem { .. } => "checklist.check",
+            Self::CheckNextItem { .. } => "checklist.check-next",
+            Self::ResetChecklist { .. } => "checklist.reset",
+            Self::DescribeChecklists => "checklist.describe",
         }
     }
 }
@@ -713,6 +809,11 @@ pub enum Outcome {
     /// Antwort auf [`Command::DescribeTraffic`]; `None`, solange nie etwas
     /// von einem Empfänger kam.
     Traffic(Option<Box<TrafficPicture>>),
+    /// Masse und Schwerpunkt nach [`Command::SetStationLoad`].
+    Loading(Box<LoadingState>),
+    /// Die Checklisten des offenen Flugs nach jedem Command, der sie nennt
+    /// oder einen Haken ändert.
+    Checklists(ChecklistBoard),
 }
 
 /// Fehler des Kerns.
@@ -830,6 +931,33 @@ pub enum CoreError {
         /// Was nicht stimmt.
         detail: String,
     },
+    /// Eine Checkliste ist unbrauchbar.
+    Checklist(ChecklistError),
+    /// Eine Checkliste mit dieser Kennung gibt es nicht, oder sie gehört
+    /// nicht zum Flugzeug des offenen Flugs.
+    UnknownChecklist {
+        /// Die Kennung.
+        id: ChecklistId,
+    },
+    /// Das Flugzeug hat schon so viele Checklisten, wie es haben darf.
+    TooManyChecklists,
+    /// Die Checkliste hat keinen Punkt mit dieser Nummer.
+    ChecklistItem {
+        /// Die Nummer, ab 0.
+        item: usize,
+        /// Zahl der Punkte.
+        count: usize,
+    },
+    /// Für die Beladung fehlt das Beladeblatt: Es ist kein Flugzeug
+    /// gewählt, oder das Flugzeug hat keines.
+    NoLoadSheet,
+    /// Das Beladeblatt hat keine Station mit dieser Kennung.
+    UnknownStation {
+        /// Die Kennung.
+        station: u32,
+    },
+    /// Eine Masse der Beladung ist negativ oder unsinnig groß.
+    InvalidLoad,
 }
 
 impl fmt::Display for CoreError {
@@ -902,6 +1030,35 @@ impl fmt::Display for CoreError {
                 ofd_flight::MAX_RESERVE.as_secs() / 3600
             ),
             Self::Weather { detail } => write!(f, "Wetter nicht geladen: {detail}"),
+            Self::Checklist(err) => write!(f, "{err}"),
+            Self::UnknownChecklist { id } => write!(
+                f,
+                "eine Checkliste mit der Kennung {} gibt es bei diesem Flugzeug nicht",
+                id.0
+            ),
+            Self::TooManyChecklists => write!(
+                f,
+                "ein Flugzeug hat höchstens {} Checklisten",
+                ofd_flight::MAX_CHECKLISTS
+            ),
+            Self::ChecklistItem { item, count } => write!(
+                f,
+                "die Checkliste hat {count} Punkte; Punkt {} gibt es nicht",
+                item + 1
+            ),
+            Self::NoLoadSheet => write!(
+                f,
+                "für die Beladung braucht der Flug ein Flugzeug mit Beladeblatt"
+            ),
+            Self::UnknownStation { station } => write!(
+                f,
+                "das Beladeblatt hat keine Station mit der Kennung {station}"
+            ),
+            Self::InvalidLoad => write!(
+                f,
+                "eine Masse der Beladung darf nicht negativ und höchstens {:.0} kg sein",
+                ofd_flight::MAX_LOAD_KG
+            ),
         }
     }
 }
@@ -937,12 +1094,12 @@ mod tests {
     use std::time::Duration;
 
     use ofd_alerts::AlertSettings;
-    use ofd_flight::{AircraftProfile, PositionFix};
+    use ofd_flight::{AircraftProfile, Checklist, ChecklistKind, PositionFix};
     use ofd_geo::LatLon;
     use ofd_units::Distance;
 
     use super::{Command, CoreError, PlanRoute, RouteEdit, WaypointRef};
-    use crate::flights::{AircraftId, FlightId, LegacyPlanning};
+    use crate::flights::{AircraftId, ChecklistId, FlightId, LegacyPlanning};
     use crate::focus::FocusTarget;
     use crate::moving_map::{InspectMap, Orientation, Theme};
     use crate::phase::Phase;
@@ -963,6 +1120,7 @@ mod tests {
         };
         let clock = Clock::from_seconds(0.0, 0.0).unwrap();
         let here = WaypointRef::Position(LatLon::new(52.0, 13.0).unwrap());
+        let checklist = Checklist::from_text("Test", ChecklistKind::Normal, "Punkt").unwrap();
         let commands = [
             Command::DescribeData,
             Command::PlanRoute(PlanRoute { waypoints: vec![] }),
@@ -1132,6 +1290,45 @@ mod tests {
             },
             Command::DescribeTraffic { clock },
             Command::ClearTraffic,
+            Command::SetStationLoad {
+                station: 1,
+                mass: None,
+                clock,
+            },
+            Command::CreateChecklist {
+                aircraft: AircraftId(1),
+                checklist: checklist.clone(),
+                clock,
+            },
+            Command::UpdateChecklist {
+                id: ChecklistId(1),
+                checklist,
+                clock,
+            },
+            Command::DeleteChecklist {
+                id: ChecklistId(1),
+                clock,
+            },
+            Command::MoveChecklist {
+                id: ChecklistId(1),
+                to: 0,
+                clock,
+            },
+            Command::CheckItem {
+                checklist: ChecklistId(1),
+                item: 0,
+                checked: true,
+                clock,
+            },
+            Command::CheckNextItem {
+                checklist: ChecklistId(1),
+                clock,
+            },
+            Command::ResetChecklist {
+                checklist: None,
+                clock,
+            },
+            Command::DescribeChecklists,
         ];
         let ids: Vec<&str> = commands.iter().map(Command::id).collect();
         assert_eq!(ids, Command::IDS);

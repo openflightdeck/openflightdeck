@@ -1089,3 +1089,446 @@ fn cli_008_wx_and_traffic_errors_are_plain() {
     assert_eq!(unknown.status.code(), Some(1));
     assert!(stderr(&unknown).contains("kein Flugplatz mit der Kennung XXXX in den Daten"));
 }
+
+/// Die Flugzeugdatei der Nachweise: ein erfundener Zweisitzer mit Steig-
+/// und Sinkflug, Beladeblatt und zwei Checklisten.
+fn aircraft_file() -> String {
+    fixture("flight/aircraft-zweisitzer.json")
+}
+
+/// Ein Fall aus einer Datei mit unabhängig gerechneten Fällen.
+fn reference_case(file: &str, name: &str) -> serde_json::Value {
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture(file)).unwrap()).unwrap();
+    json["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["name"] == name)
+        .unwrap_or_else(|| panic!("{file} hat keinen Fall „{name}“"))
+        .clone()
+}
+
+/// Zahl mit Dezimalkomma, wie das Programm sie schreibt.
+fn german_number(value: f64, decimals: usize) -> String {
+    format!("{value:.decimals$}").replace('.', ",")
+}
+
+/// CLI-009: `ofd plan` rechnet mit Steig- und Sinkflug aus der Flugzeugdatei
+/// und sagt, was eingerechnet ist. Die Zahlen sind die der unabhängigen
+/// Nachrechnung in `fixtures/flight/climb-de.json` (ACFT-002).
+#[test]
+fn cli_009_plan_takes_climb_and_descent_from_the_aircraft_file() {
+    let aircraft = aircraft_file();
+    let output = ofd_with_data(
+        "plan",
+        &[
+            "--aircraft",
+            &aircraft,
+            "--wind",
+            "240/15",
+            "--altitude",
+            "5000",
+            "--fuel",
+            "73",
+            "EDAZ",
+            "EDDC",
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    let reference = reference_case(
+        "flight/climb-de.json",
+        "Schönhagen nach Dresden, Wind von rechts vorn",
+    );
+    let number = |path: &[&str]| {
+        path.iter()
+            .fold(&reference, |value, key| &value[*key])
+            .as_f64()
+            .unwrap()
+    };
+    let trip = number(&["trip_fuel_l"]);
+    let minutes = (number(&["total_time_s"]) / 60.0).round();
+    let fuel_line = format!(
+        "Kraftstoff: Rollen 3,0 l, Route {} l, Reserve für 45 min {} l, zusammen {} l. \
+         Eingerechnet: Steigflug, Sinkflug, Rollen. Nicht eingerechnet: Ausweichplatz.",
+        german_number(trip, 1),
+        german_number(number(&["reserve_fuel_l"]), 1),
+        german_number(number(&["required_fuel_l"]), 1),
+    );
+    let climb_line = format!(
+        "Steigflug auf 5000 ft: {:.0} min, {:.0} NM, {:.0} l.",
+        (number(&["climb_totals", "time_s"]) / 60.0).round(),
+        number(&["climb_totals", "distance_nm"]).round(),
+        number(&["climb_totals", "fuel_l"]).round(),
+    );
+    let descent_line = format!(
+        "Sinkflug ab {:.0} NM vor dem Ziel: {:.0} min, {:.0} l.",
+        number(&["descent_totals", "distance_nm"]).round(),
+        (number(&["descent_totals", "time_s"]) / 60.0).round(),
+        number(&["descent_totals", "fuel_l"]).round(),
+    );
+    let summe = format!("0:{minutes:02.0} {:>7}", german_number(trip, 1));
+    // 73 l an Bord, 3 l fürs Rollen: 70 l beim Abheben.
+    let rest = format!(
+        "Rest an den Wegpunkten: EDAZ 70,0 l, EDDC {} l.",
+        german_number(70.0 - trip, 1)
+    );
+    for expected in [
+        "Navlog: TAS 110 kt, Wind 240°/15 kt (rechtweisend), Verbrauch 28,0 l/h",
+        // Steig- und Sinkflug sind eingerechnet und stehen nicht mehr unter
+        // dem, was fehlt.
+        "Kurs in der Mitte des Legs; ohne Deviation.\n",
+        summe.as_str(),
+        climb_line.as_str(),
+        descent_line.as_str(),
+        fuel_line.as_str(),
+        "An Bord 73,0 l: reicht.",
+        "Davon 3,0 l fürs Rollen, beim Abheben 70,0 l.",
+        rest.as_str(),
+        "oder mit dem Steig- und Sinkflug aus dem Flugzeugprofil, wenn der flacher ist.",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+
+    // Ohne Reiseflughöhe gibt es keinen Steigflug, und das steht da.
+    let level = stdout(&ofd_with_data(
+        "plan",
+        &["--aircraft", &aircraft, "EDAZ", "EDDC"],
+    ));
+    for expected in [
+        "ohne Deviation, Steig- und Sinkflug.",
+        "Eingerechnet: Rollen. Nicht eingerechnet: Steigflug, Sinkflug, Ausweichplatz.",
+    ] {
+        assert!(level.contains(expected), "„{expected}“ fehlt in:\n{level}");
+    }
+    assert!(!level.contains("Steigflug auf"), "{level}");
+    // Ohne Flugzeugdatei nennt das Flugzeug weder Rollen noch Steigflug.
+    let plain = stdout(&ofd_with_data(
+        "plan",
+        &["--tas", "110", "--burn", "28", "EDAZ", "EDDC"],
+    ));
+    assert!(
+        plain.contains("Nicht eingerechnet: Steigflug, Sinkflug, Rollen, Ausweichplatz."),
+        "{plain}"
+    );
+}
+
+/// CLI-009: `ofd wb` rechnet Masse und Schwerpunkt aus der Flugzeugdatei
+/// und nennt das Urteil. Die Zahlen ohne Kraftstoff und beim Abflug sind die
+/// der unabhängigen Nachrechnung in `fixtures/flight/mass-balance.json`
+/// (WB-001); die Landung folgt aus dem Kraftstoff für die Route in
+/// `fixtures/flight/climb-de.json`.
+#[test]
+fn cli_009_wb_matches_the_independent_calculation() {
+    let aircraft = aircraft_file();
+    let loaded = [
+        "--aircraft",
+        aircraft.as_str(),
+        "--fuel",
+        "73",
+        // Eine Station mit Namen, eine mit Nummer.
+        "--load",
+        "Pilot und Fluggast=150",
+        "--load",
+        "2=10",
+    ];
+    let output = ofd(&[&["wb"], &loaded[..]].concat());
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    let reference = reference_case(
+        "flight/mass-balance.json",
+        "Zweisitzer, zwei Personen und Gepäck, innerhalb",
+    );
+    // Der Fall rechnet mit 70 l beim Abheben: 73 l an Bord, 3 l fürs Rollen.
+    assert_eq!(reference["fuel_at_takeoff_l"], 70);
+    let total = |label: &str, mass_kg: f64, arm_m: f64| {
+        format!(
+            "  {label:<28} {:>12} {:>12}",
+            format!("{} kg", german_number(mass_kg, 1)),
+            format!("{} m", german_number(arm_m, 3))
+        )
+    };
+    let point = |name: &str, label: &str| {
+        total(
+            label,
+            reference[name]["mass_kg"].as_f64().unwrap(),
+            reference[name]["arm_m"].as_f64().unwrap(),
+        )
+    };
+    let (zero_fuel, takeoff) = (
+        point("zero_fuel", "Ohne Kraftstoff"),
+        point("takeoff", "Abflug"),
+    );
+    for expected in [
+        "Masse und Schwerpunkt: Zweisitzer (D-ETWO)",
+        "  Leermasse                        530,0 kg      0,245 m",
+        "  Pilot und Fluggast               150,0 kg      0,143 m",
+        "  Gepäck                            10,0 kg      0,824 m",
+        "  Kraftstoff                        50,4 kg      0,824 m",
+        zero_fuel.as_str(),
+        takeoff.as_str(),
+        "Kraftstoff: 73 l an Bord, 3 l fürs Rollen, 70 l beim Abheben.",
+        "Masse und Schwerpunkt im zulässigen Bereich.",
+        // Ohne Route keine Landung, und das steht da.
+        "Hinweis: Landung nicht beurteilt: Ohne Navlog fehlt der Kraftstoff für die Route.",
+        "Maßgeblich ist das Flughandbuch.",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    assert!(!text.contains("Landung  "), "{text}");
+    // Ohne Datenpaket zeigt die Ausgabe keine Daten und nennt keine Quelle.
+    assert!(!text.contains("Datenpaket"), "{text}");
+
+    // Mit Route kommt die Landung dazu: Abflug minus Kraftstoff für die
+    // Route mit 0,72 kg/l am Hebelarm 0,824 m.
+    let with_route = ofd_with_data(
+        "wb",
+        &[
+            &loaded[..],
+            &["--wind", "240/15", "--altitude", "5000", "EDAZ", "EDDC"],
+        ]
+        .concat(),
+    );
+    assert!(with_route.status.success(), "{}", stderr(&with_route));
+    let text = stdout(&with_route);
+    let trip_l = reference_case(
+        "flight/climb-de.json",
+        "Schönhagen nach Dresden, Wind von rechts vorn",
+    )["trip_fuel_l"]
+        .as_f64()
+        .unwrap();
+    let burned_kg = trip_l * 0.72;
+    let mass = reference["takeoff"]["mass_kg"].as_f64().unwrap() - burned_kg;
+    let moment = reference["takeoff"]["moment_kg_m"].as_f64().unwrap() - burned_kg * 0.824;
+    let landing = total("Landung", mass, moment / mass);
+    for expected in [
+        "Route EDAZ – EDDC: 68,2 NM",
+        takeoff.as_str(),
+        landing.as_str(),
+        "Masse und Schwerpunkt im zulässigen Bereich.",
+        "openAIP, Stand 28.11.2026",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    assert!(!text.contains("Landung nicht beurteilt"), "{text}");
+
+    // Zu schwer und Gepäck über der Höchstlast: Jedes Problem steht da, und
+    // der volle Tank ist als Annahme genannt.
+    let heavy = stdout(&ofd(&[
+        "wb",
+        "--aircraft",
+        &aircraft,
+        "--load",
+        "1=190",
+        "--load",
+        "gepäck=25",
+    ]));
+    for expected in [
+        "  Abflug                           814,8 kg      0,289 m  nicht zulässig",
+        "Nicht zulässig: Gepäck: 5,0 kg über der Höchstlast.",
+        "Nicht zulässig: Abflugmasse 64,8 kg über der höchstzulässigen.",
+        "Hinweis: Mit vollem Tank gerechnet (100 l); was an Bord ist, ist nicht angegeben.",
+    ] {
+        assert!(heavy.contains(expected), "„{expected}“ fehlt in:\n{heavy}");
+    }
+    assert!(!heavy.contains("im zulässigen Bereich"), "{heavy}");
+
+    // Ohne Beladung gibt es kein Urteil.
+    let empty = stdout(&ofd(&["wb", "--aircraft", &aircraft]));
+    assert!(
+        empty.contains("Nicht beurteilt: keine Beladung angegeben."),
+        "{empty}"
+    );
+    assert!(
+        empty.contains("Ohne Angabe, also leer: Pilot und Fluggast, Gepäck."),
+        "{empty}"
+    );
+}
+
+/// CLI-009: `ofd brief` nimmt Flugzeug und Beladung und führt Masse und
+/// Schwerpunkt in der Liste „Bereit zum Flug“ (BRF-003).
+#[test]
+fn cli_009_brief_lists_mass_and_balance() {
+    let aircraft = aircraft_file();
+    let flight = [
+        "--aircraft",
+        aircraft.as_str(),
+        "--wind",
+        "240/15",
+        "--altitude",
+        "5000",
+        "--fuel",
+        "73",
+    ];
+    let with = |more: &[&str]| {
+        let output = ofd_with_data("brief", &[&flight[..], more, &["EDAZ", "EDDC"]].concat());
+        assert!(output.status.success(), "{}", stderr(&output));
+        stdout(&output)
+    };
+    let text = with(&["--load", "1=150", "--load", "2=10"]);
+    for expected in [
+        "  Kraftstoff               in Ordnung     Reicht: Rest bei der Landung 51 l (1:49 h), \
+         gerechnet, mit Rollen und Steigflug",
+        "  Masse und Schwerpunkt    in Ordnung     Im zulässigen Bereich: Abflug 740,4 kg, \
+         Schwerpunkt 0,272 m; Landung 726,9 kg, Schwerpunkt 0,261 m",
+        "NOTAMs prüft er nicht.",
+        "maßgeblich bleibt das Flughandbuch.",
+    ] {
+        assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
+    }
+    // Ohne Beladung ist nichts geprüft, mit zu viel ist es ein Problem.
+    let unloaded = with(&[]);
+    assert!(
+        unloaded.contains("  Masse und Schwerpunkt    nicht geprüft  Keine Beladung angegeben"),
+        "{unloaded}"
+    );
+    let heavy = with(&["--load", "1=190", "--load", "2=25"]);
+    assert!(
+        heavy.contains(
+            "  Masse und Schwerpunkt    Problem        Gepäck: 5,0 kg über der Höchstlast."
+        ),
+        "{heavy}"
+    );
+}
+
+/// CLI-009: `ofd checklist` zeigt die Checklisten der Flugzeugdatei, und
+/// falsche Aufrufe und Dateien scheitern mit klarem Grund.
+#[test]
+fn cli_009_checklists_and_plain_errors() {
+    let aircraft = aircraft_file();
+    let all = ofd(&["checklist", "--aircraft", &aircraft]);
+    assert!(all.status.success(), "{}", stderr(&all));
+    assert_eq!(
+        stdout(&all),
+        "Checklisten von Zweisitzer (D-ETWO): 2\n  \
+         Vor dem Anlassen                         Normal   4 Punkte\n  \
+         Motorausfall im Flug                     Notfall  3 Punkte\n\
+         Abgeschrieben vom Piloten. Maßgeblich ist das Flughandbuch.\n"
+    );
+    // Der Name ohne Rücksicht auf Groß- und Kleinschreibung.
+    let one = ofd(&[
+        "checklist",
+        "--aircraft",
+        &aircraft,
+        "vor",
+        "dem",
+        "anlassen",
+    ]);
+    assert!(one.status.success(), "{}", stderr(&one));
+    assert_eq!(
+        stdout(&one),
+        "Vor dem Anlassen (Normal, Zweisitzer (D-ETWO))\n    \
+         1  Vorflugkontrolle .... durchgeführt\n    \
+         2  Gurte .... angelegt\n    \
+         3  Parkbremse .... gesetzt\n    \
+         4  Kraftstoffhahn .... AUF\n\
+         Abgeschrieben vom Piloten. Maßgeblich ist das Flughandbuch.\n"
+    );
+    let unknown = ofd(&["checklist", "--aircraft", &aircraft, "Landung"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(
+        stderr(&unknown).contains(
+            "hat keine Checkliste „Landung“; es gibt: Vor dem Anlassen, Motorausfall im Flug"
+        ),
+        "{}",
+        stderr(&unknown)
+    );
+
+    // Falsche Aufrufe enden mit 2.
+    let data = package().to_str().unwrap();
+    for (args, reason) in [
+        (vec!["wb"], "wb braucht --aircraft mit einer Flugzeugdatei"),
+        (
+            vec!["checklist"],
+            "checklist braucht --aircraft mit einer Flugzeugdatei",
+        ),
+        (
+            vec!["wb", "--aircraft", &aircraft, "--tas", "100"],
+            "--tas und --aircraft schließen sich aus",
+        ),
+        (
+            vec!["wb", "--aircraft", &aircraft, "--load", "Tank=3"],
+            "Das Beladeblatt hat keine Station „Tank“; es hat: 1 Pilot und Fluggast, 2 Gepäck",
+        ),
+        (
+            vec!["wb", "--aircraft", &aircraft, "--load", "1=schwer"],
+            "--load erwartet Station=Masse",
+        ),
+        (
+            vec![
+                "wb",
+                "--aircraft",
+                &aircraft,
+                "--load",
+                "1=80",
+                "--load",
+                "1=70",
+            ],
+            "zweimal",
+        ),
+        (
+            vec!["wb", "--aircraft", &aircraft, "EDAZ", "EDDC"],
+            "Wegpunkte brauchen --data",
+        ),
+        (
+            vec!["brief", "--data", data, "--load", "1=80", "EDAZ", "EDDC"],
+            "--load braucht --aircraft mit einem Beladeblatt",
+        ),
+        (
+            vec!["plan", "--data", data, "--load", "1=80", "EDAZ", "EDDC"],
+            "unbekannte Option --load",
+        ),
+    ] {
+        let output = ofd(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(
+            stderr(&output).contains(reason),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+    }
+
+    // Eine Datei, die das Programm nicht lesen kann, endet mit 1 und nennt
+    // die Stelle: ein Tippfehler lässt keine Angabe stillschweigend fehlen.
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli-flugzeugdateien");
+    std::fs::create_dir_all(&directory).unwrap();
+    for (name, content, reason) in [
+        (
+            "tippfehler.json",
+            r#"{"name": "Tippfehler", "cruise_sped": 110}"#,
+            "Flugzeug: unbekannte Angabe „cruise_sped“",
+        ),
+        (
+            "ohne-namen.json",
+            r#"{"cruise_speed": 110}"#,
+            "Flugzeug: „name“ fehlt",
+        ),
+        ("kein-json.json", "Zweisitzer", "kein JSON"),
+        (
+            "station.json",
+            r#"{"name": "A", "load_sheet": {"empty_mass": 500, "empty_arm": 0.2,
+                "max_takeoff_mass": 750, "stations": [{"name": "Sitze"}]}}"#,
+            "load_sheet, Station 1: „arm“ fehlt",
+        ),
+        (
+            // Was der Kern an einem Flugzeug ablehnt, lehnt er auch hier ab.
+            "leermasse.json",
+            r#"{"name": "A", "load_sheet": {"empty_mass": 800, "empty_arm": 0.2,
+                "max_takeoff_mass": 750}}"#,
+            "leermasse.json: ",
+        ),
+    ] {
+        let path = directory.join(name);
+        std::fs::write(&path, content).unwrap();
+        let output = ofd(&["wb", "--aircraft", path.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(1), "{name}: {}", stdout(&output));
+        assert!(
+            stderr(&output).contains(reason),
+            "{name}: {}",
+            stderr(&output)
+        );
+    }
+    let missing = ofd(&["wb", "--aircraft", "gibt-es-nicht.json"]);
+    assert_eq!(missing.status.code(), Some(1));
+}

@@ -75,4 +75,11 @@ enum Format {
         guard let value else { return "" }
         return value == value.rounded() ? String(Int(value)) : decimal(value, 1)
     }
+
+    /// Zahl für ein Eingabefeld mit allen Nachkommastellen, die sie hat,
+    /// höchstens vier: Hebelarme wie `0,245` und Dichten wie `0,72`.
+    static func exact(_ value: Double?) -> String {
+        guard let value else { return "" }
+        return value.formatted(.number.precision(.fractionLength(0...4)).grouping(.never).locale(german))
+    }
 }

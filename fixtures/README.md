@@ -83,6 +83,21 @@ Erzeugt von `tools/flight-fixtures/navlog_reference.py`. Das Skript rechnet auf 
 .venv/bin/python tools/flight-fixtures/navlog_reference.py > fixtures/flight/navlog-de.json
 ```
 
+| Datei | Test-ID | Inhalt | Quelle | Mensch |
+| --- | --- | --- | --- | --- |
+| `climb-de.json` | ACFT-002, CLI-009 | Neun Routen zwischen Flugplätzen in Deutschland mit Steig- und Sinkflug: Zeit und Kraftstoff je Leg, Ende des Steigflugs, Beginn des Sinkflugs, Kraftstoff im Ganzen mit Rollen | Flugplätze und Platzhöhen von openAIP (CC BY-NC 4.0, Stand 28.11.2026); Zahlen der Flugzeuge erfunden; Rechnung unabhängig vom Kern | **offen:** Vergleich mit einem Flughandbuch |
+| `mass-balance.json` | WB-001, CLI-009 | 16 Beladungen erfundener Flugzeuge (Zweisitzer, Viersitzer, Reiseflugzeug, UL mit 600 kg; Beladeblätter in kg und m, lb und Zoll, kg und mm): Masse und Schwerpunkt ohne Kraftstoff, beim Abflug und bei der Landung, Lage zur Hüllkurve, überschrittene Höchstmassen | erfunden, steht für kein Muster; Rechnung unabhängig vom Kern | **offen:** Vergleich mit dem Beladebeispiel eines Flughandbuchs |
+| `aircraft-zweisitzer.json` | CLI-009 | Ein Flugzeug als Datei für das Programm `ofd`: Leistung, Steig- und Sinkflug, Beladeblatt, zwei Checklisten | von Hand geschrieben, Zahlen erfunden; passend zu den Fällen, die CLI-009 aus den beiden Dateien darüber nachrechnet | nicht möglich, erfunden |
+
+`climb-de.json` erzeugt `tools/flight-fixtures/climb_reference.py`. Das Skript fliegt Steig- und Sinkflug Sekunde für Sekunde mit einem Winddreieck aus Vektoren und GeographicLib; der Kern rechnet geschlossen. `mass-balance.json` erzeugt `tools/flight-fixtures/wb_reference.py` mit Brüchen in den Einheiten des Beladeblatts und der Umlaufzahl für die Hüllkurve; der Kern rechnet in Kilogramm und Metern und zählt für die Hüllkurve die Schnitte eines Strahls.
+
+```
+.venv/bin/python tools/flight-fixtures/climb_reference.py > fixtures/flight/climb-de.json
+.venv/bin/python tools/flight-fixtures/wb_reference.py > fixtures/flight/mass-balance.json
+```
+
+Beide weisen nach, dass der Kern richtig rechnet. Ob ein Beladeblatt oder eine Steigrate zu einem echten Flugzeug passt, zeigen sie nicht.
+
 ## alerts/
 
 | Datei | Test-ID | Inhalt | Quelle | Mensch |

@@ -153,6 +153,7 @@ fn fly(core: &mut Core, departure: &str) {
         usable_fuel: Some(FuelVolume::from_liters(150.0).unwrap()),
         reserve: Duration::from_secs(45 * 60),
         speed_unit: SpeedUnit::Knots,
+        ..AircraftProfile::named("")
     };
     let aircraft = match core
         .execute(Command::CreateAircraft {

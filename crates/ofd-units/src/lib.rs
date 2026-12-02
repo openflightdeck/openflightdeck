@@ -1,5 +1,5 @@
 //! Typen für Höhen (AMSL, AGL, FL), Kurse (rechtweisend, missweisend),
-//! Distanzen und Geschwindigkeiten mit explizitem Bezugssystem.
+//! Distanzen, Geschwindigkeiten und Massen mit explizitem Bezugssystem.
 //!
 //! Unterste Schicht des Kerns, ohne interne Abhängigkeiten. Verwechslungen von
 //! Bezugssystemen sind die gefährlichsten Fehler eines EFB, deshalb gibt es hier
@@ -33,12 +33,14 @@ mod altitude;
 mod course;
 mod distance;
 mod error;
+mod mass;
 mod speed;
 
 pub use altitude::{AltitudeAmsl, FlightLevel, HeightAgl, Qnh};
 pub use course::{MagneticCourse, MagneticVariation, TrueCourse};
 pub use distance::Distance;
 pub use error::UnitsError;
+pub use mass::Mass;
 pub use speed::Speed;
 
 /// Meter je Fuß (international, exakt).
@@ -47,6 +49,14 @@ pub const METERS_PER_FOOT: f64 = 0.3048;
 pub const METERS_PER_NAUTICAL_MILE: f64 = 1852.0;
 /// Meter je Kilometer.
 pub const METERS_PER_KILOMETER: f64 = 1000.0;
+/// Meter je Millimeter.
+pub const METERS_PER_MILLIMETER: f64 = 0.001;
+/// Meter je Zoll (international, exakt).
+pub const METERS_PER_INCH: f64 = 0.0254;
+/// Kilogramm je Pfund (international, exakt).
+pub const KILOGRAMS_PER_POUND: f64 = 0.453_592_37;
+/// Sekunden je Minute.
+pub const SECONDS_PER_MINUTE: f64 = 60.0;
 /// Sekunden je Stunde.
 pub const SECONDS_PER_HOUR: f64 = 3600.0;
 
