@@ -1,0 +1,368 @@
+import OFDCore
+import SwiftUI
+import UIKit
+
+/// Der VFR-Flugplan zum offenen Flug (FPL-001): je Etappe die Felder des
+/// ICAO-Formulars, was noch fehlt, und die fertige Meldung zum Kopieren.
+/// Zusammengestellt hat ihn der Kern. Aufgeben kann die App ihn nicht; der
+/// Pilot hält hier fest, ob er aufgegeben und bestätigt ist.
+struct FlightPlanSheet: View {
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var plan: FlightPlanScreenView?
+    @State private var persons = ""
+    @State private var alternates = ""
+    @State private var remarks = ""
+    @State private var pilotName = ""
+    @State private var pilotPhone = ""
+    @State private var aircraft = Self.noAircraftData
+    @State private var problem: String?
+    /// Die Etappe, deren Meldung zuletzt kopiert wurde.
+    @State private var copied: UInt32?
+
+    private static let noAircraftData = FplAircraftInput(
+        typeDesignator: "", typeName: "", wake: "L", equipment: "", surveillance: "", colour: "",
+        radioUhf: false, radioVhf: false, radioElt: false,
+        survivalPolar: false, survivalDesert: false, survivalMaritime: false, survivalJungle: false,
+        jacketsLight: false, jacketsFluorescein: false, jacketsUhf: false, jacketsVhf: false
+    )
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let plan {
+                    if plan.stages.isEmpty {
+                        Section {
+                            Text("Ohne Route gibt es keinen Flug, zu dem ein Flugplan zusammenzustellen wäre.")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    ForEach(plan.stages, id: \.stage) { stage in
+                        stageSection(stage, alone: plan.stages.count == 1)
+                    }
+                    if let problem {
+                        Section {
+                            Label(problem, systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    detailsSection
+                    pilotSection
+                    aircraftSection(plan)
+                    Section {
+                        Button("Angaben übernehmen") { apply() }
+                            .font(.headline)
+                            .frame(minHeight: 44)
+                    }
+                    hintsSection(plan)
+                }
+            }
+            .navigationTitle("Flugplan")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    // Was getippt ist, soll nicht verloren gehen: Lehnt der
+                    // Kern etwas ab, bleibt das Blatt offen und sagt warum.
+                    Button("Fertig") { if apply() { dismiss() } }
+                }
+            }
+            .onAppear { load() }
+        }
+    }
+
+    // MARK: Etappe
+
+    private func stageSection(_ stage: StageFlightPlanView, alone: Bool) -> some View {
+        Section {
+            ForEach(stage.gaps, id: \.self) { gap in
+                Label(gap, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .listRowBackground(Design.caution.opacity(0.35))
+            }
+            ForEach(stage.items, id: \.number) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(item.number)
+                        .font(.subheadline.weight(.bold))
+                        .monospacedDigit()
+                        .frame(width: 28, alignment: .leading)
+                    Text(item.label)
+                        .font(.subheadline)
+                    Spacer(minLength: 8)
+                    Text(item.value ?? "fehlt")
+                        .font(.subheadline.monospaced())
+                        .fontWeight(item.value == nil ? .bold : .regular)
+                        .foregroundStyle(item.value == nil ? Color.red : Color.primary)
+                        .multilineTextAlignment(.trailing)
+                        // Feld 19 ist lang: Es bricht um, statt abzuschneiden.
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
+            if let message = stage.message {
+                Text(message)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+                    .padding(.vertical, 4)
+                HStack(spacing: 12) {
+                    Button {
+                        UIPasteboard.general.string = message
+                        copied = stage.stage
+                    } label: {
+                        Label(copied == stage.stage ? "Kopiert" : "Meldung kopieren", systemImage: "doc.on.doc")
+                    }
+                    ShareLink(item: message) {
+                        Label("Weitergeben", systemImage: "square.and.arrow.up")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .font(.subheadline.weight(.semibold))
+            } else {
+                Text("Die Meldung gibt es, sobald nichts mehr fehlt.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            filingRows(stage)
+        } header: {
+            Text(alone ? "\(stage.from) → \(stage.to)" : "Etappe \(stage.stage + 1): \(stage.from) → \(stage.to)")
+        } footer: {
+            if let time = stage.offBlockUnixS {
+                Text("Abflugzeit im Flugplan: \(Format.utcDayAndClock(time)). Das ist die geplante Abflugzeit dieser Etappe.")
+            }
+        }
+    }
+
+    /// Was der Pilot zum Aufgeben festgehalten hat, und die Schritte, die
+    /// von da aus möglich sind.
+    @ViewBuilder
+    private func filingRows(_ stage: StageFlightPlanView) -> some View {
+        Label(stage.filingText, systemImage: Self.filingSymbol(stage.filing))
+            .font(.subheadline.weight(.semibold))
+            .listRowBackground(stage.filing == "changed" ? Design.caution.opacity(0.35) : nil)
+        HStack(spacing: 12) {
+            if stage.filing == "not-filed" {
+                Button("Als aufgegeben festhalten") { mark(stage, "filed") }
+            }
+            if stage.filing == "changed" {
+                Button("Neu aufgegeben") { mark(stage, "filed") }
+            }
+            if stage.filing == "filed" {
+                Button("Als bestätigt festhalten") { mark(stage, "acknowledged") }
+            }
+            if stage.filing != "not-filed" {
+                Button("Doch nicht aufgegeben", role: .destructive) { mark(stage, "not-filed") }
+            }
+        }
+        .buttonStyle(.bordered)
+        .font(.subheadline.weight(.semibold))
+    }
+
+    private static func filingSymbol(_ filing: String) -> String {
+        switch filing {
+        case "filed": "paperplane.fill"
+        case "acknowledged": "checkmark.seal.fill"
+        case "changed": "exclamationmark.triangle.fill"
+        default: "paperplane"
+        }
+    }
+
+    // MARK: Angaben
+
+    private var detailsSection: some View {
+        Section {
+            LabeledContent("Personen an Bord") {
+                TextField("Zahl", text: $persons)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+            }
+            LabeledContent("Ausweichplätze") {
+                TextField("z.B. EDDC", text: $alternates)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+            }
+            LabeledContent("Bemerkungen") {
+                TextField("Feld 18, RMK", text: $remarks)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+            }
+        } header: {
+            Text("Angaben zu diesem Flug")
+        } footer: {
+            Text("Ausweichplätze mit ICAO-Ortskennung, mehrere durch Leerzeichen getrennt. Route, Geschwindigkeit, Flughöhe, Flugzeit und Kraftstoff nimmt der Kern aus dem geplanten Flug.")
+        }
+    }
+
+    private var pilotSection: some View {
+        Section {
+            LabeledContent("Name") {
+                TextField("Verantwortlicher Pilot", text: $pilotName)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+            }
+            LabeledContent("Telefon") {
+                TextField("Erreichbar am Flugtag", text: $pilotPhone)
+                    .keyboardType(.phonePad)
+                    .multilineTextAlignment(.trailing)
+            }
+        } header: {
+            Text("Pilot")
+        } footer: {
+            Text("Name und Telefonnummer gelten für alle Flüge. Sie bleiben auf dem Gerät und stehen nur in der Meldung, die du selbst aufgibst.")
+        }
+    }
+
+    @ViewBuilder
+    private func aircraftSection(_ plan: FlightPlanScreenView) -> some View {
+        if plan.aircraftId == nil {
+            Section("Flugzeug") {
+                Text("Für den Flugplan muss ein Flugzeug gewählt sein: Kennzeichen, Muster und Ausrüstung kommen von ihm.")
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            Section {
+                LabeledContent("ICAO-Typenbezeichnung") {
+                    TextField("z.B. C172, sonst ZZZZ", text: $aircraft.typeDesignator)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .multilineTextAlignment(.trailing)
+                }
+                LabeledContent("Muster in Worten, nur zu ZZZZ") {
+                    TextField("Muster", text: $aircraft.typeName)
+                        .autocorrectionDisabled()
+                        .multilineTextAlignment(.trailing)
+                }
+                Picker("Wirbelschleppenkategorie", selection: $aircraft.wake) {
+                    Text("L (bis 7 t)").tag("L")
+                    Text("M").tag("M")
+                    Text("H").tag("H")
+                    Text("J").tag("J")
+                }
+                LabeledContent("Feld 10a: Funk und Navigation") {
+                    TextField("z.B. Y", text: $aircraft.equipment)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .multilineTextAlignment(.trailing)
+                }
+                LabeledContent("Feld 10b: Transponder") {
+                    TextField("z.B. S", text: $aircraft.surveillance)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .multilineTextAlignment(.trailing)
+                }
+                LabeledContent("Farbe und Markierungen") {
+                    TextField("z.B. Weiß mit rotem Streifen", text: $aircraft.colour)
+                        .multilineTextAlignment(.trailing)
+                }
+            } header: {
+                Text("Flugzeug: \(plan.aircraftTitle ?? "")")
+            } footer: {
+                Text("Diese Angaben gehören zum Flugzeug und gelten für alle Flüge mit ihm. Welche Buchstaben in Feld 10 stehen, sagt die Ausrüstungsliste des Flugzeugs.")
+            }
+            Section("Notausrüstung des Flugzeugs (Feld 19)") {
+                Toggle("Notsender (ELT)", isOn: $aircraft.radioElt)
+                Toggle("Notfunk VHF auf 121,5 MHz", isOn: $aircraft.radioVhf)
+                Toggle("Notfunk UHF auf 243,0 MHz", isOn: $aircraft.radioUhf)
+                Toggle("Überlebensausrüstung See", isOn: $aircraft.survivalMaritime)
+                Toggle("Überlebensausrüstung Polar", isOn: $aircraft.survivalPolar)
+                Toggle("Überlebensausrüstung Wüste", isOn: $aircraft.survivalDesert)
+                Toggle("Überlebensausrüstung Dschungel", isOn: $aircraft.survivalJungle)
+                Toggle("Schwimmwesten mit Licht", isOn: $aircraft.jacketsLight)
+                Toggle("Schwimmwesten mit Fluoreszein", isOn: $aircraft.jacketsFluorescein)
+                Toggle("Schwimmwesten mit UHF-Funk", isOn: $aircraft.jacketsUhf)
+                Toggle("Schwimmwesten mit VHF-Funk", isOn: $aircraft.jacketsVhf)
+            }
+        }
+    }
+
+    private func hintsSection(_ plan: FlightPlanScreenView) -> some View {
+        Section {
+            Text(plan.required
+                ? "Nach dem, was die App sieht, ist für diesen Flug ein Flugplan Pflicht."
+                : "Die App sieht keinen Grund, aus dem ein Flugplan Pflicht wäre. Das heißt nicht, dass keiner nötig ist: Sie prüft nur Staatsgrenze und Nacht.")
+                .font(.subheadline.weight(.semibold))
+            ForEach(plan.hints, id: \.self) { hint in
+                Text(hint)
+                    .font(.subheadline)
+            }
+            if let url = URL(string: plan.portalUrl) {
+                Link(destination: url) {
+                    Label("AIS-Portal der DFS öffnen", systemImage: "safari")
+                        .font(.headline)
+                        .frame(minHeight: 44)
+                }
+            }
+        } header: {
+            Text("Aufgeben")
+        } footer: {
+            Text("Die App prüft die Meldung nicht gegen die Regeln der Flugberatung. Ob der Flugplan angenommen ist, sagt nur die Flugberatung.")
+        }
+    }
+
+    // MARK: Schritte
+
+    /// Holt den Flugplan vom Kern und füllt die Felder mit dem, was er hält.
+    private func load() {
+        plan = model.flightPlan()
+        guard let plan else { return }
+        persons = plan.persons.map(String.init) ?? ""
+        alternates = plan.alternates.joined(separator: " ")
+        remarks = plan.remarks
+        pilotName = plan.pilotName
+        pilotPhone = plan.pilotPhone
+        aircraft = plan.aircraft ?? Self.noAircraftData
+    }
+
+    /// Gibt dem Kern, was sich in den Feldern geändert hat. `false`, wenn er
+    /// etwas ablehnt; der Grund steht dann im Blatt.
+    @discardableResult
+    private func apply() -> Bool {
+        guard let plan else { return true }
+        problem = nil
+        if let id = plan.aircraftId, aircraft != (plan.aircraft ?? Self.noAircraftData) {
+            // Sind alle Felder wieder leer, nimmt das die Angaben zurück.
+            let data = aircraft == Self.noAircraftData ? nil : aircraft
+            if case .failure(let rejected) = model.setAircraftFlightPlan(id, data) {
+                problem = rejected.reason
+                return false
+            }
+        }
+        let name = pilotName.trimmingCharacters(in: .whitespaces)
+        let phone = pilotPhone.trimmingCharacters(in: .whitespaces)
+        if name != plan.pilotName || phone != plan.pilotPhone {
+            if case .failure(let rejected) = model.setPilot(name: name, phone: phone) {
+                problem = rejected.reason
+                return false
+            }
+        }
+        let personsText = persons.trimmingCharacters(in: .whitespaces)
+        let count = UInt16(personsText)
+        if !personsText.isEmpty, count == nil {
+            problem = "Personen an Bord ist eine ganze Zahl, oder das Feld bleibt leer."
+            return false
+        }
+        let places = alternates
+            .split(whereSeparator: { $0 == " " || $0 == "," || $0 == ";" })
+            .map(String.init)
+        let note = remarks.trimmingCharacters(in: .whitespaces)
+        if count != plan.persons || places != plan.alternates || note != plan.remarks {
+            if case .failure(let rejected) = model.setFlightPlanDetails(persons: count, alternates: places, remarks: note) {
+                problem = rejected.reason
+                return false
+            }
+        }
+        load()
+        return true
+    }
+
+    /// Hält den Stand des Aufgebens für eine Etappe fest.
+    private func mark(_ stage: StageFlightPlanView, _ mark: String) {
+        guard apply() else { return }
+        switch model.markFlightPlan(stage: stage.stage, mark: mark) {
+        case .success: load()
+        case .failure(let rejected): problem = rejected.reason
+        }
+    }
+}

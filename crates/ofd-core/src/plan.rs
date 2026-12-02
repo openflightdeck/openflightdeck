@@ -13,7 +13,7 @@ use ofd_alerts::{
 };
 use ofd_flight::{
     FuelError, FuelPlan, FuelVolume, Navlog, NavlogError, Performance, Route, RouteError,
-    SpeedUnit, VerticalPlan, Waypoint, Wind, fuel_plan,
+    SpeedUnit, StagedNavlog, Stopover, VerticalPlan, Waypoint, Wind, staged_fuel_plan,
 };
 use ofd_geo::{LatLon, direct, inverse};
 use ofd_navdata::{
@@ -28,7 +28,8 @@ use crate::frequencies::{FrequencyEntry, frequency_plan};
 use crate::moving_map::magnetic_variation;
 use crate::points::{NamedPoint, PointIndex, PointKey, PointKind};
 use crate::state::DataStatus;
-use crate::time::Clock;
+use crate::time::{Clock, unix_seconds};
+use crate::winds::{WindsBook, WindsGap, WindsNeed, WindsOrigin, sample_points};
 
 /// Längstes Stück, in das die Linie der Route für die Karte geteilt wird.
 /// Die Karte verbindet zwei Stützpunkte gerade; bei dieser Länge weicht das
@@ -42,6 +43,20 @@ pub const MOVED_POINT_M: f64 = 100.0;
 
 /// Fassung des Formats, in dem eine Route gesichert wird.
 const SNAPSHOT_FORMAT: u32 = 1;
+
+/// Länger steht ein Flugzeug bei einer Zwischenlandung nicht am Boden:
+/// Danach ist es ein neuer Flug.
+pub const MAX_GROUND_TIME: Duration = Duration::from_secs(24 * 3600);
+
+/// Eine Zwischenlandung an einem Wegpunkt der Route (FLT-006).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct PlannedStop {
+    /// Zeit am Boden zwischen Landung und Abheben.
+    pub ground_time: Duration,
+    /// Kraftstoff an Bord vor dem Anlassen zum Weiterflug, wenn dort getankt
+    /// wird. `None` heißt: Es bleibt, was bei der Landung im Tank ist.
+    pub fuel_on_departure: Option<FuelVolume>,
+}
 
 /// Was ein Wegpunkt der Route ist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +92,10 @@ pub struct PlannedWaypoint {
     pub origin: Option<Origin>,
     /// Der Flugplatz, wenn der Wegpunkt einer ist.
     pub airport: Option<Arc<Airport>>,
+    /// Die Zwischenlandung, wenn der Pilot hier landet (FLT-006). Sie zählt
+    /// nur an einem Flugplatz zwischen dem ersten und dem letzten Wegpunkt;
+    /// siehe [`PlannedWaypoint::lands`].
+    pub stop: Option<PlannedStop>,
 }
 
 impl PlannedWaypoint {
@@ -98,6 +117,7 @@ impl PlannedWaypoint {
                 NamedPoint::Airport(airport) => Some(Arc::clone(airport)),
                 _ => None,
             },
+            stop: None,
         }
     }
 
@@ -112,6 +132,7 @@ impl PlannedWaypoint {
             key: None,
             origin: None,
             airport: None,
+            stop: None,
         }
     }
 
@@ -124,6 +145,7 @@ impl PlannedWaypoint {
             key: None,
             origin: None,
             airport: None,
+            stop: None,
         }
     }
 
@@ -137,6 +159,88 @@ impl PlannedWaypoint {
             }
         }
     }
+}
+
+/// Die Zwischenlandungen einer Folge von Wegpunkten: jeder Flugplatz
+/// zwischen dem ersten und dem letzten Wegpunkt, an dem der Pilot landet,
+/// mit seiner Nummer ab 0.
+pub(crate) fn landings(waypoints: &[PlannedWaypoint]) -> Vec<(usize, PlannedStop)> {
+    let last = waypoints.len().saturating_sub(1);
+    waypoints
+        .iter()
+        .enumerate()
+        .filter(|(index, waypoint)| *index > 0 && *index < last && waypoint.airport.is_some())
+        .filter_map(|(index, waypoint)| Some((index, waypoint.stop?)))
+        .collect()
+}
+
+/// Mit welchem Wind das Navlog gerechnet ist (WX-004).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WindBasis {
+    /// Mit dem Wind, den der Pilot für die ganze Route angegeben hat. Er
+    /// geht der Vorhersage vor.
+    Manual(Wind),
+    /// Mit dem Höhenwind aus der Vorhersage in der geplanten Flughöhe, je
+    /// Leg; die Winde stehen an den Legs des Navlogs.
+    Forecast(WindsOrigin),
+    /// Mit Windstille: Der Pilot hat keinen Wind angegeben, und mit der
+    /// Vorhersage lässt sich nicht rechnen, aus dem genannten Grund.
+    Calm(WindsGap),
+}
+
+impl WindBasis {
+    /// Feste Kennung, für die Oberfläche und das CLI.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Manual(_) => "manual",
+            Self::Forecast(_) => "forecast",
+            Self::Calm(_) => "calm",
+        }
+    }
+
+    /// Womit gerechnet ist, in einem Satz, mit Quelle und Stand der
+    /// Vorhersage. Er steht neben dem Navlog.
+    #[must_use]
+    pub fn text(&self) -> String {
+        match self {
+            Self::Manual(wind) => format!(
+                "Wind von Hand angegeben: {:03.0}°/{:.0} kt auf allen Legs",
+                wind.from.as_degrees(),
+                wind.speed.as_kt()
+            ),
+            Self::Forecast(origin) => format!(
+                "Höhenwind je Leg aus der Vorhersage in der geplanten Flughöhe: {}, Modell {}, \
+                 geladen am {}",
+                crate::winds::WINDS_SOURCE,
+                crate::winds::WINDS_MODEL_NAME,
+                crate::time::german_moment(origin.fetched)
+            ),
+            Self::Calm(gap) => format!("Mit Windstille gerechnet: {gap}"),
+        }
+    }
+}
+
+/// Eine Etappe des geplanten Flugs (FLT-006): von einer Landung zur
+/// nächsten.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedStage {
+    /// Nummer des ersten Wegpunkts der Etappe, ab 0.
+    pub first_waypoint: usize,
+    /// Nummer des letzten Wegpunkts der Etappe, ab 0.
+    pub last_waypoint: usize,
+    /// Das Navlog der Etappe, wenn eines gerechnet ist.
+    pub navlog: Option<Navlog>,
+    /// Zeit vom ersten Abheben bis zum Abheben zu dieser Etappe, wenn ein
+    /// Navlog gerechnet ist.
+    pub departs_after: Option<Duration>,
+    /// Zeit am Boden nach der Landung dieser Etappe; null bei der letzten.
+    pub ground_time: Duration,
+    /// Was der Pilot vor dieser Etappe als getankt angegeben hat; bei der
+    /// ersten `None`.
+    pub fuel_on_departure: Option<FuelVolume>,
+    /// Das Urteil zum Kraftstoff dieser Etappe, wenn es eines gibt.
+    pub fuel: Option<FuelPlan>,
 }
 
 /// Womit das Navlog rechnet. Seit M7c kommen Geschwindigkeit, Verbrauch und
@@ -263,8 +367,17 @@ pub struct RoutePlan {
     pub airspaces: Vec<AirspaceCrossing>,
     /// Das Navlog, wenn Angaben dafür vorliegen.
     pub navlog: NavlogState,
-    /// Das Urteil zum Kraftstoff (FUEL-001).
+    /// Das Urteil zum Kraftstoff (FUEL-001). Bei mehreren Etappen das
+    /// schlechteste aller Etappen; je Etappe steht es in `stages`.
     pub fuel: FuelState,
+    /// Die Etappen des Flugs (FLT-006), mindestens eine. Ohne
+    /// Zwischenlandung ist die eine Etappe der ganze Flug.
+    pub stages: Vec<PlannedStage>,
+    /// Mit welchem Wind das Navlog gerechnet ist (WX-004).
+    pub wind: WindBasis,
+    /// Zeit vom ersten Abheben bis zur letzten Landung: Flugzeit und die
+    /// Zeit am Boden bei den Zwischenlandungen. `None` ohne Navlog.
+    pub duration: Option<Duration>,
     /// Die Einheit, in der Geschwindigkeiten zu diesem Plan stehen
     /// (ACFT-005): die des gewählten Flugzeugs, ohne Flugzeug Knoten. Das
     /// Navlog selbst hängt nicht von ihr ab.
@@ -371,7 +484,12 @@ pub(crate) struct PlanContext<'a> {
     pub altitude: Option<AltitudeAmsl>,
     /// Das QNH, wenn der Pilot eines gesetzt hat.
     pub qnh: Option<Qnh>,
+    /// Die geladenen Höhenwinde, wenn der Aufrufer welche hat.
+    pub winds: Option<&'a WindsBook>,
 }
+
+/// Rechnet das Navlog mit einem Wind je Leg; `None` heißt Windstille.
+type NavlogWith<'a> = dyn Fn(&[Option<Wind>]) -> Result<StagedNavlog, NavlogError> + 'a;
 
 impl PlanContext<'_> {
     /// Macht aus einer Angabe einen Wegpunkt.
@@ -447,8 +565,22 @@ impl PlanContext<'_> {
                 .collect(),
         )?;
         let airspaces = self.nav.airspaces_along(&route.positions())?;
-        let navlog = match self.planning {
-            None => NavlogState::NotRequested,
+        // Die Zwischenlandungen: An jeder endet eine Etappe.
+        let stops: Vec<Stopover> = landings(waypoints)
+            .into_iter()
+            .map(|(index, stop)| Stopover {
+                waypoint: index,
+                elevation: waypoints
+                    .get(index)
+                    .and_then(|waypoint| field_elevation(waypoint, self.terrain)),
+                ground_time: stop.ground_time,
+                fuel_on_departure: stop.fuel_on_departure,
+            })
+            .collect();
+        let legs = route.legs().len();
+        let mut wind = WindBasis::Calm(WindsGap::NotLoaded);
+        let staged = match self.planning {
+            None => None,
             Some(planning) => {
                 let variation =
                     |position: LatLon| magnetic_variation(position, None, &planning.clock);
@@ -462,28 +594,63 @@ impl PlanContext<'_> {
                         destination,
                     }
                 });
-                match Navlog::compute_with_profile(
-                    &route,
-                    planning.performance,
-                    planning.wind,
-                    vertical,
-                    &variation,
-                ) {
-                    Ok(navlog) => NavlogState::Computed(Box::new(navlog)),
-                    Err(err) => NavlogState::Failed(err),
+                let compute = |winds: &[Option<Wind>]| {
+                    StagedNavlog::compute(
+                        &route,
+                        &stops,
+                        planning.performance,
+                        winds,
+                        vertical,
+                        &variation,
+                    )
+                };
+                let winds = match planning.wind {
+                    // Der Wind des Piloten geht der Vorhersage vor.
+                    Some(manual) => {
+                        wind = WindBasis::Manual(manual);
+                        vec![Some(manual); legs]
+                    }
+                    None => match self.forecast_winds(&route, &planning, &compute) {
+                        Ok((winds, origin)) => {
+                            wind = WindBasis::Forecast(origin);
+                            winds.into_iter().map(Some).collect()
+                        }
+                        Err(gap) => {
+                            wind = WindBasis::Calm(gap);
+                            vec![None; legs]
+                        }
+                    },
+                };
+                Some(compute(&winds))
+            }
+        };
+        // Der Kraftstoff je Etappe, solange es ein Urteil gibt.
+        let mut stage_fuel = Vec::new();
+        let fuel = match &staged {
+            None | Some(Err(_)) => FuelState::NotAssessed(FuelGap::NoNavlog),
+            Some(Ok(staged)) if staged.whole.performance.fuel_flow.is_none() => {
+                FuelState::NotAssessed(FuelGap::NoFuelFlow)
+            }
+            Some(Ok(staged)) => {
+                match staged_fuel_plan(staged, self.fuel_on_board, self.usable_fuel) {
+                    Ok(Some(plan)) => {
+                        stage_fuel = plan.stages;
+                        FuelState::Assessed(plan.whole)
+                    }
+                    Ok(None) => FuelState::NotAssessed(FuelGap::NoAmount),
+                    Err(err) => FuelState::Rejected(err),
                 }
             }
         };
-        let fuel = match navlog.computed() {
-            None => FuelState::NotAssessed(FuelGap::NoNavlog),
-            Some(navlog) if navlog.performance.fuel_flow.is_none() => {
-                FuelState::NotAssessed(FuelGap::NoFuelFlow)
-            }
-            Some(navlog) => match fuel_plan(navlog, self.fuel_on_board, self.usable_fuel) {
-                Ok(Some(plan)) => FuelState::Assessed(plan),
-                Ok(None) => FuelState::NotAssessed(FuelGap::NoAmount),
-                Err(err) => FuelState::Rejected(err),
-            },
+        let stages = planned_stages(waypoints, staged.as_ref(), stage_fuel);
+        let duration = match &staged {
+            Some(Ok(staged)) => Some(staged.duration()),
+            _ => None,
+        };
+        let navlog = match staged {
+            None => NavlogState::NotRequested,
+            Some(Ok(staged)) => NavlogState::Computed(Box::new(staged.whole)),
+            Some(Err(err)) => NavlogState::Failed(err),
         };
         let terrain = self.terrain.and_then(|store| {
             let model = |position: LatLon| store.elevation_at(position).ok().flatten();
@@ -506,6 +673,17 @@ impl PlanContext<'_> {
                 route.total_distance(),
                 self.terrain,
                 navlog.computed(),
+            )
+            .with_stops(
+                stops
+                    .iter()
+                    .filter_map(|stop| {
+                        Some((
+                            route.legs().get(stop.waypoint)?.start_distance,
+                            stop.elevation?,
+                        ))
+                    })
+                    .collect(),
             );
             let ground = |from: Distance, to: Distance| {
                 terrain.as_ref().map_or(Ground::Unknown, |terrain| {
@@ -517,20 +695,30 @@ impl PlanContext<'_> {
                 .map(|crossing| planned_crossing(crossing, &plan, self.qnh, &ground))
                 .collect()
         });
-        let daylight = match (self.departure, navlog.computed()) {
-            (Some(departure), Some(navlog)) => {
+        // Die Ankunft am Ziel liegt um Flugzeit und Standzeiten nach dem
+        // Abflug.
+        let daylight = match (self.departure, duration) {
+            (Some(departure), Some(duration)) => {
                 let positions = route.positions();
                 match (positions.first(), positions.last()) {
-                    (Some(from), Some(to)) => {
-                        flight_daylight(departure, navlog.total_time, *from, *to)
-                    }
+                    (Some(from), Some(to)) => flight_daylight(departure, duration, *from, *to),
                     _ => None,
                 }
             }
             _ => None,
         };
+        let stop_distances: Vec<(usize, Distance)> = stops
+            .iter()
+            .filter_map(|stop| {
+                Some((
+                    stop.waypoint,
+                    route.legs().get(stop.waypoint)?.start_distance,
+                ))
+            })
+            .collect();
         let frequencies = frequency_plan(
             waypoints,
+            &stop_distances,
             &airspaces,
             altitudes.as_deref(),
             route.total_distance(),
@@ -548,12 +736,53 @@ impl PlanContext<'_> {
             airspaces,
             navlog,
             fuel,
+            stages,
+            wind,
+            duration,
             speed_unit: self.speed_unit,
             cruise: self.altitude,
             qnh: self.qnh,
             altitudes,
             terrain,
             data: self.data.clone(),
+        })
+    }
+
+    /// Der Höhenwind je Leg aus der geladenen Vorhersage (WX-004).
+    ///
+    /// Wann der Flug auf einem Leg ist, folgt aus einem ersten Navlog ohne
+    /// Wind: Abflugzeit (ohne sie der Augenblick der letzten Angabe) plus
+    /// Flug- und Standzeiten bis dorthin. Der Wind verschiebt diese Zeiten
+    /// um Minuten; über Minuten ändert sich der Höhenwind nicht merklich.
+    fn forecast_winds(
+        &self,
+        route: &Route,
+        planning: &Planning,
+        compute: &NavlogWith,
+    ) -> Result<(Vec<Wind>, WindsOrigin), WindsGap> {
+        let book = self.winds.ok_or(WindsGap::NotLoaded)?;
+        let origin = book.origin().ok_or(WindsGap::NotLoaded)?;
+        let altitude = self.altitude.ok_or(WindsGap::NoAltitude)?;
+        // Lässt sich schon ohne Wind nicht rechnen, sagt das Navlog selbst,
+        // warum.
+        let calm = compute(&vec![None; route.legs().len()]).map_err(|_| WindsGap::NoData)?;
+        let winds = book.leg_winds(route, altitude, &leg_times(&calm, &planning.clock))?;
+        Ok((winds, origin))
+    }
+
+    /// Wofür der offene Flug Höhenwind braucht: die Stützstellen der Route
+    /// und der Zeitraum des Flugs ab `start`. `None` ohne Navlog.
+    pub(crate) fn winds_need(plan: &RoutePlan, start: UtcTime) -> Option<WindsNeed> {
+        let duration = plan.duration?;
+        let from = ofd_wx::UnixTime::from_seconds(unix_seconds(start).floor() as i64);
+        Some(WindsNeed {
+            points: sample_points(&plan.route)
+                .into_iter()
+                .flatten()
+                .map(|(position, _)| position)
+                .collect(),
+            from,
+            until: from.plus_seconds(duration.as_secs() as i64),
         })
     }
 
@@ -595,6 +824,7 @@ impl PlanContext<'_> {
             };
             match self.points.get(&key) {
                 Some(point) => {
+                    let stop = entry.stop.as_ref().and_then(SnapshotStop::planned);
                     let moved = inverse(position, point.position())
                         .map_or(f64::INFINITY, |line| line.distance.as_m());
                     if moved > MOVED_POINT_M {
@@ -605,7 +835,10 @@ impl PlanContext<'_> {
                             metres(moved)
                         ));
                     }
-                    waypoints.push(PlannedWaypoint::from_point(point));
+                    let mut waypoint = PlannedWaypoint::from_point(point);
+                    // Gelandet wird nur an einem Flugplatz.
+                    waypoint.stop = stop.filter(|_| waypoint.airport.is_some());
+                    waypoints.push(waypoint);
                 }
                 None => {
                     notices.push(format!(
@@ -688,8 +921,38 @@ pub fn climb_assumption(navlog: Option<&Navlog>) -> String {
 /// Der geplante Steig- und Sinkflug in Sätzen (ACFT-002): wie lange und
 /// wie weit der Steigflug dauert, wo der Sinkflug beginnt, und ob die Route
 /// für die Reiseflughöhe reicht. Leer, wenn das Navlog keinen kennt.
+///
+/// Gilt für ein Navlog von einem Start zu einer Landung. Für einen Flug mit
+/// Zwischenlandung nennt [`plan_vertical_lines`] die Sätze je Etappe.
 #[must_use]
 pub fn vertical_lines(navlog: &Navlog) -> Vec<String> {
+    vertical_lines_of(navlog, None)
+}
+
+/// Steig- und Sinkflug des geplanten Flugs in Sätzen. Mit einer
+/// Zwischenlandung (FLT-006) hat jede Etappe ihren eigenen Steig- und
+/// Sinkflug; dann steht vor jedem Satz, zu welcher Etappe er gehört.
+/// Zusammengezählt wären die Angaben falsch: Zwei Steigflüge sind nicht
+/// einer, und „vor dem Ziel“ gilt für jede Landung einzeln.
+#[must_use]
+pub fn plan_vertical_lines(plan: &RoutePlan) -> Vec<String> {
+    if plan.stages.len() > 1 {
+        return plan
+            .stages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, stage)| Some((index + 1, stage.navlog.as_ref()?)))
+            .flat_map(|(number, navlog)| vertical_lines_of(navlog, Some(number)))
+            .collect();
+    }
+    plan.navlog
+        .computed()
+        .map_or_else(Vec::new, |navlog| vertical_lines_of(navlog, None))
+}
+
+/// Die Sätze zu einem Navlog; `stage` nennt die Nummer der Etappe ab 1,
+/// wenn der Flug mehrere hat.
+fn vertical_lines_of(navlog: &Navlog, stage: Option<usize>) -> Vec<String> {
     let Some(vertical) = &navlog.vertical else {
         return Vec::new();
     };
@@ -699,17 +962,25 @@ pub fn vertical_lines(navlog: &Navlog) -> Vec<String> {
             format!(", {:.0} l", fuel.as_liters().round())
         })
     };
+    let (subject, lead, landing) = match stage {
+        Some(number) => (
+            format!("Etappe {number}"),
+            format!("Etappe {number}, "),
+            "der Landung",
+        ),
+        None => ("Die Route".to_owned(), String::new(), "dem Ziel"),
+    };
     let mut lines = Vec::new();
     if !vertical.reaches_cruise {
         lines.push(format!(
-            "Die Route ist zu kurz für {:.0} ft: höchste Höhe {:.0} ft",
+            "{subject} ist zu kurz für {:.0} ft: höchste Höhe {:.0} ft",
             vertical.plan.cruise.as_ft(),
             (vertical.highest.as_ft() / 10.0).round() * 10.0
         ));
     }
     if let Some(climb) = vertical.climb {
         lines.push(format!(
-            "Steigflug auf {:.0} ft: {:.0} min, {:.0} NM{}",
+            "{lead}Steigflug auf {:.0} ft: {:.0} min, {:.0} NM{}",
             (vertical.highest.as_ft() / 10.0).round() * 10.0,
             minutes(climb.time),
             climb.distance.as_nm().round(),
@@ -718,7 +989,7 @@ pub fn vertical_lines(navlog: &Navlog) -> Vec<String> {
     }
     if let Some(descent) = vertical.descent {
         lines.push(format!(
-            "Sinkflug ab {:.0} NM vor dem Ziel: {:.0} min{}",
+            "{lead}Sinkflug ab {:.0} NM vor {landing}: {:.0} min{}",
             descent.distance.as_nm().round(),
             minutes(descent.time),
             fuel(descent.fuel)
@@ -727,27 +998,96 @@ pub fn vertical_lines(navlog: &Navlog) -> Vec<String> {
     lines
 }
 
+/// Die Platzhöhe an einem Wegpunkt, wenn er ein Flugplatz ist.
+pub(crate) fn field_elevation(
+    waypoint: &PlannedWaypoint,
+    terrain: Option<&TerrainStore>,
+) -> Option<AltitudeAmsl> {
+    let airport = waypoint.airport.as_ref()?;
+    // Nennt die Quelle keine Platzhöhe, gilt das Gelände am Platz, sonst
+    // das Meer: So bleibt jeder Luftraum bis zum Boden möglich.
+    Some(
+        airport
+            .elevation
+            .or_else(|| {
+                terrain.and_then(|store| store.elevation_at(waypoint.position).ok().flatten())
+            })
+            .unwrap_or(AltitudeAmsl::SEA_LEVEL),
+    )
+}
+
 /// Die Platzhöhen am ersten und am letzten Wegpunkt, wenn die Route dort an
 /// einem Flugplatz beginnt oder endet.
 pub(crate) fn field_elevations(
     waypoints: &[PlannedWaypoint],
     terrain: Option<&TerrainStore>,
 ) -> (Option<AltitudeAmsl>, Option<AltitudeAmsl>) {
-    let field = |waypoint: Option<&PlannedWaypoint>| {
-        let waypoint = waypoint?;
-        let airport = waypoint.airport.as_ref()?;
-        // Nennt die Quelle keine Platzhöhe, gilt das Gelände am Platz, sonst
-        // das Meer: So bleibt jeder Luftraum bis zum Boden möglich.
-        Some(
-            airport
-                .elevation
-                .or_else(|| {
-                    terrain.and_then(|store| store.elevation_at(waypoint.position).ok().flatten())
-                })
-                .unwrap_or(AltitudeAmsl::SEA_LEVEL),
-        )
-    };
+    let field = |waypoint: Option<&PlannedWaypoint>| field_elevation(waypoint?, terrain);
     (field(waypoints.first()), field(waypoints.last()))
+}
+
+/// Wann jedes Leg beginnt und endet: der Zeitpunkt `start` plus Flug- und
+/// Standzeiten bis dorthin.
+fn leg_times(staged: &StagedNavlog, start: &Clock) -> Vec<(ofd_wx::UnixTime, ofd_wx::UnixTime)> {
+    let base = unix_seconds(start.utc);
+    let at = |after: Duration| {
+        ofd_wx::UnixTime::from_seconds((base + after.as_secs_f64()).round() as i64)
+    };
+    staged
+        .stages
+        .iter()
+        .flat_map(|stage| {
+            stage.navlog.legs.iter().map(|leg| {
+                let end = stage.departs_after.saturating_add(leg.elapsed);
+                (at(end.saturating_sub(leg.time)), at(end))
+            })
+        })
+        .collect()
+}
+
+/// Die Etappen für die Anzeige: aus dem Navlog, wenn es eines gibt, sonst
+/// aus den Zwischenlandungen allein.
+fn planned_stages(
+    waypoints: &[PlannedWaypoint],
+    staged: Option<&Result<StagedNavlog, NavlogError>>,
+    fuel: Vec<FuelPlan>,
+) -> Vec<PlannedStage> {
+    if let Some(Ok(staged)) = staged {
+        let mut fuel = fuel.into_iter();
+        return staged
+            .stages
+            .iter()
+            .map(|stage| PlannedStage {
+                first_waypoint: stage.first_waypoint,
+                last_waypoint: stage.last_waypoint,
+                navlog: Some(stage.navlog.clone()),
+                departs_after: Some(stage.departs_after),
+                ground_time: stage.ground_time,
+                fuel_on_departure: stage.fuel_on_departure,
+                fuel: fuel.next(),
+            })
+            .collect();
+    }
+    let last = waypoints.len().saturating_sub(1);
+    let stops = landings(waypoints);
+    let mut stages = Vec::with_capacity(stops.len() + 1);
+    let mut first = 0;
+    let mut refuelled = None;
+    for end in stops.iter().map(Some).chain(std::iter::once(None)) {
+        let last_waypoint = end.map_or(last, |(index, _)| *index);
+        stages.push(PlannedStage {
+            first_waypoint: first,
+            last_waypoint,
+            navlog: None,
+            departs_after: None,
+            ground_time: end.map_or(Duration::ZERO, |(_, stop)| stop.ground_time),
+            fuel_on_departure: refuelled,
+            fuel: None,
+        });
+        first = last_waypoint;
+        refuelled = end.and_then(|(_, stop)| stop.fuel_on_departure);
+    }
+    stages
 }
 
 /// Was über die Höhen des Flugs bekannt ist: die Reiseflughöhe und die Höhe
@@ -852,6 +1192,34 @@ impl RouteState {
         Ok(waypoints)
     }
 
+    /// Die Wegpunkte mit einer Zwischenlandung am Wegpunkt `index`, oder
+    /// ohne sie, wenn `stop` `None` ist (FLT-006). Gelandet wird nur an
+    /// einem Flugplatz zwischen Start und Ziel.
+    pub(crate) fn with_stop(
+        &self,
+        index: usize,
+        stop: Option<PlannedStop>,
+    ) -> Result<Vec<PlannedWaypoint>, CoreError> {
+        let mut waypoints = self.waypoints.clone();
+        let count = waypoints.len();
+        let waypoint = waypoints
+            .get_mut(index)
+            .ok_or_else(|| index_error(index, count))?;
+        if stop.is_some() {
+            if waypoint.airport.is_none() {
+                return Err(CoreError::NotAnAirport);
+            }
+            if index == 0 || index + 1 >= count {
+                return Err(CoreError::StopAtEnd);
+            }
+        }
+        if stop.is_some_and(|stop| stop.ground_time > MAX_GROUND_TIME) {
+            return Err(CoreError::InvalidStop);
+        }
+        waypoint.stop = stop;
+        Ok(waypoints)
+    }
+
     pub(crate) fn reversed(&self) -> Vec<PlannedWaypoint> {
         let mut waypoints = self.waypoints.clone();
         waypoints.reverse();
@@ -901,6 +1269,10 @@ impl RouteState {
                         .as_ref()
                         .map(|key| key.source.code().to_owned()),
                     record: waypoint.key.as_ref().map(|key| key.record_id.clone()),
+                    stop: waypoint.stop.map(|stop| SnapshotStop {
+                        ground_s: stop.ground_time.as_secs(),
+                        fuel_l: stop.fuel_on_departure.map(FuelVolume::as_liters),
+                    }),
                 })
                 .collect(),
         };
@@ -995,13 +1367,29 @@ fn route_lines(route: &Route) -> Result<Vec<Vec<LatLon>>, CoreError> {
 }
 
 /// Bezeichnung und Zahl der Wegpunkte einer gesicherten Route, für die
-/// Liste der Flüge: erster und letzter Wegpunkt, z.B. `EDAZ → EDDC`. `None`,
+/// Liste der Flüge: erster und letzter Wegpunkt, dazwischen die
+/// Zwischenlandungen, z.B. `EDAZ → EDDC` oder `EDAZ → EDCY → EDDC`. `None`,
 /// wenn der Text nicht lesbar ist oder keine Wegpunkte hat.
 pub(crate) fn snapshot_title(snapshot: &str) -> Option<(String, usize)> {
     let saved: Snapshot = serde_json::from_str(snapshot).ok()?;
     let first = saved.waypoints.first()?;
+    let count = saved.waypoints.len();
     let title = match saved.waypoints.last() {
-        Some(last) if saved.waypoints.len() > 1 => format!("{} → {}", first.name, last.name),
+        Some(last) if count > 1 => {
+            // Zwischenlandungen stehen zwischen Start und Ziel.
+            let mut names = vec![first.name.as_str()];
+            names.extend(
+                saved
+                    .waypoints
+                    .iter()
+                    .take(count - 1)
+                    .skip(1)
+                    .filter(|waypoint| waypoint.stop.is_some())
+                    .map(|waypoint| waypoint.name.as_str()),
+            );
+            names.push(last.name.as_str());
+            names.join(" → ")
+        }
         _ => first.name.clone(),
     };
     Some((title, saved.waypoints.len()))
@@ -1032,6 +1420,46 @@ struct SnapshotWaypoint {
     source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     record: Option<String>,
+    /// Die Zwischenlandung an diesem Wegpunkt (seit M11). Fehlt sie, wird
+    /// hier nicht gelandet; so bleibt eine ältere Sicherung lesbar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stop: Option<SnapshotStop>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SnapshotStop {
+    /// Zeit am Boden in Sekunden.
+    #[serde(default)]
+    ground_s: u64,
+    /// Kraftstoff an Bord vor dem Weiterflug in Litern, wenn dort getankt
+    /// wird.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fuel_l: Option<f64>,
+}
+
+impl SnapshotStop {
+    /// Die Zwischenlandung, wenn die gesicherten Werte brauchbar sind.
+    fn planned(&self) -> Option<PlannedStop> {
+        let ground_time = Duration::from_secs(self.ground_s);
+        (ground_time <= MAX_GROUND_TIME).then_some(PlannedStop {
+            ground_time,
+            fuel_on_departure: self
+                .fuel_l
+                .and_then(|liters| FuelVolume::from_liters(liters).ok()),
+        })
+    }
+}
+
+/// Dieselbe gesicherte Route ohne die Angaben, was an den Zwischenlandungen
+/// getankt wird: Sie gehören zum Tag wie der Kraftstoff an Bord.
+pub(crate) fn snapshot_without_stop_fuel(snapshot: &str) -> Option<String> {
+    let mut saved: Snapshot = serde_json::from_str(snapshot).ok()?;
+    for waypoint in &mut saved.waypoints {
+        if let Some(stop) = &mut waypoint.stop {
+            stop.fuel_l = None;
+        }
+    }
+    serde_json::to_string(&saved).ok()
 }
 
 /// Reserve, die ein neues Flugzeugprofil vorschlägt: 30 Minuten.

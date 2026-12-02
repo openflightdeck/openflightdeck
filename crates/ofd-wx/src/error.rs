@@ -24,6 +24,17 @@ pub enum WxError {
     MissingTime,
     /// Der Gültigkeitszeitraum der Vorhersage fehlt oder ist keiner.
     MissingValidity,
+    /// Die Antwort der Windvorhersage lässt sich nicht lesen oder nennt
+    /// nicht, was verlangt war.
+    Forecast {
+        /// Was nicht stimmt.
+        detail: String,
+    },
+    /// Die Quelle der Windvorhersage hat die Abfrage abgelehnt.
+    ForecastRefused {
+        /// Der Grund, wie die Quelle ihn nennt.
+        reason: String,
+    },
 }
 
 impl fmt::Display for WxError {
@@ -37,6 +48,14 @@ impl fmt::Display for WxError {
             Self::MissingStation => f.write_str("Die Kennung der Station fehlt."),
             Self::MissingTime => f.write_str("Die Zeit der Meldung fehlt."),
             Self::MissingValidity => f.write_str("Der Gültigkeitszeitraum der Vorhersage fehlt."),
+            Self::Forecast { detail } => write!(
+                f,
+                "Die Antwort der Windvorhersage ist nicht lesbar: {detail}."
+            ),
+            Self::ForecastRefused { reason } => write!(
+                f,
+                "Die Quelle der Windvorhersage hat die Abfrage abgelehnt: {reason}."
+            ),
         }
     }
 }

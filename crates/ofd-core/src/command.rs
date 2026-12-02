@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use ofd_alerts::AlertSettings;
 use ofd_flight::{
-    AircraftError, AircraftProfile, Checklist, ChecklistError, FuelError, FuelVolume,
-    PositionError, PositionFix, RouteError, Wind,
+    AircraftError, AircraftProfile, Checklist, ChecklistError, FplAircraft, FplAircraftError,
+    FuelError, FuelVolume, PositionError, PositionFix, RouteError, Wind,
 };
 use ofd_geo::LatLon;
 use ofd_navdata::{Airport, NavdataError, PackageError, Source, UtcTime};
@@ -20,19 +20,22 @@ use ofd_units::{AltitudeAmsl, Distance, Mass, Qnh};
 
 use crate::briefing::Briefing;
 use crate::checklists::ChecklistBoard;
+use crate::flightplan::{FilingMark, FlightPlanView, PilotInfo};
 use crate::flights::{AircraftId, ChecklistId, FlightId, FlightList, Hangar, LegacyPlanning};
 use crate::focus::{FocusTarget, MapFocus};
 use crate::loading::LoadingState;
+use crate::logbook::{LogEdit, LogEntryId, LogbookView};
 use crate::moving_map::{InspectMap, Inspection, Orientation, Theme};
 use crate::notams::{FlightNotams, NotamStatus, NotamView};
 use crate::phase::{Phase, PhaseChange};
-use crate::plan::{RouteHit, RoutePlan, RouteStatus};
+use crate::plan::{PlannedStop, RouteHit, RoutePlan, RouteStatus};
 use crate::points::{NearbyAirport, PointKey, SearchHit};
 use crate::profile::{Profile, ProfileRequest};
 use crate::state::DataStatus;
 use crate::time::Clock;
 use crate::traffic::TrafficPicture;
 use crate::weather::{AirportWeather, WeatherKind, WeatherLoad, WeatherPlan};
+use crate::winds::{WindsLoad, WindsPlan};
 
 /// Eine Aktion, die der Kern ausführt.
 #[derive(Debug, Clone, PartialEq)]
@@ -349,6 +352,41 @@ pub enum Command {
         /// Jetzt.
         clock: Clock,
     },
+    /// Fragt, ob jetzt Höhenwind zu laden ist (WX-004). Die App lädt, was
+    /// die Antwort nennt, und meldet das Ergebnis mit
+    /// [`Command::IngestWinds`] oder [`Command::WindsFailed`]. Geladen wird
+    /// für den offenen Flug: Stützstellen entlang der Route für den
+    /// Zeitraum des Flugs.
+    PlanWinds {
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Liest die Antwort der Windvorhersage. Danach rechnet das Navlog des
+    /// offenen Flugs mit dem Höhenwind je Leg, solange der Pilot keinen
+    /// Wind von Hand angegeben hat.
+    IngestWinds {
+        /// Der Text der Antwort.
+        body: String,
+        /// Jetzt; der Zeitpunkt des Abrufs.
+        clock: Clock,
+    },
+    /// Der Abruf der Windvorhersage ist gescheitert. Der Abstand bis zum
+    /// nächsten Versuch wächst.
+    WindsFailed {
+        /// Der HTTP-Status, wenn es eine Antwort gab.
+        status: Option<u16>,
+        /// Die Wartezeit, die die Quelle verlangt (`Retry-After`).
+        retry_after: Option<Duration>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Stellt die Windvorhersage nach einem Neustart der App wieder her.
+    RestoreWinds {
+        /// Der Text aus [`crate::Core::winds_snapshot`].
+        snapshot: String,
+        /// Jetzt.
+        clock: Clock,
+    },
     /// Liest das neueste geprüfte NOTAM-Paket der Paketablage (NTM-001).
     /// Die App ruft das beim Start und danach regelmäßig auf; liegt nichts
     /// Neues vor, ändert sich nichts.
@@ -475,6 +513,67 @@ pub enum Command {
     },
     /// Die Checklisten des offenen Flugs mit ihrem Stand.
     DescribeChecklists,
+    /// Setzt, was der Flugplan über ein Flugzeug wissen will (FPL-001):
+    /// Typ, Wirbelschleppenkategorie, Ausrüstung, Farbe, Notausrüstung.
+    /// `None` nimmt die Angaben zurück.
+    SetAircraftFlightPlan {
+        /// Das Flugzeug.
+        id: AircraftId,
+        /// Die Angaben.
+        data: Option<FplAircraft>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Setzt, was der Pilot zum Flugplan des offenen Flugs angibt
+    /// (FPL-001): Personen an Bord, Ausweichplätze, Bemerkungen.
+    SetFlightPlanDetails {
+        /// Personen an Bord.
+        persons: Option<u16>,
+        /// Ausweichplätze mit ICAO-Ortskennung, höchstens zwei.
+        alternates: Vec<String>,
+        /// Bemerkungen.
+        remarks: String,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Setzt Name und Telefonnummer des verantwortlichen Piloten. Beides
+    /// bleibt auf dem Gerät und steht nur im Flugplan und im Logbuch.
+    SetPilot(PilotInfo),
+    /// Hält fest, ob der Flugplan einer Etappe aufgegeben ist (FPL-001).
+    /// Die App gibt ihn nicht auf; der Pilot sagt ihr, dass er es getan
+    /// hat. Festgehalten wird die Meldung, wie sie in dem Augenblick ist.
+    MarkFlightPlan {
+        /// Nummer der Etappe, ab 0.
+        stage: usize,
+        /// Was gilt.
+        mark: FilingMark,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Der Flugplan zum offenen Flug: je Etappe die Felder, die Lücken und
+    /// die Meldung.
+    DescribeFlightPlan,
+    /// Das Logbuch (LOG-001).
+    ListLogbook,
+    /// Ändert an einem Eintrag des Logbuchs, was der Pilot ändern kann.
+    UpdateLogEntry {
+        /// Der Eintrag.
+        id: LogEntryId,
+        /// Die neuen Angaben.
+        edit: LogEdit,
+    },
+    /// Löscht einen Eintrag des Logbuchs.
+    DeleteLogEntry {
+        /// Der Eintrag.
+        id: LogEntryId,
+    },
+    /// Stellt das gesicherte Logbuch wieder her.
+    RestoreLogbook {
+        /// Der Text aus [`crate::Core::logbook_snapshot`].
+        snapshot: String,
+    },
+    /// Das Logbuch als Tabelle zum Herausgeben.
+    ExportLogbook,
 }
 
 /// Ein Schritt beim Bearbeiten der Route.
@@ -533,6 +632,16 @@ pub enum RouteEdit {
         /// Der Text aus [`crate::Core::route_snapshot`].
         snapshot: String,
     },
+    /// Macht den Wegpunkt `index` zu einer Zwischenlandung oder nimmt sie
+    /// zurück (FLT-006). Gelandet wird nur an einem Flugplatz zwischen
+    /// Start und Ziel. Die Route hat danach eine Etappe mehr oder weniger,
+    /// jede mit eigenem Navlog und Kraftstoff.
+    SetStop {
+        /// Stelle in der Route, ab 0.
+        index: usize,
+        /// Die Zwischenlandung; `None` nimmt sie zurück.
+        stop: Option<PlannedStop>,
+    },
 }
 
 impl RouteEdit {
@@ -551,6 +660,7 @@ impl RouteEdit {
             Self::Resume => "route.resume",
             Self::SetTarget { .. } => "route.target",
             Self::Restore { .. } => "route.restore",
+            Self::SetStop { .. } => "route.stop",
         }
     }
 }
@@ -558,7 +668,7 @@ impl RouteEdit {
 impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] stehen an dessen Stelle.
-    pub const IDS: [&'static str; 79] = [
+    pub const IDS: [&'static str; 94] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -602,6 +712,7 @@ impl Command {
         "route.resume",
         "route.target",
         "route.restore",
+        "route.stop",
         "route.describe",
         "route.hit",
         "search",
@@ -621,6 +732,10 @@ impl Command {
         "weather.failed",
         "weather.restore",
         "weather.describe",
+        "winds.plan",
+        "winds.ingest",
+        "winds.failed",
+        "winds.restore",
         "notam.load",
         "notam.flight",
         "notam.airport",
@@ -638,6 +753,16 @@ impl Command {
         "checklist.check-next",
         "checklist.reset",
         "checklist.describe",
+        "aircraft.flight-plan",
+        "flightplan.details",
+        "pilot.set",
+        "flightplan.filed",
+        "flightplan.describe",
+        "logbook.list",
+        "logbook.update",
+        "logbook.delete",
+        "logbook.restore",
+        "logbook.export",
     ];
 
     /// Feste Kennung des Commands, z.B. für Protokolle und den MCP-Kanal.
@@ -696,6 +821,10 @@ impl Command {
             Self::WeatherFailed { .. } => "weather.failed",
             Self::RestoreWeather { .. } => "weather.restore",
             Self::DescribeWeather { .. } => "weather.describe",
+            Self::PlanWinds { .. } => "winds.plan",
+            Self::IngestWinds { .. } => "winds.ingest",
+            Self::WindsFailed { .. } => "winds.failed",
+            Self::RestoreWinds { .. } => "winds.restore",
             Self::LoadNotams { .. } => "notam.load",
             Self::DescribeFlightNotams { .. } => "notam.flight",
             Self::DescribeAirportNotams { .. } => "notam.airport",
@@ -713,6 +842,16 @@ impl Command {
             Self::CheckNextItem { .. } => "checklist.check-next",
             Self::ResetChecklist { .. } => "checklist.reset",
             Self::DescribeChecklists => "checklist.describe",
+            Self::SetAircraftFlightPlan { .. } => "aircraft.flight-plan",
+            Self::SetFlightPlanDetails { .. } => "flightplan.details",
+            Self::SetPilot(_) => "pilot.set",
+            Self::MarkFlightPlan { .. } => "flightplan.filed",
+            Self::DescribeFlightPlan => "flightplan.describe",
+            Self::ListLogbook => "logbook.list",
+            Self::UpdateLogEntry { .. } => "logbook.update",
+            Self::DeleteLogEntry { .. } => "logbook.delete",
+            Self::RestoreLogbook { .. } => "logbook.restore",
+            Self::ExportLogbook => "logbook.export",
         }
     }
 }
@@ -833,6 +972,10 @@ pub enum Outcome {
     WeatherLoaded(WeatherLoad),
     /// Antwort auf [`Command::DescribeWeather`].
     Weather(Box<AirportWeather>),
+    /// Antwort auf [`Command::PlanWinds`].
+    WindsPlan(WindsPlan),
+    /// Antwort auf [`Command::IngestWinds`].
+    WindsLoaded(WindsLoad),
     /// Antwort auf [`Command::LoadNotams`]: der Stand danach.
     NotamsLoaded(NotamStatus),
     /// Antwort auf [`Command::DescribeFlightNotams`].
@@ -847,6 +990,13 @@ pub enum Outcome {
     /// Die Checklisten des offenen Flugs nach jedem Command, der sie nennt
     /// oder einen Haken ändert.
     Checklists(ChecklistBoard),
+    /// Der Flugplan zum offenen Flug nach jedem Command, der ihn nennt
+    /// oder ändert.
+    FlightPlan(Box<FlightPlanView>),
+    /// Das Logbuch nach jedem Command, der es nennt oder ändert.
+    Logbook(LogbookView),
+    /// Antwort auf [`Command::ExportLogbook`]: die Tabelle als Text.
+    Export(String),
 }
 
 /// Fehler des Kerns.
@@ -921,6 +1071,10 @@ pub enum CoreError {
     },
     /// Der angegebene Punkt ist kein Flugplatz.
     NotAnAirport,
+    /// Start und Ziel können keine Zwischenlandung sein.
+    StopAtEnd,
+    /// Die Angaben zur Zwischenlandung sind unbrauchbar.
+    InvalidStop,
     /// Die Route hat keinen Wegpunkt mit dieser Nummer.
     WaypointIndex {
         /// Die Nummer, ab 0.
@@ -978,6 +1132,29 @@ pub enum CoreError {
     },
     /// Das Flugzeug hat schon so viele Checklisten, wie es haben darf.
     TooManyChecklists,
+    /// Angaben zum Flugzeug passen nicht in einen Flugplan.
+    FlightPlanAircraft(FplAircraftError),
+    /// Angaben zum Flugplan sind unbrauchbar: zu viele Personen, zu viele
+    /// oder unlesbare Ausweichplätze, zu lange Bemerkungen.
+    FlightPlanDetails {
+        /// Was nicht passt.
+        detail: String,
+    },
+    /// Der Flug hat keine Etappe mit dieser Nummer.
+    UnknownStage {
+        /// Die Nummer, ab 0.
+        stage: usize,
+    },
+    /// Der Flugplan der Etappe ist nicht vollständig und kann deshalb nicht
+    /// als aufgegeben festgehalten werden.
+    FlightPlanIncomplete,
+    /// Einen Eintrag mit dieser Kennung gibt es im Logbuch nicht.
+    UnknownLogEntry {
+        /// Die Kennung.
+        id: LogEntryId,
+    },
+    /// Ein Text im Logbuch ist zu lang.
+    LogTextTooLong,
     /// Die Checkliste hat keinen Punkt mit dieser Nummer.
     ChecklistItem {
         /// Die Nummer, ab 0.
@@ -1038,6 +1215,15 @@ impl fmt::Display for CoreError {
                 write!(f, "kein Punkt mit der Kennung {record_id} in den Daten")
             }
             Self::NotAnAirport => write!(f, "der Punkt ist kein Flugplatz"),
+            Self::StopAtEnd => write!(
+                f,
+                "eine Zwischenlandung liegt zwischen Start und Ziel; der erste und der \
+                 letzte Wegpunkt sind es ohnehin"
+            ),
+            Self::InvalidStop => write!(
+                f,
+                "die Zeit am Boden bei einer Zwischenlandung darf höchstens 24 Stunden betragen"
+            ),
             Self::WaypointIndex { index, count } => write!(
                 f,
                 "die Route hat {count} Wegpunkte; Wegpunkt {} gibt es nicht",
@@ -1074,6 +1260,25 @@ impl fmt::Display for CoreError {
                 f,
                 "eine Checkliste mit der Kennung {} gibt es bei diesem Flugzeug nicht",
                 id.0
+            ),
+            Self::FlightPlanAircraft(err) => write!(f, "{err}"),
+            Self::FlightPlanDetails { detail } => write!(f, "{detail}"),
+            Self::UnknownStage { stage } => {
+                write!(f, "der Flug hat keine Etappe {}", stage + 1)
+            }
+            Self::FlightPlanIncomplete => f.write_str(
+                "dem Flugplan fehlen noch Angaben; erst ein vollständiger Flugplan kann \
+                 aufgegeben sein",
+            ),
+            Self::UnknownLogEntry { id } => write!(
+                f,
+                "einen Eintrag mit der Kennung {} gibt es im Logbuch nicht",
+                id.0
+            ),
+            Self::LogTextTooLong => write!(
+                f,
+                "ein Text im Logbuch hat höchstens {} Zeichen",
+                crate::logbook::MAX_LOG_TEXT_CHARS
             ),
             Self::TooManyChecklists => write!(
                 f,
@@ -1266,6 +1471,10 @@ mod tests {
             Command::EditRoute(RouteEdit::Restore {
                 snapshot: String::new(),
             }),
+            Command::EditRoute(RouteEdit::SetStop {
+                index: 1,
+                stop: None,
+            }),
             Command::DescribeRoute,
             Command::HitRoute {
                 position: LatLon::new(52.0, 13.0).unwrap(),
@@ -1324,6 +1533,20 @@ mod tests {
                 airport: WaypointRef::Airport("EDAZ".to_owned()),
                 clock,
             },
+            Command::PlanWinds { clock },
+            Command::IngestWinds {
+                body: String::new(),
+                clock,
+            },
+            Command::WindsFailed {
+                status: None,
+                retry_after: None,
+                clock,
+            },
+            Command::RestoreWinds {
+                snapshot: String::new(),
+                clock,
+            },
             Command::LoadNotams { clock },
             Command::DescribeFlightNotams { clock },
             Command::DescribeAirportNotams {
@@ -1380,6 +1603,42 @@ mod tests {
                 clock,
             },
             Command::DescribeChecklists,
+            Command::SetAircraftFlightPlan {
+                id: AircraftId(1),
+                data: None,
+                clock,
+            },
+            Command::SetFlightPlanDetails {
+                persons: None,
+                alternates: Vec::new(),
+                remarks: String::new(),
+                clock,
+            },
+            Command::SetPilot(crate::flightplan::PilotInfo::default()),
+            Command::MarkFlightPlan {
+                stage: 0,
+                mark: crate::flightplan::FilingMark::Filed,
+                clock,
+            },
+            Command::DescribeFlightPlan,
+            Command::ListLogbook,
+            Command::UpdateLogEntry {
+                id: crate::logbook::LogEntryId(1),
+                edit: crate::logbook::LogEdit {
+                    from: String::new(),
+                    to: String::new(),
+                    landings: 0,
+                    pilot: String::new(),
+                    remarks: String::new(),
+                },
+            },
+            Command::DeleteLogEntry {
+                id: crate::logbook::LogEntryId(1),
+            },
+            Command::RestoreLogbook {
+                snapshot: String::new(),
+            },
+            Command::ExportLogbook,
         ];
         let ids: Vec<&str> = commands.iter().map(Command::id).collect();
         assert_eq!(ids, Command::IDS);

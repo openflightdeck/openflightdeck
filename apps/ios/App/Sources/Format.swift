@@ -47,6 +47,14 @@ enum Format {
         return Date(timeIntervalSince1970: unixSeconds).formatted(style) + " UTC"
     }
 
+    /// Tag und Uhrzeit in UTC, z.B. `3.12., 10:00 UTC`.
+    static func utcDayAndClock(_ unixSeconds: Double) -> String {
+        var style = Date.FormatStyle(locale: german).day().month(.defaultDigits)
+            .hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
+        style.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        return Date(timeIntervalSince1970: unixSeconds).formatted(style) + " UTC"
+    }
+
     /// Tag und Uhrzeit in der Ortszeit des Geräts, z.B. `Sa., 5.12., 14:30`.
     static func dayAndClock(_ unixSeconds: Double) -> String {
         Date(timeIntervalSince1970: unixSeconds)

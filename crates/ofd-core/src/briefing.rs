@@ -30,6 +30,7 @@ use ofd_flight::FuelVerdict;
 use ofd_navdata::{CalendarDate, Source};
 
 use crate::daylight::clock_text;
+use crate::flightplan::{FilingState, FlightPlanView, StageFlightPlan};
 use crate::flights::FlightStatus;
 use crate::frequencies::FrequencyRole;
 use crate::loading::{LoadingGap, LoadingState};
@@ -64,11 +65,13 @@ pub enum BriefingTopic {
     Weather,
     /// Die NOTAMs zu Start, Ziel und Route.
     Notams,
+    /// Ist ein Flugplan aufgegeben, und stimmt er noch?
+    FlightPlan,
 }
 
 impl BriefingTopic {
     /// Die Zeilen in der Reihenfolge der Liste.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Data,
         Self::Terrain,
         Self::Airspaces,
@@ -77,6 +80,7 @@ impl BriefingTopic {
         Self::Daylight,
         Self::Weather,
         Self::Notams,
+        Self::FlightPlan,
     ];
 
     /// Feste Kennung, für die Oberfläche und das CLI.
@@ -91,6 +95,7 @@ impl BriefingTopic {
             Self::Daylight => "daylight",
             Self::Weather => "weather",
             Self::Notams => "notams",
+            Self::FlightPlan => "flight-plan",
         }
     }
 }
@@ -106,6 +111,7 @@ impl fmt::Display for BriefingTopic {
             Self::Daylight => "Tageslicht",
             Self::Weather => "Wetter",
             Self::Notams => "NOTAMs",
+            Self::FlightPlan => "Flugplan",
         })
     }
 }
@@ -177,6 +183,8 @@ pub enum BriefingTarget {
     Weather,
     /// Die NOTAMs zum Flug.
     Notams,
+    /// Der Flugplan zum Flug.
+    FlightPlan,
 }
 
 /// Eine Zeile der Liste.
@@ -220,6 +228,8 @@ pub(crate) struct BriefingInputs<'a> {
     pub weather: WeatherInputs,
     /// Die NOTAMs zum Flug.
     pub notams: FlightNotams,
+    /// Der Flugplan zum Flug.
+    pub flight_plan: FlightPlanView,
 }
 
 /// Was der Kern vom Wetter zur Route weiß.
@@ -891,6 +901,93 @@ fn notam_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
     done(if crossed.is_empty() { Notice } else { Problem }, reason)
 }
 
+/// Die Zeile „Flugplan“ (BRF-005). „In Ordnung“ steht sie nur, wenn der
+/// Pilot zu jeder Etappe festgehalten hat, dass der Flugplan aufgegeben und
+/// bestätigt ist, und der Flug seitdem nicht geändert wurde. Ob ein Flugplan
+/// nötig ist, entscheidet der Pilot; die App sagt nur, was sie sieht: Flug
+/// über die Grenze, Flug bei Nacht.
+fn flight_plan_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
+    use BriefingState::{NotChecked, Notice, Ok, Problem};
+    let topic = BriefingTopic::FlightPlan;
+    let target = BriefingTarget::FlightPlan;
+    let view = &inputs.flight_plan;
+    if view.stages.is_empty() {
+        return row(topic, NotChecked, "Keine Route", BriefingTarget::Route);
+    }
+    let several = view.stages.len() > 1;
+    let named = |stage: &StageFlightPlan, text: String| {
+        if several {
+            format!(
+                "Etappe {} ({} → {}): {text}",
+                stage.stage + 1,
+                stage.from,
+                stage.to
+            )
+        } else {
+            text
+        }
+    };
+    let changed: Vec<String> = view
+        .stages
+        .iter()
+        .filter(|stage| matches!(stage.filing, FilingState::ChangedSinceFiling { .. }))
+        .map(|stage| named(stage, stage.filing.text()))
+        .collect();
+    if !changed.is_empty() {
+        return row(topic, Problem, changed.join(". "), target);
+    }
+    let open: Vec<&StageFlightPlan> = view
+        .stages
+        .iter()
+        .filter(|stage| stage.filing == FilingState::NotFiled)
+        .collect();
+    if open.len() == view.stages.len() {
+        let duty = view
+            .hints
+            .iter()
+            .take(usize::from(view.required))
+            .cloned()
+            .collect::<Vec<_>>();
+        return match duty.first() {
+            Some(duty) => row(
+                topic,
+                Notice,
+                format!("Kein Flugplan aufgegeben. {duty}"),
+                target,
+            ),
+            None => row(
+                topic,
+                NotChecked,
+                "Kein Flugplan aufgegeben. Nötig ist einer unter anderem über die Grenze und \
+                 bei Nacht; das entscheidet der Pilot",
+                target,
+            ),
+        };
+    }
+    if let Some(stage) = open.first() {
+        return row(
+            topic,
+            Notice,
+            named(stage, "Flugplan nicht aufgegeben".to_owned()),
+            target,
+        );
+    }
+    let waiting = view
+        .stages
+        .iter()
+        .find(|stage| matches!(stage.filing, FilingState::Filed { .. }));
+    match (waiting, view.stages.first()) {
+        (Some(stage), _) => row(topic, Notice, named(stage, stage.filing.text()), target),
+        (None, Some(stage)) if !several => row(topic, Ok, stage.filing.text(), target),
+        _ => row(
+            topic,
+            Ok,
+            format!("{} Flugpläne aufgegeben und bestätigt", view.stages.len()),
+            target,
+        ),
+    }
+}
+
 pub(crate) fn briefing(inputs: &BriefingInputs<'_>) -> Briefing {
     Briefing {
         rows: vec![
@@ -902,6 +999,7 @@ pub(crate) fn briefing(inputs: &BriefingInputs<'_>) -> Briefing {
             daylight_row(inputs),
             weather_row(inputs),
             notam_row(inputs),
+            flight_plan_row(inputs),
         ],
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "ofd-wx"
-description = "METAR/TAF-Parser, Flugkategorien, Radar-Metadaten"
+description = "METAR/TAF-Parser, Flugkategorien, Radar-Metadaten, Höhenwind"
 license = "MIT OR Apache-2.0"
 version.workspace = true
 edition.workspace = true
@@ -15,3 +15,5 @@ workspace = true
 
 [dependencies]
 ofd-units.workspace = true
+# Die Antwort der Windvorhersage (Höhenwind) ist JSON.
+serde_json = "1"

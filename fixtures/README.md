@@ -87,7 +87,7 @@ Erzeugt von `tools/flight-fixtures/navlog_reference.py`. Das Skript rechnet auf 
 | --- | --- | --- | --- | --- |
 | `climb-de.json` | ACFT-002, CLI-009 | Neun Routen zwischen Flugplätzen in Deutschland mit Steig- und Sinkflug: Zeit und Kraftstoff je Leg, Ende des Steigflugs, Beginn des Sinkflugs, Kraftstoff im Ganzen mit Rollen | Flugplätze und Platzhöhen von openAIP (CC BY-NC 4.0, Stand 28.11.2026); Zahlen der Flugzeuge erfunden; Rechnung unabhängig vom Kern | **offen:** Vergleich mit einem Flughandbuch |
 | `mass-balance.json` | WB-001, CLI-009 | 16 Beladungen erfundener Flugzeuge (Zweisitzer, Viersitzer, Reiseflugzeug, UL mit 600 kg; Beladeblätter in kg und m, lb und Zoll, kg und mm): Masse und Schwerpunkt ohne Kraftstoff, beim Abflug und bei der Landung, Lage zur Hüllkurve, überschrittene Höchstmassen | erfunden, steht für kein Muster; Rechnung unabhängig vom Kern | **offen:** Vergleich mit dem Beladebeispiel eines Flughandbuchs |
-| `aircraft-zweisitzer.json` | CLI-009 | Ein Flugzeug als Datei für das Programm `ofd`: Leistung, Steig- und Sinkflug, Beladeblatt, zwei Checklisten | von Hand geschrieben, Zahlen erfunden; passend zu den Fällen, die CLI-009 aus den beiden Dateien darüber nachrechnet | nicht möglich, erfunden |
+| `aircraft-zweisitzer.json` | CLI-009, CLI-011 | Ein Flugzeug als Datei für das Programm `ofd`: Leistung, Steig- und Sinkflug, Beladeblatt, zwei Checklisten, seit M11 die Angaben für den Flugplan (Typ, Ausrüstung, Farbe, Notausrüstung) | von Hand geschrieben, Zahlen erfunden; passend zu den Fällen, die CLI-009 aus den beiden Dateien darüber nachrechnet | nicht möglich, erfunden |
 
 `climb-de.json` erzeugt `tools/flight-fixtures/climb_reference.py`. Das Skript fliegt Steig- und Sinkflug Sekunde für Sekunde mit einem Winddreieck aus Vektoren und GeographicLib; der Kern rechnet geschlossen. `mass-balance.json` erzeugt `tools/flight-fixtures/wb_reference.py` mit Brüchen in den Einheiten des Beladeblatts und der Umlaufzahl für die Hüllkurve; der Kern rechnet in Kilogramm und Metern und zählt für die Hüllkurve die Schnitte eines Strahls.
 
@@ -120,8 +120,9 @@ Der Aufruf läuft wenige Sekunden. Dieselbe Datei spielt `ofd replay --data <pak
 | --- | --- | --- | --- | --- |
 | `aviationweather-2026-12-01/metar.txt` | WX-001, WX-002 | 68 METAR für Deutschland und seine Nachbarn im Wortlaut | aviationweather.gov, abgerufen am 1.12.2026, gemeinfrei | nicht nötig, die Quelle selbst |
 | `aviationweather-2026-12-01/taf.txt` | WX-001 | 55 TAF für dasselbe Gebiet im Wortlaut | aviationweather.gov, abgerufen am 1.12.2026, gemeinfrei | nicht nötig, die Quelle selbst |
+| `open-meteo-2026-12-02/winds.json` | WX-004, CLI-011 | Höhenwind für drei Orte an der Strecke Schönhagen, Großenhain, Dresden: Wind in 10 m über Grund und auf zehn Druckflächen von 1000 bis 500 hPa, stündlich für den 3.12.2026 von 09:00 bis 15:00 UTC | Open-Meteo, Modell ICON des Deutschen Wetterdienstes, abgerufen am 2.12.2026, CC BY 4.0; unverändert | nicht nötig, die Quelle selbst; die erwarteten Winde stehen mit Rechnung im Test |
 
-Einzelheiten in `wx/aviationweather-2026-12-01/README.md`.
+Einzelheiten in `wx/aviationweather-2026-12-01/README.md` und `wx/open-meteo-2026-12-02/README.md`.
 
 ## traffic/
 

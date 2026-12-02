@@ -1321,7 +1321,8 @@ fn brf_003_mass_and_balance_row() {
             "mass-balance",
             "daylight",
             "weather",
-            "notams"
+            "notams",
+            "flight-plan",
         ]
     );
 

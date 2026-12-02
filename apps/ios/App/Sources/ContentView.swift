@@ -32,7 +32,10 @@ struct ContentView: View {
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     }
                     if content.flightSummary {
-                        FlightSummaryPanel(phase: phase)
+                        FlightSummaryPanel(phase: phase) {
+                            model.refreshLogbook()
+                            model.showsLogbook = true
+                        }
                             .frame(width: Design.planWidth)
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     }
@@ -124,6 +127,16 @@ struct ContentView: View {
         }
         .sheet(isPresented: $model.showsChecklists) {
             ChecklistsSheet(model: model)
+                .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        }
+        .sheet(isPresented: $model.showsFlightPlan) {
+            FlightPlanSheet(model: model)
+                .pageSized()
+                .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        }
+        .sheet(isPresented: $model.showsLogbook) {
+            LogbookSheet(model: model)
+                .pageSized()
                 .presentationBackground(Color(uiColor: .systemGroupedBackground))
         }
         .sheet(item: $model.nearest) { list in
@@ -375,6 +388,8 @@ private struct EndFlightButton: View {
 /// beendeten Flugs. Logbuch und Track füllen ihn später.
 private struct FlightSummaryPanel: View {
     let phase: PhaseHud
+    /// Öffnet das Logbuch (LOG-001).
+    let openLogbook: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -417,7 +432,13 @@ private struct FlightSummaryPanel: View {
                 Text("Noch kein Flug. Sobald das Flugzeug rollt, wechselt die App nach Fliegen und zählt Block- und Flugzeit mit.")
                     .foregroundStyle(.secondary)
             }
-            Text("Geflogener Track, Logbuch und Export kommen mit späteren Meilensteinen hierher.")
+            Button(action: openLogbook) {
+                Label("Logbuch", systemImage: "book.closed")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.bordered)
+            Text("Mit „Flug beenden“ schreibt die App den Flug ins Logbuch. Der geflogene Track kommt mit einem späteren Meilenstein hierher.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

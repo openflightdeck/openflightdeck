@@ -12,6 +12,7 @@
 mod aircraft;
 mod checklist;
 mod flightlog;
+mod flightplan;
 pub mod flightstate;
 mod fuel;
 mod fuelplan;
@@ -20,6 +21,7 @@ mod massbalance;
 mod navlog;
 mod position;
 mod route;
+mod stages;
 
 pub use aircraft::{
     AircraftError, AircraftKind, AircraftProfile, CRUISE_SPEED_KT, DEFAULT_RESERVE, FUEL_FLOW_LPH,
@@ -31,6 +33,12 @@ pub use checklist::{
     MAX_CHECKLIST_NAME_CHARS, MAX_CHECKLISTS, MAX_ITEM_CHARS, MAX_RESPONSE_CHARS,
 };
 pub use flightlog::{FlightLog, FlightTimes};
+pub use flightplan::{
+    EmergencyRadio, FlightPlanDraft, FlightPlanInput, FplAerodrome, FplAircraft, FplAircraftError,
+    FplGap, FplItem, FplPoint, LifeJackets, MAX_ALTERNATES, MAX_CALLSIGN_CHARS, MAX_FPL_TEXT_CHARS,
+    MAX_PERSONS, MAX_ROUTE_POINTS, OffBlockTime, SurvivalEquipment, WakeCategory, coordinates,
+    flight_plan, plain_text,
+};
 pub use flightstate::{FlightDetector, FlightEvent, FlightThresholds, MotionSample};
 pub use fuel::{FuelFlow, FuelVolume};
 pub use fuelplan::{FuelAtWaypoint, FuelError, FuelPlan, FuelVerdict, fuel_plan};
@@ -46,3 +54,4 @@ pub use navlog::{
 };
 pub use position::{LossReason, PositionError, PositionFix, PositionState, PositionTracker};
 pub use route::{Leg, Route, RouteError, Waypoint};
+pub use stages::{Stage, StagedFuel, StagedNavlog, Stopover, staged_fuel_plan};

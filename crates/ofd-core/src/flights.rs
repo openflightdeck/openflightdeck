@@ -22,15 +22,17 @@
 use std::time::Duration;
 
 use ofd_flight::{
-    AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistItem, ChecklistKind, EnvelopePoint,
-    FuelFlow, FuelVolume, LoadSheet, LoadStation, Loading, MAX_CHECKLISTS, MassUnit, SpeedUnit,
-    VerticalPerformance, Wind,
+    AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistItem, ChecklistKind,
+    EmergencyRadio, EnvelopePoint, FplAircraft, FuelFlow, FuelVolume, LifeJackets, LoadSheet,
+    LoadStation, Loading, MAX_ALTERNATES, MAX_CHECKLISTS, MAX_PERSONS, MassUnit, SpeedUnit,
+    SurvivalEquipment, VerticalPerformance, WakeCategory, Wind,
 };
 use ofd_navdata::UtcTime;
 use ofd_units::{AltitudeAmsl, Distance, Mass, Speed, TrueCourse};
 use serde::{Deserialize, Serialize};
 
 use crate::command::CoreError;
+use crate::flightplan::{FiledPlan, FplDetails, MAX_PILOT_CHARS, MAX_REMARK_CHARS, PilotInfo};
 use crate::time::{unix_seconds, utc_from_unix};
 
 /// Fassung des gesicherten Stands. Fassung 2 (M9) kennt zusätzlich Steig-
@@ -77,6 +79,9 @@ pub struct StoredAircraft {
     pub profile: AircraftProfile,
     /// Die Checklisten in der Reihenfolge, in der der Pilot sie abarbeitet.
     pub checklists: Vec<StoredChecklist>,
+    /// Was der Flugplan über das Flugzeug wissen will (FPL-001), wenn der
+    /// Pilot es angegeben hat.
+    pub flight_plan: Option<FplAircraft>,
     /// Wann die Angaben zuletzt geändert wurden.
     pub modified: UtcTime,
 }
@@ -99,9 +104,24 @@ pub struct FlightExtras {
     pub loading: Loading,
     /// Die abgehakten Punkte je Checkliste.
     pub checks: Vec<ChecklistTicks>,
+    /// Die Angaben des Piloten zum Flugplan (FPL-001). Sie gehören zum
+    /// Flug, nicht zum Flugzeug, und bleiben bei einem anderen Flugzeug.
+    pub flight_plan: FplDetails,
 }
 
 impl FlightExtras {
+    /// Was bei einem anderen Flugzeug bleibt: die Angaben zum Flugplan.
+    /// Beladung und Haken beginnen leer. Was als aufgegeben festgehalten
+    /// ist, bleibt auch: Der Flugplan nennt dann ein anderes Flugzeug, und
+    /// die App sagt, dass er nicht mehr stimmt.
+    #[must_use]
+    pub fn for_other_aircraft(&self) -> Self {
+        Self {
+            flight_plan: self.flight_plan.clone(),
+            ..Self::default()
+        }
+    }
+
     /// Die abgehakten Punkte der Checkliste `id`.
     #[must_use]
     pub fn ticked(&self, id: ChecklistId) -> &[usize] {
@@ -290,6 +310,8 @@ pub(crate) struct FlightBook {
     current: FlightId,
     /// Das zuletzt gewählte Flugzeug; ein neuer Flug nimmt es (ACFT-003).
     last_aircraft: Option<AircraftId>,
+    /// Der verantwortliche Pilot, für Flugplan und Logbuch.
+    pilot: PilotInfo,
 }
 
 impl Default for FlightBook {
@@ -309,6 +331,7 @@ impl Default for FlightBook {
             next_flight: 2,
             current: FlightId(1),
             last_aircraft: None,
+            pilot: PilotInfo::default(),
         }
     }
 }
@@ -344,9 +367,55 @@ impl FlightBook {
             id,
             profile,
             checklists: Vec::new(),
+            flight_plan: None,
             modified: now,
         });
         Ok(id)
+    }
+
+    /// `aircraft.flight-plan`: setzt, was der Flugplan über das Flugzeug
+    /// wissen will.
+    pub(crate) fn set_aircraft_flight_plan(
+        &mut self,
+        id: AircraftId,
+        data: Option<FplAircraft>,
+        now: UtcTime,
+    ) -> Result<(), CoreError> {
+        let index = self.known(id)?;
+        let data = data
+            .map(FplAircraft::checked)
+            .transpose()
+            .map_err(CoreError::FlightPlanAircraft)?;
+        if let Some(stored) = self.aircraft.get_mut(index)
+            && stored.flight_plan != data
+        {
+            stored.flight_plan = data;
+            stored.modified = now;
+        }
+        Ok(())
+    }
+
+    /// Der verantwortliche Pilot.
+    pub(crate) fn pilot(&self) -> &PilotInfo {
+        &self.pilot
+    }
+
+    /// `pilot.set`: setzt Name und Telefonnummer des Piloten.
+    pub(crate) fn set_pilot(&mut self, pilot: PilotInfo) -> Result<(), CoreError> {
+        let tidy = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let pilot = PilotInfo {
+            name: tidy(&pilot.name),
+            phone: tidy(&pilot.phone),
+        };
+        if pilot.name.chars().count() > MAX_PILOT_CHARS
+            || pilot.phone.chars().count() > MAX_PILOT_CHARS
+        {
+            return Err(CoreError::FlightPlanDetails {
+                detail: format!("Name und Telefonnummer haben höchstens {MAX_PILOT_CHARS} Zeichen"),
+            });
+        }
+        self.pilot = pilot;
+        Ok(())
     }
 
     /// `aircraft.update`: ersetzt die Angaben eines Flugzeugs. Ändert sich
@@ -398,9 +467,22 @@ impl FlightBook {
                     .collect()
             })
             .unwrap_or_default();
+        let flight_plan = self
+            .aircraft
+            .get(index)
+            .and_then(|aircraft| aircraft.flight_plan.clone());
         let copy = self.create_aircraft(profile, now)?;
         for checklist in lists {
             self.create_checklist(copy, checklist, now)?;
+        }
+        // Typ, Ausrüstung und Farbe kommen mit; der Pilot prüft sie für das
+        // andere Flugzeug.
+        if let Some(stored) = self
+            .aircraft
+            .iter_mut()
+            .find(|aircraft| aircraft.id == copy)
+        {
+            stored.flight_plan = flight_plan;
         }
         Ok(copy)
     }
@@ -414,7 +496,7 @@ impl FlightBook {
         for flight in &mut self.flights {
             if flight.setup.aircraft == Some(id) {
                 flight.setup.aircraft = None;
-                flight.extras = FlightExtras::default();
+                flight.extras = flight.extras.for_other_aircraft();
             }
         }
         if self.last_aircraft == Some(id) {
@@ -684,6 +766,11 @@ impl FlightBook {
             next_flight: self.next_flight,
             current: self.current.0,
             last_aircraft: self.last_aircraft.map(|id| id.0),
+            pilot: Some(SavedPilot {
+                name: self.pilot.name.clone(),
+                phone: self.pilot.phone.clone(),
+            })
+            .filter(|pilot| !pilot.name.is_empty() || !pilot.phone.is_empty()),
         };
         serde_json::to_string(&snapshot).ok()
     }
@@ -735,7 +822,7 @@ impl FlightBook {
                 .is_some_and(|id| !aircraft.iter().any(|aircraft| aircraft.id == id))
             {
                 flight.setup.aircraft = None;
-                flight.extras = FlightExtras::default();
+                flight.extras = flight.extras.for_other_aircraft();
             }
             // Haken gelten nur für Checklisten, die es gibt.
             flight
@@ -761,6 +848,13 @@ impl FlightBook {
             aircraft,
             flights,
             current: FlightId(saved.current),
+            pilot: saved
+                .pilot
+                .map(|pilot| PilotInfo {
+                    name: pilot.name,
+                    phone: pilot.phone,
+                })
+                .unwrap_or_default(),
         };
         if book.current_flight().is_none() {
             // Ohne offenen Flug beginnt ein neuer, leerer.
@@ -783,6 +877,161 @@ struct Snapshot {
     current: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_aircraft: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pilot: Option<SavedPilot>,
+}
+
+/// Der Pilot im gesicherten Stand.
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedPilot {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    phone: String,
+}
+
+/// Die Angaben eines Flugzeugs für den Flugplan im gesicherten Stand.
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedFplAircraft {
+    type_designator: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    type_name: String,
+    wake: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    equipment: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    surveillance: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    colour: String,
+    /// Notfunk: UHF, VHF, ELT.
+    #[serde(default)]
+    radio: [bool; 3],
+    /// Überlebensausrüstung: Polar, Wüste, See, Dschungel.
+    #[serde(default)]
+    survival: [bool; 4],
+    /// Schwimmwesten: Licht, Fluoreszein, UHF, VHF.
+    #[serde(default)]
+    jackets: [bool; 4],
+}
+
+impl From<&FplAircraft> for SavedFplAircraft {
+    fn from(data: &FplAircraft) -> Self {
+        Self {
+            type_designator: data.type_designator.clone(),
+            type_name: data.type_name.clone(),
+            wake: data.wake.code().to_owned(),
+            equipment: data.equipment.clone(),
+            surveillance: data.surveillance.clone(),
+            colour: data.colour.clone(),
+            radio: [
+                data.emergency_radio.uhf,
+                data.emergency_radio.vhf,
+                data.emergency_radio.elt,
+            ],
+            survival: [
+                data.survival.polar,
+                data.survival.desert,
+                data.survival.maritime,
+                data.survival.jungle,
+            ],
+            jackets: [
+                data.jackets.light,
+                data.jackets.fluorescein,
+                data.jackets.uhf,
+                data.jackets.vhf,
+            ],
+        }
+    }
+}
+
+impl SavedFplAircraft {
+    fn stored(&self) -> Result<FplAircraft, CoreError> {
+        let [uhf, vhf, elt] = self.radio;
+        let [polar, desert, maritime, jungle] = self.survival;
+        let [light, fluorescein, jacket_uhf, jacket_vhf] = self.jackets;
+        FplAircraft {
+            type_designator: self.type_designator.clone(),
+            type_name: self.type_name.clone(),
+            wake: WakeCategory::from_code(&self.wake)
+                .ok_or_else(|| unreadable("Wirbelschleppenkategorie"))?,
+            equipment: self.equipment.clone(),
+            surveillance: self.surveillance.clone(),
+            colour: self.colour.clone(),
+            emergency_radio: EmergencyRadio { uhf, vhf, elt },
+            survival: SurvivalEquipment {
+                polar,
+                desert,
+                maritime,
+                jungle,
+            },
+            jackets: LifeJackets {
+                light,
+                fluorescein,
+                uhf: jacket_uhf,
+                vhf: jacket_vhf,
+            },
+        }
+        .checked()
+        .map_err(|err| CoreError::Snapshot {
+            detail: format!("Angaben zum Flugplan: {err}"),
+        })
+    }
+}
+
+/// Die Angaben eines Flugs zum Flugplan im gesicherten Stand.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct SavedFplDetails {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    persons: Option<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    alternates: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    remarks: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    filed: Vec<SavedFiled>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SavedFiled {
+    stage: usize,
+    message: String,
+    at_unix: f64,
+    #[serde(default)]
+    acknowledged: bool,
+}
+
+/// Prüft die Angaben des Piloten zum Flugplan und bringt sie in Form.
+pub(crate) fn checked_fpl_details(
+    persons: Option<u16>,
+    alternates: &[String],
+    remarks: &str,
+) -> Result<(Option<u16>, Vec<String>, String), CoreError> {
+    let invalid = |detail: String| CoreError::FlightPlanDetails { detail };
+    if persons.is_some_and(|persons| !(1..=MAX_PERSONS).contains(&persons)) {
+        return Err(invalid(format!("Personen an Bord: 1 bis {MAX_PERSONS}")));
+    }
+    let alternates: Vec<String> = alternates
+        .iter()
+        .map(|alternate| alternate.trim().to_uppercase())
+        .filter(|alternate| !alternate.is_empty())
+        .collect();
+    if alternates.len() > MAX_ALTERNATES
+        || alternates.iter().any(|alternate| {
+            alternate.chars().count() != 4 || !alternate.chars().all(|c| c.is_ascii_uppercase())
+        })
+    {
+        return Err(invalid(format!(
+            "Ausweichplätze: höchstens {MAX_ALTERNATES}, jeder mit ICAO-Ortskennung aus vier \
+             Buchstaben"
+        )));
+    }
+    let remarks = remarks.split_whitespace().collect::<Vec<_>>().join(" ");
+    if remarks.chars().count() > MAX_REMARK_CHARS {
+        return Err(invalid(format!(
+            "Bemerkungen: höchstens {MAX_REMARK_CHARS} Zeichen"
+        )));
+    }
+    Ok((persons, alternates, remarks))
 }
 
 /// Ein Flugzeug im gesicherten Stand. Die Geschwindigkeit steht in Metern
@@ -817,6 +1066,8 @@ struct SavedAircraft {
     load_sheet: Option<SavedLoadSheet>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     checklists: Vec<SavedChecklist>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    flight_plan: Option<SavedFplAircraft>,
 }
 
 /// Steig- oder Sinkflug im gesicherten Stand.
@@ -1047,6 +1298,7 @@ impl From<&StoredAircraft> for SavedAircraft {
                 .iter()
                 .map(SavedChecklist::from)
                 .collect(),
+            flight_plan: aircraft.flight_plan.as_ref().map(SavedFplAircraft::from),
         }
     }
 }
@@ -1127,6 +1379,11 @@ impl SavedAircraft {
                 .iter()
                 .map(SavedChecklist::stored)
                 .collect::<Result<Vec<_>, _>>()?,
+            flight_plan: self
+                .flight_plan
+                .as_ref()
+                .map(SavedFplAircraft::stored)
+                .transpose()?,
             modified: utc_from_unix(self.modified_unix.floor())
                 .map_err(|_| unreadable("Zeitpunkt der Änderung"))?,
         })
@@ -1164,6 +1421,9 @@ struct SavedFlight {
     /// Die abgehakten Punkte je Checkliste.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     checks: Vec<SavedTicks>,
+    /// Die Angaben zum Flugplan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    flight_plan: Option<SavedFplDetails>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1226,6 +1486,23 @@ impl From<&StoredFlight> for SavedFlight {
                     items: ticks.items.clone(),
                 })
                 .collect(),
+            flight_plan: Some(&flight.extras.flight_plan)
+                .filter(|details| **details != FplDetails::default())
+                .map(|details| SavedFplDetails {
+                    persons: details.persons,
+                    alternates: details.alternates.clone(),
+                    remarks: details.remarks.clone(),
+                    filed: details
+                        .filed
+                        .iter()
+                        .map(|filed| SavedFiled {
+                            stage: filed.stage,
+                            message: filed.message.clone(),
+                            at_unix: unix_seconds(filed.at),
+                            acknowledged: filed.acknowledged,
+                        })
+                        .collect(),
+                }),
         }
     }
 }
@@ -1253,6 +1530,32 @@ impl SavedFlight {
             for item in &ticks.items {
                 extras.set_tick(ChecklistId(ticks.checklist), *item, true);
             }
+        }
+        if let Some(saved) = &self.flight_plan {
+            let (persons, alternates, remarks) =
+                checked_fpl_details(saved.persons, &saved.alternates, &saved.remarks).map_err(
+                    |err| CoreError::Snapshot {
+                        detail: format!("Angaben zum Flugplan: {err}"),
+                    },
+                )?;
+            extras.flight_plan = FplDetails {
+                persons,
+                alternates,
+                remarks,
+                filed: saved
+                    .filed
+                    .iter()
+                    .filter_map(|filed| {
+                        // Ohne lesbaren Zeitpunkt gilt nichts als aufgegeben.
+                        Some(FiledPlan {
+                            stage: filed.stage,
+                            message: filed.message.clone(),
+                            at: utc_from_unix(filed.at_unix.floor()).ok()?,
+                            acknowledged: filed.acknowledged,
+                        })
+                    })
+                    .collect(),
+            };
         }
         Ok(StoredFlight {
             id: FlightId(self.id),

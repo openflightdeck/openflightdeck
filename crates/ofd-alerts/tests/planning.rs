@@ -206,6 +206,70 @@ fn pln_005_climb_and_descent_keep_low_airspace_possible() {
     assert_eq!(fit_of(&zone, &low, None, &flat), PlannedFit::Cruise);
 }
 
+/// FLT-006: Zu einer Zwischenlandung sinkt der Flug und steigt von dort
+/// wieder. Um sie gilt dasselbe wie um Start und Ziel: Der flachste Sink-
+/// und Steigflug begrenzen, wie tief das Flugzeug sein kann.
+#[test]
+fn flt_006_lowest_possible_altitude_around_a_stop() {
+    let length = nm(120.0);
+    let plan = AltitudePlan::new(amsl(4500.0), Some(amsl(500.0)), Some(amsl(500.0)), length)
+        .with_stops(vec![(nm(60.0), amsl(1500.0))]);
+    let at = |miles: f64| plan.lowest_at(nm(miles)).as_ft();
+    assert!((at(0.0) - 500.0).abs() < 1e-6);
+    assert!((at(30.0) - 4500.0).abs() < 1e-6);
+    // 15 NM vor der Landung auf 1500 ft beginnt der flachste Sinkflug.
+    assert!((at(45.0) - 4500.0).abs() < 1e-6);
+    assert!((at(50.0) - 3500.0).abs() < 1e-6);
+    assert!((at(60.0) - 1500.0).abs() < 1e-6);
+    // Danach der flachste Steigflug.
+    assert!((at(65.0) - 2500.0).abs() < 1e-6);
+    assert!((at(75.0) - 4500.0).abs() < 1e-6);
+    assert!((at(120.0) - 500.0).abs() < 1e-6);
+    // Ein Abschnitt, in dem die Zwischenlandung liegt, reicht bis auf ihre
+    // Platzhöhe, auch wenn seine Enden höher liegen.
+    let between = |from: f64, to: f64| plan.lowest_between(nm(from), nm(to)).as_ft();
+    assert!((between(50.0, 70.0) - 1500.0).abs() < 1e-6);
+    assert!((between(20.0, 40.0) - 4500.0).abs() < 1e-6);
+    assert!((between(50.0, 55.0) - 2500.0).abs() < 1e-6);
+    // Der geplante, flachere Verlauf gilt auch um die Zwischenlandung.
+    let slow = plan.with_planned_gradients(Some(100.0), Some(150.0));
+    assert!((slow.lowest_at(nm(50.0)).as_ft() - 3000.0).abs() < 1e-6);
+    assert!((slow.lowest_at(nm(70.0)).as_ft() - 2500.0).abs() < 1e-6);
+    // Ohne Zwischenlandung liegt die tiefste Höhe eines Abschnitts an
+    // einem seiner Enden.
+    let direct = AltitudePlan::new(amsl(4500.0), Some(amsl(500.0)), Some(amsl(500.0)), length);
+    assert!((direct.lowest_between(nm(50.0), nm(70.0)).as_ft() - 4500.0).abs() < 1e-6);
+    assert!((direct.lowest_between(nm(0.0), nm(70.0)).as_ft() - 500.0).abs() < 1e-6);
+}
+
+/// FLT-006: Eine Kontrollzone um den Platz der Zwischenlandung, GND bis
+/// 2500 ft. Ohne Zwischenlandung liegt die Reiseflughöhe darüber; mit ihr
+/// führen Sink- und Steigflug hindurch. Das gilt auch, wenn die Zone so
+/// groß ist, dass der Flug an ihren Rändern noch in Reiseflughöhe ist.
+#[test]
+fn flt_006_airspace_around_a_stop_stays_possible() {
+    let length = route_length();
+    let half = Distance::from_m(length.as_m() / 2.0).unwrap();
+    let small = ctr("ZWISCHEN", square(center(), 6000.0));
+    // 40 km breit: Die Ränder liegen je 20 km (10,8 NM) vom Platz, dort
+    // ist der Flug mit 200 ft je Seemeile schon über 2500 ft.
+    let wide = ctr("WEIT", square(center(), 20_000.0));
+    let through = AltitudePlan::new(amsl(4500.0), Some(amsl(300.0)), Some(amsl(300.0)), length);
+    let landing = through.with_stops(vec![(half, amsl(300.0))]);
+    for zone in [&small, &wide] {
+        assert!(matches!(
+            fit_of(zone, &through, None, &flat),
+            PlannedFit::Above { .. }
+        ));
+        assert_eq!(
+            fit_of(zone, &landing, None, &flat),
+            PlannedFit::ClimbOrDescent,
+            "{}",
+            zone.name
+        );
+    }
+}
+
 /// PLN-005: Flugflächen brauchen das QNH. Ohne QNH entscheidet der Planer
 /// nur, was bei jedem QNH zwischen 950 und 1050 hPa gilt.
 #[test]

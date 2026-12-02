@@ -2159,8 +2159,9 @@ fn brf_001_nothing_unchecked_is_ever_ok() {
 
     // Ein Gesamturteil gibt es nicht: nur die Zeilen, seit M8 mit der
     // Zeile „Wetter“ (BRF-002), seit M9 mit „Masse und Schwerpunkt“
-    // (BRF-003) und seit M10 mit „NOTAMs“ (BRF-004) acht.
-    assert_eq!(briefing(&mut core).rows.len(), 8);
+    // (BRF-003), seit M10 mit „NOTAMs“ (BRF-004) und seit M11 mit
+    // „Flugplan“ (BRF-005) neun.
+    assert_eq!(briefing(&mut core).rows.len(), 9);
     // Ohne Navlog wird aus dem Tageslicht wieder „nicht geprüft“.
     choose(&mut core, None);
     let without = briefing(&mut core);

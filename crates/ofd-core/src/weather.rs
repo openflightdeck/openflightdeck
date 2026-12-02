@@ -447,18 +447,21 @@ struct StoredTaf {
     reference: UnixTime,
 }
 
+/// Der Stand eines Abrufs bei einer Quelle: letzter Erfolg, Fehlversuche
+/// und die Frist bis zum nächsten Versuch. Wetter und Höhenwind führen ihn
+/// gleich.
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Fetch {
+pub(crate) struct Fetch {
     /// Letzter Erfolg.
-    fetched: Option<UnixTime>,
+    pub(crate) fetched: Option<UnixTime>,
     /// Der Wortlaut der letzten Antwort, für die Sicherung.
-    body: String,
+    pub(crate) body: String,
     /// Vor diesem Zeitpunkt wird nicht wieder geladen.
-    not_before: Option<UnixTime>,
-    failures: u32,
-    problem: Option<String>,
+    pub(crate) not_before: Option<UnixTime>,
+    pub(crate) failures: u32,
+    pub(crate) problem: Option<String>,
     /// Die App lädt gerade; seit wann.
-    pending_since: Option<Duration>,
+    pub(crate) pending_since: Option<Duration>,
 }
 
 /// Was die App sichert und nach einem Neustart zurückgibt.
@@ -1072,7 +1075,12 @@ const MAX_COUNTED_FAILURES: u32 = 16;
 
 impl Fetch {
     /// Vermerkt einen Fehlversuch und setzt die Frist bis zum nächsten.
-    fn fail(&mut self, retry_after: Option<Duration>, problem: Option<String>, now: UnixTime) {
+    pub(crate) fn fail(
+        &mut self,
+        retry_after: Option<Duration>,
+        problem: Option<String>,
+        now: UnixTime,
+    ) {
         self.failures = (self.failures + 1).min(MAX_COUNTED_FAILURES);
         let doubled = RETRY_FIRST
             .checked_mul(1u32 << (self.failures - 1).min(15))

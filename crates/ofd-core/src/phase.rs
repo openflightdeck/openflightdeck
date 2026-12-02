@@ -22,6 +22,7 @@ use ofd_flight::{
     FlightDetector, FlightEvent, FlightLog, FlightThresholds, FlightTimes, MotionSample,
     PositionFix,
 };
+use ofd_geo::LatLon;
 use ofd_navdata::UtcTime;
 use ofd_units::{AltitudeAmsl, Distance};
 use serde::{Deserialize, Serialize};
@@ -194,6 +195,11 @@ pub struct FlightReport {
     pub ended: Option<UtcTime>,
     /// Ob der Flug aus der Simulation stammt.
     pub simulated: bool,
+    /// Wo das Flugzeug zuerst abgehoben hat, wenn das Abheben gesehen
+    /// wurde. Daraus liest das Logbuch den Startort (LOG-001).
+    pub takeoff_position: Option<LatLon>,
+    /// Wo es zuletzt aufgesetzt hat.
+    pub landing_position: Option<LatLon>,
 }
 
 /// Der Bereich und der Flug für die Anzeige.
@@ -222,6 +228,8 @@ struct Stamps {
     takeoff: Option<UtcTime>,
     landing: Option<UtcTime>,
     on_block: Option<UtcTime>,
+    takeoff_position: Option<LatLon>,
+    landing_position: Option<LatLon>,
 }
 
 /// Bereich und Flug über die Zeit.
@@ -286,9 +294,17 @@ impl Session {
                     if self.stamps.takeoff.is_none() {
                         self.stamps.takeoff = takeoff.and_then(utc_at);
                     }
+                    // Ein Abheben, das nicht gesehen wurde, hat keinen Ort:
+                    // Wo die App es bemerkt, ist das Flugzeug schon weg.
+                    if self.stamps.takeoff_position.is_none() && takeoff.is_some() {
+                        self.stamps.takeoff_position = Some(fix.position);
+                    }
                     self.stamps.on_block = None;
                 }
-                FlightEvent::Landed { at } => self.stamps.landing = utc_at(at),
+                FlightEvent::Landed { at } => {
+                    self.stamps.landing = utc_at(at);
+                    self.stamps.landing_position = Some(fix.position);
+                }
                 FlightEvent::Stopped { at } => self.stamps.on_block = utc_at(at),
             }
         }
@@ -313,6 +329,8 @@ impl Session {
             on_block: self.stamps.on_block,
             ended: None,
             simulated: self.simulated,
+            takeoff_position: self.stamps.takeoff_position,
+            landing_position: self.stamps.landing_position,
         })
     }
 
@@ -452,6 +470,8 @@ impl Session {
                 takeoff: report.takeoff,
                 landing: report.landing,
                 on_block: report.on_block,
+                takeoff_position: report.takeoff_position,
+                landing_position: report.landing_position,
             },
             simulated: false,
             last_flight,
@@ -493,6 +513,12 @@ struct SavedFlight {
     on_block_unix: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ended_unix: Option<f64>,
+    /// Ort des ersten Abhebens: Breite und Länge in Grad.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    takeoff_at: Option<[f64; 2]>,
+    /// Ort des letzten Aufsetzens: Breite und Länge in Grad.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    landing_at: Option<[f64; 2]>,
 }
 
 impl From<FlightReport> for SavedFlight {
@@ -511,6 +537,12 @@ impl From<FlightReport> for SavedFlight {
             landing_unix: report.landing.map(unix_seconds),
             on_block_unix: report.on_block.map(unix_seconds),
             ended_unix: report.ended.map(unix_seconds),
+            takeoff_at: report
+                .takeoff_position
+                .map(|position| [position.lat(), position.lon()]),
+            landing_at: report
+                .landing_position
+                .map(|position| [position.lat(), position.lon()]),
         }
     }
 }
@@ -545,6 +577,13 @@ impl SavedFlight {
             on_block: utc(self.on_block_unix),
             ended: utc(self.ended_unix),
             simulated: false,
+            // Ein Ort, der sich nicht lesen lässt, fehlt.
+            takeoff_position: self
+                .takeoff_at
+                .and_then(|[lat, lon]| LatLon::new(lat, lon).ok()),
+            landing_position: self
+                .landing_at
+                .and_then(|[lat, lon]| LatLon::new(lat, lon).ok()),
         })
     }
 }

@@ -202,6 +202,12 @@ final class AppModel {
     private(set) var checklists: ChecklistBoardView?
     /// Ob die Checklisten offen sind.
     var showsChecklists = false
+    /// Ob der Flugplan zum offenen Flug offen ist (FPL-001).
+    var showsFlightPlan = false
+    /// Ob das Logbuch offen ist (LOG-001).
+    var showsLogbook = false
+    /// Das Logbuch, wie der Kern es zuletzt genannt hat.
+    private(set) var logbook: LogbookScreenView?
     /// Ob die Spalte mit Route und Navlog neben der Karte steht.
     var showsPlan = false
     /// Ob links neben der Karte eine Spalte steht: Route und Navlog oder die
@@ -237,6 +243,8 @@ final class AppModel {
     /// Hört auf den Verkehrsempfänger; fehlt, wenn der Kern nicht läuft.
     @ObservationIgnored let traffic: TrafficSource?
     @ObservationIgnored private let weather: WeatherLoader?
+    /// Holt den Höhenwind für den offenen Flug (WX-004).
+    @ObservationIgnored private let winds: WindsLoader?
     /// Bekommt in jedem Takt den Stand für Kamera und Overlay.
     @ObservationIgnored var onFrame: ((Frame) -> Void)?
     /// Nennt die Mitte der Karte, als Bezugsort für die Suche.
@@ -296,6 +304,7 @@ final class AppModel {
         downloads = PackageDownloads(core: core)
         traffic = core.map { TrafficSource(core: $0) }
         weather = core.map { WeatherLoader(core: $0) }
+        winds = core.map { WindsLoader(core: $0) }
         downloads.onInstalled = { [weak self] in self?.dataChanged() }
     }
 
@@ -323,12 +332,17 @@ final class AppModel {
         if arguments.bool(forKey: "ofdNight") { setNight(true) }
         if arguments.bool(forKey: "ofdNorthUp") { try? core.setTrackUp(trackUp: false) }
         restoreFlights()
+        restoreLogbook()
         restoreSession()
         // Das Wetter von zuletzt steht mit seinem Alter gleich wieder da;
         // neues kommt, sobald es Netz gibt. Mit ihm kann sich das QNH
         // ändern, und damit Navlog und „Bereit zum Flug“.
         weather?.onChanged = { [weak self] in self?.reloadRoute() }
         weather?.start()
+        // Der Höhenwind von zuletzt steht mit seinem Alter gleich wieder da.
+        // Kommt ein neuer, rechnet der Kern das Navlog damit neu.
+        winds?.onChanged = { [weak self] in self?.reloadRoute() }
+        winds?.start()
         if arguments.bool(forKey: Self.radarKey) { try? core.setRadar(on: true) }
         traffic?.restore()
         // Beim Planen steht die Spalte mit Route und Navlog neben der Karte.
@@ -351,6 +365,8 @@ final class AppModel {
         // eines Flugplatzes öffnen, dieses erst, wenn das Wetter da ist.
         if arguments.bool(forKey: "ofdData") { showsData = true }
         if arguments.bool(forKey: "ofdNotams") { showsNotams = true }
+        if arguments.bool(forKey: "ofdFlightPlan") { showsFlightPlan = true }
+        if arguments.bool(forKey: "ofdLogbook") { showsLogbook = true }
         if let code = arguments.string(forKey: "ofdAirport") {
             Task { [weak self] in
                 for _ in 0..<60 {
@@ -398,7 +414,11 @@ final class AppModel {
             let next = Self.hud(from: frame)
             if next.phase.phase != hud.phase.phase { phaseChanged(to: next.phase.phase) }
             // Mit „Flug beenden“ hält der Kern die Zeiten am Flug fest.
-            if next.phase.lastFlight?.ended != hud.phase.lastFlight?.ended { saveFlights() }
+            // Dabei schreibt er auch den Eintrag ins Logbuch (LOG-001).
+            if next.phase.lastFlight?.ended != hud.phase.lastFlight?.ended {
+                saveFlights()
+                saveLogbook()
+            }
             if next != hud { hud = next }
             ring(frame)
             keepSession(frame)
@@ -947,6 +967,9 @@ final class AppModel {
         do {
             route = try step(core)
             saveFlights()
+            // Eine andere Flughöhe oder Abflugzeit braucht einen anderen
+            // Höhenwind.
+            winds?.flightChanged()
             // Ein anderes Flugzeug, eine andere Menge Kraftstoff oder eine
             // andere Route ändern auch Masse und Schwerpunkt.
             refreshFlightExtras()
@@ -998,6 +1021,7 @@ final class AppModel {
         do {
             let changed = try action(core)
             saveFlights()
+            winds?.flightChanged()
             // Benutzt der offene Flug das Flugzeug, hat der Kern neu
             // gerechnet.
             reloadRoute()
@@ -1154,6 +1178,141 @@ final class AppModel {
         if changeFlight({ try $0.flightDelete(id: id, unixS: unixNow) }) { refreshFlights() }
     }
 
+    // MARK: Höhenwind, Zwischenlandung, Flugplan, Logbuch
+
+    /// Quelle, Alter und letzter Fehler des Höhenwinds (WX-004).
+    func windsStatus() -> WindsStatusView? {
+        try? core?.windsStatus(monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// Macht aus einem Flugplatz mitten in der Route eine Zwischenlandung
+    /// oder nimmt sie zurück (FLT-006).
+    @discardableResult
+    func setStop(at index: Int, _ stop: StopView?) -> Bool {
+        edit { try $0.routeSetStop(at: UInt32(max(0, index)), stop: stop) }
+    }
+
+    /// Der Flugplan zum offenen Flug, wie der Kern ihn zusammenstellt
+    /// (FPL-001).
+    func flightPlan() -> FlightPlanScreenView? {
+        guard let core else { return nil }
+        do {
+            return try core.flightPlan()
+        } catch {
+            message = Format.reason(error)
+            return nil
+        }
+    }
+
+    /// Führt einen Schritt am Flugplan aus und sichert. Mit ihm ändert sich
+    /// die Zeile „Flugplan“ in der Liste „Bereit zum Flug“ (BRF-005).
+    private func flightPlanAction(
+        _ action: (FlightDeck) throws -> FlightPlanScreenView
+    ) -> Result<FlightPlanScreenView, AircraftProblem> {
+        guard let core else { return .failure(.init(reason: "Der Kern läuft nicht.")) }
+        do {
+            let view = try action(core)
+            saveFlights()
+            refreshBriefing()
+            return .success(view)
+        } catch {
+            return .failure(.init(reason: Format.reason(error)))
+        }
+    }
+
+    /// Personen an Bord, Ausweichplätze und Bemerkungen zum Flugplan.
+    func setFlightPlanDetails(
+        persons: UInt16?,
+        alternates: [String],
+        remarks: String
+    ) -> Result<FlightPlanScreenView, AircraftProblem> {
+        flightPlanAction {
+            try $0.flightPlanSetDetails(persons: persons, alternates: alternates, remarks: remarks, unixS: unixNow)
+        }
+    }
+
+    /// Name und Telefonnummer des Piloten. Sie gelten für alle Flüge.
+    func setPilot(name: String, phone: String) -> Result<FlightPlanScreenView, AircraftProblem> {
+        flightPlanAction { try $0.pilotSet(name: name, phone: phone) }
+    }
+
+    /// Hält fest, ob der Flugplan einer Etappe aufgegeben ist. Aufgeben
+    /// kann die App ihn nicht.
+    func markFlightPlan(stage: UInt32, mark: String) -> Result<FlightPlanScreenView, AircraftProblem> {
+        flightPlanAction { try $0.flightPlanMark(stage: stage, mark: mark, unixS: unixNow) }
+    }
+
+    /// Was ein Flugzeug für den Flugplan nennt; `nil` nimmt die Angaben
+    /// zurück.
+    func setAircraftFlightPlan(_ id: UInt64, _ data: FplAircraftInput?) -> Result<AircraftView, AircraftProblem> {
+        let result = aircraftAction { try $0.aircraftSetFlightPlan(id: id, data: data, unixS: unixNow) }
+        return result
+    }
+
+    private static let logbookKey = "ofdLogbook"
+    private static let unreadableLogbookKey = "ofdLogbookUnlesbar"
+
+    /// Holt das Logbuch zurück, wie die App es zuletzt abgelegt hat.
+    private func restoreLogbook() {
+        guard let core else { return }
+        let defaults = UserDefaults.standard
+        guard let snapshot = defaults.string(forKey: Self.logbookKey) else {
+            logbook = try? core.logbook()
+            return
+        }
+        do {
+            logbook = try core.logbookRestore(snapshot: snapshot)
+        } catch {
+            // Den Stand, der sich nicht lesen ließ, aufheben, bevor ein
+            // neuer Eintrag ihn überschreibt.
+            defaults.set(snapshot, forKey: Self.unreadableLogbookKey)
+            message = "Das Logbuch ließ sich nicht lesen: \(Format.reason(error))"
+        }
+    }
+
+    /// Legt das Logbuch ab: auf dem Gerät, ohne Konto.
+    private func saveLogbook() {
+        guard let core else { return }
+        if let snapshot = core.logbookSnapshot() {
+            UserDefaults.standard.set(snapshot, forKey: Self.logbookKey)
+        }
+        logbook = try? core.logbook()
+    }
+
+    /// Holt das Logbuch neu vom Kern.
+    func refreshLogbook() {
+        guard let core else { return }
+        logbook = (try? core.logbook()) ?? logbook
+    }
+
+    /// Ändert an einem Eintrag, was der Pilot ändern kann. Die Zeiten hat
+    /// der Kern gemessen; sie bleiben, wie sie sind.
+    func updateLogEntry(_ id: UInt64, _ edit: LogEditInput) -> Result<Void, AircraftProblem> {
+        guard let core else { return .failure(.init(reason: "Der Kern läuft nicht.")) }
+        do {
+            logbook = try core.logbookUpdate(id: id, edit: edit)
+            saveLogbook()
+            return .success(())
+        } catch {
+            return .failure(.init(reason: Format.reason(error)))
+        }
+    }
+
+    func deleteLogEntry(_ id: UInt64) {
+        guard let core else { return }
+        do {
+            logbook = try core.logbookDelete(id: id)
+            saveLogbook()
+        } catch {
+            message = Format.reason(error)
+        }
+    }
+
+    /// Das Logbuch als Tabelle zum Herausgeben, ohne simulierte Flüge.
+    func logbookCsv() -> String? {
+        try? core?.logbookCsv()
+    }
+
     // MARK: Zeile und Karte
 
     /// Zeigt den Ort einer Zeile auf der Karte (PLN-009): Der Kern hebt ihn
@@ -1191,6 +1350,8 @@ final class AppModel {
             route = try step(core)
             // Die Route gehört zum offenen Flug und wird mit ihm gesichert.
             saveFlights()
+            // Für eine andere Route gilt ein anderer Höhenwind.
+            winds?.flightChanged()
             // Mit der Route ändert sich der Kraftstoff bis zur Landung.
             refreshFlightExtras()
             refreshBriefing()

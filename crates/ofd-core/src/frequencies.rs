@@ -1,8 +1,9 @@
 //! Frequenzen in Flugreihenfolge (PLN-008) und was der Zielplatz in der
 //! Zeile „Nächste Zone“ nennt.
 //!
-//! Aus der Route entsteht eine Liste vom Startplatz über die FIS-Sektoren
-//! und jeden Luftraum, in dem jemand zu rufen ist, bis zum Zielplatz, mit
+//! Aus der Route entsteht eine Liste vom Startplatz über die FIS-Sektoren,
+//! jeden Luftraum, in dem jemand zu rufen ist, und die Plätze der
+//! Zwischenlandungen bis zum Zielplatz, mit
 //! Rufname, Frequenz, Herkunft und Strecke ab Start.
 //!
 //! - **Lufträume:** dieselben, die in der Zeile „Nächste Zone“ stehen, also
@@ -41,6 +42,8 @@ pub enum FrequencyRole {
     Fis,
     /// Ein Luftraum, in dem etwas zu tun ist.
     Airspace,
+    /// Der Platz einer Zwischenlandung (FLT-006).
+    Stop,
     /// Der Zielplatz.
     Destination,
 }
@@ -163,6 +166,7 @@ pub fn runway_lines(airport: &Airport) -> Vec<String> {
 /// wenn eine Flughöhe geplant ist.
 pub(crate) fn frequency_plan(
     waypoints: &[PlannedWaypoint],
+    stops: &[(usize, Distance)],
     crossings: &[AirspaceCrossing],
     altitudes: Option<&[PlannedCrossing]>,
     total: Distance,
@@ -233,6 +237,11 @@ pub(crate) fn frequency_plan(
             })
         })
         .collect();
+    // Die Plätze der Zwischenlandungen stehen dort, wo der Flug sie
+    // erreicht; ein Luftraum, der am Platz beginnt, steht vor ihm.
+    zones.extend(stops.iter().filter_map(|(index, distance)| {
+        field(waypoints.get(*index), FrequencyRole::Stop, *distance)
+    }));
     // In der Reihenfolge des Flugs; bei gleicher Strecke bleibt die
     // Reihenfolge der Daten.
     zones.sort_by(|a, b| a.distance.as_m().total_cmp(&b.distance.as_m()));

@@ -45,5 +45,16 @@
         "Kraftstoffhahn .... prüfen"
       ]
     }
-  ]
+  ],
+  "flight_plan": {
+    "type": "ZZZZ",
+    "type_name": "Zweisitzer",
+    "wake": "L",
+    "equipment": "Y",
+    "surveillance": "S",
+    "colour": "Weiß mit rotem Streifen",
+    "emergency_radio": ["elt"],
+    "survival": [],
+    "jackets": []
+  }
 }

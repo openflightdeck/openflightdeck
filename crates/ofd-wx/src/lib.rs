@@ -1,4 +1,5 @@
-//! METAR/TAF-Parsing, Flugkategorien (VFR, MVFR, IFR, LIFR), Alter der Meldung und Radar-Metadaten.
+//! METAR/TAF-Parsing, Flugkategorien (VFR, MVFR, IFR, LIFR), Alter der Meldung, Radar-Metadaten
+//! und Höhenwind aus einer Modellvorhersage.
 //!
 //! Die Crate liest Wettermeldungen und rechnet mit ihnen; sie holt nichts
 //! aus dem Netz und kennt keine Uhr. Wer sie benutzt, gibt Text und
@@ -27,6 +28,7 @@
 //! # }
 //! ```
 
+mod aloft;
 mod bulk;
 mod category;
 mod conditions;
@@ -38,6 +40,10 @@ mod taf;
 mod time;
 mod wind;
 
+pub use aloft::{
+    AloftGap, MAX_ALOFT_BYTES, MAX_ALOFT_COLUMNS, MAX_ALOFT_TIMES, WindAloft, WindColumn,
+    WindsAloft,
+};
 pub use bulk::{Bulk, MAX_REPORTS, Rejected, parse_metars, parse_tafs, split_reports};
 pub use category::{FlightCategory, ceiling_category, flight_category, visibility_category};
 pub use conditions::{

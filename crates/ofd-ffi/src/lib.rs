@@ -27,7 +27,7 @@ use ofd_core::install::{self, InstallStep, Release};
 use ofd_core::library::compare_versions;
 use ofd_core::moving_map::{DataLine, InspectedAirspace};
 use ofd_core::next_zone::contact_line;
-use ofd_core::time::{german_date, unix_seconds, utc_from_unix};
+use ofd_core::time::{german_date, german_moment, unix_seconds, utc_from_unix};
 use ofd_core::weather::category_code;
 use ofd_core::{
     AircraftId, AlertDisplay, BriefingRow, BriefingState, BriefingTarget, ChecklistBoard,
@@ -37,18 +37,23 @@ use ofd_core::{
     NextZone, Orientation, Outcome, PackageId, Phase, PhaseChange, PhaseContent, PhaseStatus,
     PlannedWaypoint, PointKey, PointKind, Profile, ProfileKind, ProfileRequest, RouteEdit,
     RouteHit, RoutePlan, RouteStatus, SearchHit, StoredAircraft, StoredChecklist, Theme,
-    WaypointKind, WaypointRef, calculation_basis, labels, vertical_lines,
+    WaypointKind, WaypointRef, calculation_basis, labels, plan_vertical_lines, vertical_lines,
 };
 use ofd_core::{
     AirportWeather, FetchStatus, MetarView, ReadLine, TafView, TrafficPicture, TrafficStatus,
     WeatherKind, WeatherStatus, age_text, category_label, conditions_lines, deviation_label,
     height_label, metar_lines, runway_wind_text,
 };
+use ofd_core::{
+    FilingMark, FlightPlanView, LogEdit, LogEntry, LogEntryId, LogbookView, PilotInfo, PlannedStop,
+    WindsStatus, log_time,
+};
 use ofd_core::{FlightNotams, NOTAM_CAVEAT, NotamStatus, NotamView};
 use ofd_flight::{
-    AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EnvelopePoint,
-    FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, LoadSheet, LoadStation, MassUnit,
-    PositionFix, SpeedUnit, VerticalPerformance, Wind,
+    AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EmergencyRadio,
+    EnvelopePoint, FplAircraft, FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, LifeJackets,
+    LoadSheet, LoadStation, MassUnit, PositionFix, SpeedUnit, SurvivalEquipment,
+    VerticalPerformance, WakeCategory, Wind,
 };
 use ofd_geo::LatLon;
 use ofd_navdata::{Airport, AirspaceCrossing, FileCheck, Origin, Source, UtcTime};
@@ -1080,6 +1085,21 @@ pub struct RouteWaypointView {
     pub key: Option<PointKeyView>,
     /// Quelle und Datenstand, wenn der Wegpunkt aus den Daten stammt.
     pub origin: Option<String>,
+    /// Ob hier eine Zwischenlandung geplant werden kann (FLT-006): ein
+    /// Flugplatz zwischen Start und Ziel.
+    pub can_stop: bool,
+    /// Die geplante Zwischenlandung, wenn hier eine geplant ist.
+    pub stop: Option<StopView>,
+}
+
+/// Eine geplante Zwischenlandung (FLT-006).
+#[derive(Debug, Clone, Copy, PartialEq, Default, uniffi::Record)]
+pub struct StopView {
+    /// Zeit am Boden in Minuten.
+    pub ground_min: f64,
+    /// Kraftstoff an Bord beim Weiterflug in Litern, wenn dort getankt
+    /// wird; ohne Angabe fliegt der Rest der vorigen Etappe weiter.
+    pub fuel_on_departure_l: Option<f64>,
 }
 
 impl From<&PlannedWaypoint> for RouteWaypointView {
@@ -1099,6 +1119,11 @@ impl From<&PlannedWaypoint> for RouteWaypointView {
             lon: waypoint.position.lon(),
             key: waypoint.key.as_ref().map(Into::into),
             origin: waypoint.origin.as_ref().map(origin_text),
+            can_stop: false,
+            stop: waypoint.stop.map(|stop| StopView {
+                ground_min: stop.ground_time.as_secs_f64() / 60.0,
+                fuel_on_departure_l: stop.fuel_on_departure.map(FuelVolume::as_liters),
+            }),
         }
     }
 }
@@ -1137,6 +1162,42 @@ pub struct RouteLegView {
     /// Rest im Tank am Ende des Legs in Litern, wenn der Kraftstoff
     /// beurteilt ist; negativ, wenn er vorher ausgeht: So viel fehlt dann.
     pub fuel_left_l: Option<f64>,
+    /// Richtung, aus der der Wind auf diesem Leg kommt, rechtweisend in
+    /// Grad (WX-004); fehlt bei Windstille und ohne Navlog.
+    pub wind_from_deg: Option<f64>,
+    /// Windgeschwindigkeit auf diesem Leg in Knoten.
+    pub wind_speed_kt: Option<f64>,
+    /// Nummer der Etappe, zu der das Leg gehört, ab 0 (FLT-006).
+    pub stage: u32,
+}
+
+/// Eine Etappe des Flugs (FLT-006): von einer Landung zur nächsten.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RouteStageView {
+    /// Bezeichnung des Wegpunkts, an dem die Etappe beginnt.
+    pub from: String,
+    /// Bezeichnung des Wegpunkts, an dem sie endet.
+    pub to: String,
+    /// Nummer des ersten Wegpunkts, ab 0.
+    pub first_waypoint: u32,
+    /// Nummer des letzten Wegpunkts, ab 0.
+    pub last_waypoint: u32,
+    /// Länge in Seemeilen.
+    pub distance_nm: f64,
+    /// Flugzeit der Etappe in Sekunden; nur mit Navlog.
+    pub time_s: Option<f64>,
+    /// Abflug der Etappe in Sekunden seit 1970, wenn eine Abflugzeit
+    /// geplant ist.
+    pub departure_unix_s: Option<f64>,
+    /// Landung der Etappe in Sekunden seit 1970.
+    pub arrival_unix_s: Option<f64>,
+    /// Zeit am Boden nach der Landung in Sekunden; null bei der letzten
+    /// Etappe.
+    pub ground_time_s: f64,
+    /// Kraftstoff für die Etappe ohne Reserve in Litern.
+    pub trip_fuel_l: Option<f64>,
+    /// Das Urteil zum Kraftstoff dieser Etappe, wenn es beurteilt ist.
+    pub fuel: Option<FuelView>,
 }
 
 /// Summen des Navlogs.
@@ -1368,6 +1429,17 @@ pub struct RouteView {
     pub daylight: Option<DaylightView>,
     /// Die Frequenzen in Flugreihenfolge (PLN-008).
     pub frequencies: Vec<RouteFrequencyView>,
+    /// Die Etappen des Flugs (FLT-006); eine ohne Zwischenlandung, keine
+    /// ohne Legs.
+    pub stages: Vec<RouteStageView>,
+    /// Womit beim Wind gerechnet ist (WX-004): `manual`, `forecast` oder
+    /// `calm`; fehlt ohne Navlog.
+    pub wind_basis: Option<String>,
+    /// Dasselbe in einem Satz, mit Quelle und Stand der Vorhersage.
+    pub wind_text: Option<String>,
+    /// Dauer des ganzen Flugs samt Zeit am Boden in Sekunden; nur mit
+    /// Navlog.
+    pub duration_s: Option<f64>,
 }
 
 /// Einheit der Geschwindigkeit eines Flugzeugs.
@@ -2082,6 +2154,109 @@ pub struct AircraftView {
     pub checklists: Vec<ChecklistView>,
     /// Wann die Angaben zuletzt geändert wurden, in Sekunden seit 1970.
     pub modified_unix_s: f64,
+    /// Was das Flugzeug für den Flugplan nennt (FPL-001), wenn es etwas
+    /// nennt.
+    pub flight_plan: Option<FplAircraftInput>,
+}
+
+/// Was der Flugplan über ein Flugzeug wissen will (FPL-001).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FplAircraftInput {
+    /// ICAO-Typenbezeichnung, z.B. `C172`; `ZZZZ`, wenn es keine gibt.
+    pub type_designator: String,
+    /// Das Muster in Worten, nur zu `ZZZZ`.
+    pub type_name: String,
+    /// Wirbelschleppenkategorie: `L`, `M`, `H` oder `J`.
+    pub wake: String,
+    /// Feld 10a: Funk- und Navigationsausrüstung, z.B. `Y`.
+    pub equipment: String,
+    /// Feld 10b: Transponder, z.B. `S`.
+    pub surveillance: String,
+    /// Farbe und Markierungen.
+    pub colour: String,
+    /// Notfunk UHF auf 243,0 MHz.
+    pub radio_uhf: bool,
+    /// Notfunk VHF auf 121,5 MHz.
+    pub radio_vhf: bool,
+    /// Notsender (ELT).
+    pub radio_elt: bool,
+    /// Überlebensausrüstung Polar.
+    pub survival_polar: bool,
+    /// Überlebensausrüstung Wüste.
+    pub survival_desert: bool,
+    /// Überlebensausrüstung See.
+    pub survival_maritime: bool,
+    /// Überlebensausrüstung Dschungel.
+    pub survival_jungle: bool,
+    /// Schwimmwesten mit Licht.
+    pub jackets_light: bool,
+    /// Schwimmwesten mit Fluoreszein.
+    pub jackets_fluorescein: bool,
+    /// Schwimmwesten mit UHF-Funk.
+    pub jackets_uhf: bool,
+    /// Schwimmwesten mit VHF-Funk.
+    pub jackets_vhf: bool,
+}
+
+impl From<&FplAircraft> for FplAircraftInput {
+    fn from(data: &FplAircraft) -> Self {
+        Self {
+            type_designator: data.type_designator.clone(),
+            type_name: data.type_name.clone(),
+            wake: data.wake.code().to_owned(),
+            equipment: data.equipment.clone(),
+            surveillance: data.surveillance.clone(),
+            colour: data.colour.clone(),
+            radio_uhf: data.emergency_radio.uhf,
+            radio_vhf: data.emergency_radio.vhf,
+            radio_elt: data.emergency_radio.elt,
+            survival_polar: data.survival.polar,
+            survival_desert: data.survival.desert,
+            survival_maritime: data.survival.maritime,
+            survival_jungle: data.survival.jungle,
+            jackets_light: data.jackets.light,
+            jackets_fluorescein: data.jackets.fluorescein,
+            jackets_uhf: data.jackets.uhf,
+            jackets_vhf: data.jackets.vhf,
+        }
+    }
+}
+
+impl TryFrom<FplAircraftInput> for FplAircraft {
+    type Error = AppError;
+
+    fn try_from(input: FplAircraftInput) -> Result<Self, AppError> {
+        Ok(Self {
+            type_designator: input.type_designator,
+            type_name: input.type_name,
+            wake: WakeCategory::from_code(&input.wake).ok_or_else(|| {
+                failed(format!(
+                    "unbekannte Wirbelschleppenkategorie „{}“",
+                    input.wake
+                ))
+            })?,
+            equipment: input.equipment,
+            surveillance: input.surveillance,
+            colour: input.colour,
+            emergency_radio: EmergencyRadio {
+                uhf: input.radio_uhf,
+                vhf: input.radio_vhf,
+                elt: input.radio_elt,
+            },
+            survival: SurvivalEquipment {
+                polar: input.survival_polar,
+                desert: input.survival_desert,
+                maritime: input.survival_maritime,
+                jungle: input.survival_jungle,
+            },
+            jackets: LifeJackets {
+                light: input.jackets_light,
+                fluorescein: input.jackets_fluorescein,
+                uhf: input.jackets_uhf,
+                vhf: input.jackets_vhf,
+            },
+        })
+    }
 }
 
 impl From<&StoredAircraft> for AircraftView {
@@ -2157,6 +2332,7 @@ impl From<&StoredAircraft> for AircraftView {
             speed_unit_label: unit.label().to_owned(),
             checklists: aircraft.checklists.iter().map(Into::into).collect(),
             modified_unix_s: unix_seconds(aircraft.modified),
+            flight_plan: aircraft.flight_plan.as_ref().map(Into::into),
         }
     }
 }
@@ -2301,7 +2477,8 @@ pub struct DaylightView {
 /// Eine Zeile der Frequenzen in Flugreihenfolge (PLN-008).
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RouteFrequencyView {
-    /// Die Rolle in einem Wort: `Start`, `FIS`, `Zone` oder `Ziel`.
+    /// Die Rolle in einem Wort: `Start`, `FIS`, `Zone`, `Zwischenlandung`
+    /// oder `Ziel`.
     pub role: String,
     /// Bezeichnung, z.B. `EDAZ SCHOENHAGEN` oder `CTR DRESDEN`.
     pub title: String,
@@ -2330,6 +2507,7 @@ impl From<&FrequencyEntry> for RouteFrequencyView {
                 FrequencyRole::Fis => "FIS",
                 FrequencyRole::Airspace => "Zone",
                 FrequencyRole::Destination => "Ziel",
+                FrequencyRole::Stop => "Zwischenlandung",
             }
             .to_owned(),
             title: entry.title.clone(),
@@ -2443,6 +2621,8 @@ pub enum BriefingTargetView {
     Weather,
     /// Die NOTAMs zum Flug (BRF-004).
     Notams,
+    /// Der Flugplan zum Flug (BRF-005).
+    FlightPlan,
 }
 
 /// Eine Zeile der Liste „Bereit zum Flug“ (BRF-001).
@@ -2487,6 +2667,7 @@ impl From<&BriefingRow> for BriefingRowView {
                 BriefingTarget::Route => BriefingTargetView::Route,
                 BriefingTarget::Weather => BriefingTargetView::Weather,
                 BriefingTarget::Notams => BriefingTargetView::Notams,
+                BriefingTarget::FlightPlan => BriefingTargetView::FlightPlan,
             },
         }
     }
@@ -2610,12 +2791,81 @@ fn route_view(
                     time_s: log.map(|log| log.time.as_secs_f64()),
                     elapsed_s: log.map(|log| log.elapsed.as_secs_f64()),
                     fuel_l: log.and_then(|log| log.fuel).map(|fuel| fuel.as_liters()),
+                    wind_from_deg: log
+                        .and_then(|log| log.wind)
+                        .map(|wind| wind.from.as_degrees()),
+                    wind_speed_kt: log.and_then(|log| log.wind).map(|wind| wind.speed.as_kt()),
+                    stage: count(
+                        plan.stages
+                            .iter()
+                            .position(|stage| index < stage.last_waypoint)
+                            .unwrap_or(0),
+                    ),
                 }
             })
             .collect()
     });
+    let departure = flight.setup.departure.map(unix_seconds);
+    let stages = plan.map_or_else(Vec::new, |plan| {
+        plan.stages
+            .iter()
+            .map(|stage| {
+                let after = stage.departs_after.map(|after| after.as_secs_f64());
+                let time = stage
+                    .navlog
+                    .as_ref()
+                    .map(|navlog| navlog.total_time.as_secs_f64());
+                let departs = departure.zip(after).map(|(start, after)| start + after);
+                RouteStageView {
+                    from: names
+                        .get(stage.first_waypoint)
+                        .copied()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    to: names
+                        .get(stage.last_waypoint)
+                        .copied()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    first_waypoint: count(stage.first_waypoint),
+                    last_waypoint: count(stage.last_waypoint),
+                    distance_nm: plan
+                        .route
+                        .legs()
+                        .iter()
+                        .skip(stage.first_waypoint)
+                        .take(stage.last_waypoint.saturating_sub(stage.first_waypoint))
+                        .map(|leg| leg.distance.as_nm())
+                        .sum(),
+                    time_s: time,
+                    departure_unix_s: departs,
+                    arrival_unix_s: departs.zip(time).map(|(departs, time)| departs + time),
+                    ground_time_s: stage.ground_time.as_secs_f64(),
+                    trip_fuel_l: stage
+                        .navlog
+                        .as_ref()
+                        .and_then(|navlog| navlog.trip_fuel)
+                        .map(|fuel| fuel.as_liters()),
+                    fuel: stage
+                        .fuel
+                        .as_ref()
+                        .map(|fuel| (&FuelState::Assessed(fuel.clone())).into()),
+                }
+            })
+            .collect()
+    });
+    let last = status.waypoints.len().saturating_sub(1);
     RouteView {
-        waypoints: status.waypoints.iter().map(Into::into).collect(),
+        waypoints: status
+            .waypoints
+            .iter()
+            .enumerate()
+            .map(|(index, waypoint)| {
+                let mut view = RouteWaypointView::from(waypoint);
+                view.can_stop = index > 0 && index < last && waypoint.kind == WaypointKind::Airport;
+                view
+            })
+            .collect(),
         legs,
         total_distance_nm: plan.map_or(0.0, |plan| plan.route.total_distance().as_nm()),
         navlog: navlog.map(|navlog| NavlogTotalsView {
@@ -2625,7 +2875,7 @@ fn route_view(
             taxi_fuel_l: navlog.taxi_fuel.map(|fuel| fuel.as_liters()),
             required_fuel_l: navlog.required_fuel.map(|fuel| fuel.as_liters()),
             reserve_min: navlog.performance.reserve.as_secs_f64() / 60.0,
-            vertical: vertical_lines(navlog),
+            vertical: plan.map_or_else(|| vertical_lines(navlog), plan_vertical_lines),
             basis: calculation_basis(navlog),
         }),
         navlog_problem: plan.and_then(|plan| match &plan.navlog {
@@ -2672,6 +2922,16 @@ fn route_view(
         }),
         notices: status.notices,
         data: plan.map(|plan| data_text(&plan.data)),
+        stages,
+        wind_basis: plan
+            .filter(|_| navlog.is_some())
+            .map(|plan| plan.wind.code().to_owned()),
+        wind_text: plan
+            .filter(|_| navlog.is_some())
+            .map(|plan| plan.wind.text()),
+        duration_s: plan
+            .and_then(|plan| plan.duration)
+            .map(|duration| duration.as_secs_f64()),
     }
 }
 
@@ -3731,6 +3991,306 @@ impl From<&TrafficPicture> for TrafficView {
     }
 }
 
+/// Der Abruf der Windvorhersage, den die App jetzt machen soll (WX-004).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct WindsPlanView {
+    /// Die Adresse; fehlt, wenn nichts fällig ist.
+    pub url: Option<String>,
+    /// Wann die App frühestens wieder fragen soll, in Sekunden.
+    pub next_check_s: f64,
+}
+
+/// Der Stand des Höhenwinds (WX-004): Quelle, Alter, letzter Fehler.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct WindsStatusView {
+    /// Ob eine Vorhersage geladen ist.
+    pub loaded: bool,
+    /// Quelle, Modell und Alter in einer Zeile; fehlt, solange nichts
+    /// geladen ist.
+    pub label: Option<String>,
+    /// Die Namensnennung, die neben den Daten stehen muss.
+    pub attribution: String,
+    /// Der Zeitraum, für den die Vorhersage geladen ist, in Worten.
+    pub span: Option<String>,
+    /// Ob die Vorhersage veraltet ist.
+    pub stale: bool,
+    /// Was beim letzten Versuch schiefging, wenn er scheiterte.
+    pub problem: Option<String>,
+}
+
+impl From<&WindsStatus> for WindsStatusView {
+    fn from(status: &WindsStatus) -> Self {
+        Self {
+            loaded: status.columns > 0,
+            label: status.age.filter(|_| status.columns > 0).map(|age| {
+                format!(
+                    "Höhenwind: {}, Modell {}, Abruf vor {}{}",
+                    status.source,
+                    status.model,
+                    age_text(age),
+                    if status.stale { " (veraltet)" } else { "" }
+                )
+            }),
+            attribution: status.attribution.to_owned(),
+            span: status.span.map(|(from, until)| {
+                format!(
+                    "Vorhersage vom {} bis {}",
+                    german_moment(from),
+                    german_moment(until)
+                )
+            }),
+            stale: status.stale,
+            problem: status.problem.clone(),
+        }
+    }
+}
+
+/// Ein Feld des Flugplans (FPL-001).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FplItemView {
+    /// Nummer des Felds im ICAO-Formular, z.B. `13`.
+    pub number: String,
+    /// Was das Feld sagt, in Worten.
+    pub label: String,
+    /// Der Inhalt, wie er im Flugplan steht; fehlt, wenn er fehlt.
+    pub value: Option<String>,
+}
+
+/// Der Flugplan einer Etappe (FPL-001).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StageFlightPlanView {
+    /// Nummer der Etappe, ab 0.
+    pub stage: u32,
+    /// Wo die Etappe beginnt.
+    pub from: String,
+    /// Wo sie endet.
+    pub to: String,
+    /// Wann das Flugzeug zu dieser Etappe losrollt, in Sekunden seit 1970.
+    pub off_block_unix_s: Option<f64>,
+    /// Die Felder des Formulars in ihrer Reihenfolge.
+    pub items: Vec<FplItemView>,
+    /// Was fehlt, in Sätzen. Ist die Liste leer, gibt es die Meldung.
+    pub gaps: Vec<String>,
+    /// Die Meldung zum Aufgeben; fehlt, solange etwas fehlt.
+    pub message: Option<String>,
+    /// Was der Pilot festgehalten hat: `not-filed`, `filed`,
+    /// `acknowledged` oder `changed` (aufgegeben, aber der Flug ist seitdem
+    /// geändert).
+    pub filing: String,
+    /// Dasselbe in Worten.
+    pub filing_text: String,
+}
+
+/// Alles zum Flugplan des offenen Flugs (FPL-001). Aufgeben kann die App
+/// ihn nicht; das tut der Pilot selbst.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FlightPlanScreenView {
+    /// Ein Flugplan je Etappe; leer ohne Route.
+    pub stages: Vec<StageFlightPlanView>,
+    /// Was der Pilot zum Flugplan wissen muss.
+    pub hints: Vec<String>,
+    /// Ob nach dem, was die App sieht, ein Flugplan Pflicht ist. `false`
+    /// heißt nicht, dass keiner nötig ist.
+    pub required: bool,
+    /// Personen an Bord.
+    pub persons: Option<u16>,
+    /// Ausweichplätze mit ICAO-Ortskennung.
+    pub alternates: Vec<String>,
+    /// Bemerkungen.
+    pub remarks: String,
+    /// Name des gewählten Flugzeugs, wenn eines gewählt ist.
+    pub aircraft_title: Option<String>,
+    /// Kennung des gewählten Flugzeugs.
+    pub aircraft_id: Option<u64>,
+    /// Was das Flugzeug für den Flugplan nennt.
+    pub aircraft: Option<FplAircraftInput>,
+    /// Name des verantwortlichen Piloten.
+    pub pilot_name: String,
+    /// Seine Telefonnummer.
+    pub pilot_phone: String,
+    /// Wo in Deutschland aufgegeben wird: das AIS-Portal der DFS.
+    pub portal_url: String,
+}
+
+fn flight_plan_view(plan: &FlightPlanView, flight: &FlightStatus) -> FlightPlanScreenView {
+    FlightPlanScreenView {
+        stages: plan
+            .stages
+            .iter()
+            .map(|stage| StageFlightPlanView {
+                stage: count(stage.stage),
+                from: stage.from.clone(),
+                to: stage.to.clone(),
+                off_block_unix_s: stage.off_block.map(unix_seconds),
+                items: stage
+                    .draft
+                    .items
+                    .iter()
+                    .map(|item| FplItemView {
+                        number: item.number.to_owned(),
+                        label: item.label.to_owned(),
+                        value: item.value.clone(),
+                    })
+                    .collect(),
+                gaps: stage.draft.gaps.iter().map(ToString::to_string).collect(),
+                message: stage.draft.message.clone(),
+                filing: stage.filing.code().to_owned(),
+                filing_text: stage.filing.text(),
+            })
+            .collect(),
+        hints: plan.hints.clone(),
+        required: plan.required,
+        persons: plan.details.persons,
+        alternates: plan.details.alternates.clone(),
+        remarks: plan.details.remarks.clone(),
+        aircraft_title: flight
+            .aircraft
+            .as_ref()
+            .map(|aircraft| aircraft.profile.title()),
+        aircraft_id: flight.aircraft.as_ref().map(|aircraft| aircraft.id.0),
+        aircraft: plan.aircraft.as_ref().map(Into::into),
+        pilot_name: plan.pilot.name.clone(),
+        pilot_phone: plan.pilot.phone.clone(),
+        portal_url: plan.portal_url.to_owned(),
+    }
+}
+
+/// Ein Flug im Logbuch (LOG-001).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LogEntryView {
+    /// Die Kennung.
+    pub id: u64,
+    /// Das Datum des Flugs, z.B. `03.12.2026`; leer, wenn keine Uhrzeit
+    /// bekannt ist.
+    pub date: String,
+    /// Name des Flugzeugs mit Kennzeichen; leer ohne Flugzeug.
+    pub aircraft: String,
+    /// Startort; leer heißt unbekannt.
+    pub from: String,
+    /// Landeort; leer heißt unbekannt.
+    pub to: String,
+    /// Die vier Uhrzeiten in einer Zeile, in UTC.
+    pub times: String,
+    /// Blockzeit als `H:MM`.
+    pub block_time: String,
+    /// Flugzeit als `H:MM`.
+    pub flight_time: String,
+    /// Landungen.
+    pub landings: u32,
+    /// Strecke in der Luft in Seemeilen.
+    pub distance_nm: f64,
+    /// Name des verantwortlichen Piloten.
+    pub pilot: String,
+    /// Bemerkungen des Piloten.
+    pub remarks: String,
+    /// Ob der Flug aus der Simulation stammt. Er zählt dann in keiner
+    /// Summe und steht nicht in der Tabelle.
+    pub simulated: bool,
+    /// Was der Pilot zu diesem Eintrag wissen muss, in Sätzen.
+    pub notes: Vec<String>,
+}
+
+fn clock_text(time: Option<UtcTime>) -> String {
+    time.map_or_else(
+        || "--:--".to_owned(),
+        |time| {
+            let seconds = time.seconds_of_day();
+            format!("{:02}:{:02}", seconds / 3600, seconds % 3600 / 60)
+        },
+    )
+}
+
+impl From<&LogEntry> for LogEntryView {
+    fn from(entry: &LogEntry) -> Self {
+        let mut notes = Vec::new();
+        if entry.simulated {
+            notes.push(
+                "Simulierter Flug: Er zählt in keiner Summe und steht nicht in der Tabelle"
+                    .to_owned(),
+            );
+        }
+        if entry.takeoff_unseen {
+            notes.push(
+                "Das Abheben wurde nicht gesehen: Flugzeit und Strecke sind zu klein".to_owned(),
+            );
+        }
+        if entry.edited {
+            notes.push("Vom Piloten von Hand geändert".to_owned());
+        }
+        Self {
+            id: entry.id.0,
+            date: entry
+                .moment()
+                .map_or_else(String::new, |moment| german_date(moment.date())),
+            aircraft: match (&entry.registration, entry.aircraft.is_empty()) {
+                (Some(registration), false) => format!("{} ({registration})", entry.aircraft),
+                (Some(registration), true) => registration.clone(),
+                (None, _) => entry.aircraft.clone(),
+            },
+            from: entry.from.clone().unwrap_or_default(),
+            to: entry.to.clone().unwrap_or_default(),
+            times: format!(
+                "Losrollen {} · Start {} · Landung {} · Stillstand {} UTC",
+                clock_text(entry.off_block),
+                clock_text(entry.takeoff),
+                clock_text(entry.landing),
+                clock_text(entry.on_block)
+            ),
+            block_time: log_time(entry.block_time),
+            flight_time: log_time(entry.flight_time),
+            landings: entry.landings,
+            distance_nm: entry.distance.as_nm(),
+            pilot: entry.pilot.clone(),
+            remarks: entry.remarks.clone(),
+            simulated: entry.simulated,
+            notes,
+        }
+    }
+}
+
+/// Das Logbuch (LOG-001). Die Zeiten kommen aus dem, was der Empfänger
+/// geliefert hat; das persönliche Flugbuch führt der Pilot selbst.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LogbookScreenView {
+    /// Die Einträge, der jüngste zuerst.
+    pub entries: Vec<LogEntryView>,
+    /// Zahl der Flüge ohne simulierte.
+    pub flights: u32,
+    /// Summe der Blockzeit als `H:MM`.
+    pub block_time: String,
+    /// Summe der Flugzeit als `H:MM`.
+    pub flight_time: String,
+    /// Summe der Landungen.
+    pub landings: u32,
+}
+
+impl From<&LogbookView> for LogbookScreenView {
+    fn from(logbook: &LogbookView) -> Self {
+        Self {
+            entries: logbook.entries.iter().map(Into::into).collect(),
+            flights: count(logbook.totals.flights),
+            block_time: log_time(logbook.totals.block_time),
+            flight_time: log_time(logbook.totals.flight_time),
+            landings: logbook.totals.landings,
+        }
+    }
+}
+
+/// Was der Pilot an einem Eintrag des Logbuchs ändert.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LogEditInput {
+    /// Startort; leer heißt unbekannt.
+    pub from: String,
+    /// Landeort; leer heißt unbekannt.
+    pub to: String,
+    /// Landungen.
+    pub landings: u32,
+    /// Name des verantwortlichen Piloten.
+    pub pilot: String,
+    /// Bemerkungen.
+    pub remarks: String,
+}
+
 fn weather_kind(kind: &str) -> Result<WeatherKind, AppError> {
     WeatherKind::from_code(kind).ok_or_else(|| failed(format!("unbekannte Art von Wetter: {kind}")))
 }
@@ -3820,6 +4380,23 @@ impl FlightDeck {
     fn checklist_command(&self, command: Command) -> Result<ChecklistBoardView, AppError> {
         match self.execute(command)? {
             Outcome::Checklists(board) => Ok((&board).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Führt einen Command aus, der den Flugplan des offenen Flugs liefert.
+    fn flight_plan_command(&self, command: Command) -> Result<FlightPlanScreenView, AppError> {
+        let mut core = self.core();
+        match core.execute(command)? {
+            Outcome::FlightPlan(plan) => Ok(flight_plan_view(&plan, &core.flight_status())),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Führt einen Command aus, der das Logbuch liefert.
+    fn logbook_command(&self, command: Command) -> Result<LogbookScreenView, AppError> {
+        match self.execute(command)? {
+            Outcome::Logbook(logbook) => Ok((&logbook).into()),
             other => Err(unexpected(&other)),
         }
     }
@@ -4607,6 +5184,29 @@ impl FlightDeck {
         self.edit(RouteEdit::SetTarget { index: index(at) })
     }
 
+    /// Plant am Wegpunkt `at` eine Zwischenlandung (FLT-006) oder nimmt sie
+    /// zurück. Das geht nur an einem Flugplatz zwischen Start und Ziel.
+    /// `ground_min` ist die Zeit am Boden, `fuel_on_departure_l` der
+    /// Kraftstoff an Bord beim Weiterflug, wenn dort getankt wird.
+    pub fn route_set_stop(&self, at: u32, stop: Option<StopView>) -> Result<RouteView, AppError> {
+        let stop = stop
+            .map(|stop| {
+                Ok::<_, AppError>(PlannedStop {
+                    ground_time: seconds(stop.ground_min * 60.0)?,
+                    fuel_on_departure: stop
+                        .fuel_on_departure_l
+                        .map(FuelVolume::from_liters)
+                        .transpose()
+                        .map_err(failed)?,
+                })
+            })
+            .transpose()?;
+        self.edit(RouteEdit::SetStop {
+            index: index(at),
+            stop,
+        })
+    }
+
     /// Die Route als Text zum Sichern; `None`, wenn es nichts zu sichern
     /// gibt.
     pub fn route_snapshot(&self) -> Option<String> {
@@ -5000,6 +5600,191 @@ impl FlightDeck {
     pub fn notam_geojson(&self, monotonic_s: f64, unix_s: f64) -> Result<String, AppError> {
         let clock = Clock::from_seconds(monotonic_s, unix_s)?;
         Ok(self.core().notam_geojson(clock))
+    }
+
+    // --- Höhenwind (WX-004) ---
+
+    /// Sagt, ob die App jetzt die Windvorhersage für den offenen Flug laden
+    /// soll und von welcher Adresse. Die Antwort der Quelle geht an
+    /// [`FlightDeck::winds_ingest`], ein Fehlschlag an
+    /// [`FlightDeck::winds_failed`]. Die Adresse nennt Stützstellen entlang
+    /// der Route und den Zeitraum des Flugs, sonst nichts.
+    pub fn winds_plan(&self, monotonic_s: f64, unix_s: f64) -> Result<WindsPlanView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        match self.execute(Command::PlanWinds { clock })? {
+            Outcome::WindsPlan(plan) => Ok(WindsPlanView {
+                url: plan.request.map(|request| request.url),
+                next_check_s: plan.next_check.as_secs_f64(),
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Liest die Antwort der Windvorhersage. Danach rechnet das Navlog mit
+    /// dem Höhenwind je Leg; die App holt die Route mit
+    /// [`FlightDeck::route`] neu. Liefert die Zahl der gelesenen Orte.
+    pub fn winds_ingest(
+        &self,
+        body: String,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<u32, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        match self.execute(Command::IngestWinds { body, clock })? {
+            Outcome::WindsLoaded(load) => Ok(count(load.columns)),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Meldet, dass der Abruf der Windvorhersage gescheitert ist.
+    pub fn winds_failed(
+        &self,
+        status: Option<u16>,
+        retry_after_s: Option<f64>,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<(), AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        self.execute(Command::WindsFailed {
+            status,
+            retry_after: retry_after_s.map(seconds).transpose()?,
+            clock,
+        })?;
+        Ok(())
+    }
+
+    /// Der geladene Höhenwind als Text zum Sichern.
+    pub fn winds_snapshot(&self) -> Option<String> {
+        self.core().winds_snapshot()
+    }
+
+    /// Stellt den gesicherten Höhenwind nach einem Neustart wieder her.
+    pub fn winds_restore(
+        &self,
+        snapshot: String,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<(), AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        self.execute(Command::RestoreWinds { snapshot, clock })?;
+        Ok(())
+    }
+
+    /// Quelle, Alter und letzter Fehler des Höhenwinds.
+    pub fn winds_status(&self, monotonic_s: f64, unix_s: f64) -> Result<WindsStatusView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        Ok((&self.core().winds_status(clock)).into())
+    }
+
+    // --- Flugplan (FPL-001) ---
+
+    /// Der Flugplan zum offenen Flug: je Etappe die Felder, die Lücken und
+    /// die Meldung. Aufgeben kann die App ihn nicht.
+    pub fn flight_plan(&self) -> Result<FlightPlanScreenView, AppError> {
+        self.flight_plan_command(Command::DescribeFlightPlan)
+    }
+
+    /// Setzt, was der Pilot zum Flugplan des offenen Flugs angibt: Personen
+    /// an Bord, Ausweichplätze und Bemerkungen.
+    pub fn flight_plan_set_details(
+        &self,
+        persons: Option<u16>,
+        alternates: Vec<String>,
+        remarks: String,
+        unix_s: f64,
+    ) -> Result<FlightPlanScreenView, AppError> {
+        self.flight_plan_command(Command::SetFlightPlanDetails {
+            persons,
+            alternates,
+            remarks,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Setzt Name und Telefonnummer des verantwortlichen Piloten. Beides
+    /// bleibt auf dem Gerät.
+    pub fn pilot_set(&self, name: String, phone: String) -> Result<FlightPlanScreenView, AppError> {
+        self.flight_plan_command(Command::SetPilot(PilotInfo { name, phone }))
+    }
+
+    /// Hält fest, ob der Flugplan der Etappe `stage` aufgegeben ist:
+    /// `not-filed`, `filed` oder `acknowledged`.
+    pub fn flight_plan_mark(
+        &self,
+        stage: u32,
+        mark: String,
+        unix_s: f64,
+    ) -> Result<FlightPlanScreenView, AppError> {
+        let mark = FilingMark::from_code(&mark)
+            .ok_or_else(|| failed(format!("unbekannter Stand „{mark}“")))?;
+        self.flight_plan_command(Command::MarkFlightPlan {
+            stage: index(stage),
+            mark,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// Setzt, was ein Flugzeug für den Flugplan nennt, oder nimmt es zurück.
+    pub fn aircraft_set_flight_plan(
+        &self,
+        id: u64,
+        data: Option<FplAircraftInput>,
+        unix_s: f64,
+    ) -> Result<AircraftView, AppError> {
+        self.aircraft_command(Command::SetAircraftFlightPlan {
+            id: AircraftId(id),
+            data: data.map(TryInto::try_into).transpose()?,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    // --- Logbuch (LOG-001) ---
+
+    /// Das Logbuch, der jüngste Flug zuerst, mit den Summen.
+    pub fn logbook(&self) -> Result<LogbookScreenView, AppError> {
+        self.logbook_command(Command::ListLogbook)
+    }
+
+    /// Ändert an einem Eintrag, was der Pilot ändern kann.
+    pub fn logbook_update(
+        &self,
+        id: u64,
+        edit: LogEditInput,
+    ) -> Result<LogbookScreenView, AppError> {
+        self.logbook_command(Command::UpdateLogEntry {
+            id: LogEntryId(id),
+            edit: LogEdit {
+                from: edit.from,
+                to: edit.to,
+                landings: edit.landings,
+                pilot: edit.pilot,
+                remarks: edit.remarks,
+            },
+        })
+    }
+
+    /// Löscht einen Eintrag.
+    pub fn logbook_delete(&self, id: u64) -> Result<LogbookScreenView, AppError> {
+        self.logbook_command(Command::DeleteLogEntry { id: LogEntryId(id) })
+    }
+
+    /// Das Logbuch als Text zum Sichern.
+    pub fn logbook_snapshot(&self) -> Option<String> {
+        self.core().logbook_snapshot()
+    }
+
+    /// Stellt das gesicherte Logbuch nach einem Neustart wieder her.
+    pub fn logbook_restore(&self, snapshot: String) -> Result<LogbookScreenView, AppError> {
+        self.logbook_command(Command::RestoreLogbook { snapshot })
+    }
+
+    /// Das Logbuch als Tabelle (CSV mit Semikolon) zum Herausgeben, ohne
+    /// simulierte Flüge.
+    pub fn logbook_csv(&self) -> Result<String, AppError> {
+        match self.execute(Command::ExportLogbook)? {
+            Outcome::Export(text) => Ok(text),
+            other => Err(unexpected(&other)),
+        }
     }
 
     /// Schaltet das Niederschlagsradar ein oder aus (WX-011).
@@ -6205,9 +6990,10 @@ mod tests {
         assert_eq!(berlin.contact, "Frequenz nicht in den Daten");
         assert!(list.iter().any(|entry| entry.role == "FIS"));
 
-        // Bereit zum Flug: acht Zeilen (seit M8 mit dem Wetter, BRF-002,
+        // Bereit zum Flug: neun Zeilen (seit M8 mit dem Wetter, BRF-002,
         // seit M9 mit Masse und Schwerpunkt, BRF-003, seit M10 mit den
-        // NOTAMs, BRF-004), jede mit Zustand, Grund und Ziel.
+        // NOTAMs, BRF-004, seit M11 mit dem Flugplan, BRF-005), jede mit
+        // Zustand, Grund und Ziel.
         let rows = app.briefing(unix).unwrap();
         assert_eq!(
             rows.iter()
@@ -6221,7 +7007,8 @@ mod tests {
                 "Masse und Schwerpunkt",
                 "Tageslicht",
                 "Wetter",
-                "NOTAMs"
+                "NOTAMs",
+                "Flugplan"
             ]
         );
         assert_eq!(rows[0].state, BriefingStateView::Ok);
@@ -6916,6 +7703,354 @@ mod tests {
             "Kein Wetter geladen. Ersetzt keine Flugwetterberatung"
         );
         assert_eq!(weather.target, BriefingTargetView::Weather);
+    }
+
+    /// Sekunden seit 1970 am 2.12.2026 um 13:40 UTC: der Abruf der
+    /// Windvorhersage in `fixtures/wx/open-meteo-2026-12-02`.
+    const WINDS_UNIX: f64 = 1_796_218_800.0;
+
+    /// WX-004, FLT-006, FPL-001, BRF-005 und LOG-001 durch die Brücke: Die
+    /// App fragt, was an Wind zu laden ist, übergibt die Antwort und
+    /// bekommt den Wind je Leg mit Quelle und Stand; eine Zwischenlandung
+    /// teilt den Flug in Etappen; der Flugplan entsteht aus dem Flug und
+    /// wird als aufgegeben festgehalten; ein beendeter Flug steht im
+    /// Logbuch. Die Vorhersage ist die echte Antwort von Open-Meteo.
+    #[test]
+    fn wx_004_trip_through_the_bridge() {
+        let app = app_over_germany();
+        let now = WINDS_UNIX;
+        // Abflug am 3.12.2026 um 10:00 UTC.
+        let departure = WINDS_UNIX + 73_200.0;
+        for code in ["EDAZ", "EDAK", "EDDC"] {
+            append_airport(&app, code);
+        }
+        let aircraft = app
+            .aircraft_create(
+                AircraftInput {
+                    name: "Reiseflugzeug".to_owned(),
+                    registration: Some("D-EABC".to_owned()),
+                    cruise_speed: Some(110.0),
+                    fuel_flow_lph: Some(28.0),
+                    usable_fuel_l: Some(150.0),
+                    reserve_min: 45.0,
+                    ..plain_aircraft()
+                },
+                now,
+            )
+            .unwrap();
+        assert_eq!(aircraft.flight_plan, None);
+        app.flight_set_aircraft(Some(aircraft.id), now).unwrap();
+        app.set_planned_altitude(Some(3500.0)).unwrap();
+        let calm = app.flight_set_departure(Some(departure), now).unwrap();
+
+        // Ohne Vorhersage: Windstille, und der Grund steht da.
+        assert_eq!(calm.wind_basis.as_deref(), Some("calm"));
+        assert_eq!(
+            calm.wind_text.as_deref(),
+            Some("Mit Windstille gerechnet: es ist keine Windvorhersage geladen")
+        );
+        assert!(calm.legs.iter().all(|leg| leg.wind_from_deg.is_none()));
+        let status = app.winds_status(0.0, now).unwrap();
+        assert!(!status.loaded);
+        assert_eq!(status.label, None);
+        assert_eq!(app.winds_snapshot(), None);
+
+        // Die App fragt, was zu laden ist, und übergibt die Antwort.
+        let plan = app.winds_plan(0.0, now).unwrap();
+        let url = plan.url.unwrap();
+        assert!(
+            url.starts_with(
+                "https://api.open-meteo.com/v1/forecast?latitude=51.980,51.531,51.220&"
+            ),
+            "{url}"
+        );
+        assert!(url.contains("models=icon_seamless"));
+        let winds = fixture("wx/open-meteo-2026-12-02/winds.json");
+        assert_eq!(app.winds_ingest(winds, 1.0, now + 1.0).unwrap(), 3);
+        assert_eq!(app.winds_plan(2.0, now + 2.0).unwrap().url, None);
+        let route = app.route().unwrap();
+        assert_eq!(route.wind_basis.as_deref(), Some("forecast"));
+        assert_eq!(
+            route.wind_text.as_deref(),
+            Some(
+                "Höhenwind je Leg aus der Vorhersage in der geplanten Flughöhe: Open-Meteo, \
+                 Modell ICON (Deutscher Wetterdienst), geladen am 02.12.2026 um 13:40 UTC"
+            )
+        );
+        assert_eq!(route.legs.len(), 2);
+        assert!(
+            route
+                .legs
+                .iter()
+                .all(|leg| leg.wind_from_deg.is_some() && leg.wind_speed_kt.is_some())
+        );
+        // Mit Wind dauert der Flug anders als bei Windstille.
+        let with_wind = route.navlog.as_ref().unwrap().time_s;
+        assert!((with_wind - calm.navlog.as_ref().unwrap().time_s).abs() > 1.0);
+        let status = app.winds_status(301.0, now + 301.0).unwrap();
+        assert!(status.loaded && !status.stale);
+        assert_eq!(
+            status.label.as_deref(),
+            Some("Höhenwind: Open-Meteo, Modell ICON (Deutscher Wetterdienst), Abruf vor 5 min")
+        );
+        assert!(status.attribution.contains("open-meteo.com"));
+        assert!(status.attribution.contains("CC BY 4.0"));
+        assert!(
+            status
+                .span
+                .unwrap()
+                .starts_with("Vorhersage vom 03.12.2026")
+        );
+        let late = app.winds_status(0.0, now + 7.0 * 3600.0).unwrap();
+        assert!(late.stale);
+        assert!(late.label.unwrap().ends_with("(veraltet)"));
+        // Der Wind des Piloten geht der Vorhersage vor.
+        let manual = app.flight_set_wind(Some(270.0), Some(20.0), now).unwrap();
+        assert_eq!(manual.wind_basis.as_deref(), Some("manual"));
+        assert_eq!(
+            manual.wind_text.as_deref(),
+            Some("Wind von Hand angegeben: 270°/20 kt auf allen Legs")
+        );
+        app.flight_set_wind(None, None, now).unwrap();
+        // Der Stand übersteht einen Neustart.
+        let restarted = app_over_germany();
+        restarted
+            .winds_restore(app.winds_snapshot().unwrap(), 0.0, now + 600.0)
+            .unwrap();
+        assert!(restarted.winds_status(0.0, now + 600.0).unwrap().loaded);
+        assert!(
+            restarted
+                .winds_restore("kein json".to_owned(), 0.0, now)
+                .is_err()
+        );
+
+        // FLT-006: Eine Zwischenlandung in Großenhain teilt den Flug.
+        assert_eq!(route.stages.len(), 1);
+        assert_eq!(
+            route
+                .waypoints
+                .iter()
+                .map(|waypoint| waypoint.can_stop)
+                .collect::<Vec<_>>(),
+            [false, true, false]
+        );
+        assert!(app.route_set_stop(0, Some(StopView::default())).is_err());
+        let staged = app
+            .route_set_stop(
+                1,
+                Some(StopView {
+                    ground_min: 30.0,
+                    fuel_on_departure_l: None,
+                }),
+            )
+            .unwrap();
+        assert_eq!(
+            staged.waypoints[1].stop,
+            Some(StopView {
+                ground_min: 30.0,
+                fuel_on_departure_l: None
+            })
+        );
+        assert_eq!(staged.stages.len(), 2);
+        let (first, second) = (&staged.stages[0], &staged.stages[1]);
+        assert_eq!((first.from.as_str(), first.to.as_str()), ("EDAZ", "EDAK"));
+        assert_eq!((second.from.as_str(), second.to.as_str()), ("EDAK", "EDDC"));
+        assert_eq!(first.ground_time_s, 1800.0);
+        assert_eq!(second.ground_time_s, 0.0);
+        assert_eq!(first.departure_unix_s, Some(departure));
+        // Die zweite Etappe beginnt nach der Landung und der Zeit am Boden.
+        assert_eq!(
+            second.departure_unix_s,
+            Some(first.arrival_unix_s.unwrap() + 1800.0)
+        );
+        assert_eq!(
+            staged.legs.iter().map(|leg| leg.stage).collect::<Vec<_>>(),
+            [0, 1]
+        );
+        let flying: f64 = staged
+            .stages
+            .iter()
+            .map(|stage| stage.time_s.unwrap())
+            .sum();
+        assert!((staged.duration_s.unwrap() - flying - 1800.0).abs() < 1.0);
+        assert!((first.distance_nm + second.distance_nm - staged.total_distance_nm).abs() < 1e-6);
+        assert!(
+            staged
+                .frequencies
+                .iter()
+                .any(|line| line.role == "Zwischenlandung" && line.title.starts_with("EDAK"))
+        );
+
+        // FPL-001: Je Etappe ein Flugplan; erst fehlt etwas, und was.
+        let draft = app.flight_plan().unwrap();
+        assert_eq!(draft.stages.len(), 2);
+        assert_eq!(draft.portal_url, "https://secais.dfs.de/pilotservice/");
+        assert_eq!(draft.aircraft_id, Some(aircraft.id));
+        assert_eq!(draft.stages[0].message, None);
+        assert!(
+            draft.stages[0]
+                .gaps
+                .contains(&"Zahl der Personen an Bord fehlt".to_owned()),
+            "{:?}",
+            draft.stages[0].gaps
+        );
+        assert_eq!(draft.stages[0].filing, "not-filed");
+        // Aufgeben lässt sich nichts festhalten, solange etwas fehlt.
+        assert!(app.flight_plan_mark(0, "filed".to_owned(), now).is_err());
+        let data = FplAircraftInput {
+            type_designator: "C172".to_owned(),
+            type_name: String::new(),
+            wake: "L".to_owned(),
+            equipment: "Y".to_owned(),
+            surveillance: "S".to_owned(),
+            colour: "Weiß mit blauen Streifen".to_owned(),
+            radio_uhf: false,
+            radio_vhf: false,
+            radio_elt: true,
+            survival_polar: false,
+            survival_desert: false,
+            survival_maritime: false,
+            survival_jungle: false,
+            jackets_light: false,
+            jackets_fluorescein: false,
+            jackets_uhf: false,
+            jackets_vhf: false,
+        };
+        assert!(
+            app.aircraft_set_flight_plan(
+                aircraft.id,
+                Some(FplAircraftInput {
+                    equipment: "Q9".to_owned(),
+                    ..data.clone()
+                }),
+                now
+            )
+            .is_err()
+        );
+        let stored = app
+            .aircraft_set_flight_plan(aircraft.id, Some(data), now)
+            .unwrap();
+        assert_eq!(stored.flight_plan.unwrap().type_designator, "C172");
+        app.pilot_set("Erika Muster".to_owned(), "0049 30 1234567".to_owned())
+            .unwrap();
+        app.flight_plan_set_details(Some(2), vec!["EDAB".to_owned()], String::new(), now)
+            .unwrap();
+        app.flight_set_fuel(Some(112.0), now).unwrap();
+        let ready = app.flight_plan().unwrap();
+        assert_eq!(ready.persons, Some(2));
+        assert_eq!(ready.pilot_name, "Erika Muster");
+        assert_eq!(ready.stages[0].gaps, Vec::<String>::new());
+        let message = ready.stages[0].message.clone().unwrap();
+        assert!(
+            message.starts_with("(FPL-DEABC-VG\n-C172/L-Y/S\n-EDAZ1000\n"),
+            "{message}"
+        );
+        assert!(message.contains("-DOF/261203"), "{message}");
+        assert!(message.ends_with(')'));
+        assert_eq!(ready.stages[0].off_block_unix_s, Some(departure));
+        assert!(
+            ready.stages[0]
+                .items
+                .iter()
+                .any(|item| item.number == "13" && item.value.as_deref() == Some("EDAZ1000"))
+        );
+
+        // Der Pilot hält fest, dass er aufgegeben hat; BRF-005 sieht es.
+        let filed = app.flight_plan_mark(0, "filed".to_owned(), now).unwrap();
+        assert_eq!(filed.stages[0].filing, "filed");
+        assert_eq!(
+            filed.stages[0].filing_text,
+            "Aufgegeben am 02.12.2026 um 13:40 UTC, Bestätigung steht aus"
+        );
+        assert!(
+            app.flight_plan_mark(0, "irgendwas".to_owned(), now)
+                .is_err()
+        );
+        let rows = app.briefing(now).unwrap();
+        let row = rows.iter().find(|row| row.topic == "Flugplan").unwrap();
+        assert_eq!(row.target, BriefingTargetView::FlightPlan);
+        assert_eq!(row.state, BriefingStateView::Notice);
+        // Ändert sich der Flug, stimmt der aufgegebene Flugplan nicht mehr.
+        app.flight_set_departure(Some(departure + 1800.0), now)
+            .unwrap();
+        let changed = app.flight_plan().unwrap();
+        assert_eq!(changed.stages[0].filing, "changed");
+        let rows = app.briefing(now).unwrap();
+        let row = rows.iter().find(|row| row.topic == "Flugplan").unwrap();
+        assert_eq!(row.state, BriefingStateView::Problem);
+
+        // LOG-001: Ein beendeter Flug steht im Logbuch.
+        let empty = app.logbook().unwrap();
+        assert!(empty.entries.is_empty());
+        assert_eq!(empty.flights, 0);
+        assert_eq!(app.logbook_snapshot(), None);
+        // Fünf Sekunden stehen, dann mit 100 kt von Schönhagen nach Osten.
+        let mut moving = fix(0.0);
+        moving.ground_speed_mps = Some(0.0);
+        for second in 0..=40 {
+            let time = f64::from(second);
+            if second == 5 {
+                moving.ground_speed_mps = Some(51.4);
+            }
+            if second >= 5 {
+                moving.lon += 51.4 / 68_000.0;
+            }
+            moving.monotonic_s = time;
+            app.frame(time, departure + time).unwrap();
+            app.report_position(moving.clone()).unwrap();
+        }
+        assert!(app.logbook().unwrap().entries.is_empty());
+        assert!(
+            app.set_phase(PhaseKind::Debrief, true, 41.0, departure + 41.0)
+                .unwrap()
+        );
+        let logbook = app.logbook().unwrap();
+        assert_eq!(logbook.entries.len(), 1);
+        assert_eq!(logbook.flights, 1);
+        let entry = logbook.entries[0].clone();
+        assert_eq!(entry.date, "03.12.2026");
+        assert_eq!(entry.aircraft, "Reiseflugzeug (D-EABC)");
+        assert_eq!(entry.from, "EDAZ");
+        assert_eq!(entry.pilot, "Erika Muster");
+        assert!(!entry.simulated);
+        assert!(
+            entry.times.starts_with("Losrollen 10:00 · Start 10:00"),
+            "{}",
+            entry.times
+        );
+        assert!(entry.distance_nm > 0.5);
+        // Der Pilot ergänzt, was die App nicht wissen kann.
+        let edited = app
+            .logbook_update(
+                entry.id,
+                LogEditInput {
+                    from: entry.from.clone(),
+                    to: "EDAK".to_owned(),
+                    landings: 1,
+                    pilot: entry.pilot.clone(),
+                    remarks: "Platzrunde; mit Fluglehrer".to_owned(),
+                },
+            )
+            .unwrap();
+        assert_eq!(edited.entries[0].to, "EDAK");
+        assert_eq!(edited.landings, 1);
+        assert!(
+            edited.entries[0]
+                .notes
+                .contains(&"Vom Piloten von Hand geändert".to_owned())
+        );
+        let csv = app.logbook_csv().unwrap();
+        assert!(csv.starts_with("Datum;Kennzeichen;Muster;Flugzeug;Von;Nach;"));
+        assert!(csv.contains("03.12.2026;D-EABC;C172;Reiseflugzeug;EDAZ;EDAK;"));
+        assert!(csv.contains("\"Platzrunde; mit Fluglehrer\""));
+        // Das Logbuch übersteht einen Neustart.
+        let restored = restarted
+            .logbook_restore(app.logbook_snapshot().unwrap())
+            .unwrap();
+        assert_eq!(restored, edited);
+        assert!(restarted.logbook_restore("kein json".to_owned()).is_err());
+        assert!(app.logbook_delete(entry.id + 1).is_err());
+        assert!(app.logbook_delete(entry.id).unwrap().entries.is_empty());
     }
 
     /// Sekunden seit 1970 am 2.12.2026 um 09:00 UTC: der gedachte Abruf der

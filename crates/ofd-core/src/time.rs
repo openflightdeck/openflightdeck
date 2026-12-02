@@ -141,6 +141,18 @@ pub fn german_date(date: CalendarDate) -> String {
     format!("{:02}.{:02}.{:04}", date.day(), date.month(), date.year())
 }
 
+/// Tag und Uhrzeit in UTC für einen Satz, z.B. `05.12.2026 um 11:02 UTC`.
+#[must_use]
+pub fn german_moment(time: UtcTime) -> String {
+    let seconds = time.seconds_of_day();
+    format!(
+        "{} um {:02}:{:02} UTC",
+        german_date(time.date()),
+        seconds / 3600,
+        seconds % 3600 / 60
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use ofd_navdata::{CalendarDate, UtcTime};

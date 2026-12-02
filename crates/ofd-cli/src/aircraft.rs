@@ -19,7 +19,10 @@
 //!     "envelope": [[0.202, 520], [0.202, 730], [0.208, 750]]
 //!   },
 //!   "checklists": [{"name": "Vor dem Anlassen", "kind": "normal",
-//!                   "items": ["Gurte .... angelegt", "Bremse .... gesetzt"]}]
+//!                   "items": ["Gurte .... angelegt", "Bremse .... gesetzt"]}],
+//!   "flight_plan": {"type": "C172", "wake": "L", "equipment": "Y",
+//!                   "surveillance": "S", "colour": "Weiß mit blauen Streifen",
+//!                   "emergency_radio": ["elt"], "survival": [], "jackets": []}
 //! }
 //! ```
 //!
@@ -31,8 +34,9 @@
 use std::time::Duration;
 
 use ofd_flight::{
-    AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EnvelopePoint, FuelFlow,
-    FuelVolume, LoadSheet, LoadStation, MassUnit, SpeedUnit, VerticalPerformance,
+    AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EmergencyRadio,
+    EnvelopePoint, FplAircraft, FuelFlow, FuelVolume, LifeJackets, LoadSheet, LoadStation,
+    MassUnit, SpeedUnit, SurvivalEquipment, VerticalPerformance, WakeCategory,
 };
 use ofd_units::Speed;
 use serde_json::{Map, Value};
@@ -43,6 +47,9 @@ pub struct AircraftFile {
     pub profile: AircraftProfile,
     /// Seine Checklisten.
     pub checklists: Vec<Checklist>,
+    /// Was es für den Flugplan nennt (FPL-001), vom Kern noch nicht
+    /// geprüft.
+    pub flight_plan: Option<FplAircraft>,
 }
 
 /// Ein Objekt der Datei, aus dem jeder Schlüssel genau einmal gelesen wird.
@@ -228,6 +235,84 @@ fn checklist(index: usize, value: Value) -> Result<Checklist, String> {
     Checklist::from_text(&name, kind, &lines.join("\n")).map_err(|err| unusable(&at, &err))
 }
 
+/// Liest, welche der Wörter in `known` eine Liste nennt; ein anderes Wort
+/// ist ein Fehler.
+fn flags<const N: usize>(
+    fields: &mut Fields,
+    key: &str,
+    known: [&str; N],
+) -> Result<[bool; N], String> {
+    let mut set = [false; N];
+    for value in fields.list(key)? {
+        let slot = value
+            .as_str()
+            .and_then(|word| known.iter().position(|name| *name == word))
+            .and_then(|index| set.get_mut(index));
+        match slot {
+            Some(slot) => *slot = true,
+            None => {
+                return Err(format!(
+                    "{}: „{key}“ kennt {}, nicht {value}",
+                    fields.at,
+                    known.join(", ")
+                ));
+            }
+        }
+    }
+    Ok(set)
+}
+
+/// Die Angaben des Flugzeugs für den Flugplan (FPL-001).
+fn flight_plan(value: Value) -> Result<FplAircraft, String> {
+    let at = "flight_plan";
+    let mut fields = Fields::new(at, value)?;
+    let text =
+        |fields: &mut Fields, key: &str| Ok::<_, String>(fields.text(key)?.unwrap_or_default());
+    let wake = match fields.text("wake")? {
+        None => WakeCategory::Light,
+        Some(code) => WakeCategory::from_code(&code)
+            .ok_or_else(|| format!("{at}: „wake“ erwartet L, M, H oder J, nicht „{code}“"))?,
+    };
+    let [radio_uhf, radio_vhf, elt] = flags(&mut fields, "emergency_radio", ["uhf", "vhf", "elt"])?;
+    let [polar, desert, maritime, jungle] = flags(
+        &mut fields,
+        "survival",
+        ["polar", "desert", "maritime", "jungle"],
+    )?;
+    let [light, fluorescein, uhf, vhf] = flags(
+        &mut fields,
+        "jackets",
+        ["light", "fluorescein", "uhf", "vhf"],
+    )?;
+    let data = FplAircraft {
+        type_designator: text(&mut fields, "type")?,
+        type_name: text(&mut fields, "type_name")?,
+        wake,
+        equipment: text(&mut fields, "equipment")?,
+        surveillance: text(&mut fields, "surveillance")?,
+        colour: text(&mut fields, "colour")?,
+        emergency_radio: EmergencyRadio {
+            uhf: radio_uhf,
+            vhf: radio_vhf,
+            elt,
+        },
+        survival: SurvivalEquipment {
+            polar,
+            desert,
+            maritime,
+            jungle,
+        },
+        jackets: LifeJackets {
+            light,
+            fluorescein,
+            uhf,
+            vhf,
+        },
+    };
+    fields.done()?;
+    Ok(data)
+}
+
 /// Liest eine Flugzeugdatei.
 pub fn parse(text: &str) -> Result<AircraftFile, String> {
     let value: Value = serde_json::from_str(text).map_err(|err| format!("kein JSON: {err}"))?;
@@ -285,9 +370,11 @@ pub fn parse(text: &str) -> Result<AircraftFile, String> {
         .enumerate()
         .map(|(index, value)| checklist(index, value))
         .collect::<Result<Vec<_>, _>>()?;
+    let flight_plan = fields.take("flight_plan").map(flight_plan).transpose()?;
     fields.done()?;
     Ok(AircraftFile {
         profile,
         checklists,
+        flight_plan,
     })
 }
