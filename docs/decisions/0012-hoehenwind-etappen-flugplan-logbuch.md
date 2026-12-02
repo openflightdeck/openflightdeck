@@ -1,6 +1,6 @@
 # 0012 Höhenwind, Etappen, Flugplan und Logbuch: Festlegungen
 
-Stand: 2.12.2026 · Status: Vorschlag mit Pull Request zu M11; gilt, sobald Rene ihn freigibt. Die Punkte unter „Offen“ sind Entscheidungen für Rene
+Stand: 2.12.2026 · Status: gilt; mit Pull Request 30 von Rene am 2.12.2026 freigegeben. Die Punkte unter „Offen“ sind weiter Entscheidungen für Rene, und die Schwellen hat er dabei nicht einzeln bestätigt
 
 ## Kontext
 
