@@ -1,6 +1,6 @@
 # M10 NOTAMs und aktive Sperrgebiete: was gebaut ist, was am Bildschirm geprüft wurde und was offen ist
 
-Stand: 2.12.2026, im Pull Request zu M10; die App ist auf Renes Mac gebaut und am 2.12.2026 im Simulator geprüft
+Stand: 2.12.2026, im Pull Request 28; die App ist auf Renes Mac gebaut, am 2.12.2026 im Simulator geprüft und auf Renes iPad installiert
 
 Abnahmekriterium laut Fahrplan: NOTAMs grafisch und im Klartext entlang der Route, aktive ED-R und TRA auf der Karte. Was sich rechnen lässt, ist mit Tests belegt (`docs/parity.md`, NTM-001, NTM-003, NTM-004, ARS-001, BRF-004, CLI-010); die Festlegungen dahinter stehen in [decisions/0011](decisions/0011-notams.md). Hier steht, was sich am Bildschirm zeigt und was offen bleibt.
 
