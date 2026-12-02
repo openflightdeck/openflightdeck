@@ -10,11 +10,11 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Flug und Flugzeug (30.11.2026):** Rene will Reisegeschwindigkeit und Verbrauch nicht mehr je Flug eintippen, sondern ein benanntes Flugzeug auswählen. Er hat entschieden, das als neuen Meilenstein M7c direkt nach M7b und vor M8 zu bauen. M7c bringt das Flugzeugprofil in seiner ersten Stufe, den Flug als eigenes Ding im Kern (Flugzeug, Route, Höhe, Abflugzeit, Kraftstoff an Bord), ein Urteil zum Kraftstoff, Abflugzeit mit Tageslicht, die Liste „Bereit zum Flug“, die Frequenzen in Flugreihenfolge und den Tipp auf eine Zeile, der den Ort auf der Karte zeigt. Steigleistung, Masse und Schwerpunkt und Checklisten bleiben in M9. Die Regeln stehen im Implementierungsplan unter „Flug und Flugzeug“, die Zeilen in `parity.md` unter M7c (ACFT-001, ACFT-003 bis 005, PLN-006 bis 009, FUEL-001 und 002, BRF-001). Der Vorschlag mit allen Ideen: <https://claude.ai/artifact/TnbRdvkGF6hKTBd1FeEM1o>. Gebaut am 1.12.2026, siehe unten.
 
-## M11 Höhenwind, Etappen, Flugplan, Logbuch (Pull Request offen, wartet auf Renes Freigabe; Aufgeben des Flugplans nicht möglich)
+## M11 Höhenwind, Etappen, Flugplan, Logbuch (in `main` seit dem 2.12.2026, Pull Request 30; Aufgeben des Flugplans nicht möglich)
 
 Abnahmekriterium: eine Reise mit Zwischenlandung von der Planung über den Flugplan bis zum Logbuch. Gebaut im Kern, im Programm `ofd` und in der App; was am Bildschirm zu sehen ist und was offen bleibt, steht in [reise-m11.md](reise-m11.md), die Festlegungen in [decisions/0012](decisions/0012-hoehenwind-etappen-flugplan-logbuch.md). **Eine Crate mit Review-Pflicht ist geändert:** `ofd-alerts` (um eine Zwischenlandung gilt für die Lufträume dasselbe wie um Start und Ziel; das weitet den Bereich möglicher Lufträume und verengt ihn nie). `ofd-units` und `ofd-geo` sind unverändert. **Die App gibt keinen Flugplan auf:** Sie stellt die Meldung zusammen, der Pilot gibt sie bei der Flugberatung auf.
 
-`cargo xtask ci` ist grün (2.12.2026, 641 Tests), `cargo deny check` ebenfalls.
+`cargo xtask ci` ist grün (2.12.2026, 641 Tests, auch auf GitHub), `cargo deny check` ebenfalls. Rene hat Pull Request 30 am 2.12.2026 freigegeben („Du kannst PR 30 mergen“).
 
 | Punkt | Stand |
 | --- | --- |
@@ -26,7 +26,7 @@ Abnahmekriterium: eine Reise mit Zwischenlandung von der Planung über den Flugp
 | Zeile „Flugplan“ in „Bereit zum Flug“ | erledigt (BRF-005) |
 | Logbuch: Eintrag bei „Flug beenden“ mit Orten aus den Navigationsdaten, Zeiten, Landungen, Strecke und Pilot; Ändern, Löschen, Summen, Tabelle als CSV; simulierte Flüge gekennzeichnet und nicht gezählt (`ofd_core::logbook`) | erledigt (LOG-001) |
 | Programm `ofd`: `plan` mit `--stop` und `--winds`, neuer Befehl `fpl`, `brief` mit der Zeile „Flugplan“, `fly` mit dem Eintrag im Logbuch | erledigt (CLI-011) |
-| iPad-App: Wind je Leg und Quelle am Navlog, Zwischenlandung an der Route, Abschnitt „Etappen“, Blatt „Flugplan“, Blatt „Logbuch“ | gebaut und am 2.12.2026 im Simulator auf Renes Mac geprüft, mit echtem Abruf des Höhenwinds und einem Flug aus Positionen des Simulators von Schönhagen nach Saarmund; Nachtstil nicht geprüft. Die App ist am 2.12.2026 als Release-Build auf Renes iPad installiert; dort geprüft hat sie noch niemand. |
+| iPad-App: Wind je Leg und Quelle am Navlog, Zwischenlandung an der Route, Abschnitt „Etappen“, Blatt „Flugplan“, Blatt „Logbuch“ | gebaut und am 2.12.2026 im Simulator auf Renes Mac geprüft, mit echtem Abruf des Höhenwinds und einem Flug aus Positionen des Simulators von Schönhagen nach Saarmund; Nachtstil nicht geprüft. Seit dem 2.12.2026 als Release-Build auf Renes iPad; Rene hat Etappen, Höhenwind, Flugplan, „Bereit zum Flug“ und das Logbuch mit einem simulierten Flug dort am Boden durchgespielt („Es hat alles wunderbar funktioniert“). Im Flug ist M11 nicht geprüft. |
 
 Was M11 bewusst nicht hat: das Aufgeben des Flugplans; Wind aus den Höhen des Steig- und Sinkflugs; ein zweites Wettermodell; Masse und Schwerpunkt je Etappe; eine Liste der Lufträume je Etappe; eine Landung an der Zwischenlandung im Bereich „Fliegen“ und in der Simulation; ein Flugbuch nach FCL.050; den Abgleich des Logbuchs zwischen Geräten.
 
