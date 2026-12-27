@@ -14,7 +14,6 @@ struct SettingsPage: View {
     /// Der offene Abschnitt.
     let section: SettingsSectionKind
     @State private var installed: [InstalledPackageView] = []
-    @State private var simulation = false
     /// Quelle und Stand des Wetters, einmal je Sekunde neu geholt.
     @State private var weather: WeatherStatusView?
     /// Das Verkehrsbild, einmal je Sekunde neu geholt.
@@ -56,7 +55,6 @@ struct SettingsPage: View {
             }
         }
         .task {
-            simulation = model.hud.simulating
             reload()
             await downloads.refresh()
         }
@@ -89,8 +87,6 @@ struct SettingsPage: View {
             return model.traffic?.isOn == true ? "an" : "aus"
         case .alerts:
             return model.alertPreferences.sound ? "mit Ton" : "ohne Ton"
-        case .simulation:
-            return model.hud.simulating ? "läuft" : "aus"
         case .sources, .about:
             return nil
         }
@@ -111,7 +107,6 @@ struct SettingsPage: View {
                 }
             }
         case .alerts: AlertSettingsSection(model: model)
-        case .simulation: simulationSection
         case .sources:
             SourcesSection(
                 installed: installed,
@@ -246,28 +241,6 @@ struct SettingsPage: View {
             } footer: {
                 Text("Die App holt NOTAMs nicht selbst. Sie liest das neueste signierte NOTAM-Paket aus ihrer Paketablage und nennt, wann es abgerufen wurde; nach zwölf Stunden gilt es als veraltet. \(notams.caveat)")
             }
-        }
-    }
-
-    private var simulationSection: some View {
-        Section {
-            Toggle("Simulation", isOn: $simulation)
-                .onChange(of: simulation) { _, on in
-                    // Der Schalter folgt auch dem Stand des Kerns; nur ein
-                    // Tipp ist ein Command.
-                    if on != model.hud.simulating { model.setSimulation(on) }
-                }
-            HStack {
-                WordButton("Ganzen Flug simulieren", symbol: "airplane.departure") {
-                    model.simulateFlight()
-                    model.closePages()
-                }
-                Spacer(minLength: 0)
-            }
-        } header: {
-            Text("Position")
-        } footer: {
-            Text("Die Simulation fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen. „Ganzen Flug simulieren“ beginnt im Stand am ersten Wegpunkt, rollt, hebt ab, fliegt die Route, landet und stellt ab; ohne Route sind es zwei Platzrunden in Schönhagen mit Touch-and-go. Dabei wechselt die App wie im echten Flug von selbst zu Flug. Fixe des Empfängers zählen währenddessen nicht.")
         }
     }
 

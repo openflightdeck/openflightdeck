@@ -148,7 +148,7 @@ Gebaut wird in kleinen Pull Requests, jeder für sich lauffähig. Nach jedem ist
 2. **Planung als Seite** (UX-010 und UX-011): Kopf, Ergebnis, vier Schritte, Karte und Plan im Wechsel.
 3. **Listen und Seiten** (UX-020 und UX-021): Flüge, Flugzeuge, Flugzeug ändern, Nachbereitung, Logbuch, Einstellungen, NOTAM, Flugplan nach den Regeln oben.
 4. **Blätter über der Karte** (UX-030 und UX-031): Flugplatz, Nearest, „Was ist hier“, Navlog und Checkliste im Flug; Route im Flug ändern mit „Rückgängig“.
-5. **Simulation** (UX-040): Start aus dem Briefing neben „Flug starten“, gelber Rahmen, Pause, Tempo, Beenden. Das Tempo kann der Kern noch nicht.
+5. **Simulation** (UX-040): Start aus dem Briefing neben „Flug starten“, gelber Rahmen, Pause, Beenden. Gebaut am 27.12.2026 ohne Tempo; warum, steht unten unter „Stand: Schritt 5 ist gebaut“.
 6. **Zielplatz** (UX-041): Skizze des Platzes aus Pisten und Wind, die sich beim Antippen des Platzes und kurz vor dem Ziel öffnet; Platz für die Sichtanflugkarte der DFS, sobald sie zustimmt.
 
 ## Was am Bildschirm geprüft wird
@@ -878,3 +878,113 @@ In der Planung liegt ein Blatt über der Seite und ist höher; hier der Flugplat
 - **Im Programm `ofd`** gibt es die Befehle für Blätter nicht (es hat keinen Bildschirm) und „Rückgängig“ auch nicht; `route.insert-ahead` und `route.undo` sind bisher nur über den Kern und die App erreichbar.
 - **Die Wortwahl** der neuen Wörter hat Rene noch nicht bestätigt: „Schließen“, „Höher“, „Niedriger“, „Einfügen“, „Entfernen“, „Rückgängig“, „Route geändert“, „Was ist hier“, „Nächste Flugplätze“, „Dieser Ort“.
 - **Blatt für den Zielplatz** (Skizze mit Pisten und Wind) kommt mit Schritt 6 und nutzt denselben Aufbau.
+
+## Stand: Schritt 5 ist gebaut (27.12.2026)
+
+Gebaut ist „Simulation“ (UX-040), im Kern, an der Brücke und in der App. Der Stand liegt im Branch `claude/project-thread-gn1qfr`; er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
+
+### Was jetzt wo steht
+
+- **„Simulieren“ steht im Briefing,** grau links neben „Flug starten“. Der Knopf fliegt den geplanten Flug zur Probe ab: vom Stand am ersten Wegpunkt über Rollen, Abheben, Reiseflug und Landung bis zum Abstellen, ohne Route zwei Platzrunden in Schönhagen. Die App wechselt dabei sofort in den Bereich Flug. Ob der Knopf dasteht und wie er heißt, sagt der Kern (`PlanPage.simulate`, Wort aus `wording`): nur im Schritt „Briefing“ und nicht, solange eine Simulation läuft. Unter „Zum Flug“ steht in einem Satz, was er tut.
+- **Ein gelber Rahmen um den ganzen Bildschirm,** solange die Simulation läuft oder angehalten ist. Oben in der Mitte hängt am Rahmen das Wort dazu: „Simulation“, angehalten „Simulation angehalten“, im Querformat mit dem Satz „Die Position ist nicht echt“. Der Rahmen ist 8 Punkte breit, im Gelb der Stufe „Vorsicht“, mit einer dunklen Kante nach innen; so ist er auf der hellen wie auf der dunklen Karte zu sehen.
+- **Der Rahmen liegt in einem eigenen Fenster über allem,** was die App zeichnet: über Karte, Seiten, Blättern, Menü, Ebenen und den Rückfragen der App (Bilder unten). Er nimmt keine Berührung an; alles darunter lässt sich bedienen wie ohne ihn. Er hängt an keiner Ansicht, sondern folgt in jedem Takt dem, was der Kern nennt (`DisplayState.simulation`). Was das System selbst über die App legt, etwa die Frage nach dem Standort oder die Mitteilungszentrale, kann die App nicht überdecken.
+- **Die Meldung „Simulation · Die Position ist nicht echt“ bleibt** und hat zwei Knöpfe: „Anhalten“ und „Beenden“; angehalten heißt sie „Simulation angehalten“ und der erste Knopf „Fortsetzen“. Titel, Satz und Knöpfe nennt der Kern.
+- **„Anhalten“** lässt das simulierte Flugzeug stehen, wo es ist, auch in der Luft: Ort, Höhe, Kurs und Geschwindigkeit bleiben, wie sie im Augenblick des Anhaltens waren, und die Position gilt weiter (keine Meldung „Keine Position“). „Fortsetzen“ fliegt von dort weiter.
+- **„Beenden“ fragt nicht nach.** Es schaltet die Simulation aus, schließt Seiten und Blätter und führt in die Planung auf das Briefing. War das simulierte Flugzeug abgehoben, steht der Flug im Logbuch, gekennzeichnet als Simulation wie bisher, und zählt in keiner Summe; in der Liste der Flüge gilt der geplante Flug danach nicht als geflogen. Von der simulierten Position bleibt nichts, auch keine „letzte bekannte“.
+- **Die Regel zur Sicherheit steht im Kern:** Solange die Simulation an ist, nennt jeder Stand der Anzeige sie (`simulating`, `simulation`), die Meldung steht in der Liste, und die Position nennt sich selbst simuliert, in jedem Bereich, unter einer Seite und unter einem Blatt, laufend und angehalten. Ein echter Fix wird währenddessen nie zur Position, auch keiner vom Verkehrsempfänger. Nach dem Ende gibt es keine Position, bis eine echte kommt.
+- **Echte Bewegung beendet die Simulation von selbst.** Der Kern sieht sich während der Simulation jeden echten Fix an (vom Gerät und vom Verkehrsempfänger), ohne ihn zu zeigen. Erkennt er daran das Losrollen (dieselbe Regel wie sonst: 10 kt über 5 Sekunden) oder einen Flug, endet die Simulation, der Rahmen verschwindet, und zwei Minuten lang steht die blaue Meldung „Simulation beendet · Das Flugzeug bewegt sich: Die Position ist echt“. Die echten Fixe der letzten 15 Sekunden gibt der Kern dabei an die Erkennung des echten Flugs weiter; dessen Blockzeit beginnt deshalb mit dem wirklichen Losrollen und nicht erst mit dem Ende der Simulation. Der simulierte Flug steht wie bei „Beenden“ als Simulation im Logbuch.
+- **Wann „Simulieren“ abgelehnt wird:** wenn das Flugzeug nach seiner echten Position rollt („Simulation nicht möglich: Das Flugzeug rollt. Sie startet nur im Stand“) und wenn ein echter Flug in der Luft ist und nicht beendet wurde, auch ohne Position („Simulation nicht möglich: Ein Flug läuft noch. Zuerst den Flug beenden“).
+- **In den Einstellungen gibt es keinen Abschnitt „Simulation“ mehr.** Die Abschnitte sind Daten, Wetter und NOTAM, Verkehrsempfänger, Luftraumwarnungen, Quellen und Lizenzen, Über die App.
+- **Alles sind Commands im Kern:** `simulation.start`, `simulation.pause`, `simulation.resume`, `simulation.end`. Die bisherigen `position.simulate`, `position.simulate-flight` und `position.advance-simulation` gibt es weiter; auch für sie stehen Rahmen und Meldung mit den Knöpfen da.
+
+### Bilder
+
+Das Briefing mit dem grauen Knopf „Simulieren“ neben „Flug starten“, im Quer- und im Hochformat.
+
+![Briefing mit „Simulieren“](img/c3-simulation-briefing.jpg)
+
+![Briefing im Hochformat](img/c3-simulation-briefing-hoch.jpg)
+
+Im Flug, Querformat, bei Tag und bei Nacht: der Rahmen, oben das Wort mit dem Satz, links die Meldung mit „Anhalten“ und „Beenden“.
+
+![Simulation im Flug, Querformat, Tag](img/c3-simulation-flug-quer.jpg)
+
+![Simulation im Flug, Querformat, Nacht](img/c3-simulation-flug-quer-nacht.jpg)
+
+Hochformat, bei Tag und bei Nacht. Oben steht nur das Wort, damit Uhrzeit und Datum daneben frei bleiben.
+
+![Simulation im Flug, Hochformat, Tag](img/c3-simulation-flug-hoch.jpg)
+
+![Simulation im Flug, Hochformat, Nacht](img/c3-simulation-flug-hoch-nacht.jpg)
+
+Angehalten: Rahmen und Meldung sagen „Simulation angehalten“, der erste Knopf heißt „Fortsetzen“.
+
+![Simulation angehalten](img/c3-simulation-angehalten.jpg)
+
+Ein offenes Blatt im Querformat. Die Meldung „Simulation“ steht hier hinter „2 weitere Meldungen“ (die Meldung zum Luftraum geht vor); der Rahmen mit dem Wort bleibt.
+
+![Blatt im Querformat mit Rahmen](img/c3-simulation-blatt-quer.jpg)
+
+Ein Blatt im Hochformat bei Nacht, eine Seite (Einstellungen, jetzt mit sechs Abschnitten), das Menü, die Ebenen und eine Rückfrage der App: Der Rahmen liegt über allem.
+
+![Blatt im Hochformat, Nacht](img/c3-simulation-blatt-hoch-nacht.jpg)
+
+![Seite mit Rahmen](img/c3-simulation-seite.jpg)
+
+![Menü mit Rahmen](img/c3-simulation-menue.jpg)
+
+![Ebenen bei Nacht mit Rahmen](img/c3-simulation-ebenen-nacht.jpg)
+
+![Rückfrage mit Rahmen](img/c3-simulation-rueckfrage.jpg)
+
+Echte Bewegung während der Simulation: Der Simulator bekam eine echte Position, die mit 39 kt losfuhr. Nach fünf Sekunden war die Simulation von selbst beendet; der Rahmen ist weg, die Meldung sagt es, und die Flugdaten zeigen die echte Position.
+
+![Simulation von selbst beendet](img/c3-simulation-beendet.jpg)
+
+### Verzeichnis: Was die Simulation bisher konnte und wo es jetzt steht
+
+| Bisher | Jetzt |
+|---|---|
+| Einstellungen, Abschnitt „Simulation“, Knopf „Ganzen Flug simulieren“ | „Simulieren“ im Briefing neben „Flug starten“; wechselt sofort in den Bereich Flug |
+| Einstellungen, Schalter „Simulation“ ein: Flug in der Luft entlang der Route, ohne Route ein Kreis um Schönhagen | in der App nicht mehr; nur noch als Startargument `-ofdSimulation YES` und als Command `position.simulate` (siehe Abweichung 2) |
+| Schalter „Simulation“ aus | „Beenden“ in der Meldung „Simulation“ |
+| Stand „läuft“ oder „aus“ in der Spalte der Einstellungen | der gelbe Rahmen mit dem Wort und die Meldung |
+| Erklärung unter dem Abschnitt | ein Satz unter „Zum Flug“ im Briefing |
+| Meldung „Simulation · Die Position ist nicht echt“ | bleibt, jetzt mit „Anhalten“ oder „Fortsetzen“ und „Beenden“ |
+| Fixe des Empfängers zählen während der Simulation nicht | bleibt; rollt oder fliegt das Flugzeug wirklich, endet die Simulation von selbst |
+| Wechsel nach Flug beim Losrollen der Simulation, „Flug beenden“ nach dem Stillstand | Wechsel sofort beim Start; „Flug beenden“ nach der simulierten Landung wie bisher |
+| Simulierter Flug im Logbuch mit „SIMULATION“, zählt in keiner Summe | unverändert |
+| Ein simulierter Flug wird nicht gesichert und übersteht keinen Neustart | unverändert |
+| Startargumente `-ofdSimulation YES`, `-ofdSimFlight YES` | bleiben; `-ofdSettings simulation` gibt es nicht mehr |
+| Programm `ofd`: simulierte Flüge aus Dateien für die Warnungen | unverändert; die neuen Commands hat `ofd` nicht |
+
+### Abweichungen von der Vorgabe und Auslegungen
+
+1. **Kein Tempo.** Die Vorgabe nennt neben Pause und Beenden ein Tempo. Der Kern hat keine eigene Uhr: Die App nennt ihm bei rund 60 Befehlen und Abfragen die Zeit, und auf dieser Zeit messen die Erkennung von Rollen, Abheben und Landen, die Haltezeiten der Warnungen, die Flugzeit und das Alter aller Daten. Ein schnelleres Tempo hieße, diese Zeit für die Dauer der Simulation zu strecken. Dann stimmten während der Simulation das Alter von Wetter und Daten und die Uhrzeiten nicht mehr, und nach dem Ende müsste die Zeit zurückspringen, was der Kern an keiner Stelle erwartet. Ein Zeitraffer nur für die Bewegung ließe Flugzeit, Erkennung und Warnzeiten in echter Zeit laufen und zeigte Dinge, die es im Flug nicht gibt. Das ist ein eigener Schritt mit Durchsicht; die Zeile UX-040 verlangt ihn nicht.
+2. **Der einfache Schalter „Simulation“ ist aus der App verschwunden.** Er setzte das Flugzeug gleich in die Luft auf die Route. Für Bilder und Tests gibt es ihn weiter als Startargument. Braucht Rene ihn in der App, wäre ein zweiter Knopf nötig.
+3. **Der Rahmen steht für jede Simulation,** auch für die über Startargumente, und auch in der Planung und in der Nachbereitung, solange sie läuft.
+4. **Die Meldung „Simulation“ kann über einem Blatt hinter „weitere Meldungen“ stehen,** wenn eine Meldung zu einem Luftraum den Platz braucht (Regel aus Schritt 4). Deshalb nennt der Rahmen das Wort selbst und liegt über allem. Anhalten und Beenden sind dann einen Tipp weiter: „weitere Meldungen“ aufklappen.
+5. **Angehalten läuft die Zeit des Flugs weiter.** „Anhalten“ hält das Flugzeug an, nicht die Uhr: Flugzeit und Blockzeit des simulierten Flugs zählen die Pause mit, und die Flugdaten nennen weiter die Geschwindigkeit vom Augenblick des Anhaltens. Grund ist derselbe wie beim Tempo.
+6. **„Beenden“ gibt es nur in der Meldung,** nicht im Menü. Der Wechsel des Bereichs über das Menü beendet die Simulation nicht; der Rahmen bleibt dann stehen.
+7. **Wann der Start abgelehnt wird:** Rollt das Flugzeug nach dem Wissen des Kerns, gibt es aber gerade keine echte Position, startet die Simulation trotzdem. Ohne Position gibt es nichts zu verdecken, und kehrt sie zurück und das Flugzeug rollt, endet die Simulation nach fünf Sekunden von selbst. Sonst ließe sich nach einem abgebrochenen Flug ohne Empfang nie wieder simulieren. Ein echter Flug in der Luft sperrt die Simulation immer, bis er beendet ist.
+8. **Echte Bewegung heißt Losrollen oder Flug,** nicht jede Ortsänderung: Wer das iPad im Stand durch die Halle bewegt, beendet die Simulation nicht. Erkannt wird nach 5 Sekunden über 10 kt; so lange bleibt die Simulation stehen.
+9. **Die Meldung „Simulation beendet“ steht zwei Minuten** und hat keinen Knopf.
+10. **Der zweite Knopf in der Meldung** („Beenden“) ist hell mit dunklem Rand, der erste dunkel. Auf dem gelben Feld wäre ein grauer Knopf schlecht zu sehen; im Briefing ist „Simulieren“ grau nach der Regel.
+11. **Einstellungen haben sechs statt sieben Abschnitte.** Der Test `ux_021_settings_sections_are_in_fixed_order` nennt jetzt sechs und prüft, dass es den Abschnitt „Simulation“ nicht mehr gibt. Das ist die Vorgabe von UX-040, keine Abschwächung: Die feste Reihenfolge der übrigen prüft er wie vorher.
+
+### Was beim Ansehen auffiel
+
+- **Im Hochformat lag das Wort am Rahmen über dem Namen der App in der Statuszeile.** Dort steht jetzt nur „Simulation“ oder „Simulation angehalten“, der Satz dazu erst ab 1000 Punkten Breite.
+- **Der Rahmen war mit 10 Punkten so breit, dass er Uhrzeit und Akkuanzeige berührte.** Er ist 8 Punkte breit.
+- **Im Simulator lag aus früheren Versuchen ein nicht beendeter echter Flug „in der Luft“.** „Simulieren“ lehnte deshalb ab, zuerst mit einem Satz, der nicht sagte, was zu tun ist. Daraus sind die zwei Sätze oben geworden und die Regel aus Abweichung 7.
+- **Durchprobiert im Simulator:** „Simulieren“ aus dem Briefing im Hoch- und im Querformat; Anhalten und Fortsetzen am Boden und in der Luft; ein Blatt, eine Seite, Menü, Ebenen und eine Rückfrage über der laufenden Simulation; Wechsel von Tag nach Nacht und Drehen des Geräts bei stehendem Rahmen; „Beenden“ aus dem Flug mit offenem Blatt (führt auf das Briefing, „Simulieren“ steht wieder da, die Nachbereitung nennt den Flug „Simulation“); echte Bewegung über `simctl location` während der Simulation (endet von selbst, Meldung, echte Position, Blockzeit des echten Flugs ab dem Losrollen).
+
+### Was fehlt oder offen ist
+
+- **Auf dem iPad** hat den Stand noch niemand gesehen. Dort ist auch offen, ob der Rahmen an den runden Ecken des Bildschirms gut aussieht und ob er bei Nacht zu hell ist.
+- **Nicht in `main`.** Schritt 5 liegt im Branch `claude/project-thread-gn1qfr`.
+- **Dass der Rahmen über allem liegt, misst kein automatischer Test.** Die Tests `ux_040_…` prüfen, dass der Kern die Simulation in jedem Stand nennt; dass die App daraus den Rahmen über Blatt, Seite, Menü, Ebenen und Rückfrage zeichnet, zeigen die Bilder. Nicht gesehen: die Suche mit eingeblendeter Bildschirmtastatur, die Teilen-Ansicht des Systems beim Export des Logbuchs und eine Frage des Systems nach dem Standort; die letzte liegt außerhalb der App.
+- **Echte Bewegung** ist am Bildschirm mit einer Position des Simulators geprüft, nicht mit einem rollenden Flugzeug. Für den Verkehrsempfänger als Quelle gibt es den Test im Kern mit dem nachgestellten Mitschnitt (`ux_040_a_moving_receiver_ends_the_simulation`); am Bildschirm ist das nicht gesehen.
+- **VoiceOver:** Das Wort am Rahmen ist als Text lesbar; ob VoiceOver es in dem eigenen Fenster erreicht, ist nicht geprüft. Die Meldung mit ihren Knöpfen ist es („Simulation: Anhalten“, „Simulation: Beenden“).
+- **Tempo** (siehe Abweichung 1) und der einfache Schalter (Abweichung 2) sind Entscheidungen für Rene.
+- **Die Wortwahl** der neuen Wörter hat Rene noch nicht bestätigt: „Simulieren“, „Anhalten“, „Fortsetzen“, „Beenden“, „Simulation angehalten“, „Simulation beendet“, „Das Flugzeug bewegt sich: Die Position ist echt“.

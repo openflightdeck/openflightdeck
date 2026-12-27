@@ -11,6 +11,9 @@ struct Hud: Equatable {
     var follow = true
     var night = false
     var simulating = false
+    /// Die Simulation, solange sie läuft oder angehalten ist (UX-040): Dann
+    /// steht der gelbe Rahmen um den ganzen Bildschirm.
+    var simulation: SimulationView?
     /// Das QNH, mit dem gerechnet wird: das eingegebene oder das der
     /// nächsten Wetterstation.
     var qnh = "–"
@@ -250,6 +253,8 @@ final class AppModel {
     @ObservationIgnored private let location = LocationSource()
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private let sound = AlertSound()
+    /// Der gelbe Rahmen der Simulation, in einem eigenen Fenster über allem.
+    @ObservationIgnored private let simulationFrame = SimulationFrame()
     /// Wie viele Warntöne der Kern bisher gezählt hat.
     @ObservationIgnored private var heardSounds: UInt64 = 0
     @ObservationIgnored private var ticks = 0
@@ -396,7 +401,7 @@ final class AppModel {
         if let wanted = arguments.string(forKey: "ofdSettings") {
             let section: SettingsSectionKind? = [
                 "data": .data, "weather": .weather, "traffic": .traffic, "alerts": .alerts,
-                "simulation": .simulation, "sources": .sources, "about": .about,
+                "sources": .sources, "about": .about,
             ][wanted]
             if let section { openPage(.settings(section: section)) }
         }
@@ -472,6 +477,10 @@ final class AppModel {
             // oder aufgeht, lädt die Karte ihren Stil neu (UX-006).
             if next.night != hud.night { styleVersion += 1 }
             let pagesChanged = next.pages != hud.pages
+            // Der Rahmen der Simulation folgt dem Kern in jedem Takt und
+            // hängt an keiner Ansicht: Er steht, solange der Kern die
+            // Simulation nennt (UX-040).
+            simulationFrame.show(next.simulation, night: next.night)
             if next != hud { hud = next }
             if pagesChanged { tidyDrafts() }
             ring(frame)
@@ -522,6 +531,7 @@ final class AppModel {
         hud.follow = frame.follow
         hud.night = frame.night
         hud.simulating = frame.simulating
+        hud.simulation = frame.simulation
         hud.qnh = frame.qnhHpa.map { String(format: "%.0f", $0) } ?? "–"
         hud.qnhStation = frame.qnhStation
         hud.qnhSource = frame.qnhSource
@@ -648,6 +658,14 @@ final class AppModel {
             clearFocus()
         case .endFlight:
             setPhase(.debrief)
+        case .pauseSimulation:
+            run { _ = try $0.pauseSimulation(monotonicS: CACurrentMediaTime()) }
+            tick()
+        case .resumeSimulation:
+            run { _ = try $0.resumeSimulation(monotonicS: CACurrentMediaTime()) }
+            tick()
+        case .endSimulation:
+            endSimulation()
         }
     }
 
@@ -828,6 +846,33 @@ final class AppModel {
     /// und Landung bis zum Abstellen.
     func simulateFlight() {
         run { try $0.simulateFlight(monotonicS: CACurrentMediaTime()) }
+    }
+
+    /// „Simulieren“ im Briefing (UX-040): Der Kern schaltet die Simulation
+    /// des ganzen Flugs ein und wechselt in den Bereich Flug. Bewegt sich
+    /// das Flugzeug wirklich, lehnt er ab und sagt, warum.
+    func startSimulation() {
+        run {
+            _ = try $0.startSimulation(
+                monotonicS: CACurrentMediaTime(),
+                unixS: Date().timeIntervalSince1970
+            )
+        }
+        tick()
+    }
+
+    /// „Beenden“ in der Meldung zur Simulation: ohne Rückfrage zurück in
+    /// die Planung auf das Briefing. Den simulierten Flug hält der Kern
+    /// als simuliert im Logbuch fest; der Takt legt es ab.
+    func endSimulation() {
+        run {
+            _ = try $0.endSimulation(
+                monotonicS: CACurrentMediaTime(),
+                unixS: Date().timeIntervalSince1970
+            )
+        }
+        tick()
+        refreshBriefing()
     }
 
     // MARK: Bereiche

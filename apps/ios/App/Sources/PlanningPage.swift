@@ -491,8 +491,14 @@ struct PlanningPage: View {
         } header: {
             Text("Zum Flug")
         } footer: {
-            Text("„\(page?.primaryLabel ?? "")“ wechselt in den Bereich Flug mit Flugdaten, nächstem Wegpunkt und nächster Zone. Sobald das Flugzeug rollt, wechselt die App auch von selbst.")
+            Text("„\(page?.primaryLabel ?? "")“ wechselt in den Bereich Flug mit Flugdaten, nächstem Wegpunkt und nächster Zone. Sobald das Flugzeug rollt, wechselt die App auch von selbst.\(simulationHint)")
         }
+    }
+
+    /// Was „Simulieren“ tut, solange der Kern den Knopf anbietet.
+    private var simulationHint: String {
+        guard let simulate = page?.simulateLabel else { return "" }
+        return " „\(simulate)“ fliegt den geplanten Flug zur Probe ab, ohne Route zwei Platzrunden in Schönhagen: Die Position ist dann nicht echt, ein gelber Rahmen um den Bildschirm zeigt das, und der Flug steht als Simulation im Logbuch."
     }
 
     /// Eine Zeile, die eine Seite öffnet.
@@ -567,6 +573,26 @@ struct PlanningPage: View {
             SourceLine(sources: model.hud.sources) { model.openSources() }
             Spacer(minLength: 0)
             if let page {
+                // Im Briefing, grau neben der Hauptaktion: der geplante
+                // Flug zur Probe (UX-040). Ob der Knopf dasteht und wie er
+                // heißt, sagt der Kern.
+                if let simulate = page.simulateLabel {
+                    Button {
+                        searching = false
+                        model.startSimulation()
+                    } label: {
+                        Text(simulate)
+                            .font(.system(size: 19, weight: .bold))
+                            .padding(.horizontal, 24)
+                            .frame(minHeight: 56)
+                            .foregroundStyle(Color.primary)
+                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: Design.corner))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(simulate)
+                    .accessibilityHint("Fliegt den geplanten Flug zur Probe ab. Die Position ist dabei nicht echt")
+                }
                 Button {
                     searching = false
                     if let next = page.nextStep {
