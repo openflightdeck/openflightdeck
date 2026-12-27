@@ -80,7 +80,7 @@ struct DataScreen: View {
                 } header: {
                     Text("Position")
                 } footer: {
-                    Text("Die Simulation fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen. „Ganzen Flug simulieren“ beginnt im Stand am ersten Wegpunkt, rollt, hebt ab, fliegt die Route, landet und stellt ab; ohne Route sind es zwei Platzrunden in Schönhagen mit Touch-and-go. Dabei wechselt die App wie im echten Flug von selbst nach Fliegen. Fixe des Empfängers zählen währenddessen nicht.")
+                    Text("Die Simulation fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen. „Ganzen Flug simulieren“ beginnt im Stand am ersten Wegpunkt, rollt, hebt ab, fliegt die Route, landet und stellt ab; ohne Route sind es zwei Platzrunden in Schönhagen mit Touch-and-go. Dabei wechselt die App wie im echten Flug von selbst zu Flug. Fixe des Empfängers zählen währenddessen nicht.")
                 }
 
                 if let weather {

@@ -30,6 +30,7 @@ use crate::points::{NamedPoint, PointIndex, PointKey, PointKind};
 use crate::state::DataStatus;
 use crate::time::{Clock, unix_seconds};
 use crate::winds::{WindsBook, WindsGap, WindsNeed, WindsOrigin, sample_points};
+use crate::wording;
 
 /// Längstes Stück, in das die Linie der Route für die Karte geteilt wird.
 /// Die Karte verbindet zwei Stützpunkte gerade; bei dieser Länge weicht das
@@ -293,9 +294,10 @@ pub enum FuelState {
 }
 
 impl FuelState {
-    /// Das Ergebnis in einem Satz, z.B. `Reicht` oder `Reicht nicht: Bis zum
-    /// Ziel fehlen 5 l, mit Reserve 26 l`. Fehlende Mengen sind auf ganze
-    /// Liter aufgerundet.
+    /// Das Ergebnis in einem Satz, z.B. `Reserve eingehalten` oder
+    /// `Kraftstoff nicht ausreichend: Bis zum Ziel fehlen 5 l, mit Reserve
+    /// 26 l`. Fehlende Mengen sind auf ganze Liter aufgerundet. Die Begriffe
+    /// stehen in [`crate::wording`] (UX-008).
     #[must_use]
     pub fn headline(&self) -> String {
         let up = |volume: FuelVolume| format!("{:.0} l", volume.as_liters().ceil());
@@ -303,13 +305,15 @@ impl FuelState {
             Self::NotAssessed(gap) => format!("Nicht beurteilt: {gap}"),
             Self::Rejected(err) => format!("Nicht beurteilt: {err}"),
             Self::Assessed(plan) => match plan.verdict {
-                ofd_flight::FuelVerdict::Sufficient => "Reicht".to_owned(),
+                ofd_flight::FuelVerdict::Sufficient => wording::FUEL_RESERVE_KEPT.to_owned(),
                 ofd_flight::FuelVerdict::IntoReserve { .. } => format!(
-                    "Reicht nur mit Griff in die Reserve: für die volle Reserve fehlen {}",
+                    "{}: für die volle Reserve fehlen {}",
+                    wording::FUEL_RESERVE_USED,
                     up(plan.short_of_reserve)
                 ),
                 ofd_flight::FuelVerdict::Insufficient { missing } => format!(
-                    "Reicht nicht: Bis zum Ziel fehlen {}, mit Reserve {}",
+                    "{}: Bis zum Ziel fehlen {}, mit Reserve {}",
+                    wording::FUEL_INSUFFICIENT,
                     up(missing),
                     up(plan.short_of_reserve)
                 ),

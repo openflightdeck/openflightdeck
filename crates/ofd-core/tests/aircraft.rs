@@ -1,7 +1,7 @@
 //! Nachweise für M9 in `docs/parity.md`, soweit sie im Kern liegen:
 //! ACFT-002 (Steig- und Sinkflug im Navlog), ACFT-006 (Flugzeugprofil Stufe
 //! 2), FUEL-003 (Kraftstoff fürs Rollen), WB-001 bis WB-003 (Masse und
-//! Schwerpunkt), BRF-003 (Zeile in „Bereit zum Flug“), CHK-001 und CHK-002
+//! Schwerpunkt), BRF-003 (Zeile in „Briefing“), CHK-001 und CHK-002
 //! (Checklisten) und PHASE-011 (Schwellen aus dem Flugzeugprofil).
 //!
 //! Flugplätze sind der echte Export von openAIP für DE vom 28.11.2026 aus

@@ -2,7 +2,7 @@
 //! ACFT-001 und ACFT-003 bis ACFT-005 (Flugzeugprofil), PLN-006 (der Flug),
 //! PLN-007 (Tageslicht), PLN-008 (Frequenzen in Flugreihenfolge), PLN-009
 //! (Zeile zeigt Ort auf der Karte), FUEL-001 und FUEL-002 (Kraftstoff),
-//! BRF-001 (Bereit zum Flug) und PHASE-010 (Zielplatz in der Zeile „Nächste
+//! BRF-001 (Briefing) und PHASE-010 (Zielplatz in der Zeile „Nächste
 //! Zone“).
 //!
 //! Lufträume, Flugplätze, Funkfeuer und Meldepunkte sind der echte Export
@@ -1925,7 +1925,7 @@ fn phase_010_airspace_ahead_goes_before_the_destination() {
 }
 
 // ---------------------------------------------------------------------------
-// BRF-001 Bereit zum Flug
+// BRF-001 Briefing
 // ---------------------------------------------------------------------------
 
 fn briefing(core: &mut Core) -> Briefing {
@@ -2097,7 +2097,7 @@ fn brf_001_nothing_unchecked_is_ever_ok() {
     let (state, reason, target) = state_of(&assumed, Fuel);
     assert_eq!((state, target), (Notice, &BriefingTarget::Fuel));
     assert!(
-        reason.starts_with("Mit vollem Tank (150 l) reicht es"),
+        reason.starts_with("Reserve eingehalten mit vollem Tank (150 l): "),
         "{reason}"
     );
     let fuel = |core: &mut Core, amount: f64| {
@@ -2114,20 +2114,17 @@ fn brf_001_nothing_unchecked_is_ever_ok() {
     let (state, reason) = fuel(&mut core, 60.0);
     assert_eq!(state, Ok);
     assert!(
-        reason.starts_with("Reicht: Rest bei der Landung 43 l (1:31 h)"),
+        reason.starts_with("Reserve eingehalten: Rest bei der Landung 43 l (1:31 h)"),
         "{reason}"
     );
     let (state, reason) = fuel(&mut core, 30.0);
     assert_eq!(state, Notice);
-    assert!(
-        reason.starts_with("Reicht nur mit Griff in die Reserve"),
-        "{reason}"
-    );
+    assert!(reason.starts_with("Reserve unterschritten: "), "{reason}");
     let (state, reason) = fuel(&mut core, 10.0);
     assert_eq!(state, Problem);
     assert_eq!(
         reason,
-        "Reicht nicht: Bis zum Ziel fehlen 8 l, mit Reserve 29 l"
+        "Kraftstoff nicht ausreichend: Bis zum Ziel fehlen 8 l, mit Reserve 29 l"
     );
 
     // Tageslicht: bei Tag in Ordnung, nach Sonnenuntergang ein Hinweis.

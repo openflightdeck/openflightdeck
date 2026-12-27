@@ -34,7 +34,7 @@ extension AlertLevelView {
 }
 
 /// Die Luftraumwarnungen über der Karte (ALR-002, ALR-005). Die wichtigste
-/// steht groß da; ein Tipp quittiert sie. Quittierte Warnungen bleiben
+/// steht groß da; ein Tipp bestätigt sie. Bestätigte Warnungen bleiben
 /// sichtbar, aber zusammen nur als eine schmale Zeile, damit sie die Karte
 /// nicht zudecken.
 struct AlertBanners: View {
@@ -75,7 +75,7 @@ struct AlertBanners: View {
 }
 
 /// Die wichtigste Warnung: groß, in der Farbe ihrer Stufe, mit allem, was
-/// der Pilot dazu wissen muss. Die ganze Fläche quittiert.
+/// der Pilot dazu wissen muss. Die ganze Fläche bestätigt.
 private struct AlertCard: View {
     let alert: AlertView
     let acknowledge: () -> Void
@@ -124,7 +124,7 @@ private struct AlertCard: View {
             .shadow(radius: 6, y: 2)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(alert.level.label): \(alert.title), \(alert.headline). Tippen quittiert.")
+        .accessibilityLabel("\(alert.level.label): \(alert.title), \(alert.headline). Tippen bestätigt.")
     }
 }
 
@@ -160,11 +160,11 @@ private struct AlertLine: View {
             .background(alert.level.color, in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(alert.level.label): \(alert.title), \(alert.headline). Tippen quittiert.")
+        .accessibilityLabel("\(alert.level.label): \(alert.title), \(alert.headline). Tippen bestätigt.")
     }
 }
 
-/// Eine quittierte Warnung: sichtbar, aber unauffällig.
+/// Eine bestätigte Warnung: sichtbar, aber unauffällig.
 private struct QuietLine: View {
     let alert: AlertView
 
@@ -180,7 +180,7 @@ private struct QuietLine: View {
                 .font(.system(size: 15, weight: .medium))
                 .monospacedDigit()
                 .lineLimit(1)
-            Text("quittiert")
+            Text("bestätigt")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
         }
@@ -190,7 +190,7 @@ private struct QuietLine: View {
     }
 }
 
-/// Mehrere quittierte Warnungen: zusammen eine Zeile mit den Namen. Ein Tipp
+/// Mehrere bestätigte Warnungen: zusammen eine Zeile mit den Namen. Ein Tipp
 /// klappt die einzelnen Zeilen mit ihrer laufenden Zeit auf und wieder zu.
 private struct QuietSummary: View {
     let alerts: [AlertView]
@@ -212,7 +212,7 @@ private struct QuietSummary: View {
                                 .frame(width: 12, height: 12)
                         }
                     }
-                    Text("\(alerts.count) quittiert")
+                    Text("\(alerts.count) bestätigt")
                         .font(.system(size: 15, weight: .bold))
                         .monospacedDigit()
                     Text(names)
@@ -232,7 +232,7 @@ private struct QuietSummary: View {
             }
             .buttonStyle(.plain)
             .padding(.vertical, -8)
-            .accessibilityLabel("\(alerts.count) quittierte Warnungen: \(names). Tippen zeigt sie einzeln.")
+            .accessibilityLabel("\(alerts.count) bestätigte Warnungen: \(names). Tippen zeigt sie einzeln.")
             if expanded {
                 ForEach(alerts.prefix(Self.shown), id: \.recordId) { alert in
                     QuietLine(alert: alert)
@@ -241,7 +241,7 @@ private struct QuietSummary: View {
         }
     }
 
-    /// Ein Punkt je Stufe, die unter den quittierten vorkommt, die stärkste
+    /// Ein Punkt je Stufe, die unter den bestätigten vorkommt, die stärkste
     /// zuerst.
     private var levels: [AlertLevelView] {
         [.warning, .caution, .notice].filter { level in

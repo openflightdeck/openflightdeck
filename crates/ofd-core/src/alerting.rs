@@ -19,6 +19,7 @@ use ofd_units::{AltitudeAmsl, Distance};
 
 use crate::labels;
 use crate::points::PointIndex;
+use crate::wording;
 
 /// Ob die Lufträume voraus gerade überwacht werden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,7 +138,7 @@ pub fn minutes_seconds(time: Duration) -> String {
 }
 
 /// Seemeilen mit einer Nachkommastelle und Komma, unter zehn; darüber ganz.
-fn nautical_miles(distance: Distance) -> String {
+pub(crate) fn nautical_miles(distance: Distance) -> String {
     let miles = distance.as_nm();
     if miles < 10.0 {
         format!("{miles:.1} NM").replace('.', ",")
@@ -272,9 +273,9 @@ pub fn planned_text(planned: &PlannedCrossing) -> String {
 #[must_use]
 pub fn level_label(level: AlertLevel) -> &'static str {
     match level {
-        AlertLevel::Notice => "Hinweis",
-        AlertLevel::Caution => "Vorsicht",
-        AlertLevel::Warning => "Warnung",
+        AlertLevel::Notice => wording::LEVEL_NOTICE,
+        AlertLevel::Caution => wording::LEVEL_CAUTION,
+        AlertLevel::Warning => wording::LEVEL_WARNING,
     }
 }
 

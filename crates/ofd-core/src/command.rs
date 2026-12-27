@@ -23,9 +23,10 @@ use crate::checklists::ChecklistBoard;
 use crate::flightplan::{FilingMark, FlightPlanView, PilotInfo};
 use crate::flights::{AircraftId, ChecklistId, FlightId, FlightList, Hangar, LegacyPlanning};
 use crate::focus::{FocusTarget, MapFocus};
+use crate::layers::{Layer, ThemeChoice};
 use crate::loading::LoadingState;
 use crate::logbook::{LogEdit, LogEntryId, LogbookView};
-use crate::moving_map::{InspectMap, Inspection, Orientation, Theme};
+use crate::moving_map::{InspectMap, Inspection, Orientation};
 use crate::notams::{FlightNotams, NotamStatus, NotamView};
 use crate::phase::{Phase, PhaseChange};
 use crate::plan::{PlannedStop, RouteHit, RoutePlan, RouteStatus};
@@ -72,8 +73,9 @@ pub enum Command {
     SetOrientation(Orientation),
     /// Legt fest, ob die Karte der eigenen Position folgt.
     SetFollow(bool),
-    /// Wählt das Farbschema.
-    SetTheme(Theme),
+    /// Wählt das Farbschema: Tag, Nacht oder nach dem Stand der Sonne
+    /// (UX-006).
+    SetTheme(ThemeChoice),
     /// „Was ist hier“ für einen Ort auf der Karte.
     InspectMap(InspectMap),
     /// Schließt die Auskunft und nimmt die Marke von der Karte.
@@ -263,7 +265,7 @@ pub enum Command {
     SetQnh(Option<Qnh>),
     /// Setzt die Schwellen der Luftraumwarnungen.
     SetAlertSettings(AlertSettings),
-    /// Quittiert die Warnung vor einem Luftraum oder, ohne Angabe, alle
+    /// Bestätigt die Warnung vor einem Luftraum oder, ohne Angabe, alle
     /// gezeigten Warnungen.
     AcknowledgeAlerts {
         /// Herkunft des Luftraums: Quelle und Kennung des Datensatzes.
@@ -273,8 +275,8 @@ pub enum Command {
     /// Route oder, im Flug, voraus.
     DescribeProfile(ProfileRequest),
     /// Wechselt den Bereich der App: Planen, Fliegen, Nach dem Flug. Aus
-    /// dem Bereich Fliegen heraus braucht es `confirmed`, solange sich das
-    /// Flugzeug bewegt. Der Wechsel nach „Nach dem Flug“ beendet den
+    /// dem Bereich Flug heraus braucht es `confirmed`, solange sich das
+    /// Flugzeug bewegt. Der Wechsel nach „Nachbereitung“ beendet den
     /// laufenden Flug („Flug beenden“).
     SetPhase {
         /// Der gewünschte Bereich.
@@ -291,7 +293,7 @@ pub enum Command {
         /// Jetzt.
         clock: Clock,
     },
-    /// Die Liste „Bereit zum Flug“ (BRF-001): was der Kern am offenen Flug
+    /// Die Liste „Briefing“ (BRF-001): was der Kern am offenen Flug
     /// geprüft hat und was er nicht prüfen kann. Ein Gesamturteil gibt es
     /// nicht.
     DescribeBriefing {
@@ -407,11 +409,21 @@ pub enum Command {
         /// Jetzt.
         clock: Clock,
     },
-    /// Schaltet das Niederschlagsradar über der Karte ein oder aus
-    /// (WX-011).
-    SetRadar {
+    /// Schaltet eine Kachel unter „Ebenen“ (UX-004): was die Karte zeichnet
+    /// und was über ihr steht. Jede Ebene hat ihre eigene Kennung
+    /// ([`Layer::command_id`]); das Niederschlagsradar behält `weather.radar`
+    /// (WX-011). An Warnungen und Rechnungen ändert keine Ebene etwas.
+    SetLayer {
+        /// Die Ebene.
+        layer: Layer,
         /// Ein oder aus.
         on: bool,
+    },
+    /// Stellt die Wahl unter „Ebenen“ nach einem Neustart der App wieder her
+    /// (UX-004).
+    RestoreLayers {
+        /// Der Text aus [`crate::Core::layers_snapshot`].
+        snapshot: String,
     },
     /// Ein GDL90-Datagramm vom Verkehrsempfänger.
     IngestGdl90 {
@@ -667,8 +679,9 @@ impl RouteEdit {
 
 impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
-    /// Schritte von [`Command::EditRoute`] stehen an dessen Stelle.
-    pub const IDS: [&'static str; 94] = [
+    /// Schritte von [`Command::EditRoute`] und die Ebenen von
+    /// [`Command::SetLayer`] stehen an deren Stelle.
+    pub const IDS: [&'static str; 103] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -740,6 +753,15 @@ impl Command {
         "notam.flight",
         "notam.airport",
         "weather.radar",
+        "layer.metar",
+        "layer.traffic",
+        "layer.notam",
+        "layer.airspaces",
+        "layer.terrain",
+        "layer.flight-data",
+        "layer.waypoint",
+        "layer.profile",
+        "layers.restore",
         "traffic.gdl90",
         "traffic.nmea",
         "traffic.describe",
@@ -828,7 +850,8 @@ impl Command {
             Self::LoadNotams { .. } => "notam.load",
             Self::DescribeFlightNotams { .. } => "notam.flight",
             Self::DescribeAirportNotams { .. } => "notam.airport",
-            Self::SetRadar { .. } => "weather.radar",
+            Self::SetLayer { layer, .. } => layer.command_id(),
+            Self::RestoreLayers { .. } => "layers.restore",
             Self::IngestGdl90 { .. } => "traffic.gdl90",
             Self::IngestNmea { .. } => "traffic.nmea",
             Self::DescribeTraffic { .. } => "traffic.describe",
@@ -960,7 +983,7 @@ pub enum Outcome {
         data: DataStatus,
     },
     /// Antwort auf [`Command::AcknowledgeAlerts`]: wie viele Warnungen
-    /// dadurch quittiert wurden.
+    /// dadurch bestätigt wurden.
     Acknowledged(usize),
     /// Antwort auf [`Command::DescribeProfile`].
     Profile(Box<Profile>),
@@ -1351,7 +1374,8 @@ mod tests {
     use super::{Command, CoreError, PlanRoute, RouteEdit, WaypointRef};
     use crate::flights::{AircraftId, ChecklistId, FlightId, LegacyPlanning};
     use crate::focus::FocusTarget;
-    use crate::moving_map::{InspectMap, Orientation, Theme};
+    use crate::layers::{Layer, ThemeChoice};
+    use crate::moving_map::{InspectMap, Orientation};
     use crate::phase::Phase;
     use crate::profile::ProfileRequest;
     use crate::time::Clock;
@@ -1388,7 +1412,7 @@ mod tests {
             },
             Command::SetOrientation(Orientation::NorthUp),
             Command::SetFollow(false),
-            Command::SetTheme(Theme::Night),
+            Command::SetTheme(ThemeChoice::Night),
             Command::InspectMap(InspectMap {
                 position: LatLon::new(52.0, 13.0).unwrap(),
                 radius: Distance::from_m(500.0).unwrap(),
@@ -1553,7 +1577,45 @@ mod tests {
                 icao: "EDAZ".to_owned(),
                 clock,
             },
-            Command::SetRadar { on: true },
+            Command::SetLayer {
+                layer: Layer::Radar,
+                on: true,
+            },
+            Command::SetLayer {
+                layer: Layer::Metar,
+                on: false,
+            },
+            Command::SetLayer {
+                layer: Layer::Traffic,
+                on: false,
+            },
+            Command::SetLayer {
+                layer: Layer::Notam,
+                on: false,
+            },
+            Command::SetLayer {
+                layer: Layer::Airspaces,
+                on: false,
+            },
+            Command::SetLayer {
+                layer: Layer::Terrain,
+                on: false,
+            },
+            Command::SetLayer {
+                layer: Layer::FlightData,
+                on: false,
+            },
+            Command::SetLayer {
+                layer: Layer::Waypoint,
+                on: false,
+            },
+            Command::SetLayer {
+                layer: Layer::Profile,
+                on: false,
+            },
+            Command::RestoreLayers {
+                snapshot: String::new(),
+            },
             Command::IngestGdl90 {
                 datagram: Vec::new(),
                 time: Duration::ZERO,

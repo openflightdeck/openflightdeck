@@ -26,8 +26,9 @@ use ofd_alerts::AlertLevel;
 use ofd_core::phase::STANDSTILL_BEFORE_OFFER;
 use ofd_core::sim::{SimulatedFlight, Stage, pattern_at_schoenhagen, whole_flight};
 use ofd_core::{
-    Clock, Command, Core, CoreError, DataStatus, DisplayState, FlightReport, NextZone, Outcome,
-    PackageKind, Phase, PhaseChange, PlanRoute, WaypointRef,
+    Clock, Command, Core, CoreError, DataCell, DataStatus, DisplayState, FlightReport, Layer,
+    MenuEntry, Message, MessageAction, MessageKind, MessageTone, NextZone, Outcome, PackageKind,
+    Phase, PhaseChange, PlanRoute, WaypointRef,
 };
 use ofd_flight::PositionFix;
 use ofd_geo::LatLon;
@@ -409,7 +410,7 @@ fn phase_001_phase_survives_a_restart() {
 }
 
 /// PHASE-002: Sobald das Flugzeug rollt (über 10 kt für 5 s), wechselt der
-/// Kern nach Fliegen, aus jedem Bereich. Gehen mit dem Gerät und Sprünge
+/// Kern zu Flug, aus jedem Bereich. Gehen mit dem Gerät und Sprünge
 /// der Ortung im Stand wechseln nichts.
 #[test]
 fn phase_002_rolling_switches_to_fly() {
@@ -452,7 +453,7 @@ fn phase_002_rolling_switches_to_fly() {
     assert_eq!(flight.times.block_time, at(5.0));
     assert!(!flight.simulated);
 
-    // Auch aus „Nach dem Flug“ heraus: stehen, Flug beenden, wieder rollen.
+    // Auch aus „Nachbereitung“ heraus: stehen, Flug beenden, wieder rollen.
     drive(&mut core, &mut way, 607, 640, 0.0, 0.0);
     assert_eq!(
         set_phase(&mut core, Phase::Debrief, false, 641.0),
@@ -517,7 +518,7 @@ fn pattern() -> &'static Recorded {
 }
 
 /// PHASE-003: Zwei Platzrunden mit Touch-and-go. Vom Losrollen an bleibt
-/// die App im Bereich Fliegen, auch am Boden beim Touch-and-go und im
+/// die App im Bereich Flug, auch am Boden beim Touch-and-go und im
 /// Stand danach. „Flug beenden“ bietet sie erst an, wenn das Flugzeug nach
 /// der Landung zwei Minuten steht.
 #[test]
@@ -533,7 +534,7 @@ fn phase_003_pattern_and_touch_and_go_stay_in_fly() {
         .position(|state| state.phase.phase == Phase::Fly)
         .unwrap();
     // Die Simulation steht zehn Sekunden und rollt dann los; fünf Sekunden
-    // über 10 kt später ist die App im Bereich Fliegen.
+    // über 10 kt später ist die App im Bereich Flug.
     assert!((14..=20).contains(&first_fly), "{first_fly}");
     assert!(
         run.states[..first_fly]
@@ -676,7 +677,7 @@ fn stopover() -> SimulatedFlight {
 /// PHASE-003: Ein Zwischenstopp und ein Ausfall der Position ändern den
 /// Bereich nicht. Im Stopp bietet die App nach zwei Minuten „Flug beenden“
 /// an; rollt das Flugzeug weiter, verschwindet das Angebot, und derselbe
-/// Flug läuft weiter. Ohne Position bleibt die App im Bereich Fliegen und
+/// Flug läuft weiter. Ohne Position bleibt die App im Bereich Flug und
 /// verlangt für den Wechsel eine Bestätigung.
 #[test]
 fn phase_003_stopover_and_position_loss_stay_in_fly() {
@@ -816,7 +817,7 @@ fn towards_leipzig(before_m: f64, time: f64, altitude_ft: Option<f64>) -> Positi
 /// PHASE-005: Dieselbe Folge von Positionen löst in jedem Bereich dieselben
 /// Warnungen zur selben Zeit aus. Position und nächste Zone sind in jedem
 /// Bereich dieselben, und die Zeiten des Flugs laufen beim Planen wie beim
-/// Fliegen. Der Wechsel nach „Nach dem Flug“ ist „Flug beenden“; dort
+/// Fliegen. Der Wechsel nach „Nachbereitung“ ist „Flug beenden“; dort
 /// läuft deshalb kein Flug, die Warnungen aber unverändert.
 #[test]
 fn phase_005_phase_changes_no_warning() {
@@ -832,7 +833,7 @@ fn phase_005_phase_changes_no_warning() {
         let mut core = core();
         let mut shown = Vec::new();
         // 20 km vor der Zone beginnen und fünf Minuten in sie hineinfliegen;
-        // nach einer Minute quittiert der Pilot.
+        // nach einer Minute bestätigt der Pilot.
         for second in 0..=700 {
             let time = f64::from(second);
             let before = 20_000.0 - time * 100.0 * 1852.0 / 3600.0;
@@ -884,7 +885,7 @@ fn phase_005_phase_changes_no_warning() {
     }
     assert!(planning.last().unwrap().sounds >= 1);
     assert!(planning.iter().all(|shown| shown.position.is_some()));
-    // Der Flug läuft auch im Bereich Planen mit.
+    // Der Flug läuft auch im Bereich Planung mit.
     let flight = planning.last().unwrap().flight.unwrap();
     assert!(flight.times.airborne);
     assert!(flight.times.flight_time >= at(690.0));
@@ -906,7 +907,7 @@ fn phase_005_phase_changes_no_warning() {
     }
 }
 
-/// PHASE-006: Aus dem Bereich Fliegen heraus verlangt der Wechsel eine
+/// PHASE-006: Aus dem Bereich Flug heraus verlangt der Wechsel eine
 /// Bestätigung, solange sich das Flugzeug bewegt. Im Stand geht er ohne.
 /// Nach einem bestätigten Wechsel im Rollen bleibt die App, wo der Pilot
 /// sie hingestellt hat, bis das Flugzeug neu losrollt.
@@ -915,7 +916,7 @@ fn phase_006_leaving_fly_needs_confirmation_while_moving() {
     let mut core = start(&library("phase-006"));
     let mut way = 0.0;
     drive(&mut core, &mut way, 0, 10, 0.0, 0.0);
-    // Im Stand von Hand nach Fliegen und zurück: ohne Bestätigung.
+    // Im Stand von Hand zu Flug und zurück: ohne Bestätigung.
     assert_eq!(
         set_phase(&mut core, Phase::Fly, false, 10.0),
         PhaseChange::Set(Phase::Fly)
@@ -967,7 +968,7 @@ fn phase_006_leaving_fly_needs_confirmation_while_moving() {
 }
 
 /// Die Zeile „Nächste Zone“ nach einem Fix. Die Warnungen sind dabei
-/// quittiert: Solange das Banner denselben Luftraum unquittiert zeigt,
+/// bestätigt: Solange das Banner denselben Luftraum unbestätigt zeigt,
 /// tritt die Zeile zurück.
 fn zone(core: &mut Core, fix: PositionFix) -> Option<NextZone> {
     let time = fix.time.as_secs_f64();
@@ -978,7 +979,7 @@ fn zone(core: &mut Core, fix: PositionFix) -> Option<NextZone> {
     core.display(clock(time)).next_zone
 }
 
-/// Die Zeile nach einem Fix, ohne die Warnungen zu quittieren.
+/// Die Zeile nach einem Fix, ohne die Warnungen zu bestätigen.
 fn zone_beside_banner(core: &mut Core, fix: PositionFix) -> Option<NextZone> {
     let time = fix.time.as_secs_f64();
     let _ = core.display(clock(time));
@@ -1047,7 +1048,7 @@ fn phase_008_next_zone_ahead_with_time_and_frequency() {
     assert_eq!(state.alerts[0].title, "CTR LEIPZIG");
     assert!(!state.alerts[0].alert.acknowledged);
     assert_eq!(state.alerts[0].contact, Some(contact));
-    // Nach dem Quittieren ist das Banner nur noch eine schmale Zeile; die
+    // Nach dem Bestätigen ist das Banner nur noch eine schmale Zeile; die
     // Zeile „Nächste Zone“ nennt Luftraum und Frequenz wieder.
     core.execute(Command::AcknowledgeAlerts { airspace: None })
         .unwrap();
@@ -1566,4 +1567,324 @@ fn sim_002_pattern_without_route_and_too_short_routes() {
     ));
     assert!(core.display(clock(2.0)).simulating);
     done(&mut core, Command::AdvanceSimulation { time: at(2.0) });
+}
+
+// ---------------------------------------------------------------------------
+// Bedienung nach Entwurf C3, Schritt 1: UX-002, UX-003, UX-005, UX-007
+// ---------------------------------------------------------------------------
+
+/// Der Flug von Westen in die Kontrollzone Leipzig, Sekunde für Sekunde,
+/// mit dem, was der Kern in jeder Sekunde zeigt. `prepare` richtet den Kern
+/// vorher ein; nach 300 s bestätigt der Pilot.
+fn into_leipzig(prepare: impl Fn(&mut Core)) -> Vec<DisplayState> {
+    let mut core = core();
+    prepare(&mut core);
+    (0..=700)
+        .map(|second| {
+            let time = f64::from(second);
+            let before = 20_000.0 - time * 100.0 * 1852.0 / 3600.0;
+            done(
+                &mut core,
+                Command::ReportPosition(towards_leipzig(before, time, Some(2000.0))),
+            );
+            set_phase(&mut core, Phase::Fly, true, time);
+            if second == 300 {
+                core.execute(Command::AcknowledgeAlerts { airspace: None })
+                    .unwrap();
+            }
+            core.display(clock(time))
+        })
+        .collect()
+}
+
+/// UX-003: Jede Luftraumwarnung ist ein Feld der Meldungen, in allen drei
+/// Stufen mit Farbe und Wort; bestätigt bleibt sie an ihrem Platz und heißt
+/// „bestätigt“. Die nächste Zone ist ein Feld derselben Liste. Ein Tipp tut,
+/// was er bisher tat.
+#[test]
+fn ux_003_alerts_and_next_zone_are_messages() {
+    let shown = into_leipzig(|_| {});
+    let mut tones = Vec::new();
+    for (second, state) in shown.iter().enumerate() {
+        let alerts: Vec<&Message> = state
+            .messages
+            .iter()
+            .filter(|message| message.kind == MessageKind::Alert)
+            .collect();
+        // Jede Warnung des Kerns steht da, in seiner Reihenfolge und vor
+        // allem anderen.
+        assert_eq!(alerts.len(), state.alerts.len(), "{second} s");
+        assert!(
+            state
+                .messages
+                .iter()
+                .take(alerts.len())
+                .all(|message| message.kind == MessageKind::Alert),
+            "{second} s"
+        );
+        for (message, display) in alerts.iter().zip(&state.alerts) {
+            let alert = &display.alert;
+            let (tone, word) = match alert.level {
+                AlertLevel::Notice => (MessageTone::Notice, "Hinweis"),
+                AlertLevel::Caution => (MessageTone::Caution, "Vorsicht"),
+                AlertLevel::Warning => (MessageTone::Warning, "Warnung"),
+            };
+            assert_eq!(message.tone, tone, "{second} s");
+            let detail = message.detail.as_deref().unwrap();
+            assert!(detail.starts_with(word), "{second} s: {detail}");
+            assert!(message.title.starts_with("CTR LEIPZIG"), "{second} s");
+            assert_eq!(message.acknowledged, alert.acknowledged);
+            assert_eq!(detail.ends_with("· bestätigt"), alert.acknowledged);
+            // Klasse und Grenzen stehen im Feld.
+            assert!(
+                message
+                    .note
+                    .as_deref()
+                    .unwrap()
+                    .starts_with(&display.detail),
+                "{second} s"
+            );
+            // Der Turm steht rechts, und darunter „Frequenz“.
+            assert_eq!(
+                message.contact.as_deref(),
+                Some("LEIPZIG TOWER SOUTH 121,105")
+            );
+            assert!(message.has_frequency);
+            // Ein Tipp bestätigt; eine bestätigte Warnung bestätigt er nicht
+            // noch einmal.
+            let origin = &alert.airspace.origin;
+            if alert.acknowledged {
+                assert_eq!(message.action, MessageAction::None);
+            } else {
+                assert_eq!(
+                    message.action,
+                    MessageAction::Acknowledge {
+                        source: origin.source,
+                        record_id: origin.record_id.clone()
+                    }
+                );
+            }
+            tones.push((tone, alert.acknowledged));
+        }
+        // Denselben Luftraum nennt nie ein zweites Feld.
+        let zones: Vec<&Message> = state
+            .messages
+            .iter()
+            .filter(|message| message.kind == MessageKind::NextZone)
+            .collect();
+        assert!(zones.len() <= 1);
+        if let (Some(zone), Some(alert)) = (state.next_zone.as_ref(), state.alerts.first()) {
+            let same = zone
+                .airspace()
+                .is_some_and(|airspace| airspace.origin == alert.alert.airspace.origin);
+            assert_eq!(zones.is_empty(), same, "{second} s");
+        }
+    }
+    // Der Flug führt durch alle drei Stufen, und nach dem Bestätigen steht
+    // die Warnung bestätigt da.
+    for tone in [
+        MessageTone::Notice,
+        MessageTone::Caution,
+        MessageTone::Warning,
+    ] {
+        assert!(tones.contains(&(tone, false)), "{tone:?}");
+    }
+    assert!(tones.iter().any(|(_, acknowledged)| *acknowledged));
+
+    // 20 km vor der Zone: keine Warnung, die nächste Zone als Feld mit
+    // Strecke, Turm und einem Tipp, der den Luftraum zeigt.
+    let first = &shown[11];
+    assert!(first.alerts.is_empty());
+    let zone = first
+        .messages
+        .iter()
+        .find(|message| message.kind == MessageKind::NextZone)
+        .unwrap();
+    assert_eq!(zone.title, "CTR LEIPZIG in 6 min");
+    assert_eq!(zone.detail.as_deref(), Some("11 NM voraus"));
+    assert_eq!(zone.tone, MessageTone::Plain);
+    assert_eq!(zone.contact.as_deref(), Some("LEIPZIG TOWER SOUTH 121,105"));
+    assert!(matches!(zone.action, MessageAction::ShowAirspace { .. }));
+    // Vor dem Einflug steht die Zeit in der ersten Zeile und die Strecke in
+    // der zweiten.
+    let entering = shown
+        .iter()
+        .flat_map(|state| &state.messages)
+        .find(|message| message.kind == MessageKind::Alert && !message.acknowledged)
+        .unwrap();
+    assert!(entering.title.starts_with("CTR LEIPZIG in "));
+    assert!(entering.detail.as_deref().unwrap().ends_with(" NM voraus"));
+}
+
+/// UX-003: Fehlende Position, Simulation und ein laufendes Direct-To sind
+/// Felder derselben Liste; in der Planung ist eine fehlende Position keine
+/// Meldung.
+#[test]
+fn ux_003_notices_are_messages() {
+    // Der Kern dieser Tests hat keine Paketablage; die Hinweise dazu stehen
+    // am Ende der Liste und bleiben hier außen vor.
+    let kinds = |state: &DisplayState| -> Vec<MessageKind> {
+        let all: Vec<MessageKind> = state.messages.iter().map(|message| message.kind).collect();
+        let data = all
+            .iter()
+            .position(|kind| *kind == MessageKind::Data)
+            .unwrap_or(all.len());
+        assert!(all[data..].iter().all(|kind| *kind == MessageKind::Data));
+        all[..data].to_vec()
+    };
+    let mut core = core();
+    // In der Planung ohne Position: nichts zu melden.
+    assert!(kinds(&core.display(clock(0.0))).is_empty());
+    // Im Flug ohne Position: eine rote Meldung, die auch sagt, dass nicht
+    // gewarnt wird.
+    set_phase(&mut core, Phase::Fly, false, 0.0);
+    let state = core.display(clock(1.0));
+    assert_eq!(kinds(&state), [MessageKind::Position]);
+    let message = &state.messages[0];
+    assert_eq!(message.title, "Warte auf Position");
+    assert_eq!(message.tone, MessageTone::Warning);
+
+    // Mit Position verschwindet sie; fällt die Position aus, steht da, seit
+    // wann.
+    done(
+        &mut core,
+        Command::ReportPosition(flying(52.2, 13.16, 90.0, 2500.0, 2.0)),
+    );
+    assert!(!kinds(&core.display(clock(2.5))).contains(&MessageKind::Position));
+    let lost = core.display(clock(60.0));
+    let message = lost
+        .messages
+        .iter()
+        .find(|message| message.kind == MessageKind::Position)
+        .unwrap();
+    assert_eq!(message.title, "Keine Position");
+    assert_eq!(
+        message.detail.as_deref(),
+        Some("letzter Fix vor 58 s · keine Luftraumwarnung")
+    );
+
+    // Die Simulation steht in jedem Bereich da.
+    for phase in Phase::ALL {
+        let mut simulated = self::core();
+        done(
+            &mut simulated,
+            Command::SetSimulation {
+                on: true,
+                time: at(0.0),
+            },
+        );
+        set_phase(&mut simulated, phase, true, 0.0);
+        let state = simulated.display(clock(1.0));
+        let message = state
+            .messages
+            .iter()
+            .find(|message| message.kind == MessageKind::Simulation)
+            .unwrap_or_else(|| panic!("{phase}"));
+        assert_eq!(message.title, "Simulation");
+        assert_eq!(message.tone, MessageTone::Caution);
+    }
+}
+
+/// UX-005: Ebenen bestimmen nur, was gezeichnet wird. Derselbe Flug löst
+/// mit allen Ebenen und ohne jede dieselben Warnungen zur selben Zeit aus,
+/// zeigt dieselbe nächste Zone und dieselben Meldungen.
+#[test]
+fn ux_005_hiding_layers_changes_no_alert_and_no_next_zone() {
+    let everything = into_leipzig(|_| {});
+    let nothing = into_leipzig(|core| {
+        for layer in Layer::ALL {
+            done(core, Command::SetLayer { layer, on: false });
+        }
+    });
+    // Der Flug führt wirklich in die Zone, mit Warnton.
+    assert!(everything.last().unwrap().alert_sounds >= 1);
+    assert!(everything.iter().any(|state| state.next_zone.is_some()));
+    assert_eq!(everything.len(), nothing.len());
+    for (second, (shown, hidden)) in everything.iter().zip(&nothing).enumerate() {
+        assert_eq!(shown.alerts, hidden.alerts, "{second} s");
+        assert_eq!(shown.alert_sounds, hidden.alert_sounds, "{second} s");
+        assert_eq!(shown.alert_monitoring, hidden.alert_monitoring);
+        assert_eq!(shown.next_zone, hidden.next_zone, "{second} s");
+        assert_eq!(shown.messages, hidden.messages, "{second} s");
+        assert_eq!(shown.ownship, hidden.ownship, "{second} s");
+        assert_eq!(shown.phase, hidden.phase, "{second} s");
+        // Auch die Grenze des Luftraums, vor dem gewarnt wird, bleibt auf
+        // der Karte: Sie steht im selben GeoJSON.
+        assert_eq!(shown.overlay_geojson, hidden.overlay_geojson, "{second} s");
+    }
+    // Was weg ist, ist wirklich weg: kein Feld Flugdaten, kein Radar.
+    let hidden = nothing.last().unwrap();
+    assert!(hidden.flight_data.is_none());
+    assert!(hidden.radar.is_none());
+    assert!(hidden.layers.tiles.iter().all(|tile| !tile.on));
+    assert!(everything.last().unwrap().flight_data.is_some());
+}
+
+/// UX-002: Das Feld Flugdaten gibt es im Flug, mit dem nächsten Wegpunkt
+/// der Route; in Planung und Nachbereitung nicht.
+#[test]
+fn ux_002_flight_data_only_in_flight() {
+    let mut core = core();
+    plan(&mut core, &["EDAZ", "EDDP"]);
+    done(
+        &mut core,
+        Command::ReportPosition(flying(52.2, 13.0, 225.0, 2500.0, 0.0)),
+    );
+    for phase in [Phase::Plan, Phase::Debrief] {
+        set_phase(&mut core, phase, true, 0.0);
+        assert!(core.display(clock(0.5)).flight_data.is_none(), "{phase}");
+    }
+    set_phase(&mut core, Phase::Fly, true, 0.0);
+    let field = core.display(clock(0.5)).flight_data.unwrap();
+    let texts =
+        |cells: &[DataCell]| -> Vec<String> { cells.iter().map(DataCell::spoken).collect() };
+    let flight = texts(&field.flight);
+    assert_eq!(flight[0], "GS 100 kt");
+    assert!(flight[1].starts_with("TRK 22") && flight[1].ends_with("° mw"));
+    assert_eq!(flight[2], "ALT GPS 2500 ft");
+    let waypoint = texts(&field.waypoint);
+    assert_eq!(waypoint[0], "Ziel EDDP");
+    assert!(waypoint[1].starts_with("Dist ") && waypoint[1].ends_with(" NM"));
+    assert!(waypoint[2].starts_with("Zeit ") && waypoint[2].ends_with(" min"));
+
+    // Die Ebene „Wegpunkt“ nimmt nur den Wegpunkt weg, „Flugdaten“ das Feld.
+    done(
+        &mut core,
+        Command::SetLayer {
+            layer: Layer::Waypoint,
+            on: false,
+        },
+    );
+    let field = core.display(clock(0.6)).flight_data.unwrap();
+    assert_eq!(texts(&field.flight), flight);
+    assert!(field.waypoint.is_empty());
+    done(
+        &mut core,
+        Command::SetLayer {
+            layer: Layer::FlightData,
+            on: false,
+        },
+    );
+    assert!(core.display(clock(0.7)).flight_data.is_none());
+}
+
+/// UX-007: Das Menü der Anzeige folgt dem Bereich: der jetzige hat den
+/// Haken, darunter steht, was zu ihm gehört.
+#[test]
+fn ux_007_menu_follows_the_phase() {
+    let mut core = core();
+    for phase in Phase::ALL {
+        set_phase(&mut core, phase, true, 0.0);
+        let menu = core.display(clock(0.0)).menu;
+        let current: Vec<Phase> = menu
+            .phases
+            .iter()
+            .filter(|entry| entry.current)
+            .map(|entry| entry.phase)
+            .collect();
+        assert_eq!(current, [phase]);
+        let entries: Vec<MenuEntry> = menu.items.iter().map(|item| item.entry).collect();
+        assert_eq!(entries, phase.menu());
+        assert_eq!(menu.settings.entry, MenuEntry::Settings);
+    }
 }

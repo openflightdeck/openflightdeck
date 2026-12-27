@@ -579,15 +579,15 @@ fn cli_007_fly_prints_phases_zones_and_flight_times() {
     let text = stdout(&output);
     for expected in [
         "Simulierte Platzrunden in Schönhagen (EDAZ) mit Touch-and-go",
-        "  00:00  Bereich   Planen",
+        "  00:00  Bereich   Planung",
         "  00:00  Zone      In RMZ EDAZ · SCHOENHAGEN INFORMATION 131,155",
         // Zehn Sekunden Stand, dann fünf Sekunden schneller als 10 kt.
-        "  00:19  Bereich   Fliegen",
+        "  00:19  Bereich   Flug",
         "Abheben   erkannt",
         "Zone      CTR BERLIN in 4 min · TOWER-SOUTH 118,805",
         "Aufsetzen erkannt",
         "Angebot   Flug beenden",
-        "Bereich   Nach dem Flug",
+        "Bereich   Nachbereitung",
         "Flug beendet (Simulation)",
         "  Blockzeit  14:09",
         // Ohne Geländepaket entscheidet nur die Geschwindigkeit: Das
@@ -602,7 +602,7 @@ fn cli_007_fly_prints_phases_zones_and_flight_times() {
     ] {
         assert!(text.contains(expected), "„{expected}“ fehlt in:\n{text}");
     }
-    // Der Bereich wechselt genau dreimal: Planen, Fliegen, Nach dem Flug.
+    // Der Bereich wechselt genau dreimal: Planung, Flug, Nachbereitung.
     assert_eq!(text.matches("  Bereich   ").count(), 3, "{text}");
     // Angeboten wird „Flug beenden“ zwei Minuten nach dem Stillstand.
     let offer = text.lines().find(|line| line.contains("Angebot")).unwrap();
@@ -662,7 +662,7 @@ fn fuel_001_plan_prints_fuel_daylight_and_frequencies() {
     let text = stdout(&output);
     for expected in [
         // Ohne Angabe gilt der volle Tank, und das steht da.
-        "An Bord 100,0 l (voller Tank angenommen, nichts angegeben): reicht.",
+        "An Bord 100,0 l (voller Tank angenommen, nichts angegeben): Reserve eingehalten.",
         "Rest bei der Landung 86,4 l, das sind 4:19 h im Reiseflug. Gerechnet, nicht gemessen.",
         "Rest an den Wegpunkten: EDAZ 100,0 l, EDDC 86,4 l.",
         // 68,2 NM mit 100 kt sind 41 Minuten; Sonnenuntergang in Dresden am
@@ -682,18 +682,18 @@ fn fuel_001_plan_prints_fuel_daylight_and_frequencies() {
     assert!(list.find("Start EDAZ").unwrap() < list.find("FIS   FIS LANGEN").unwrap());
     assert!(list.find("Zone  CTR DRESDEN").unwrap() < list.find("Ziel  EDDC").unwrap());
 
-    // Mit Angabe: Es reicht nur mit Griff in die Reserve, oder gar nicht.
+    // Mit Angabe: Die Reserve wird unterschritten, oder der Kraftstoff ist
+    // nicht ausreichend.
     let tight = stdout(&with(&["--fuel", "20"]));
     assert!(
-        tight.contains(
-            "An Bord 20,0 l: reicht nur mit Griff in die Reserve (3,6 l davon gebraucht)."
-        ),
+        tight.contains("An Bord 20,0 l: Reserve unterschritten (3,6 l davon gebraucht)."),
         "{tight}"
     );
     let short = stdout(&with(&["--fuel", "10"]));
     assert!(
         short.contains(
-            "An Bord 10,0 l: reicht nicht: Bis zum Ziel fehlen 3,6 l, mit Reserve 13,6 l."
+            "An Bord 10,0 l: Kraftstoff nicht ausreichend. Bis zum Ziel fehlen 3,6 l, mit \
+             Reserve 13,6 l."
         ),
         "{short}"
     );
@@ -817,11 +817,11 @@ fn brf_001_brief_prints_the_list_without_a_verdict() {
     assert!(output.status.success(), "{}", stderr(&output));
     let text = stdout(&output);
     for expected in [
-        "Bereit zum Flug EDAZ – EDDC: 68,2 NM",
+        "Briefing EDAZ – EDDC: 68,2 NM",
         "  Daten aktuell            ",
         "  Abstand zum Gelände      nicht geprüft  Kein Geländepaket geladen",
         "  Lufträume mit Freigabe   Hinweis        5 Lufträume mit Freigabe oder Auflage in der geplanten Höhe",
-        "  Kraftstoff               in Ordnung     Reicht: Rest bei der Landung 46 l (2:19 h)",
+        "  Kraftstoff               in Ordnung     Reserve eingehalten: Rest bei der Landung 46 l (2:19 h)",
         "  Tageslicht               Hinweis        Ankunft 11 min nach Sonnenuntergang am Ziel um 14:59 UTC",
         "Die Liste nennt, was der Kern geprüft hat, und kein Gesamturteil.",
         // Quelle und Datenstand stehen wie unter jeder Ausgabe.
@@ -1183,7 +1183,7 @@ fn cli_009_plan_takes_climb_and_descent_from_the_aircraft_file() {
         climb_line.as_str(),
         descent_line.as_str(),
         fuel_line.as_str(),
-        "An Bord 73,0 l: reicht.",
+        "An Bord 73,0 l: Reserve eingehalten.",
         "Davon 3,0 l fürs Rollen, beim Abheben 70,0 l.",
         rest.as_str(),
         "oder mit dem Steig- und Sinkflug aus dem Flugzeugprofil, wenn der flacher ist.",
@@ -1347,7 +1347,7 @@ fn cli_009_wb_matches_the_independent_calculation() {
 }
 
 /// CLI-009: `ofd brief` nimmt Flugzeug und Beladung und führt Masse und
-/// Schwerpunkt in der Liste „Bereit zum Flug“ (BRF-003).
+/// Schwerpunkt in der Liste „Briefing“ (BRF-003).
 #[test]
 fn cli_009_brief_lists_mass_and_balance() {
     let aircraft = aircraft_file();
@@ -1368,7 +1368,7 @@ fn cli_009_brief_lists_mass_and_balance() {
     };
     let text = with(&["--load", "1=150", "--load", "2=10"]);
     for expected in [
-        "  Kraftstoff               in Ordnung     Reicht: Rest bei der Landung 51 l (1:49 h), \
+        "  Kraftstoff               in Ordnung     Reserve eingehalten: Rest bei der Landung 51 l (1:49 h), \
          gerechnet, mit Rollen und Steigflug",
         "  Masse und Schwerpunkt    in Ordnung     Im zulässigen Bereich: Abflug 740,4 kg, \
          Schwerpunkt 0,272 m; Landung 726,9 kg, Schwerpunkt 0,261 m",
@@ -1887,9 +1887,9 @@ fn cli_011_plan_uses_forecast_winds_and_stops() {
         "Etappen:",
         "  1  EDAZ – EDAK: 56,0 NM, Flugzeit 0:29, Abflug 10:00 UTC, Landung 10:29 UTC, danach \
          30 min am Boden",
-        "     Kraftstoff: an Bord 112,0 l, Rest bei der Landung 98,7 l: reicht.",
+        "     Kraftstoff: an Bord 112,0 l, Rest bei der Landung 98,7 l: Reserve eingehalten.",
         "  2  EDAK – EDDC: 13,0 NM, Flugzeit 0:07, Abflug 10:59 UTC, Landung 11:05 UTC",
-        "     Kraftstoff: an Bord 98,7 l, Rest bei der Landung 95,5 l: reicht.",
+        "     Kraftstoff: an Bord 98,7 l, Rest bei der Landung 95,5 l: Reserve eingehalten.",
         "Der ganze Flug dauert mit der Zeit am Boden 1:05 h. Die Reserve gilt für jede Landung.",
         // Die Ankunft am Ziel rechnet die Zeit am Boden mit.
         "Abflug 10:00 UTC. Ankunft 11:05 UTC,",

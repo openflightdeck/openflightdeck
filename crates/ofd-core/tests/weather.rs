@@ -29,8 +29,8 @@ use ofd_core::mapstyle::{LAYER_RADAR_ANCHOR, SOURCE_WEATHER};
 use ofd_core::time::unix_seconds;
 use ofd_core::{
     AirportWeather, Briefing, BriefingState, BriefingTarget, BriefingTopic, Clock, Command, Core,
-    CoreError, DataStatus, ForecastMoment, Outcome, QnhSource, RouteEdit, RouteStatus, WaypointRef,
-    WeatherKind,
+    CoreError, DataStatus, ForecastMoment, Layer, Outcome, QnhSource, RouteEdit, RouteStatus,
+    WaypointRef, WeatherKind,
 };
 use ofd_flight::{AircraftKind, AircraftProfile, FuelFlow, FuelVolume, PositionFix, SpeedUnit};
 use ofd_geo::LatLon;
@@ -680,7 +680,11 @@ fn wx_008_qnh_from_the_nearest_station() {
 fn wx_011_radar_layer_with_time_and_source() {
     let mut core = core();
     assert!(core.display(clock(0.0)).radar.is_none());
-    core.execute(Command::SetRadar { on: true }).unwrap();
+    core.execute(Command::SetLayer {
+        layer: Layer::Radar,
+        on: true,
+    })
+    .unwrap();
     // 07:05 UTC: Das Bild von 06:55 ist das jüngste, das mindestens zehn
     // Minuten alt ist.
     let radar = core.display(clock(0.0)).radar.unwrap();
@@ -715,12 +719,16 @@ fn wx_011_radar_layer_with_time_and_source() {
         .unwrap();
     assert!(0 < anchor && anchor < weather);
 
-    core.execute(Command::SetRadar { on: false }).unwrap();
+    core.execute(Command::SetLayer {
+        layer: Layer::Radar,
+        on: false,
+    })
+    .unwrap();
     assert!(core.display(clock(5.0)).radar.is_none());
 }
 
 // ---------------------------------------------------------------------------
-// BRF-002 Wetter in „Bereit zum Flug“
+// BRF-002 Wetter in „Briefing“
 // ---------------------------------------------------------------------------
 
 /// BRF-002: Die Zeile „Wetter“ nennt Start, Ziel zur Ankunft und die
@@ -827,4 +835,56 @@ fn brf_002_weather_row() {
     let (state, reason, _) = weather_row(&mut fine, clock(11.0));
     assert_eq!(state, Problem);
     assert!(reason.contains("Ziel EDDH: LIFR"), "{reason}");
+}
+
+// ---------------------------------------------------------------------------
+// UX-009 Quellenzeile: Wetter und Radar
+// ---------------------------------------------------------------------------
+
+/// UX-009: Solange METAR und Radar auf der Karte zu sehen sind, nennt die
+/// Quellenzeile ihre Quelle und ihr Alter. Ist die Ebene aus, steht nichts
+/// auf der Karte und deshalb auch keine Quelle dazu da.
+#[test]
+fn ux_009_weather_and_radar_name_source_and_age() {
+    let set = |core: &mut Core, layer: Layer, on: bool| {
+        core.execute(Command::SetLayer { layer, on }).unwrap();
+    };
+    // Ohne geladenes Wetter und ohne Radar: nur die Luftfahrtdaten.
+    let mut empty = core();
+    assert!(empty.display(clock(0.0)).sources.extras.is_empty());
+    set(&mut empty, Layer::Radar, true);
+    assert_eq!(
+        empty.display(clock(0.0)).sources.extras,
+        ["Radar 06:55 UTC, 10 min alt, Quelle: Deutscher Wetterdienst"]
+    );
+
+    let mut core = with_weather();
+    assert_eq!(
+        core.display(clock(4.0)).sources.extras,
+        ["METAR: aviationweather.gov (NOAA/NWS), Abruf vor 4 min"]
+    );
+    set(&mut core, Layer::Radar, true);
+    assert_eq!(
+        core.display(clock(4.0)).sources.extras,
+        [
+            "METAR: aviationweather.gov (NOAA/NWS), Abruf vor 4 min",
+            "Radar 06:55 UTC, 14 min alt, Quelle: Deutscher Wetterdienst"
+        ]
+    );
+    // Die Ebene METAR aus: Die Stationen sind weg, ihre Quelle auch. Das
+    // Wetter selbst bleibt geladen.
+    set(&mut core, Layer::Metar, false);
+    let state = core.display(clock(4.0));
+    assert_eq!(
+        state.sources.extras,
+        ["Radar 06:55 UTC, 14 min alt, Quelle: Deutscher Wetterdienst"]
+    );
+    assert!(core.weather_status(clock(4.0)).metar.reports > 0);
+    // Die Zeile mit den Luftfahrtdaten steht in jedem Fall da.
+    assert!(
+        state
+            .sources
+            .main
+            .ends_with("· Entwicklungsstand, nicht für die Navigation")
+    );
 }

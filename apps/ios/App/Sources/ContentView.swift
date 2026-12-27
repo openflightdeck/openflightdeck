@@ -159,7 +159,7 @@ struct ContentView: View {
         } message: {
             Text(model.message ?? "")
         }
-        // Aus dem Bereich Fliegen heraus fragt die App nach, solange sich
+        // Aus dem Bereich Flug heraus fragt die App nach, solange sich
         // das Flugzeug bewegt. Ob das so ist, sagt der Kern.
         .alert("Das Flugzeug bewegt sich", isPresented: confirmBinding, presenting: model.phaseToConfirm) { wanted in
             if wanted == .debrief {
@@ -171,7 +171,7 @@ struct ContentView: View {
         } message: { wanted in
             Text(wanted == .debrief
                 ? "„Flug beenden“ schließt die Zeiten des Flugs mit dem jetzigen Stand ab. Was danach kommt, zählt nicht mehr dazu."
-                : "Warnungen und die Zeiten des Flugs laufen weiter. Datenleiste, nächster Wegpunkt und nächste Zone stehen aber nur im Bereich Fliegen.")
+                : "Warnungen und die Zeiten des Flugs laufen weiter. Datenleiste, nächster Wegpunkt und nächste Zone stehen aber nur im Bereich Flug.")
         }
         .alert("QNH", isPresented: $model.asksQnh) {
             TextField("hPa", text: $qnhText)
@@ -366,7 +366,7 @@ private struct FocusChip: View {
 }
 
 /// „Flug beenden“: erscheint, wenn das Flugzeug nach einer Landung zwei
-/// Minuten steht (PHASE-003). Erst der Tipp führt zu „Nach dem Flug“.
+/// Minuten steht (PHASE-003). Erst der Tipp führt zu „Nachbereitung“.
 private struct EndFlightButton: View {
     let action: () -> Void
 
@@ -384,7 +384,7 @@ private struct EndFlightButton: View {
     }
 }
 
-/// Der Bereich „Nach dem Flug“ (PHASE-009): Flugzeit und Strecke des
+/// Der Bereich „Nachbereitung“ (PHASE-009): Flugzeit und Strecke des
 /// beendeten Flugs. Logbuch und Track füllen ihn später.
 private struct FlightSummaryPanel: View {
     let phase: PhaseHud
@@ -429,7 +429,7 @@ private struct FlightSummaryPanel: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                Text("Noch kein Flug. Sobald das Flugzeug rollt, wechselt die App nach Fliegen und zählt Block- und Flugzeit mit.")
+                Text("Noch kein Flug. Sobald das Flugzeug rollt, wechselt die App zu Flug und zählt Block- und Flugzeit mit.")
                     .foregroundStyle(.secondary)
             }
             Button(action: openLogbook) {

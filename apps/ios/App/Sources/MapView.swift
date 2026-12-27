@@ -314,7 +314,7 @@ struct MapView: UIViewRepresentable {
                 sw: CLLocationCoordinate2D(latitude: south, longitude: west),
                 ne: CLLocationCoordinate2D(latitude: north, longitude: east)
             )
-            // Der Platz der Spalte „Planen“ steckt schon im Rand der Karte;
+            // Der Platz der Spalte der Planung steckt schon im Rand der Karte;
             // hier kommen nur Datenleiste und Schaltflächen dazu.
             let camera = mapView.cameraThatFitsCoordinateBounds(
                 bounds,
@@ -374,7 +374,7 @@ struct MapView: UIViewRepresentable {
             // Bei Kurs oben sitzt das Flugzeug im unteren Drittel: Was vor
             // ihm liegt, ist wichtiger als was hinter ihm liegt.
             let ahead = frame.trackUp && frame.follow ? mapView.bounds.height * 0.3 : 0
-            // Neben der Spalte „Planen“ ist die Mitte der Karte die Mitte
+            // Neben der Spalte der Planung ist die Mitte der Karte die Mitte
             // dessen, was von ihr zu sehen ist.
             let beside = model.showsSidePanel ? Design.planWidth + Design.gap : 0
             if abs(mapView.contentInset.top - ahead) > 1 || abs(mapView.contentInset.left - beside) > 1 {

@@ -9,7 +9,7 @@ enum Design {
     static let touch: CGFloat = 15 * pointsPerMillimeter
     /// Tippfläche für die wichtigste Aktion im Flug: 22 mm.
     static let primaryTouch: CGFloat = 22 * pointsPerMillimeter
-    /// Breite der Spalte „Planen“ neben der Karte.
+    /// Breite der Spalte der Planung neben der Karte.
     static let planWidth: CGFloat = 410
     /// Abstand der Bedienelemente vom Rand und voneinander.
     static let gap: CGFloat = 12

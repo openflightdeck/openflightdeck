@@ -4,13 +4,13 @@ import SwiftUI
 /// Die Spalte neben der Karte: Flugzeug und Flug wählen, suchen, die Route
 /// zusammenstellen, die Angaben zum Flug, das Navlog, Kraftstoff, Masse und
 /// Schwerpunkt, Tageslicht, die Frequenzen in Flugreihenfolge, die Lufträume
-/// entlang der Route und die Liste „Bereit zum Flug“. Jede Eingabe geht als Command an
+/// entlang der Route und die Liste „Briefing“. Jede Eingabe geht als Command an
 /// den Kern; hier wird nichts gerechnet.
 ///
 /// Jede Zeile, die einen Ort hat, zeigt ihn auf der Karte, wenn man sie
 /// antippt (PLN-009).
 ///
-/// Im Bereich Planen mit allen Eingaben, im Bereich Fliegen dieselbe Spalte
+/// Im Bereich Planung mit allen Eingaben, im Bereich Flug dieselbe Spalte
 /// nur zum Lesen: Was der Bereich zulässt, sagt der Kern (PHASE-006).
 struct PlanPanel: View {
     let model: AppModel
@@ -246,7 +246,7 @@ struct PlanPanel: View {
                     Image(systemName: "list.bullet.rectangle")
                         .font(.system(size: 20, weight: .semibold))
                         .frame(width: 30)
-                    Text("Meine Flüge")
+                    Text("Flüge")
                         .font(.headline)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
@@ -566,9 +566,9 @@ struct PlanPanel: View {
         }
     }
 
-    // MARK: Bereit zum Flug
+    // MARK: Briefing
 
-    /// Die Liste „Bereit zum Flug“ (BRF-001): was der Kern geprüft hat und
+    /// Die Liste „Briefing“ (BRF-001): was der Kern geprüft hat und
     /// was er nicht prüfen kann. Ein Gesamturteil gibt es nicht.
     @ViewBuilder
     private var briefingSection: some View {
@@ -584,7 +584,7 @@ struct PlanPanel: View {
                     .buttonStyle(.plain)
                 }
             } header: {
-                Text("Bereit zum Flug")
+                Text("Briefing")
             } footer: {
                 Text("Die Liste sagt, was die App geprüft hat, und nennt kein Gesamturteil. Das Wetter ordnet sie nur nach Flugkategorie ein; das ersetzt keine Flugwetterberatung. NOTAMs wählt sie nur aus einem geladenen NOTAM-Paket aus; das ersetzt keine Flugberatung. Masse und Schwerpunkt rechnet sie aus dem Beladeblatt, das du angelegt hast; maßgeblich bleibt das Flughandbuch.")
             }
@@ -743,7 +743,7 @@ struct PlanPanel: View {
         .buttonStyle(.plain)
     }
 
-    /// Am Ende der Planung: „Flug starten“ wechselt in den Bereich Fliegen.
+    /// Am Ende der Planung: „Flug starten“ wechselt in den Bereich Flug.
     /// Die App tut das auch von selbst, sobald das Flugzeug rollt.
     private var startSection: some View {
         Section {
@@ -759,7 +759,7 @@ struct PlanPanel: View {
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         } footer: {
-            Text("Wechselt in den Bereich Fliegen mit Datenleiste, nächstem Wegpunkt und nächster Zone. Sobald das Flugzeug rollt, wechselt die App auch von selbst.")
+            Text("Wechselt in den Bereich Flug mit Datenleiste, nächstem Wegpunkt und nächster Zone. Sobald das Flugzeug rollt, wechselt die App auch von selbst.")
         }
     }
 
@@ -1144,7 +1144,7 @@ private struct FrequencyRow: View {
     }
 }
 
-/// Eine Zeile der Liste „Bereit zum Flug“: Zustand, Thema und Grund.
+/// Eine Zeile der Liste „Briefing“: Zustand, Thema und Grund.
 private struct BriefingRow: View {
     let row: BriefingRowView
 

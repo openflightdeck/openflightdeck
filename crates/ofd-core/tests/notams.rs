@@ -2,7 +2,7 @@
 //! (NOTAMs laden: geprüftes Paket, Quelle und Alter), NTM-003 (Auswahl für
 //! den Flug, Klartext neben dem Wortlaut, Karte und „Was ist hier“),
 //! ARS-001 (per NOTAM aktivierte Beschränkungsgebiete) und BRF-004 (NOTAMs
-//! in „Bereit zum Flug“). Das Lesen des Wortlauts steht bei `ofd-notam`.
+//! in „Briefing“). Das Lesen des Wortlauts steht bei `ofd-notam`.
 //!
 //! Die NOTAMs sind **erfunden**: `fixtures/notam/nms-nachgestellt.json`,
 //! eine nachgestellte Antwort des NOTAM-Dienstes mit gedachtem Abruf am
@@ -1031,7 +1031,7 @@ fn ntm_003_notams_in_what_is_here() {
     assert_eq!(without.notam_source, None);
 }
 
-/// BRF-004: Die Zeile „NOTAMs“ in „Bereit zum Flug“ zählt, was zum Flug
+/// BRF-004: Die Zeile „NOTAMs“ in „Briefing“ zählt, was zum Flug
 /// gehört. Führt die Route durch ein per NOTAM gemeldetes Sperr- oder
 /// Beschränkungsgebiet, ist sie ein Problem; sonst ein Hinweis. „In
 /// Ordnung“ ist sie nie, und sie sagt in jedem Zustand, dass sie keine

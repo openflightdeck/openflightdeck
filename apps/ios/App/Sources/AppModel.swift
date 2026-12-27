@@ -188,13 +188,13 @@ final class AppModel {
     private(set) var route: RouteView?
     /// Die angelegten Flugzeuge.
     private(set) var aircraft: [AircraftView] = []
-    /// Die Liste „Meine Flüge“, wie der Kern sie zuletzt genannt hat.
+    /// Die Liste „Flüge“, wie der Kern sie zuletzt genannt hat.
     private(set) var flights: [FlightEntryView] = []
-    /// Die Liste „Bereit zum Flug“ für den offenen Flug.
+    /// Die Liste „Briefing“ für den offenen Flug.
     private(set) var briefing: [BriefingRowView] = []
     /// Ob die Liste der Flugzeuge offen ist.
     var showsAircraft = false
-    /// Ob die Liste „Meine Flüge“ offen ist.
+    /// Ob die Liste „Flüge“ offen ist.
     var showsFlights = false
     /// Masse und Schwerpunkt des offenen Flugs (WB-003).
     private(set) var loading: LoadingView?
@@ -336,7 +336,7 @@ final class AppModel {
         restoreSession()
         // Das Wetter von zuletzt steht mit seinem Alter gleich wieder da;
         // neues kommt, sobald es Netz gibt. Mit ihm kann sich das QNH
-        // ändern, und damit Navlog und „Bereit zum Flug“.
+        // ändern, und damit Navlog und „Briefing“.
         weather?.onChanged = { [weak self] in self?.reloadRoute() }
         weather?.start()
         // Der Höhenwind von zuletzt steht mit seinem Alter gleich wieder da.
@@ -649,7 +649,7 @@ final class AppModel {
     }
 
     /// Holt Bereich und Flug zurück, wie die App sie zuletzt abgelegt hat.
-    /// So bleibt sie nach einem Neustart im Flug im Bereich Fliegen.
+    /// So bleibt sie nach einem Neustart im Flug im Bereich Flug.
     private func restoreSession() {
         guard let core, let snapshot = UserDefaults.standard.string(forKey: Self.sessionKey) else { return }
         // Ein unlesbarer Stand ändert nichts; die App beginnt mit Planen.
@@ -689,7 +689,7 @@ final class AppModel {
 
     // MARK: Warnungen
 
-    /// Quittiert eine Warnung.
+    /// Bestätigt eine Warnung.
     func acknowledge(_ alert: AlertView) {
         run { _ = try $0.acknowledgeAlert(source: alert.source, recordId: alert.recordId) }
     }
@@ -935,7 +935,7 @@ final class AppModel {
         UserDefaults.standard.set(snapshot, forKey: Self.flightsKey)
     }
 
-    /// Holt Route, Flugzeuge und die Liste „Bereit zum Flug“ neu vom Kern.
+    /// Holt Route, Flugzeuge und die Liste „Briefing“ neu vom Kern.
     private func reloadRoute() {
         guard let core else { return }
         if let current = try? core.route() { route = current }
@@ -952,7 +952,7 @@ final class AppModel {
         checklists = try? core.checklists()
     }
 
-    /// Die Liste „Bereit zum Flug“ für den offenen Flug (BRF-001).
+    /// Die Liste „Briefing“ für den offenen Flug (BRF-001).
     func refreshBriefing() {
         guard let core else { return }
         briefing = (try? core.briefing(unixS: unixNow)) ?? []
@@ -1150,7 +1150,7 @@ final class AppModel {
         changeFlight { try $0.setPlannedAltitude(altitudeFt: feet) }
     }
 
-    /// Holt die Liste „Meine Flüge“ neu.
+    /// Holt die Liste „Flüge“ neu.
     func refreshFlights() {
         guard let core else { return }
         flights = (try? core.flights()) ?? []
@@ -1205,7 +1205,7 @@ final class AppModel {
     }
 
     /// Führt einen Schritt am Flugplan aus und sichert. Mit ihm ändert sich
-    /// die Zeile „Flugplan“ in der Liste „Bereit zum Flug“ (BRF-005).
+    /// die Zeile „Flugplan“ in der Liste „Briefing“ (BRF-005).
     private func flightPlanAction(
         _ action: (FlightDeck) throws -> FlightPlanScreenView
     ) -> Result<FlightPlanScreenView, AircraftProblem> {

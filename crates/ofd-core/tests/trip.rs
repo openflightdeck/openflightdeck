@@ -1,6 +1,6 @@
 //! Nachweise für M11, soweit sie im Kern liegen: WX-004 (Höhenwind aus der
 //! Vorhersage im Navlog), FLT-006 (Etappen mit Zwischenlandung), FPL-001
-//! (VFR-Flugplan zum Flug), BRF-005 (Flugplan in „Bereit zum Flug“) und
+//! (VFR-Flugplan zum Flug), BRF-005 (Flugplan in „Briefing“) und
 //! LOG-001 (Logbuch).
 //!
 //! Die Windvorhersage ist die echte Antwort von Open-Meteo (Modell ICON des
@@ -1031,7 +1031,7 @@ fn flt_006_stops_survive_restart_and_copies() {
 }
 
 // ---------------------------------------------------------------------------
-// FPL-001 VFR-Flugplan, BRF-005 Flugplan in „Bereit zum Flug“
+// FPL-001 VFR-Flugplan, BRF-005 Flugplan in „Briefing“
 // ---------------------------------------------------------------------------
 
 fn fpl_data() -> FplAircraft {
@@ -1429,7 +1429,7 @@ fn fpl_001_filing_is_recorded_and_watched() {
     assert!(cleared.details.filed.is_empty());
 }
 
-/// BRF-005: Die Zeile „Flugplan“ in „Bereit zum Flug“ bei einem Flug mit
+/// BRF-005: Die Zeile „Flugplan“ in „Briefing“ bei einem Flug mit
 /// Zwischenlandung. Sie nennt die Etappe, der etwas fehlt, und ist erst „in
 /// Ordnung“, wenn zu jeder Etappe ein aufgegebener und bestätigter Flugplan
 /// festgehalten ist. Ohne Route und ohne aufgegebenen Flugplan ist sie
