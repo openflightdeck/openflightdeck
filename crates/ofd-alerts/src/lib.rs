@@ -50,7 +50,7 @@ mod vertical;
 pub use category::{AlertLevel, highest_level};
 pub use monitor::{
     Alert, AlertMonitor, HOLD, MIN_SPEED_KT, Monitoring, Observation, REARM, SOUND_REPEAT, STALE,
-    Standby, lookahead_line,
+    START_HOLD, SURE_SPEED_KT, Standby, lookahead_line,
 };
 pub use planning::{
     AltitudePlan, PlannedCrossing, PlannedFit, SHALLOWEST_GRADIENT_FT_PER_NM, planned_crossing,

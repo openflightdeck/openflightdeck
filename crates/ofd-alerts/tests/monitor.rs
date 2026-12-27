@@ -1,5 +1,6 @@
 //! Nachweise für die Warnlogik mit erfundenen Lufträumen und einem
-//! simulierten Flugzeug: ALR-001 bis ALR-003 und ALR-005 bis ALR-008.
+//! simulierten Flugzeug: ALR-001 bis ALR-003, ALR-005 bis ALR-008 und
+//! ALR-011.
 //!
 //! Die Lufträume hier sind Geometrie, keine Luftfahrtdaten. Flüge durch
 //! echte Lufträume prüft `fixture_flights.rs` (ALR-004).
@@ -21,8 +22,8 @@ use common::{
     secs, square, utc,
 };
 use ofd_alerts::{
-    AlertLevel, AlertMonitor, AlertSettings, HOLD, Monitoring, REARM, STALE, Standby,
-    VerticalRelation, highest_level,
+    AlertLevel, AlertMonitor, AlertSettings, HOLD, Monitoring, REARM, STALE, START_HOLD,
+    SURE_SPEED_KT, Standby, VerticalRelation, highest_level,
 };
 use ofd_geo::VerticalLimit;
 use ofd_navdata::{Airspace, AirspaceClass, AirspaceKind, Source, UtcTime};
@@ -944,4 +945,135 @@ fn alr_008_monitoring_state_is_explicit() {
     );
     assert_eq!(monitor.sounds(), 2);
     let _ = meters(0.0);
+}
+
+/// ALR-011: Ein Ausreißer der Ortung im Stand ist keine Bewegung. Im Haus
+/// und zwischen Hallen nennt der Empfänger im Stand für einzelne Fixe ein
+/// paar Knoten und einen Kurs. Vor dieser Regel galt das Flugzeug dann eine
+/// Sekunde lang als rollend: Die Meldung zum Luftraum, in dem es steht,
+/// erschien und verschwand im Sekundentakt, und vor einem Luftraum nebenan
+/// ertönte eine Warnung (Rückmeldung vom iPad, 27.12.2026).
+#[test]
+fn alr_011_an_outlier_at_rest_is_no_movement() {
+    let world = World::new(vec![
+        ctr("PLATZ", square(center(), 5000.0)),
+        // Der Rand liegt 50 m östlich des Rands der eigenen Zone.
+        ctr("NACHBAR", square(offset(center(), 8050.0, 0.0), 3000.0)),
+    ]);
+    let mut monitor = AlertMonitor::default();
+    // 100 m vor dem Ostrand der eigenen Zone, Blick nach Osten: Mit 7 kt
+    // wäre das Flugzeug in 40 Sekunden in der Nachbarzone.
+    let mut aircraft = Aircraft::at(offset(center(), 4900.0, 0.0), 90.0, 0.0, 150.0);
+
+    // Zwei Minuten im Stand; jeder vierte Fix nennt 7 kt, einmal zwei Fixe
+    // hintereinander.
+    for second in 0..120 {
+        let outlier = second % 4 == 2 || second == 61;
+        aircraft.speed_kt = if outlier { 7.0 } else { 0.0 };
+        let time = 10.0 + f64::from(second);
+        world.feed(&mut monitor, &aircraft.observation(time));
+        assert_eq!(
+            monitor.monitoring(secs(time)),
+            Monitoring::Standby(Standby::Stationary),
+            "{second}"
+        );
+        assert!(monitor.alerts(secs(time)).is_empty(), "{second}");
+    }
+    assert_eq!(monitor.sounds(), 0);
+
+    // Wirklich losrollen mit 7 kt: Nach START_HOLD läuft die Vorausschau.
+    // Die eigene Zone steht als bekannt da, die Nachbarzone warnt.
+    aircraft.speed_kt = 7.0;
+    let start = 130.0;
+    let mut time = start;
+    while time - start < START_HOLD.as_secs_f64() {
+        world.feed(&mut monitor, &aircraft.observation(time));
+        assert_eq!(
+            monitor.monitoring(secs(time)),
+            Monitoring::Standby(Standby::Stationary),
+            "{time}"
+        );
+        aircraft.advance(1.0);
+        time += 1.0;
+    }
+    world.feed(&mut monitor, &aircraft.observation(time));
+    assert_eq!(monitor.monitoring(secs(time)), Monitoring::Active);
+    let own = alert_for(&monitor, time, "PLATZ").unwrap();
+    assert!(own.inside && own.acknowledged);
+    let neighbour = alert_for(&monitor, time, "NACHBAR").unwrap();
+    assert!(!neighbour.inside && !neighbour.acknowledged);
+    assert_eq!(neighbour.level, AlertLevel::Warning);
+    assert_eq!(monitor.sounds(), 1);
+
+    // Fehlt danach einem Fix der Kurs, ruht die Vorausschau für diesen
+    // Fix; mit dem nächsten läuft sie ohne neue Wartezeit weiter.
+    aircraft.advance(1.0);
+    time += 1.0;
+    let mut no_track = aircraft.observation(time);
+    no_track.track = None;
+    world.feed(&mut monitor, &no_track);
+    assert_eq!(
+        monitor.monitoring(secs(time)),
+        Monitoring::Standby(Standby::Stationary)
+    );
+    aircraft.advance(1.0);
+    time += 1.0;
+    world.feed(&mut monitor, &aircraft.observation(time));
+    assert_eq!(monitor.monitoring(secs(time)), Monitoring::Active);
+
+    // Nach einem wirklichen Halt gilt die Wartezeit wieder.
+    aircraft.speed_kt = 0.0;
+    for _ in 0..10 {
+        time += 1.0;
+        world.feed(&mut monitor, &aircraft.observation(time));
+    }
+    aircraft.speed_kt = 7.0;
+    time += 1.0;
+    world.feed(&mut monitor, &aircraft.observation(time));
+    assert_eq!(
+        monitor.monitoring(secs(time)),
+        Monitoring::Standby(Standby::Stationary)
+    );
+}
+
+/// ALR-011: Ab [`SURE_SPEED_KT`] gibt es keine Wartezeit. Wer die App im
+/// Flug startet oder die Startbahn hinunter beschleunigt, wird vom ersten
+/// Fix an gewarnt.
+#[test]
+fn alr_011_no_waiting_at_flying_speed() {
+    let world = World::new(vec![ctr(
+        "VORAUS",
+        square(offset(center(), 6000.0, 0.0), 3000.0),
+    )]);
+    for speed in [SURE_SPEED_KT, 60.0, 100.0] {
+        // Erster Fix überhaupt.
+        let mut monitor = AlertMonitor::default();
+        let mut aircraft = Aircraft::at(center(), 90.0, speed, 1500.0);
+        world.feed(&mut monitor, &aircraft.observation(10.0));
+        assert_eq!(
+            monitor.monitoring(secs(10.0)),
+            Monitoring::Active,
+            "{speed}"
+        );
+
+        // Aus dem Stand.
+        let mut monitor = AlertMonitor::default();
+        aircraft.speed_kt = 0.0;
+        world.feed(&mut monitor, &aircraft.observation(10.0));
+        aircraft.speed_kt = speed;
+        world.feed(&mut monitor, &aircraft.observation(11.0));
+        assert_eq!(
+            monitor.monitoring(secs(11.0)),
+            Monitoring::Active,
+            "{speed}"
+        );
+    }
+    // Knapp darunter gilt die Wartezeit.
+    let mut monitor = AlertMonitor::default();
+    let aircraft = Aircraft::at(center(), 90.0, SURE_SPEED_KT - 0.5, 1500.0);
+    world.feed(&mut monitor, &aircraft.observation(10.0));
+    assert_eq!(
+        monitor.monitoring(secs(10.0)),
+        Monitoring::Standby(Standby::Stationary)
+    );
 }
