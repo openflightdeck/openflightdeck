@@ -674,7 +674,7 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 
 ## Stand: Schritt 4 ist gebaut (27.12.2026)
 
-Gebaut ist „Blätter über der Karte, Route im Flug ändern“ (UX-030 und UX-031), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 4 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC und der laufenden Simulation dieses Flugs, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
+Gebaut ist „Blätter über der Karte, Route im Flug ändern“ (UX-030 und UX-031), im Kern, an der Brücke und in der App. Der Stand ist seit dem 27.12.2026 in `main` (Pull Request 35, mit der Nachbesserung unten) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC und der laufenden Simulation dieses Flugs, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
@@ -871,7 +871,7 @@ In der Planung liegt ein Blatt über der Seite und ist höher; hier der Flugplat
 ### Was fehlt oder offen ist
 
 - **Auf dem iPad** hat den Stand noch niemand gesehen, und niemand hat ihn im Flug benutzt.
-- **Nicht in `main`.** Schritt 4 liegt im Pull Request zu Schritt 4; Schritt 3 ist seit dem 27.12.2026 in `main` (Pull Request 34).
+- **In `main`, nicht auf dem iPad.** Schritt 4 ist seit dem 27.12.2026 in `main` (Pull Request 35), Schritt 3 ebenso (Pull Request 34).
 - **Die Anordnung misst kein automatischer Test.** Welches Blatt offen ist, wie hoch, was im Kopf steht, was eine Wegpunktzeile anbietet, wohin ein neuer Wegpunkt kommt und was „Rückgängig“ wiederherstellt, prüfen die Tests `ux_030_…` und `ux_031_…` im Kern und an der Brücke. Dass Meldungen und Flugzeug über dem Blatt frei bleiben, zeigen die Bilder für das iPad mit 11 Zoll; auf anderen Größen sorgt die Rechnung der App dafür, gesehen ist es dort nicht.
 - **VoiceOver:** Jeder Knopf nennt, wovon er handelt („EDAK aus der Route entfernen“, „Rückgängig: EDAK entfernt“, „Blatt höher stellen“). Über einer Seite steht das Blatt für VoiceOver allein, über der Karte bleiben Meldungen und Knöpfe erreichbar. Geprüft über die Liste der Elemente im Simulator, nicht mit eingeschaltetem VoiceOver.
 - **Mit eingeblendeter Bildschirmtastatur** ist die Suche hinter „Einfügen“ nicht gesehen; der Simulator hatte die Tastatur des Mac.
