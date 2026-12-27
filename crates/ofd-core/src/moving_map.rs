@@ -17,13 +17,18 @@ use ofd_units::{AltitudeAmsl, Distance, MagneticCourse, Qnh, Speed, TrueCourse};
 use serde_json::json;
 
 use crate::alerting::{AlertDisplay, AlertMonitoring};
+use crate::flight_data::{FlightDataField, QnhLine};
 use crate::focus::MapFocus;
+use crate::layers::LayerDisplay;
 use crate::library::{Library, PackageKind};
 use crate::mapstyle::label_text;
+use crate::menu::Menu;
+use crate::messages::Message;
 use crate::next_zone::NextZone;
 use crate::phase::PhaseStatus;
 use crate::plan::{PlannedWaypoint, WaypointKind};
 use crate::points::NamedPoint;
+use crate::sources::SourceLine;
 use crate::state::DataStatus;
 use crate::time::{Clock, days_between, german_date};
 use crate::traffic::TrafficStatus;
@@ -200,6 +205,9 @@ pub struct DataSummary {
     pub notices: Vec<DataNotice>,
 }
 
+/// Was dasteht, solange keine Luftfahrtdaten geladen sind.
+const NO_AERO_DATA: &str = "Keine Luftfahrtdaten geladen";
+
 /// Pakete, ohne die die Karte nicht vollständig ist.
 const NEEDED_FOR_MAP: [PackageKind; 3] = [
     PackageKind::BaseMap,
@@ -257,10 +265,28 @@ impl DataSummary {
         Self { packages, notices }
     }
 
-    /// Die Zeile, die dauerhaft auf der Karte steht: Quelle und Stand der
-    /// Luftfahrtdaten.
+    /// Quelle und Stand der Luftfahrtdaten mit dem Wort davor, was es ist:
+    /// `Luftfahrtdaten: openAIP, Stand 28.11.2026 (2 Tage alt)`. So steht
+    /// es im CLI und im Briefing.
     #[must_use]
     pub fn map_label(&self) -> String {
+        match self.source_and_age() {
+            Some(text) => format!("Luftfahrtdaten: {text}"),
+            None => NO_AERO_DATA.to_owned(),
+        }
+    }
+
+    /// Quelle und Stand der Luftfahrtdaten, wie sie dauerhaft unten links
+    /// auf der Karte stehen (UX-009): `openAIP, Stand 28.11.2026 (2 Tage
+    /// alt)`. Ohne Daten steht da, dass keine geladen sind.
+    #[must_use]
+    pub fn source_text(&self) -> String {
+        self.source_and_age()
+            .unwrap_or_else(|| NO_AERO_DATA.to_owned())
+    }
+
+    /// Namen der Quellen, Stand und Alter; `None` ohne Luftfahrtdaten.
+    fn source_and_age(&self) -> Option<String> {
         let line = self
             .packages
             .iter()
@@ -269,12 +295,9 @@ impl DataSummary {
                 self.packages
                     .iter()
                     .find(|line| line.kind == PackageKind::AeroLayer)
-            });
-        let Some(line) = line else {
-            return "Keine Luftfahrtdaten geladen".to_owned();
-        };
+            })?;
         let names: Vec<&str> = line.sources.iter().map(|s| s.name.as_str()).collect();
-        let mut text = format!("Luftfahrtdaten: {}", names.join(", "));
+        let mut text = names.join(", ");
         if let Some(as_of) = line.as_of {
             text.push_str(&format!(", Stand {}", german_date(as_of)));
         }
@@ -284,7 +307,7 @@ impl DataSummary {
             Some(days) if days > 1 => text.push_str(&format!(" ({days} Tage alt)")),
             _ => {}
         }
-        text
+        Some(text)
     }
 
     /// Die Namensnennungen, die dauerhaft auf der Karte stehen, ohne
@@ -334,7 +357,9 @@ pub struct DisplayState {
     pub map_bearing: TrueCourse,
     /// Ob die Karte der eigenen Position folgt.
     pub follow: bool,
-    /// Farbschema.
+    /// Das Farbschema, das gilt. Bei der Wahl „Automatisch“ richtet es sich
+    /// nach dem Stand der Sonne am Ort des Flugzeugs (UX-006); die Wahl
+    /// selbst steht in `layers`.
     pub theme: Theme,
     /// Ob die Simulation läuft.
     pub simulating: bool,
@@ -344,7 +369,7 @@ pub struct DisplayState {
     pub inspected: Option<LatLon>,
     /// Die Route, sobald sie mindestens zwei Wegpunkte hat.
     pub route: Option<RouteDisplay>,
-    /// Die Luftraumwarnungen: nicht quittierte zuerst, die höchste Stufe
+    /// Die Luftraumwarnungen: nicht bestätigte zuerst, die höchste Stufe
     /// und der früheste Eintritt vorn. Leer, wenn nicht überwacht wird.
     pub alerts: Vec<AlertDisplay>,
     /// Ob die Lufträume voraus gerade überwacht werden.
@@ -380,6 +405,9 @@ pub struct DisplayState {
     /// oder aus dem METAR einer Station, dann mit Station, Entfernung und
     /// Alter. `None` ohne QNH.
     pub qnh_source: Option<QnhSource>,
+    /// Dasselbe QNH in Worten, wie es im Navlog im Flug steht (UX-002):
+    /// Wert und Herkunft, ohne QNH der Satz dazu.
+    pub qnh_line: QnhLine,
     /// Ändert sich, wann immer sich das Bild der Wetterstationen geändert
     /// haben kann: Dann holt die Oberfläche das GeoJSON der Stationen neu
     /// (WX-007).
@@ -393,6 +421,18 @@ pub struct DisplayState {
     /// Der Verkehrsempfänger (TRF-005); `None`, solange nie etwas von einem
     /// kam.
     pub traffic: Option<TrafficStatus>,
+    /// Die Ebenen (UX-004): die Kacheln dieses Bereichs und was von der
+    /// Anzeige zu sehen ist.
+    pub layers: LayerDisplay,
+    /// Das Menü dieses Bereichs (UX-007).
+    pub menu: Menu,
+    /// Die Meldungen links oben, von oben nach unten (UX-003).
+    pub messages: Vec<Message>,
+    /// Das Feld Flugdaten (UX-002); `None` in Bereichen ohne es und wenn
+    /// die Ebene „Flugdaten“ aus ist.
+    pub flight_data: Option<FlightDataField>,
+    /// Die Quellenzeile unten links (UX-009). Sie steht immer da.
+    pub sources: SourceLine,
 }
 
 /// Das Niederschlagsradar des DWD als Schicht über der Karte (WX-011).
@@ -610,7 +650,7 @@ pub(crate) fn level_code(level: AlertLevel) -> &'static str {
 ///
 /// Die Lufträume, vor denen gewarnt wird, sind Linien der Art
 /// `alert-airspace` mit ihrer Stufe (`level`) und der Angabe, ob die Warnung
-/// quittiert ist (`acknowledged`).
+/// bestätigt ist (`acknowledged`).
 ///
 /// Die Hervorhebung einer angetippten Zeile (PLN-009) ist eine Fläche der
 /// Art `focus-area`, eine Linie `focus-line` oder ein Punkt `focus-point`.

@@ -26,8 +26,8 @@ use std::time::Duration;
 use flate2::read::GzDecoder;
 use ofd_core::moving_map::{DataNotice, PositionNotice};
 use ofd_core::{
-    Clock, Command, Core, CoreError, DisplayState, InspectMap, Inspection, Orientation, Outcome,
-    PackageKind, Theme, labels,
+    Clock, Command, Core, CoreError, DisplayState, InspectMap, Inspection, Layer, MessageKind,
+    Orientation, Outcome, PackageKind, Phase, Theme, ThemeChoice, labels,
 };
 use ofd_flight::{PositionError, PositionFix};
 use ofd_geo::LatLon;
@@ -323,7 +323,7 @@ fn map_002_track_up_and_north_up() {
 
     done(&mut core, Command::SetFollow(false));
     assert!(!core.display(clock(60.0)).follow);
-    done(&mut core, Command::SetTheme(Theme::Night));
+    done(&mut core, Command::SetTheme(Theme::Night.into()));
     assert_eq!(core.display(clock(60.0)).theme, Theme::Night);
 }
 
@@ -746,6 +746,47 @@ fn map_005_data_age_and_sources_are_always_in_the_display() {
     assert_eq!(outdated, [true, true, false, false, false]);
 }
 
+/// UX-003: Sind Navigationsdaten und Luftfahrtlayer gleich alt, steht auf
+/// der Karte ein Satz dazu und darunter, wo sie sich erneuern lassen. Die
+/// Hinweise selbst und die Liste der Pakete nennen weiter jedes Paket.
+#[test]
+fn ux_003_equally_old_data_is_one_message() {
+    let core = start(&full_library("ux-003-gleich-alt"));
+    // Frisch: keine Meldung zu den Daten.
+    let fresh = core.display(clock(0.0));
+    assert!(
+        fresh
+            .messages
+            .iter()
+            .all(|message| message.kind != MessageKind::Data)
+    );
+    let on_day_29 = Clock::from_seconds(0.0, UNIX_2026_11_29 + 28.0 * DAY_S).unwrap();
+    let state = core.display(on_day_29);
+    let data: Vec<_> = state
+        .messages
+        .iter()
+        .filter(|message| message.kind == MessageKind::Data)
+        .collect();
+    assert_eq!(data.len(), 1);
+    assert_eq!(data[0].title, "Luftfahrtdaten sind 29 Tage alt");
+    assert_eq!(
+        data[0].detail.as_deref(),
+        Some("Aktualisieren unter Einstellungen")
+    );
+    assert_eq!(data[0].note, None);
+    // Dahinter stehen weiter zwei Hinweise, und die Pakete sind in den
+    // Einstellungen einzeln benannt und einzeln als veraltet markiert.
+    assert_eq!(state.data.notices.len(), 2);
+    let outdated: Vec<PackageKind> = state
+        .data
+        .packages
+        .iter()
+        .filter(|line| line.outdated)
+        .map(|line| line.kind)
+        .collect();
+    assert_eq!(outdated, [PackageKind::Navdata, PackageKind::AeroLayer]);
+}
+
 /// MAP-005: Fehlt ein Paket, sagt die Anzeige das, statt eine leere Karte
 /// für vollständig auszugeben.
 #[test]
@@ -921,5 +962,263 @@ fn pln_004_route_survives_new_navdata() {
             WaypointRef::parse("EDAZ").unwrap()
         ))),
         Err(CoreError::NoNavdata)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Bedienung nach Entwurf C3, Schritt 1: UX-004, UX-006, UX-009
+// ---------------------------------------------------------------------------
+
+/// Farbe des Lands im Tagstil.
+const DAY_LAND: &str = "#f3f0e4";
+
+/// Stellt die App in den Bereich Flug.
+fn fly(core: &mut Core) {
+    let command = Command::SetPhase {
+        phase: Phase::Fly,
+        confirmed: false,
+        clock: clock(0.0),
+    };
+    assert!(matches!(core.execute(command), Ok(Outcome::Phase(_))));
+}
+
+fn set_layer(core: &mut Core, layer: Layer, on: bool) {
+    done(core, Command::SetLayer { layer, on });
+}
+
+/// Die Schichten des Stils, die nicht zu sehen sind.
+fn invisible(style: &str) -> Vec<String> {
+    let style: Value = serde_json::from_str(style).unwrap();
+    style["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|layer| layer["layout"]["visibility"] == "none")
+        .map(|layer| layer["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// UX-004: Jede Kachel ist ein Command. Der Stand kommt mit der Anzeige
+/// zurück, die Karte zeichnet die Ebene nicht mehr, und die Wahl übersteht
+/// einen Neustart.
+#[test]
+fn ux_004_layers_are_commands_and_survive_a_restart() {
+    let root = full_library("ux-004-ebenen");
+    let mut core = start(&root);
+    fly(&mut core);
+    let tiles = |core: &Core| -> Vec<(Layer, bool)> {
+        core.display(clock(1.0))
+            .layers
+            .tiles
+            .iter()
+            .map(|tile| (tile.layer, tile.on))
+            .collect()
+    };
+    // Am Anfang ist alles zu sehen außer dem Radar, und mit allen Paketen
+    // gibt es im Flug jede Kachel, zu der es etwas gibt. NOTAMs sind hier
+    // nicht geladen, und kein Verkehrsempfänger hat sich gemeldet: Ihre
+    // Kacheln kommen erst damit (NTM-001 und TRF-005 prüfen das).
+    let expected: Vec<(Layer, bool)> = Layer::ALL
+        .into_iter()
+        .filter(|layer| !matches!(layer, Layer::Notam | Layer::Traffic))
+        .map(|layer| (layer, layer != Layer::Radar))
+        .collect();
+    assert_eq!(tiles(&core), expected);
+    assert!(invisible(&core.map_style(None)).is_empty());
+    let before = core.display(clock(1.0)).layers.map_stamp;
+
+    // Jede Kachel einzeln: Der Command schaltet genau sie.
+    for layer in Layer::ALL {
+        let was = core.layer_choice().is_on(layer);
+        set_layer(&mut core, layer, !was);
+        for (other, on) in tiles(&core) {
+            assert_eq!(on, (other == layer) != (other != Layer::Radar), "{layer:?}");
+        }
+        set_layer(&mut core, layer, was);
+    }
+    assert_eq!(tiles(&core), expected);
+
+    // Lufträume, Gelände und NOTAM von der Karte: Ihre Schichten bleiben im
+    // Stil und sind unsichtbar. Die Grenze eines Luftraums, vor dem gewarnt
+    // wird, gehört zu keiner Ebene.
+    for layer in [Layer::Airspaces, Layer::Terrain, Layer::Notam] {
+        set_layer(&mut core, layer, false);
+    }
+    let hidden = invisible(&core.map_style(None));
+    assert!(hidden.contains(&"schummerung".to_owned()), "{hidden:?}");
+    assert!(hidden.contains(&"notam-flaeche".to_owned()), "{hidden:?}");
+    assert!(hidden.iter().any(|id| id.starts_with("luftraum")));
+    assert!(hidden.iter().all(|id| !id.starts_with("warnung")));
+    assert!(hidden.iter().all(|id| !id.starts_with("verkehr")));
+    assert!(hidden.iter().all(|id| !id.starts_with("wetter")));
+    // Die Oberfläche bekommt dieselbe Auskunft je Schicht, ohne neuen Stil.
+    let listed = core.map_layer_visibility(None);
+    let off: Vec<String> = listed
+        .iter()
+        .filter(|(_, visible)| !visible)
+        .map(|(id, _)| id.clone())
+        .collect();
+    assert_eq!(off, hidden);
+    assert!(
+        listed
+            .iter()
+            .any(|(id, visible)| id == "verkehr" && *visible)
+    );
+    assert!(listed.iter().all(|(id, _)| !id.starts_with("warnung")));
+    assert!(
+        listed
+            .iter()
+            .all(|(id, _)| id != "flugzeug" && id != "land")
+    );
+    // Die Anzeige sagt, dass sich das Bild der Karte geändert hat.
+    assert_ne!(core.display(clock(1.0)).layers.map_stamp, before);
+
+    // Radar an, Nacht, Nord oben, Höhenprofil aus: alles übersteht den
+    // Neustart.
+    set_layer(&mut core, Layer::Radar, true);
+    set_layer(&mut core, Layer::Profile, false);
+    done(&mut core, Command::SetTheme(ThemeChoice::Night));
+    done(&mut core, Command::SetOrientation(Orientation::NorthUp));
+    let saved = core.layers_snapshot();
+    let wanted = tiles(&core);
+
+    let mut again = start(&root);
+    fly(&mut again);
+    assert_eq!(tiles(&again), expected);
+    done(
+        &mut again,
+        Command::RestoreLayers {
+            snapshot: saved.clone(),
+        },
+    );
+    assert_eq!(tiles(&again), wanted);
+    let state = again.display(clock(1.0));
+    assert_eq!(state.layers.theme_choice, ThemeChoice::Night);
+    assert_eq!(state.theme, Theme::Night);
+    assert_eq!(state.orientation, Orientation::NorthUp);
+    assert!(state.radar.is_some());
+    assert!(!state.layers.profile);
+    assert_eq!(invisible(&again.map_style(None)), hidden);
+    assert_eq!(again.layers_snapshot(), saved);
+
+    // Ein unlesbarer Stand ändert nichts.
+    assert!(matches!(
+        again.execute(Command::RestoreLayers {
+            snapshot: "kaputt".to_owned()
+        }),
+        Err(CoreError::Snapshot { .. })
+    ));
+    assert_eq!(tiles(&again), wanted);
+
+    // Ohne die Pakete gibt es die Kacheln Lufträume und Gelände nicht.
+    let bare = start(&fresh_root("ux-004-ohne-pakete"));
+    let layers: Vec<Layer> = bare
+        .display(clock(0.0))
+        .layers
+        .tiles
+        .iter()
+        .map(|tile| tile.layer)
+        .collect();
+    assert!(!layers.contains(&Layer::Airspaces) && !layers.contains(&Layer::Terrain));
+    assert!(layers.contains(&Layer::Metar) && layers.contains(&Layer::Radar));
+}
+
+/// UX-006: „Automatisch“ nimmt im Kern den Nachtstil von Sonnenuntergang
+/// bis Sonnenaufgang am Ort des Flugzeugs. Ohne Position gilt der Tagstil;
+/// fällt die Position nachts aus, bleibt die Karte dunkel.
+#[test]
+fn ux_006_auto_theme_follows_sun_and_position() {
+    // Die Uhr der Tests steht am 29.11.2026 um 10:33 UTC; in Schönhagen geht
+    // die Sonne an dem Tag gegen 14:58 UTC unter.
+    let hours = 3600.0;
+    let mut core = start(&full_library("ux-006-automatisch"));
+    let shown = |core: &Core, seconds: f64| core.display(clock(seconds)).theme;
+    assert_eq!(
+        core.display(clock(0.0)).layers.theme_choice,
+        ThemeChoice::Auto
+    );
+    // Ohne Position: Tagstil, mittags wie nachts.
+    assert_eq!(shown(&core, 0.0), Theme::Day);
+    assert_eq!(shown(&core, 10.0 * hours), Theme::Day);
+
+    // Mit Position über Schönhagen: mittags Tag, nach Sonnenuntergang Nacht.
+    done(&mut core, Command::ReportPosition(fix(0.0)));
+    assert_eq!(shown(&core, 1.0), Theme::Day);
+    assert!(core.map_style(None).contains(DAY_LAND));
+    done(&mut core, Command::ReportPosition(fix(4.0 * hours)));
+    assert_eq!(shown(&core, 4.0 * hours), Theme::Day, "14:33 UTC");
+    done(&mut core, Command::ReportPosition(fix(5.0 * hours)));
+    assert_eq!(shown(&core, 5.0 * hours), Theme::Night, "15:33 UTC");
+    // Der Kartenstil folgt der Anzeige.
+    assert!(!core.map_style(None).contains(DAY_LAND));
+
+    // Die Position fällt aus: Es bleibt dunkel, und am Morgen wird es mit
+    // dem letzten bekannten Ort wieder hell.
+    let lost = core.display(clock(5.0 * hours + 120.0));
+    assert!(lost.ownship.is_none());
+    assert_eq!(lost.theme, Theme::Night);
+    assert_eq!(
+        shown(&core, 24.0 * hours),
+        Theme::Day,
+        "10:33 UTC am Folgetag"
+    );
+
+    // Tag und Nacht gelten fest.
+    done(&mut core, Command::ReportPosition(fix(29.0 * hours)));
+    assert_eq!(shown(&core, 29.0 * hours), Theme::Night);
+    done(&mut core, Command::SetTheme(ThemeChoice::Day));
+    assert_eq!(shown(&core, 29.0 * hours), Theme::Day);
+    done(&mut core, Command::SetTheme(ThemeChoice::Night));
+    assert_eq!(shown(&core, 24.0 * hours), Theme::Night);
+    done(&mut core, Command::SetTheme(ThemeChoice::Auto));
+    assert_eq!(shown(&core, 29.0 * hours), Theme::Night);
+}
+
+/// UX-009: Quelle und Stand der Luftfahrtdaten stehen als eine Zeile in
+/// jedem Zustand da, mit dem Vermerk zum Stand der App. Keine Ebene und
+/// kein Bereich nimmt sie weg; ohne Daten sagt sie das.
+#[test]
+fn ux_009_source_line_is_always_there() {
+    const NOTE: &str = "Entwicklungsstand, nicht für die Navigation";
+    let mut core = start(&full_library("ux-009-quellenzeile"));
+    let line =
+        "openAIP, Stand 28.11.2026 (1 Tag alt) · Entwicklungsstand, nicht für die Navigation";
+    assert_eq!(core.display(clock(0.0)).sources.main, line);
+
+    // In jedem Bereich, mit und ohne Position, mit allen Ebenen aus.
+    for layer in Layer::ALL {
+        set_layer(&mut core, layer, false);
+    }
+    for phase in Phase::ALL {
+        let _ = core
+            .execute(Command::SetPhase {
+                phase,
+                confirmed: true,
+                clock: clock(0.0),
+            })
+            .unwrap();
+        let state = core.display(clock(0.0));
+        assert_eq!(state.sources.main, line, "{phase}");
+        assert!(state.sources.extras.is_empty(), "{phase}");
+    }
+    done(&mut core, Command::ReportPosition(fix(1.0)));
+    assert_eq!(core.display(clock(1.0)).sources.main, line);
+
+    // Der Stand altert mit: Vier Wochen später steht das Alter da.
+    let later = Clock::from_seconds(2.0, UNIX_2026_11_29 + 27.0 * DAY_S).unwrap();
+    assert_eq!(
+        core.display(later).sources.main,
+        format!("openAIP, Stand 28.11.2026 (28 Tage alt) · {NOTE}")
+    );
+
+    // Ohne Daten steht die Zeile auch da und sagt es.
+    let bare = start(&fresh_root("ux-009-ohne-daten"));
+    assert_eq!(
+        bare.display(clock(0.0)).sources.main,
+        format!("Keine Luftfahrtdaten geladen · {NOTE}")
+    );
+    assert_eq!(
+        bare.display(clock(0.0)).sources.spoken(),
+        format!("Keine Luftfahrtdaten geladen · {NOTE}")
     );
 }

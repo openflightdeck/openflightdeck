@@ -37,7 +37,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Err(err) = core.execute(Command::SetTheme(theme)) {
+    if let Err(err) = core.execute(Command::SetTheme(theme.into())) {
         eprintln!("map_style: {err}");
         return ExitCode::FAILURE;
     }

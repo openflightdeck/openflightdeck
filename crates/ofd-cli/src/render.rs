@@ -15,6 +15,7 @@ use ofd_core::labels::{
 };
 use ofd_core::next_zone::contact_line;
 use ofd_core::time::{german_date, unix_seconds, utc_from_unix};
+use ofd_core::wording;
 use ofd_core::{
     AirportWeather, AlertDisplay, Briefing, ChecklistBoard, DataStatus, DisplayState, FetchStatus,
     FlightNotams, FlightPlanView, FlightReport, FlightStatus, FrequencyRole, FuelState,
@@ -170,13 +171,15 @@ fn fuel_lines(text: &mut String, plan: &RoutePlan) {
                 format!("{} l", liters(fuel.on_board))
             };
             let verdict = match fuel.verdict {
-                FuelVerdict::Sufficient => "reicht".to_owned(),
+                FuelVerdict::Sufficient => wording::FUEL_RESERVE_KEPT.to_owned(),
                 FuelVerdict::IntoReserve { taken } => format!(
-                    "reicht nur mit Griff in die Reserve ({} l davon gebraucht)",
+                    "{} ({} l davon gebraucht)",
+                    wording::FUEL_RESERVE_USED,
                     liters(taken)
                 ),
                 FuelVerdict::Insufficient { missing } => format!(
-                    "reicht nicht: Bis zum Ziel fehlen {} l, mit Reserve {} l",
+                    "{}. Bis zum Ziel fehlen {} l, mit Reserve {} l",
+                    wording::FUEL_INSUFFICIENT,
                     liters(missing),
                     liters(fuel.short_of_reserve)
                 ),
@@ -267,13 +270,15 @@ fn stage_lines(text: &mut String, plan: &RoutePlan) {
         let _ = writeln!(text, "{line}");
         if let Some(fuel) = &stage.fuel {
             let verdict = match fuel.verdict {
-                FuelVerdict::Sufficient => "reicht".to_owned(),
+                FuelVerdict::Sufficient => wording::FUEL_RESERVE_KEPT.to_owned(),
                 FuelVerdict::IntoReserve { taken } => format!(
-                    "reicht nur mit Griff in die Reserve ({} l davon gebraucht)",
+                    "{} ({} l davon gebraucht)",
+                    wording::FUEL_RESERVE_USED,
                     liters(taken)
                 ),
                 FuelVerdict::Insufficient { missing } => format!(
-                    "reicht nicht: Bis zur Landung fehlen {} l, mit Reserve {} l",
+                    "{}. Bis zur Landung fehlen {} l, mit Reserve {} l",
+                    wording::FUEL_INSUFFICIENT,
                     liters(missing),
                     liters(fuel.short_of_reserve)
                 ),
@@ -373,7 +378,7 @@ fn frequency_lines(text: &mut String, plan: &RoutePlan) {
     );
 }
 
-/// Ausgabe von `flight.briefing`: die Liste „Bereit zum Flug“ (BRF-001).
+/// Ausgabe von `flight.briefing`: die Liste „Briefing“ (BRF-001).
 pub(crate) fn briefing(
     briefing: &Briefing,
     plan: Option<&RoutePlan>,
@@ -389,7 +394,7 @@ pub(crate) fn briefing(
             .collect();
         let _ = writeln!(
             text,
-            "Bereit zum Flug {}: {} NM",
+            "Briefing {}: {} NM",
             names.join(" – "),
             nautical_miles(plan.route.total_distance())
         );

@@ -1,4 +1,4 @@
-//! Die Liste „Bereit zum Flug“ (BRF-001).
+//! Die Liste „Briefing“ (BRF-001).
 //!
 //! Vor „Flug starten“ steht eine Liste mit fünf Zeilen: Daten aktuell,
 //! Abstand zum Gelände, Lufträume mit Freigabe oder Auflage, Kraftstoff und
@@ -41,6 +41,7 @@ use crate::plan::{FuelGap, FuelState, RoutePlan};
 use crate::state::DataStatus;
 use crate::time::{days_between, german_date};
 use crate::weather::{MetarView, TafView, deviation_label};
+use crate::wording;
 use ofd_wx::FlightCategory;
 
 /// Mehr Lufträume nennt die Zeile nicht beim Namen.
@@ -200,7 +201,7 @@ pub struct BriefingRow {
     pub target: BriefingTarget,
 }
 
-/// Die Liste „Bereit zum Flug“: eine Zeile je Thema, in fester Reihenfolge.
+/// Die Liste „Briefing“: eine Zeile je Thema, in fester Reihenfolge.
 /// Ein Gesamturteil hat sie nicht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Briefing {
@@ -519,7 +520,8 @@ fn fuel_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
                     topic,
                     Problem,
                     format!(
-                        "Reicht nicht: Bis zum Ziel fehlen {}, mit Reserve {}",
+                        "{}: Bis zum Ziel fehlen {}, mit Reserve {}",
+                        wording::FUEL_INSUFFICIENT,
                         liters(missing.as_liters().ceil()),
                         liters(fuel.short_of_reserve.as_liters().ceil())
                     ),
@@ -529,8 +531,8 @@ fn fuel_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
                     topic,
                     Notice,
                     format!(
-                        "Reicht nur mit Griff in die Reserve: {rest}, für die volle Reserve \
-                         fehlen {}",
+                        "{}: {rest}, für die volle Reserve fehlen {}",
+                        wording::FUEL_RESERVE_USED,
                         liters(fuel.short_of_reserve.as_liters().ceil())
                     ),
                     BriefingTarget::Fuel,
@@ -541,8 +543,9 @@ fn fuel_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
                     topic,
                     Notice,
                     format!(
-                        "Mit vollem Tank ({}) reicht es: {rest}. Was an Bord ist, ist nicht \
+                        "{} mit vollem Tank ({}): {rest}. Was an Bord ist, ist nicht \
                          angegeben",
+                        wording::FUEL_RESERVE_KEPT,
                         liters(fuel.on_board.as_liters())
                     ),
                     BriefingTarget::Fuel,
@@ -550,7 +553,7 @@ fn fuel_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
                 FuelVerdict::Sufficient => row(
                     topic,
                     Ok,
-                    format!("Reicht: {rest}, {calculated}"),
+                    format!("{}: {rest}, {calculated}", wording::FUEL_RESERVE_KEPT),
                     BriefingTarget::Fuel,
                 ),
             }

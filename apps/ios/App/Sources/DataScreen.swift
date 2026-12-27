@@ -1,8 +1,9 @@
 import OFDCore
 import SwiftUI
 
-/// Der Bildschirm „Daten“: was auf dem Gerät liegt, mit Quelle, Stand und
-/// Namensnennung, und was sich von der Ablage laden lässt.
+/// Der Bildschirm „Einstellungen“: was auf dem Gerät liegt und was sich von
+/// der Ablage laden lässt, Simulation, Wetter, NOTAM, Verkehrsempfänger,
+/// Warnungen und die Quellen mit ihren Namensnennungen (UX-009).
 struct DataScreen: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -19,126 +20,144 @@ struct DataScreen: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    if installed.isEmpty {
-                        Text("Noch keine Daten auf dem Gerät. Ohne Basiskarte, Luftfahrtlayer und Navigationsdaten bleibt die Karte leer.")
-                    }
-                    ForEach(installed, id: \.self) { InstalledRow(package: $0) }
-                } header: {
-                    Text("Auf dem Gerät")
-                } footer: {
-                    Text("Benutzt werden nur Pakete, deren Signatur und Prüfsummen stimmen.")
-                }
-
-                Section {
-                    if downloads.loadingCatalog && downloads.available.isEmpty {
-                        ProgressView("Liste wird geladen")
-                    }
-                    if let error = downloads.catalogError {
-                        Text(error).foregroundStyle(.red)
-                        Button("Erneut versuchen") { Task { await downloads.refresh() } }
-                    }
-                    ForEach(downloads.available, id: \.self) { package in
-                        AvailableRow(package: package, progress: downloads.progress[package.name]) {
-                            downloads.install(package)
-                        }
-                    }
-                    if downloads.missing.count > 1 {
-                        Button {
-                            downloads.installAllMissing()
-                        } label: {
-                            Label("Alle fehlenden laden (\(bytes(downloads.missing.reduce(0) { $0 + $1.totalBytes })))", systemImage: "arrow.down.circle.fill")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        // Solange etwas lädt, gibt es nichts weiter anzustoßen.
-                        .disabled(downloads.isBusy)
-                    }
-                } header: {
-                    Text("Auf der Ablage")
-                } footer: {
-                    Text("Die Pakete liegen als Releases auf github.com. Die Basiskarte ist rund 3 GB groß; am besten im WLAN laden und die App dabei offen lassen.")
-                }
-
-                Section {
-                    Toggle("Simulation", isOn: $simulation)
-                        .onChange(of: simulation) { _, on in
-                            // Der Schalter folgt auch dem Stand des Kerns;
-                            // nur ein Tipp ist ein Command.
-                            if on != model.hud.simulating { model.setSimulation(on) }
-                        }
-                    Button {
-                        model.simulateFlight()
-                        dismiss()
-                    } label: {
-                        Label("Ganzen Flug simulieren", systemImage: "airplane.departure")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                } header: {
-                    Text("Position")
-                } footer: {
-                    Text("Die Simulation fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen. „Ganzen Flug simulieren“ beginnt im Stand am ersten Wegpunkt, rollt, hebt ab, fliegt die Route, landet und stellt ab; ohne Route sind es zwei Platzrunden in Schönhagen mit Touch-and-go. Dabei wechselt die App wie im echten Flug von selbst nach Fliegen. Fixe des Empfängers zählen währenddessen nicht.")
-                }
-
-                if let weather {
+            ScrollViewReader { proxy in
+                List {
                     Section {
-                        ForEach(weather.lines, id: \.self) { line in
-                            Text(line)
-                                .font(.subheadline)
-                                .monospacedDigit()
+                        if installed.isEmpty {
+                            Text("Noch keine Daten auf dem Gerät. Ohne Basiskarte, Luftfahrtlayer und Navigationsdaten bleibt die Karte leer.")
+                        }
+                        ForEach(installed, id: \.self) { InstalledRow(package: $0) }
+                    } header: {
+                        Text("Auf dem Gerät")
+                    } footer: {
+                        Text("Benutzt werden nur Pakete, deren Signatur und Prüfsummen stimmen.")
+                    }
+
+                    Section {
+                        if downloads.loadingCatalog && downloads.available.isEmpty {
+                            ProgressView("Liste wird geladen")
+                        }
+                        if let error = downloads.catalogError {
+                            Text(error).foregroundStyle(.red)
+                            Button("Erneut versuchen") { Task { await downloads.refresh() } }
+                        }
+                        ForEach(downloads.available, id: \.self) { package in
+                            AvailableRow(package: package, progress: downloads.progress[package.name]) {
+                                downloads.install(package)
+                            }
+                        }
+                        if downloads.missing.count > 1 {
+                            Button {
+                                downloads.installAllMissing()
+                            } label: {
+                                Label("Alle fehlenden laden (\(bytes(downloads.missing.reduce(0) { $0 + $1.totalBytes })))", systemImage: "arrow.down.circle.fill")
+                                    .font(.headline)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            // Solange etwas lädt, gibt es nichts weiter anzustoßen.
+                            .disabled(downloads.isBusy)
                         }
                     } header: {
-                        Text("Wetter")
+                        Text("Auf der Ablage")
                     } footer: {
-                        Text("METAR und TAF lädt die App von \(weather.source), sobald es Netz gibt; ohne Netz bleiben die letzten Meldungen mit ihrem Alter stehen. Das Niederschlagsradar kommt vom Deutschen Wetterdienst und braucht Netz. \(weather.disclaimer)")
+                        Text("Die Pakete liegen als Releases auf github.com. Die Basiskarte ist rund 3 GB groß; am besten im WLAN laden und die App dabei offen lassen.")
                     }
-                }
 
-                if let notams {
                     Section {
-                        Text(notams.label)
-                            .font(.subheadline.weight(notams.stale ? .bold : .regular))
-                            .foregroundStyle(notams.stale ? Design.caution : Color.primary)
-                        ForEach(notams.lines, id: \.self) { line in
-                            Text(line)
-                                .font(.subheadline)
-                                .monospacedDigit()
-                        }
-                        if let problem = notams.problem, notams.loaded {
-                            Text(problem)
-                                .font(.subheadline)
-                                .foregroundStyle(.red)
-                        }
+                        Toggle("Simulation", isOn: $simulation)
+                            .onChange(of: simulation) { _, on in
+                                // Der Schalter folgt auch dem Stand des Kerns;
+                                // nur ein Tipp ist ein Command.
+                                if on != model.hud.simulating { model.setSimulation(on) }
+                            }
                         Button {
-                            self.notams = model.loadNotams()
+                            model.simulateFlight()
+                            dismiss()
                         } label: {
-                            Label("NOTAM-Paket neu einlesen", systemImage: "arrow.clockwise")
+                            Label("Ganzen Flug simulieren", systemImage: "airplane.departure")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.bordered)
                     } header: {
-                        Text("NOTAMs")
+                        Text("Position")
                     } footer: {
-                        Text("Die App holt NOTAMs nicht selbst. Sie liest das neueste signierte NOTAM-Paket aus ihrer Paketablage und nennt, wann es abgerufen wurde; nach zwölf Stunden gilt es als veraltet. \(notams.caveat)")
+                        Text("Die Simulation fliegt die geplante Route in der geplanten Höhe ab, ohne Route einen Kreis um Schönhagen. „Ganzen Flug simulieren“ beginnt im Stand am ersten Wegpunkt, rollt, hebt ab, fliegt die Route, landet und stellt ab; ohne Route sind es zwei Platzrunden in Schönhagen mit Touch-and-go. Dabei wechselt die App wie im echten Flug von selbst zu Flug. Fixe des Empfängers zählen währenddessen nicht.")
+                    }
+
+                    if let weather {
+                        Section {
+                            ForEach(weather.lines, id: \.self) { line in
+                                Text(line)
+                                    .font(.subheadline)
+                                    .monospacedDigit()
+                            }
+                        } header: {
+                            Text("Wetter")
+                        } footer: {
+                            Text("METAR und TAF lädt die App von \(weather.source), sobald es Netz gibt; ohne Netz bleiben die letzten Meldungen mit ihrem Alter stehen. Das Radar kommt vom Deutschen Wetterdienst und braucht Netz. \(weather.disclaimer)")
+                        }
+                    }
+
+                    if let notams {
+                        Section {
+                            Text(notams.label)
+                                .font(.subheadline.weight(notams.stale ? .bold : .regular))
+                                .foregroundStyle(notams.stale ? Design.caution : Color.primary)
+                            ForEach(notams.lines, id: \.self) { line in
+                                Text(line)
+                                    .font(.subheadline)
+                                    .monospacedDigit()
+                            }
+                            if let problem = notams.problem, notams.loaded {
+                                Text(problem)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.red)
+                            }
+                            Button {
+                                self.notams = model.loadNotams()
+                            } label: {
+                                Label("NOTAM-Paket neu einlesen", systemImage: "arrow.clockwise")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.bordered)
+                        } header: {
+                            Text("NOTAMs")
+                        } footer: {
+                            Text("Die App holt NOTAMs nicht selbst. Sie liest das neueste signierte NOTAM-Paket aus ihrer Paketablage und nennt, wann es abgerufen wurde; nach zwölf Stunden gilt es als veraltet. \(notams.caveat)")
+                        }
+                    }
+
+                    if let source = model.traffic {
+                        TrafficSection(source: source, picture: traffic)
+                    }
+
+                    AlertSettingsSection(model: model)
+
+                    SourcesSection(
+                        installed: installed,
+                        weather: weather,
+                        notams: notams,
+                        line: model.hud.sources,
+                        anchor: Self.sourcesAnchor
+                    )
+
+                    Section("Über") {
+                        LabeledContent("Kern", value: coreVersion())
+                        Text("Entwicklungsstand. Nicht für die Navigation.")
+                            .font(.subheadline.weight(.semibold))
                     }
                 }
-
-                if let source = model.traffic {
-                    TrafficSection(source: source, picture: traffic)
-                }
-
-                AlertSettingsSection(model: model)
-
-                Section("Über") {
-                    LabeledContent("Kern", value: coreVersion())
-                    Text("Entwicklungsstand. Nicht für die Navigation.")
-                        .font(.subheadline.weight(.semibold))
+                // Nach einem Tipp auf die Quellenzeile der Karte stehen gleich
+                // die Quellen da.
+                .task {
+                    guard model.settingsShowSources else { return }
+                    model.settingsShowSources = false
+                    try? await Task.sleep(for: .milliseconds(350))
+                    withAnimation { proxy.scrollTo(Self.sourcesAnchor, anchor: .top) }
                 }
             }
-            .navigationTitle("Daten")
+            .navigationTitle(Design.words.settings)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
@@ -163,8 +182,87 @@ struct DataScreen: View {
         }
     }
 
+    private static let sourcesAnchor = "quellen"
+
     private func reload() {
         installed = (try? model.core?.installedPackages(unixS: Date().timeIntervalSince1970)) ?? []
+    }
+}
+
+/// Die Quellen an einer Stelle: woher Luftfahrtdaten, Karte, Gelände,
+/// Wetter, Radar und NOTAM stammen, mit Stand, Lizenz und Namensnennung.
+/// Die Karte zeigt davon eine Zeile; die Namensnennungen stehen hier.
+private struct SourcesSection: View {
+    let installed: [InstalledPackageView]
+    let weather: WeatherStatusView?
+    let notams: NotamStatusView?
+    let line: SourceLineView
+    /// Woran der Bildschirm die Stelle findet, wenn er gleich die Quellen
+    /// zeigen soll.
+    let anchor: String
+
+    /// Jede Quelle der Pakete einmal, in der Reihenfolge der Pakete.
+    private var sources: [SourceView] {
+        var seen: [SourceView] = []
+        for source in installed.flatMap(\.sources) where !seen.contains(source) {
+            seen.append(source)
+        }
+        return seen
+    }
+
+    var body: some View {
+        Section {
+            // Was davon auf der Karte steht.
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Auf der Karte")
+                    .font(.headline)
+                ForEach([line.main] + line.extras, id: \.self) { text in
+                    Text(text)
+                        .font(.subheadline)
+                        .monospacedDigit()
+                }
+            }
+            .id(anchor)
+            ForEach(sources, id: \.self) { source in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(source.name)
+                        .font(.headline)
+                    Text("Stand \(source.asOf) · \(source.license)")
+                        .font(.subheadline)
+                        .monospacedDigit()
+                    Text(source.attribution)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let weather {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("METAR und TAF")
+                        .font(.headline)
+                    Text(weather.source)
+                        .font(.subheadline)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Radar")
+                    .font(.headline)
+                Text("Quelle: Deutscher Wetterdienst")
+                    .font(.subheadline)
+            }
+            if let notams {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("NOTAM")
+                        .font(.headline)
+                    Text(notams.label)
+                        .font(.subheadline)
+                        .monospacedDigit()
+                }
+            }
+        } header: {
+            Text("Quellen")
+        } footer: {
+            Text("Die Karte nennt Quelle und Stand in einer Zeile unten links. Lizenzen und Namensnennungen stehen hier.")
+        }
     }
 }
 

@@ -7,65 +7,42 @@ import UIKit
 /// Was die Bedienelemente über der Karte zeigen. Nur wenn sich hier etwas
 /// ändert, zeichnet SwiftUI neu; die Karte selbst läuft an SwiftUI vorbei.
 struct Hud: Equatable {
-    var groundSpeed = "–"
-    var track = "–"
-    var altitude = "–"
-    var accuracyNote: String?
-    var positionNotice: String? = "Warte auf Position"
     var trackUp = true
     var follow = true
     var night = false
     var simulating = false
-    var dataLabel = ""
-    var dataCredits = ""
-    var dataNotices: [String] = []
-    /// Die Führung zum nächsten Wegpunkt, sobald es eine Route gibt.
-    var guidance: GuidanceHud?
-    /// Die Luftraumwarnungen, wie der Kern sie ordnet.
-    var alerts: [AlertView] = []
-    /// Hinweis, dass die Lufträume nicht überwacht werden, wenn das nicht
-    /// schon aus der fehlenden Position folgt.
-    var alertNotice: String?
-    /// Das QNH, mit dem gerechnet wird, für die Datenleiste: das
-    /// eingegebene oder das der nächsten Wetterstation.
+    /// Das QNH, mit dem gerechnet wird: das eingegebene oder das der
+    /// nächsten Wetterstation.
     var qnh = "–"
     /// Die Station, von der das QNH stammt, wenn es nicht eingegeben ist
     /// (WX-008).
     var qnhStation: String?
     /// Woher das QNH stammt, in Worten.
     var qnhSource: String?
-    /// Quelle und Alter des Wetters auf der Karte; fehlt ohne Meldungen.
-    var weatherLabel: String?
-    /// Quelle und Alter der NOTAMs auf der Karte; fehlt ohne NOTAMs.
-    var notamLabel: String?
-    /// Das Niederschlagsradar, solange es eingeschaltet ist: Zeit und Alter
-    /// des Bildes und die Quelle (WX-011).
-    var radar: RadarHud?
-    /// Der Verkehrsempfänger, sobald einer gehört wurde (TRF-005).
-    var traffic: TrafficHud?
+    /// Das QNH als Zeile im Navlog im Flug: Wert und Herkunft vom Kern.
+    var qnhLine: QnhLineView?
     /// Der Bereich der App und der Flug, wie der Kern sie nennt.
     var phase = PhaseHud()
-    /// Die Zeile „Nächste Zone“, wenn der Kern eine nennt.
-    var nextZone: NextZoneView?
     /// Kraftstoff im Flug als Uhrzeiten, sobald der Kern sie nennt
     /// (FUEL-002).
     var fuel: FuelHud?
     /// Was eine angetippte Zeile gerade auf der Karte hervorhebt.
     var focus: String?
-}
-
-/// Das Radarbild in der Zeile mit Quelle und Stand.
-struct RadarHud: Equatable {
-    var label = ""
-    var attribution = ""
-}
-
-/// Der Verkehrsempfänger in der Anzeige.
-struct TrafficHud: Equatable {
-    /// Wer er ist und wie viele Ziele er meldet, oder seit wann er stumm
-    /// ist.
-    var line = ""
-    var connected = false
+    /// Das Feld Flugdaten (UX-002); fehlt in Bereichen ohne es und wenn die
+    /// Ebene „Flugdaten“ aus ist.
+    var flightData: FlightDataView?
+    /// Die Meldungen links oben, von oben nach unten (UX-003).
+    var messages: [MessageView] = []
+    /// Was hinter „Ebenen“ liegt (UX-004).
+    var layers = LayersView(groups: [], appearanceLabel: "", themes: [], orientations: [], profile: false, mapStamp: 0)
+    /// Was hinter „Menü“ liegt (UX-007).
+    var menu = MenuView(
+        phases: [],
+        items: [],
+        settings: MenuItemView(entry: .settings, label: Design.words.settings, detail: nil)
+    )
+    /// Die Quellenzeile unten links (UX-009).
+    var sources = SourceLineView(main: "", extras: [], spoken: "")
 }
 
 /// Kraftstoff im Flug: gerechnet, nicht gemessen.
@@ -80,7 +57,7 @@ struct FuelHud: Equatable {
 /// da, damit SwiftUI nur neu zeichnet, wenn sich eine Ziffer ändert.
 struct PhaseHud: Equatable {
     var phase: PhaseKind = .plan
-    var label = "Planen"
+    var label = Design.words.phasePlan
     /// Was der Bereich zeigt; die Oberfläche richtet sich danach.
     var content = PhaseContentView(
         dataBar: false, guidance: false, nextZone: false, directTo: false,
@@ -130,22 +107,6 @@ struct FlightHud: Equatable {
     }
 }
 
-/// Der nächste Wegpunkt in der Datenleiste. Ohne gültige Position stehen
-/// statt der Zahlen Striche da.
-struct GuidanceHud: Equatable {
-    var target = ""
-    var distance = "–"
-    var bearing = "–"
-    var time = "–"
-    /// Strecke und Zeit bis zum letzten Wegpunkt, wenn der nächste nicht
-    /// schon der letzte ist.
-    var remaining: String?
-    var directTo = false
-    var canResume = false
-    /// Ob der nächste Wegpunkt der letzte der Route ist.
-    var targetIsLast = false
-}
-
 /// Womit das Navlog vor M7c rechnete: ein Satz Werte für jede Route. Die App
 /// liest ihn nur noch einmal, um daraus das erste Flugzeug und den ersten
 /// Flug zu machen (ACFT-004).
@@ -188,13 +149,13 @@ final class AppModel {
     private(set) var route: RouteView?
     /// Die angelegten Flugzeuge.
     private(set) var aircraft: [AircraftView] = []
-    /// Die Liste „Meine Flüge“, wie der Kern sie zuletzt genannt hat.
+    /// Die Liste „Flüge“, wie der Kern sie zuletzt genannt hat.
     private(set) var flights: [FlightEntryView] = []
-    /// Die Liste „Bereit zum Flug“ für den offenen Flug.
+    /// Die Liste „Briefing“ für den offenen Flug.
     private(set) var briefing: [BriefingRowView] = []
     /// Ob die Liste der Flugzeuge offen ist.
     var showsAircraft = false
-    /// Ob die Liste „Meine Flüge“ offen ist.
+    /// Ob die Liste „Flüge“ offen ist.
     var showsFlights = false
     /// Masse und Schwerpunkt des offenen Flugs (WB-003).
     private(set) var loading: LoadingView?
@@ -219,10 +180,19 @@ final class AppModel {
     var nearest: NearestList?
     /// Die Auskunft zu einem Flugplatz, solange sie offen ist.
     var airport: AirportDetailView?
-    /// Ob das Vertikalprofil unter der Karte steht.
-    var showsProfile = false {
-        didSet { if showsProfile { refreshProfile() } }
+    /// Ob das Band mit dem Höhenprofil unter der Karte steht: wenn der
+    /// Bereich es vorsieht und die Ebene „Höhenprofil“ an ist.
+    var showsProfile: Bool { hud.layers.profile && hud.phase.content.profile }
+    /// Ob das Band ausgeklappt ist.
+    var profileExpanded = false
+    /// Wie viel das Band unten von der Karte verdeckt, in Punkten.
+    var bottomCover: CGFloat {
+        guard showsProfile else { return 0 }
+        return (profileExpanded ? Design.bandOpenHeight : Design.bandHeight) + Design.gap
     }
+    /// Ob die Einstellungen beim Öffnen gleich die Quellen zeigen: nach
+    /// einem Tipp auf die Quellenzeile der Karte.
+    var settingsShowSources = false
     /// Das Profil, wie der Kern es zuletzt gerechnet hat.
     private(set) var profile: ProfileView?
     /// Warum es gerade kein Profil gibt.
@@ -329,21 +299,28 @@ final class AppModel {
         core.setLocalOffset(secondsEast: Int32(TimeZone.current.secondsFromGMT()))
         sound.prepare()
         restoreAlertPreferences()
-        if arguments.bool(forKey: "ofdNight") { setNight(true) }
+        restoreLayers()
+        // Für Bildschirmfotos und zum Ausprobieren: Farbschema und
+        // Ausrichtung fest vorgeben, ohne die gesicherte Wahl zu ändern.
+        if arguments.bool(forKey: "ofdNight") { try? core.setTheme(choice: .night) }
+        if arguments.bool(forKey: "ofdDay") { try? core.setTheme(choice: .day) }
         if arguments.bool(forKey: "ofdNorthUp") { try? core.setTrackUp(trackUp: false) }
+        // `-ofdRadar YES` oder `NO` schaltet das Radar für diesen Start.
+        if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[Self.radarKey] != nil {
+            try? core.setLayer(layer: .radar, on: arguments.bool(forKey: Self.radarKey))
+        }
         restoreFlights()
         restoreLogbook()
         restoreSession()
         // Das Wetter von zuletzt steht mit seinem Alter gleich wieder da;
         // neues kommt, sobald es Netz gibt. Mit ihm kann sich das QNH
-        // ändern, und damit Navlog und „Bereit zum Flug“.
+        // ändern, und damit Navlog und „Briefing“.
         weather?.onChanged = { [weak self] in self?.reloadRoute() }
         weather?.start()
         // Der Höhenwind von zuletzt steht mit seinem Alter gleich wieder da.
         // Kommt ein neuer, rechnet der Kern das Navlog damit neu.
         winds?.onChanged = { [weak self] in self?.reloadRoute() }
         winds?.start()
-        if arguments.bool(forKey: Self.radarKey) { try? core.setRadar(on: true) }
         traffic?.restore()
         // Beim Planen steht die Spalte mit Route und Navlog neben der Karte.
         if let frame = try? core.frame(monotonicS: CACurrentMediaTime(), unixS: Date().timeIntervalSince1970) {
@@ -354,14 +331,14 @@ final class AppModel {
         if arguments.bool(forKey: "ofdSimulation") { setSimulation(true) }
         if arguments.bool(forKey: "ofdSimFlight") { simulateFlight() }
         if arguments.bool(forKey: "ofdPlan") { showsPlan = true }
-        if arguments.bool(forKey: "ofdProfile") { showsProfile = true }
+        if arguments.bool(forKey: "ofdProfile") { profileExpanded = true }
         #if DEBUG
         // Nur für Bildschirmfotos: die App in einem Bereich beginnen lassen.
         if let wanted = arguments.string(forKey: "ofdPhase") {
             let phase: PhaseKind? = ["plan": .plan, "fly": .fly, "debrief": .debrief][wanted]
             if let phase { confirmPhase(phase) }
         }
-        // Nur für Bildschirmfotos: den Bildschirm „Daten“ oder das Blatt
+        // Nur für Bildschirmfotos: den Bildschirm „Einstellungen“ oder das Blatt
         // eines Flugplatzes öffnen, dieses erst, wenn das Wetter da ist.
         if arguments.bool(forKey: "ofdData") { showsData = true }
         if arguments.bool(forKey: "ofdNotams") { showsNotams = true }
@@ -419,6 +396,9 @@ final class AppModel {
                 saveFlights()
                 saveLogbook()
             }
+            // Wechselt das Farbschema, von Hand oder weil die Sonne unter-
+            // oder aufgeht, lädt die Karte ihren Stil neu (UX-006).
+            if next.night != hud.night { styleVersion += 1 }
             if next != hud { hud = next }
             ring(frame)
             keepSession(frame)
@@ -438,8 +418,9 @@ final class AppModel {
         heardSounds = frame.alertSounds
         guard first, alertPreferences.sound else { return }
         sound.play()
-        if UIApplication.shared.applicationState != .active, let alert = frame.alerts.first {
-            sound.notify(title: "\(alert.level.label): \(alert.title)", body: alert.headline)
+        if UIApplication.shared.applicationState != .active,
+           let alert = frame.messages.first(where: { $0.kind == .alert }) {
+            sound.notify(title: alert.title, body: alert.detail ?? "")
         }
     }
 
@@ -457,59 +438,14 @@ final class AppModel {
 
     private static func hud(from frame: Frame) -> Hud {
         var hud = Hud()
-        if let ownship = frame.ownship {
-            // In der Einheit des gewählten Flugzeugs, wie der Kern sie nennt
-            // (ACFT-005).
-            hud.groundSpeed = ownship.groundSpeedText ?? "–"
-            // Der Kurs steht missweisend da, wie Kompass und Kursangaben im
-            // Cockpit; lässt sich die Missweisung nicht bestimmen,
-            // rechtweisend und so bezeichnet.
-            if let magnetic = ownship.trackMagneticDeg {
-                hud.track = String(format: "%03.0f° mw", magnetic.rounded().truncatingRemainder(dividingBy: 360))
-            } else if let trueTrack = ownship.trackTrueDeg {
-                hud.track = String(format: "%03.0f° rw", trueTrack.rounded().truncatingRemainder(dividingBy: 360))
-            }
-            hud.altitude = ownship.gnssAltitudeFt.map { String(format: "%.0f ft", ($0 / 10).rounded() * 10) } ?? "–"
-            if ownship.poorAccuracy {
-                hud.accuracyNote = String(format: "Position ungenau (±%.0f m)", ownship.accuracyM)
-            }
-        }
-        hud.positionNotice = frame.positionNotice
-        if let notice = frame.positionNotice, let age = frame.lastFixAgeS {
-            // Auf ganze Sekunden, bei längeren Zeiten gröber, damit die
-            // Anzeige nicht unnötig oft neu zeichnet.
-            let text: String
-            switch age {
-            case ..<60: text = "\(Int(age)) s"
-            case ..<3600: text = "\(Int(age / 60)) min"
-            default: text = "über einer Stunde"
-            }
-            hud.positionNotice = "\(notice) · letzter Fix vor \(text)"
-        }
         hud.trackUp = frame.trackUp
         hud.follow = frame.follow
         hud.night = frame.night
         hud.simulating = frame.simulating
-        hud.dataLabel = frame.dataLabel
-        hud.dataCredits = frame.dataCredits.joined(separator: " · ")
-        hud.dataNotices = frame.dataNotices
-        hud.alerts = frame.alerts
-        if let notice = frame.alertNotice {
-            if let position = hud.positionNotice {
-                // Ohne Position gibt es keine Warnungen; ein Banner sagt
-                // beides.
-                hud.positionNotice = position + " · keine Luftraumwarnung"
-            } else {
-                hud.alertNotice = notice
-            }
-        }
         hud.qnh = frame.qnhHpa.map { String(format: "%.0f", $0) } ?? "–"
         hud.qnhStation = frame.qnhStation
         hud.qnhSource = frame.qnhSource
-        hud.weatherLabel = frame.weatherLabel
-        hud.notamLabel = frame.notamLabel
-        hud.radar = frame.radar.map { RadarHud(label: $0.label, attribution: $0.attribution) }
-        hud.traffic = frame.traffic.map { TrafficHud(line: $0.line, connected: $0.connected) }
+        hud.qnhLine = frame.qnhLine
         hud.phase = PhaseHud(
             phase: frame.phase.phase,
             label: frame.phase.label,
@@ -519,7 +455,6 @@ final class AppModel {
             flight: frame.phase.flight.map(FlightHud.init),
             lastFlight: frame.phase.lastFlight.map(FlightHud.init)
         )
-        hud.nextZone = frame.nextZone
         hud.focus = frame.focus
         if let fuel = frame.fuel {
             hud.fuel = FuelHud(
@@ -527,31 +462,13 @@ final class AppModel {
                 reserveAt: Format.clock(fuel.reserveAtUnixS)
             )
         }
-        if let route = frame.route {
-            var guidance = GuidanceHud(target: route.targetName)
-            guidance.directTo = route.directTo
-            guidance.canResume = route.canResume
-            guidance.targetIsLast = route.targetIsLast
-            if let distance = route.distanceNm {
-                guidance.distance = Format.nauticalMiles(distance)
-            }
-            // Missweisend wie der Kurs in der Datenleiste; lässt sich die
-            // Missweisung nicht bestimmen, rechtweisend und so bezeichnet.
-            if let magnetic = route.bearingMagneticDeg {
-                guidance.bearing = Format.degrees(magnetic) + " mw"
-            } else if let trueBearing = route.bearingTrueDeg {
-                guidance.bearing = Format.degrees(trueBearing) + " rw"
-            }
-            if let time = route.timeS {
-                guidance.time = Format.flightTime(time)
-            }
-            if !route.targetIsLast, let distance = route.remainingDistanceNm {
-                var text = "bis zum Ziel " + Format.nauticalMiles(distance)
-                if let time = route.remainingTimeS { text += " · " + Format.flightTime(time) }
-                guidance.remaining = text
-            }
-            hud.guidance = guidance
-        }
+        // Flugdaten, Meldungen, Ebenen, Menü und Quellenzeile kommen fertig
+        // formuliert aus dem Kern.
+        hud.flightData = frame.flightData
+        hud.messages = frame.messages
+        hud.layers = frame.layers
+        hud.menu = frame.menu
+        hud.sources = frame.sources
         return hud
     }
 
@@ -562,19 +479,119 @@ final class AppModel {
         do { try action(core) } catch { message = Format.reason(error) }
     }
 
-    func toggleOrientation() {
-        let trackUp = !hud.trackUp
+    // MARK: Ebenen
+
+    private static let layersKey = "ofdLayers"
+    /// Wo die Wahl des Radars lag, bevor es die Ebenen gab.
+    private static let radarKey = "ofdRadar"
+
+    /// Schaltet eine Kachel unter „Ebenen“ (UX-004).
+    func setLayer(_ layer: LayerKind, _ on: Bool) {
+        run { try $0.setLayer(layer: layer, on: on) }
+        saveLayers()
+        if layer == .profile, on { refreshProfile(force: true) }
+    }
+
+    /// Zeigt das Höhenprofil ausgeklappt: für die Zeilen der Planung, die
+    /// dorthin führen.
+    func showProfile() {
+        if !hud.layers.profile { setLayer(.profile, true) }
+        profileExpanded = true
+    }
+
+    /// Wählt das Farbschema: Tag, Nacht oder Automatisch (UX-006). Den Stil
+    /// der Karte lädt der nächste Takt neu, wenn er sich dadurch ändert.
+    func setTheme(_ choice: ThemeChoiceKind) {
+        run { try $0.setTheme(choice: choice) }
+        saveLayers()
+    }
+
+    /// Wählt die Ausrichtung der Karte: Kurs oben oder Nord oben.
+    func setTrackUp(_ trackUp: Bool) {
         run { try $0.setTrackUp(trackUp: trackUp) }
+        saveLayers()
+    }
+
+    /// Legt die Wahl unter „Ebenen“ ab, damit sie einen Neustart übersteht.
+    private func saveLayers() {
+        guard let core else { return }
+        UserDefaults.standard.set(core.layersSnapshot(), forKey: Self.layersKey)
+    }
+
+    /// Holt die Wahl unter „Ebenen“ zurück. Gibt es noch keine, zählt die
+    /// Wahl des Radars aus der Zeit davor.
+    private func restoreLayers() {
+        guard let core else { return }
+        let defaults = UserDefaults.standard
+        if let snapshot = defaults.string(forKey: Self.layersKey) {
+            // Ein unlesbarer Stand ändert nichts; es gilt die Vorgabe.
+            try? core.restoreLayers(snapshot: snapshot)
+        } else if defaults.bool(forKey: Self.radarKey) {
+            try? core.setLayer(layer: .radar, on: true)
+            saveLayers()
+        }
+        // Die Karte kann ihren Stil schon vorher geladen haben.
+        styleVersion += 1
+    }
+
+    /// Die Schichten des Kartenstils, die zu einer Ebene gehören, mit der
+    /// Angabe, ob sie zu sehen sind.
+    func mapLayers() -> [MapLayerView] {
+        core?.mapLayers() ?? []
+    }
+
+    // MARK: Meldungen und Menü
+
+    /// Tut, was ein Tipp auf eine Meldung tut. Was das ist, sagt der Kern.
+    func perform(_ action: MessageActionView) {
+        switch action {
+        case .none, .showAll:
+            break
+        case .acknowledge(let source, let recordId):
+            run { _ = try $0.acknowledgeAlert(source: source, recordId: recordId) }
+        case .showAirspace(let source, let recordId):
+            focus(.airspace(source: source, recordId: recordId))
+        case .forgetReceiver:
+            forgetSilentReceiver()
+        case .endDirectTo:
+            endDirectTo()
+        case .clearHighlight:
+            clearFocus()
+        case .endFlight:
+            setPhase(.debrief)
+        }
+    }
+
+    /// Öffnet, wohin eine Zeile des Menüs führt.
+    func open(_ entry: MenuEntryKind) {
+        switch entry {
+        case .flights:
+            refreshFlights()
+            showsFlights = true
+        case .aircraft:
+            showsAircraft = true
+        case .checklists:
+            showsChecklists = true
+        case .routeAndNavlog, .navlog:
+            showsPlan.toggle()
+        case .logbook:
+            refreshLogbook()
+            showsLogbook = true
+        case .settings:
+            settingsShowSources = false
+            showsData = true
+        }
+    }
+
+    /// Öffnet die Einstellungen bei den Quellen (UX-009).
+    func openSources() {
+        settingsShowSources = true
+        showsData = true
     }
 
     func setFollow(_ follow: Bool) {
         guard follow != hud.follow else { return }
         run { try $0.setFollow(follow: follow) }
-    }
-
-    func setNight(_ night: Bool) {
-        run { try $0.setNight(night: night) }
-        styleVersion += 1
     }
 
     func setSimulation(_ on: Bool) {
@@ -629,11 +646,10 @@ final class AppModel {
             showsNotams = false
         case .debrief:
             showsPlan = false
-            showsProfile = false
             nearest = nil
         }
         phaseToConfirm = nil
-        refreshProfile()
+        refreshProfile(force: true)
     }
 
     private static let sessionKey = "ofdSession"
@@ -649,7 +665,7 @@ final class AppModel {
     }
 
     /// Holt Bereich und Flug zurück, wie die App sie zuletzt abgelegt hat.
-    /// So bleibt sie nach einem Neustart im Flug im Bereich Fliegen.
+    /// So bleibt sie nach einem Neustart im Flug im Bereich Flug.
     private func restoreSession() {
         guard let core, let snapshot = UserDefaults.standard.string(forKey: Self.sessionKey) else { return }
         // Ein unlesbarer Stand ändert nichts; die App beginnt mit Planen.
@@ -688,11 +704,6 @@ final class AppModel {
     }
 
     // MARK: Warnungen
-
-    /// Quittiert eine Warnung.
-    func acknowledge(_ alert: AlertView) {
-        run { _ = try $0.acknowledgeAlert(source: alert.source, recordId: alert.recordId) }
-    }
 
     private static let alertKey = "ofdAlerts"
 
@@ -758,15 +769,6 @@ final class AppModel {
 
     // MARK: Wetter und Verkehr
 
-    private static let radarKey = "ofdRadar"
-
-    /// Legt das Niederschlagsradar über die Karte oder nimmt es weg
-    /// (WX-011). Die Wahl bleibt über einen Neustart erhalten.
-    func setRadar(_ on: Bool) {
-        run { try $0.setRadar(on: on) }
-        UserDefaults.standard.set(on, forKey: Self.radarKey)
-    }
-
     /// Die Wetterstationen für die Karte, als GeoJSON (WX-007).
     func weatherGeojson() -> String? {
         try? core?.weatherGeojson(monotonicS: CACurrentMediaTime(), unixS: unixNow)
@@ -777,7 +779,7 @@ final class AppModel {
         try? core?.airportWeather(key: key, monotonicS: CACurrentMediaTime(), unixS: unixNow)
     }
 
-    /// Quelle und Stand der Abrufe, für den Bildschirm „Daten“.
+    /// Quelle und Stand der Abrufe, für den Bildschirm „Einstellungen“.
     func weatherStatus() -> WeatherStatusView? {
         try? core?.weatherStatus(monotonicS: CACurrentMediaTime(), unixS: unixNow)
     }
@@ -795,7 +797,7 @@ final class AppModel {
         try? core?.loadNotams(monotonicS: CACurrentMediaTime(), unixS: unixNow)
     }
 
-    /// Quelle und Stand der NOTAMs, für den Bildschirm „Daten“.
+    /// Quelle und Stand der NOTAMs, für den Bildschirm „Einstellungen“.
     func notamStatus() -> NotamStatusView? {
         try? core?.notamStatus(monotonicS: CACurrentMediaTime(), unixS: unixNow)
     }
@@ -829,8 +831,8 @@ final class AppModel {
 
     /// Holt das Profil neu: entlang der ganzen Route, solange geplant wird
     /// oder das Flugzeug steht, im Flug voraus.
-    func refreshProfile() {
-        guard showsProfile, let core else { return }
+    func refreshProfile(force: Bool = false) {
+        guard force || showsProfile, let core else { return }
         do {
             profile = try core.profile(
                 monotonicS: CACurrentMediaTime(),
@@ -935,7 +937,7 @@ final class AppModel {
         UserDefaults.standard.set(snapshot, forKey: Self.flightsKey)
     }
 
-    /// Holt Route, Flugzeuge und die Liste „Bereit zum Flug“ neu vom Kern.
+    /// Holt Route, Flugzeuge und die Liste „Briefing“ neu vom Kern.
     private func reloadRoute() {
         guard let core else { return }
         if let current = try? core.route() { route = current }
@@ -952,7 +954,7 @@ final class AppModel {
         checklists = try? core.checklists()
     }
 
-    /// Die Liste „Bereit zum Flug“ für den offenen Flug (BRF-001).
+    /// Die Liste „Briefing“ für den offenen Flug (BRF-001).
     func refreshBriefing() {
         guard let core else { return }
         briefing = (try? core.briefing(unixS: unixNow)) ?? []
@@ -1150,7 +1152,7 @@ final class AppModel {
         changeFlight { try $0.setPlannedAltitude(altitudeFt: feet) }
     }
 
-    /// Holt die Liste „Meine Flüge“ neu.
+    /// Holt die Liste „Flüge“ neu.
     func refreshFlights() {
         guard let core else { return }
         flights = (try? core.flights()) ?? []
@@ -1205,7 +1207,7 @@ final class AppModel {
     }
 
     /// Führt einen Schritt am Flugplan aus und sichert. Mit ihm ändert sich
-    /// die Zeile „Flugplan“ in der Liste „Bereit zum Flug“ (BRF-005).
+    /// die Zeile „Flugplan“ in der Liste „Briefing“ (BRF-005).
     private func flightPlanAction(
         _ action: (FlightDeck) throws -> FlightPlanScreenView
     ) -> Result<FlightPlanScreenView, AircraftProblem> {

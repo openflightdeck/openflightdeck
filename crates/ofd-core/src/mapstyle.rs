@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use ofd_navdata::{AirportKind, AirspaceClass, AirspaceKind, NavaidKind, Surface, map_layers};
 use serde_json::{Value, json};
 
+use crate::layers::Layer;
 use crate::moving_map::Theme;
 
 /// Schrift für gewöhnliche Beschriftungen. So heißt auch ihr Ordner im
@@ -1398,7 +1399,7 @@ fn overlay_layers(l: &mut Layers) {
         },
     }));
     // Die Grenze eines Luftraums, vor dem gewarnt wird: kräftig in der Farbe
-    // der Stufe über der gewöhnlichen, entsättigten Zeichnung. Quittierte
+    // der Stufe über der gewöhnlichen, entsättigten Zeichnung. Bestätigte
     // Warnungen treten zurück.
     l.push(json!({
         "id": "warnung-luftraum-rand", "type": "line", "source": SOURCE_OVERLAY,
@@ -1538,6 +1539,66 @@ fn overlay_layers(l: &mut Layers) {
             "icon-ignore-placement": true,
         },
     }));
+}
+
+/// Zu welcher Ebene (UX-004) eine Schicht des Stils gehört; `None` für
+/// alles, was sich nicht wegnehmen lässt: Basiskarte, Flugplätze, Route,
+/// das eigene Flugzeug und die Grenze eines Luftraums, vor dem gewarnt wird.
+#[must_use]
+pub fn layer_of(style_layer: &Value) -> Option<Layer> {
+    let text = |key: &str| style_layer.get(key).and_then(Value::as_str);
+    let id = text("id")?;
+    match text("source") {
+        Some(SOURCE_RELIEF) => Some(Layer::Terrain),
+        Some(SOURCE_NOTAM) => Some(Layer::Notam),
+        Some(SOURCE_WEATHER) => Some(Layer::Metar),
+        Some(SOURCE_AERO) if text("source-layer") == Some(map_layers::AIRSPACES) => {
+            Some(Layer::Airspaces)
+        }
+        Some(SOURCE_OVERLAY) if id.starts_with("verkehr") => Some(Layer::Traffic),
+        _ => None,
+    }
+}
+
+/// Die Schichten des Stils, die zu einer Ebene gehören, mit ihrem Namen.
+#[must_use]
+pub fn switchable_layers(style: &Value) -> Vec<(String, Layer)> {
+    style
+        .get("layers")
+        .and_then(Value::as_array)
+        .map(|layers| {
+            layers
+                .iter()
+                .filter_map(|layer| {
+                    let id = layer.get("id")?.as_str()?;
+                    Some((id.to_owned(), layer_of(layer)?))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Nimmt die Schichten der Ebenen `hidden` von der Karte: Sie bleiben im
+/// Stil und sind unsichtbar, damit die Oberfläche sie ohne neuen Stil
+/// wieder zeigen kann.
+pub fn hide_layers(style: &mut Value, hidden: &[Layer]) {
+    let Some(layers) = style.get_mut("layers").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for layer in layers {
+        if !layer_of(layer).is_some_and(|group| hidden.contains(&group)) {
+            continue;
+        }
+        let Some(object) = layer.as_object_mut() else {
+            continue;
+        };
+        let layout = object
+            .entry("layout")
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if let Some(layout) = layout.as_object_mut() {
+            layout.insert("visibility".to_owned(), Value::from("none"));
+        }
+    }
 }
 
 /// Baut den Stil für MapLibre als JSON.

@@ -2,7 +2,7 @@
 //! (NOTAMs laden: geprüftes Paket, Quelle und Alter), NTM-003 (Auswahl für
 //! den Flug, Klartext neben dem Wortlaut, Karte und „Was ist hier“),
 //! ARS-001 (per NOTAM aktivierte Beschränkungsgebiete) und BRF-004 (NOTAMs
-//! in „Bereit zum Flug“). Das Lesen des Wortlauts steht bei `ofd-notam`.
+//! in „Briefing“). Das Lesen des Wortlauts steht bei `ofd-notam`.
 //!
 //! Die NOTAMs sind **erfunden**: `fixtures/notam/nms-nachgestellt.json`,
 //! eine nachgestellte Antwort des NOTAM-Dienstes mit gedachtem Abruf am
@@ -32,7 +32,7 @@ use ofd_core::moving_map::InspectMap;
 use ofd_core::time::unix_seconds;
 use ofd_core::{
     Briefing, BriefingState, BriefingTarget, BriefingTopic, Clock, Command, Core, CoreError,
-    DataStatus, FlightNotams, NO_NOTAM_BRIEFING, NOTAM_FILE, NotamRelevance, NotamStatus,
+    DataStatus, FlightNotams, Layer, NO_NOTAM_BRIEFING, NOTAM_FILE, NotamRelevance, NotamStatus,
     NotamView, Outcome, RouteEdit, RouteStatus, WaypointRef,
 };
 use ofd_flight::{AircraftKind, AircraftProfile, FuelFlow, FuelVolume, SpeedUnit};
@@ -330,6 +330,15 @@ fn ntm_001_signed_package_with_source_and_age() {
     assert_eq!(empty.origin, None);
     assert_eq!((empty.count, empty.stale), (0, false));
     assert_eq!(empty.label(), "Keine NOTAMs geladen");
+    // Unter „Ebenen“ gibt es dann auch keine Kachel „NOTAM“ (UX-004).
+    let has_tile = |core: &Core, at: Clock| {
+        core.display(at)
+            .layers
+            .tiles
+            .iter()
+            .any(|tile| tile.layer == Layer::Notam)
+    };
+    assert!(!has_tile(&core, clock(0.0)));
 
     // Ein Paket in der Ablage gilt ab dem Start.
     let first = package(
@@ -339,6 +348,7 @@ fn ntm_001_signed_package_with_source_and_age() {
         &TEST_KEY,
     );
     let mut core = Core::start_trusting(&root, &trusted).unwrap();
+    assert!(has_tile(&core, clock(30.0)));
     let status = core.notam_status(clock(30.0));
     let origin = status.origin.clone().unwrap();
     assert_eq!(origin.source, "Nachgestellt");
@@ -1031,7 +1041,7 @@ fn ntm_003_notams_in_what_is_here() {
     assert_eq!(without.notam_source, None);
 }
 
-/// BRF-004: Die Zeile „NOTAMs“ in „Bereit zum Flug“ zählt, was zum Flug
+/// BRF-004: Die Zeile „NOTAMs“ in „Briefing“ zählt, was zum Flug
 /// gehört. Führt die Route durch ein per NOTAM gemeldetes Sperr- oder
 /// Beschränkungsgebiet, ist sie ein Problem; sonst ein Hinweis. „In
 /// Ordnung“ ist sie nie, und sie sagt in jedem Zustand, dass sie keine

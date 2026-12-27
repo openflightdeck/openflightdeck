@@ -1,0 +1,738 @@
+//! Die Meldungen links oben (UX-003): alles, was die App dem Piloten sagt,
+//! als gleich große Felder an einem Platz.
+//!
+//! Hier wird nichts entschieden. Ob gewarnt wird, steht in `ofd-alerts`;
+//! welche Zone die nächste ist, in [`crate::next_zone`]; ob die Position
+//! gilt, in `ofd-flight`. Dieses Modul ordnet, was schon feststeht, in eine
+//! Liste und formuliert es für zwei Zeilen.
+//!
+//! Die Felder stehen von oben nach unten so:
+//!
+//! 1. die Luftraumwarnungen, wie der Kern sie ordnet,
+//! 2. die nächste Zone,
+//! 3. die Hinweise: Position, Simulation, Genauigkeit, Überwachung der
+//!    Lufträume, Verkehrsempfänger, Daten,
+//! 4. ein laufendes Direct-To,
+//! 5. die Hervorhebung auf der Karte,
+//! 6. „Flug beenden“.
+//!
+//! Keine Ebene nimmt eine Meldung weg. Haben nicht alle Platz, bleiben die
+//! wichtigsten stehen ([`fit`]), und eine letzte Zeile nennt die Zahl der
+//! übrigen.
+
+use std::time::Duration;
+
+use ofd_alerts::AlertLevel;
+use ofd_navdata::Source;
+
+use crate::alerting::Contact;
+use crate::alerting::{
+    AlertDisplay, AlertMonitoring, level_label, minutes_seconds, nautical_miles,
+};
+use crate::library::PackageKind;
+use crate::moving_map::{DataNotice, Ownship, PositionNotice, RouteDisplay};
+use crate::next_zone::{NextZone, frequency_text};
+use crate::phase::PhaseContent;
+use crate::traffic::TrafficStatus;
+use crate::wording;
+
+/// Was eine Meldung ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MessageKind {
+    /// Eine Luftraumwarnung.
+    Alert,
+    /// Die nächste Zone.
+    NextZone,
+    /// Keine Position.
+    Position,
+    /// Die Position stammt aus der Simulation.
+    Simulation,
+    /// Die Position ist ungenau.
+    Accuracy,
+    /// Die Lufträume werden nicht überwacht.
+    Monitoring,
+    /// Der Verkehrsempfänger ist stumm.
+    Traffic,
+    /// Ein Hinweis zu den Daten.
+    Data,
+    /// Ein laufendes Direct-To.
+    DirectTo,
+    /// Was eine angetippte Zeile auf der Karte hervorhebt.
+    Highlight,
+    /// Das Angebot, den Flug zu beenden.
+    EndFlight,
+    /// Die Zeile, die die Zahl der übrigen Meldungen nennt.
+    More,
+}
+
+/// Wie dringend eine Meldung ist; danach richtet sich die Farbe des Felds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MessageTone {
+    /// Rot: Warnung zu einem Luftraum, keine Position.
+    Warning,
+    /// Amber: Vorsicht.
+    Caution,
+    /// Blau: Hinweis.
+    Notice,
+    /// Ohne Farbe: Auskunft.
+    Plain,
+}
+
+impl From<AlertLevel> for MessageTone {
+    fn from(level: AlertLevel) -> Self {
+        match level {
+            AlertLevel::Warning => Self::Warning,
+            AlertLevel::Caution => Self::Caution,
+            AlertLevel::Notice => Self::Notice,
+        }
+    }
+}
+
+/// Was ein Tipp auf die Meldung tut.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MessageAction {
+    /// Nichts.
+    None,
+    /// Bestätigt die Warnung zu diesem Luftraum
+    /// ([`crate::Command::AcknowledgeAlerts`]).
+    Acknowledge {
+        /// Quelle des Luftraums.
+        source: Source,
+        /// Seine Kennung in der Quelle.
+        record_id: String,
+    },
+    /// Zeigt den Luftraum auf der Karte ([`crate::Command::FocusMap`]).
+    ShowAirspace {
+        /// Quelle des Luftraums.
+        source: Source,
+        /// Seine Kennung in der Quelle.
+        record_id: String,
+    },
+    /// Nimmt den Hinweis auf den stummen Empfänger weg
+    /// ([`crate::Command::ClearTraffic`]).
+    ForgetReceiver,
+    /// Beendet das Direct-To oder kehrt zur Route zurück.
+    EndDirectTo,
+    /// Nimmt die Hervorhebung von der Karte
+    /// ([`crate::Command::ClearFocus`]).
+    ClearHighlight,
+    /// Beendet den Flug ([`crate::Command::SetPhase`] nach Nachbereitung).
+    EndFlight,
+    /// Zeigt alle Meldungen.
+    ShowAll,
+}
+
+/// Eine Meldung, wie das Feld sie zeigt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    /// Was sie ist.
+    pub kind: MessageKind,
+    /// Woran die Oberfläche dieselbe Meldung im nächsten Takt wiedererkennt.
+    pub key: String,
+    /// Wie dringend sie ist.
+    pub tone: MessageTone,
+    /// Ob der Pilot sie bestätigt hat. Das Feld bleibt an seinem Platz und
+    /// gleich groß, wird aber hell.
+    pub acknowledged: bool,
+    /// Die erste Zeile, z.B. `CTR LEIPZIG in 0:45`.
+    pub title: String,
+    /// Die zweite Zeile, z.B. `Warnung · 1,2 NM voraus`.
+    pub detail: Option<String>,
+    /// Eine dritte, kleine Zeile, z.B. Klasse und Grenzen des Luftraums.
+    pub note: Option<String>,
+    /// Rechts: der Rufname, oder der Satz, dass die Daten keine Frequenz
+    /// nennen.
+    pub contact: Option<String>,
+    /// Rechts: die Frequenz zum Rufnamen, z.B. `121,105`. Sie steht für
+    /// sich, damit ein langer Rufname sie nie verdrängt; klein darunter
+    /// steht „Frequenz“.
+    pub frequency: Option<String>,
+    /// Was ein Tipp tut.
+    pub action: MessageAction,
+    /// Beschriftung des Knopfs im Feld, wenn der Tipp etwas ändert, das
+    /// nicht selbstverständlich ist, z.B. `Zur Route`.
+    pub action_label: Option<&'static str>,
+    /// Wie wichtig die Meldung ist, wenn nicht alle Platz haben: je kleiner,
+    /// desto wichtiger.
+    pub rank: u8,
+}
+
+/// Der Rang der Meldungen, wenn nicht alle Platz haben. Was ein Handeln
+/// verlangt oder die Anzeige unzuverlässig macht, steht vorn.
+mod rank {
+    pub(super) const ALERT_WARNING: u8 = 0;
+    pub(super) const POSITION: u8 = 1;
+    pub(super) const SIMULATION: u8 = 2;
+    pub(super) const ALERT_CAUTION: u8 = 3;
+    pub(super) const MONITORING: u8 = 4;
+    pub(super) const ALERT_NOTICE: u8 = 5;
+    pub(super) const NEXT_ZONE: u8 = 6;
+    pub(super) const ACCURACY: u8 = 7;
+    pub(super) const DIRECT_TO: u8 = 8;
+    pub(super) const END_FLIGHT: u8 = 9;
+    pub(super) const ACKNOWLEDGED: u8 = 10;
+    pub(super) const TRAFFIC: u8 = 11;
+    pub(super) const DATA: u8 = 12;
+    pub(super) const HIGHLIGHT: u8 = 13;
+}
+
+/// Woraus die Meldungen gebaut werden: der Stand, wie der Kern ihn für
+/// diesen Takt schon bestimmt hat.
+pub(crate) struct MessageInputs<'a> {
+    pub content: PhaseContent,
+    pub alerts: &'a [AlertDisplay],
+    pub next_zone: Option<&'a NextZone>,
+    pub position_notice: Option<PositionNotice>,
+    pub last_fix_age: Option<Duration>,
+    pub ownship: Option<&'a Ownship>,
+    pub monitoring: AlertMonitoring,
+    pub simulating: bool,
+    pub traffic: Option<&'a TrafficStatus>,
+    pub data: &'a [DataNotice],
+    pub route: Option<&'a RouteDisplay>,
+    pub highlight: Option<&'a str>,
+    pub offer_end: bool,
+}
+
+/// Alter des letzten Fixes: auf ganze Sekunden, bei längeren Zeiten gröber.
+fn fix_age(age: Duration) -> String {
+    match age.as_secs() {
+        seconds @ 0..60 => format!("{seconds} s"),
+        seconds @ 60..3600 => format!("{} min", seconds / 60),
+        _ => "über einer Stunde".to_owned(),
+    }
+}
+
+fn plain(kind: MessageKind, key: &str, tone: MessageTone, title: String, rank: u8) -> Message {
+    Message {
+        kind,
+        key: key.to_owned(),
+        tone,
+        acknowledged: false,
+        title,
+        detail: None,
+        note: None,
+        contact: None,
+        frequency: None,
+        action: MessageAction::None,
+        action_label: None,
+        rank,
+    }
+}
+
+/// Eine Luftraumwarnung als Meldung. Die Stufe steht als Wort in der
+/// zweiten Zeile; Farbe und Zeichen gibt die Oberfläche nach `tone`.
+fn alert_message(display: &AlertDisplay) -> Message {
+    let alert = &display.alert;
+    let word = level_label(alert.level);
+    // Vor dem Einflug steht die Zeit groß da und die Strecke darunter; in
+    // allen anderen Lagen sagt der Satz des Kerns, was gilt.
+    let (title, state) = match (alert.inside, alert.time_to_entry) {
+        (false, Some(time)) => (
+            format!("{} in {}", display.title, minutes_seconds(time)),
+            alert
+                .distance_to_entry
+                .map(|distance| format!("{} voraus", nautical_miles(distance))),
+        ),
+        _ => (display.title.clone(), Some(display.headline.clone())),
+    };
+    let mut detail = vec![word.to_owned()];
+    detail.extend(state);
+    if alert.acknowledged {
+        detail.push(wording::ACKNOWLEDGED.to_owned());
+    }
+    let mut note = vec![display.detail.clone()];
+    note.extend(display.notes.iter().cloned());
+    let origin = &alert.airspace.origin;
+    Message {
+        kind: MessageKind::Alert,
+        key: format!("alert:{}:{}", origin.source.code(), origin.record_id),
+        tone: alert.level.into(),
+        acknowledged: alert.acknowledged,
+        title,
+        detail: Some(detail.join(" · ")),
+        note: Some(note.join(" · ")),
+        contact: display.contact.as_ref().and_then(callsign),
+        frequency: display.contact.as_ref().map(frequency_text),
+        // Eine bestätigte Warnung bestätigt ein Tipp nicht noch einmal.
+        action: if alert.acknowledged {
+            MessageAction::None
+        } else {
+            MessageAction::Acknowledge {
+                source: origin.source,
+                record_id: origin.record_id.clone(),
+            }
+        },
+        action_label: None,
+        rank: match (alert.acknowledged, alert.level) {
+            (true, _) => rank::ACKNOWLEDGED,
+            (false, AlertLevel::Warning) => rank::ALERT_WARNING,
+            (false, AlertLevel::Caution) => rank::ALERT_CAUTION,
+            (false, AlertLevel::Notice) => rank::ALERT_NOTICE,
+        },
+    }
+}
+
+/// Der Rufname zu einer Frequenz; manche stehen in der Quelle ohne.
+fn callsign(contact: &Contact) -> Option<String> {
+    let name = contact.callsign.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Die nächste Zone als Meldung.
+fn zone_message(zone: &NextZone) -> Message {
+    let detail = match zone {
+        NextZone::Ahead { distance, .. } => Some(format!("{} voraus", nautical_miles(*distance))),
+        NextZone::Destination { distance, .. } => {
+            Some(format!("{} entfernt", nautical_miles(*distance)))
+        }
+        NextZone::Inside { .. }
+        | NextZone::Fis { .. }
+        | NextZone::FisUnclear { .. }
+        | NextZone::NoFis => None,
+    };
+    Message {
+        detail,
+        note: zone.detail_text(),
+        // Nennen die Daten keine Frequenz, steht der Satz dazu da.
+        contact: match zone.contact() {
+            Some(contact) => callsign(contact),
+            None => zone.contact_text(),
+        },
+        frequency: zone.contact().map(frequency_text),
+        action: zone.airspace().map_or(MessageAction::None, |airspace| {
+            MessageAction::ShowAirspace {
+                source: airspace.origin.source,
+                record_id: airspace.origin.record_id.clone(),
+            }
+        }),
+        ..plain(
+            MessageKind::NextZone,
+            "zone",
+            MessageTone::Plain,
+            zone.headline(),
+            rank::NEXT_ZONE,
+        )
+    }
+}
+
+/// Die Meldungen für diesen Takt, von oben nach unten.
+pub(crate) fn messages(inputs: &MessageInputs<'_>) -> Vec<Message> {
+    let content = inputs.content;
+    let mut list: Vec<Message> = inputs.alerts.iter().map(alert_message).collect();
+
+    // Steht derselbe Luftraum schon als Warnung da, nennt deren Feld auch
+    // die Frequenz; ein zweites Feld zum selben Luftraum gibt es nicht.
+    if content.next_zone
+        && let Some(zone) = inputs.next_zone
+        && !zone.airspace().is_some_and(|airspace| {
+            inputs
+                .alerts
+                .iter()
+                .any(|display| display.alert.airspace.origin == airspace.origin)
+        })
+    {
+        list.push(zone_message(zone));
+    }
+
+    // Am Boden beim Planen ist eine fehlende Position der gewöhnliche
+    // Zustand und keine Meldung wert (PHASE-006).
+    let unwatched = inputs.monitoring.needs_notice();
+    if content.position_notice
+        && let Some(notice) = inputs.position_notice
+    {
+        let mut detail = Vec::new();
+        if notice == PositionNotice::Unavailable {
+            detail.push("Ortung nicht verfügbar".to_owned());
+        }
+        if let Some(age) = inputs.last_fix_age {
+            detail.push(format!("letzter Fix vor {}", fix_age(age)));
+        }
+        // Ohne Position gibt es keine Warnungen; ein Feld sagt beides.
+        if unwatched {
+            detail.push("keine Luftraumwarnung".to_owned());
+        }
+        list.push(Message {
+            detail: (!detail.is_empty()).then(|| detail.join(" · ")),
+            ..plain(
+                MessageKind::Position,
+                "position",
+                MessageTone::Warning,
+                match notice {
+                    PositionNotice::Waiting => "Warte auf Position",
+                    PositionNotice::Lost | PositionNotice::Unavailable => "Keine Position",
+                }
+                .to_owned(),
+                rank::POSITION,
+            )
+        });
+    }
+    // Eine simulierte Position darf in keinem Bereich für eine echte
+    // gehalten werden.
+    if inputs.simulating {
+        list.push(Message {
+            detail: Some("Die Position ist nicht echt".to_owned()),
+            ..plain(
+                MessageKind::Simulation,
+                "simulation",
+                MessageTone::Caution,
+                "Simulation".to_owned(),
+                rank::SIMULATION,
+            )
+        });
+    }
+    if content.position_notice {
+        if let Some(ownship) = inputs.ownship.filter(|ownship| ownship.poor_accuracy) {
+            list.push(Message {
+                detail: Some(format!("±{:.0} m", ownship.accuracy.as_m())),
+                ..plain(
+                    MessageKind::Accuracy,
+                    "accuracy",
+                    MessageTone::Caution,
+                    "Position ungenau".to_owned(),
+                    rank::ACCURACY,
+                )
+            });
+        }
+        if unwatched && inputs.position_notice.is_none() {
+            list.push(Message {
+                detail: Some(
+                    match inputs.monitoring {
+                        AlertMonitoring::NoData => "keine Navigationsdaten",
+                        _ => "keine Position",
+                    }
+                    .to_owned(),
+                ),
+                ..plain(
+                    MessageKind::Monitoring,
+                    "monitoring",
+                    MessageTone::Caution,
+                    "Keine Luftraumwarnung".to_owned(),
+                    rank::MONITORING,
+                )
+            });
+        }
+        // Ein Empfänger, der nichts mehr sendet, zeigt auch keinen Verkehr
+        // mehr: Das muss im Flug dastehen (TRF-005). Ein Tipp nimmt den
+        // Hinweis weg, bis er sich wieder meldet.
+        if let Some(traffic) = inputs.traffic.filter(|traffic| !traffic.connected) {
+            list.push(Message {
+                detail: Some("Tippen nimmt den Hinweis weg".to_owned()),
+                action: MessageAction::ForgetReceiver,
+                ..plain(
+                    MessageKind::Traffic,
+                    "traffic",
+                    MessageTone::Caution,
+                    traffic.line(),
+                    rank::TRAFFIC,
+                )
+            });
+        }
+    }
+    // Die Hinweise zu den Daten stehen zusammen in einem Feld: der erste
+    // als Zeile, die übrigen darunter. So decken fehlende oder veraltete
+    // Pakete die Karte nicht mit einem Feld je Paket zu.
+    let mut notices = data_lines(inputs.data).into_iter();
+    if let Some(first) = notices.next() {
+        let second = notices.next();
+        let rest: Vec<String> = notices.collect();
+        list.push(Message {
+            detail: second,
+            note: (!rest.is_empty()).then(|| rest.join(" · ")),
+            ..plain(
+                MessageKind::Data,
+                "data",
+                MessageTone::Caution,
+                first,
+                rank::DATA,
+            )
+        });
+    }
+
+    if content.direct_to
+        && let Some(route) = inputs.route.filter(|route| route.direct_to)
+    {
+        list.push(Message {
+            detail: route
+                .can_resume
+                .then(|| "Die geplante Route wartet".to_owned()),
+            action: MessageAction::EndDirectTo,
+            action_label: Some(if route.can_resume {
+                "Zur Route"
+            } else {
+                "Beenden"
+            }),
+            ..plain(
+                MessageKind::DirectTo,
+                "direct-to",
+                MessageTone::Plain,
+                format!("Direct-To {}", route.target_name),
+                rank::DIRECT_TO,
+            )
+        });
+    }
+    if let Some(title) = inputs.highlight {
+        list.push(Message {
+            detail: Some("Auf der Karte hervorgehoben".to_owned()),
+            action: MessageAction::ClearHighlight,
+            action_label: Some("Zurücknehmen"),
+            ..plain(
+                MessageKind::Highlight,
+                "highlight",
+                MessageTone::Plain,
+                title.to_owned(),
+                rank::HIGHLIGHT,
+            )
+        });
+    }
+    if inputs.offer_end {
+        list.push(Message {
+            detail: Some("Das Flugzeug steht seit der Landung".to_owned()),
+            action: MessageAction::EndFlight,
+            action_label: Some("Beenden"),
+            ..plain(
+                MessageKind::EndFlight,
+                "end-flight",
+                MessageTone::Plain,
+                "Flug beenden".to_owned(),
+                rank::END_FLIGHT,
+            )
+        });
+    }
+    list
+}
+
+/// Welche Meldungen stehen bleiben, wenn nur `capacity` Felder Platz haben.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageFit {
+    /// Die Nummern der Meldungen, die stehen bleiben, in ihrer Reihenfolge.
+    pub shown: Vec<usize>,
+    /// Zahl der Meldungen, die keinen Platz haben.
+    pub rest: usize,
+    /// Die Nummer der wichtigsten unter ihnen. Die letzte Zeile nimmt ihre
+    /// Farbe an, damit eine Warnung nicht hinter einer Zahl verschwindet.
+    pub top_hidden: Option<usize>,
+}
+
+/// Kleinste Zahl von Feldern, mit der gerechnet wird: eine Meldung und die
+/// Zeile mit der Zahl der übrigen.
+pub const MIN_MESSAGE_CAPACITY: usize = 2;
+
+/// Wählt aus den Meldungen mit den Rängen `ranks` (in der Reihenfolge der
+/// Anzeige) die aus, die bei `capacity` Feldern stehen bleiben (UX-003).
+/// Passen alle, bleiben alle. Sonst bleiben die wichtigsten, und das letzte
+/// Feld nennt die Zahl der übrigen. Unter Gleichrangigen bleibt, was weiter
+/// oben steht.
+#[must_use]
+pub fn fit(ranks: &[u8], capacity: usize) -> MessageFit {
+    let capacity = capacity.max(MIN_MESSAGE_CAPACITY);
+    if ranks.len() <= capacity {
+        return MessageFit {
+            shown: (0..ranks.len()).collect(),
+            rest: 0,
+            top_hidden: None,
+        };
+    }
+    let mut order: Vec<(u8, usize)> = ranks
+        .iter()
+        .enumerate()
+        .map(|(index, rank)| (*rank, index))
+        .collect();
+    order.sort_unstable();
+    let keep = capacity - 1;
+    let mut shown: Vec<usize> = order.iter().take(keep).map(|(_, index)| *index).collect();
+    shown.sort_unstable();
+    MessageFit {
+        shown,
+        rest: ranks.len() - keep,
+        top_hidden: order.get(keep).map(|(_, index)| *index),
+    }
+}
+
+/// Die Zeile, die die Zahl der übrigen Meldungen nennt.
+#[must_use]
+pub fn rest_title(rest: usize) -> String {
+    match rest {
+        1 => "1 weitere Meldung".to_owned(),
+        count => format!("{count} weitere Meldungen"),
+    }
+}
+
+/// Die Hinweise zu den Daten als Zeilen eines Felds. Navigationsdaten und
+/// Luftfahrtlayer stammen aus demselben Export: Sind beide gleich alt,
+/// steht dafür ein Satz da („Luftfahrtdaten sind 29 Tage alt“) statt
+/// zweimal derselbe mit einem Wort aus dem Paketbau. Sind sie verschieden
+/// alt, oder fehlt eines, bleiben die genauen Sätze je Paket. Steht der
+/// zusammengefasste Satz allein, sagt die zweite Zeile, wo sich die Daten
+/// erneuern lassen; in den Einstellungen sind die Pakete einzeln benannt.
+fn data_lines(notices: &[DataNotice]) -> Vec<String> {
+    let age_of = |wanted: PackageKind| {
+        notices.iter().find_map(|notice| match notice {
+            DataNotice::Outdated { kind, age_days } if *kind == wanted => Some(*age_days),
+            _ => None,
+        })
+    };
+    let shared_age = match (age_of(PackageKind::Navdata), age_of(PackageKind::AeroLayer)) {
+        (Some(navdata), Some(layer)) if navdata == layer => Some(navdata),
+        _ => None,
+    };
+    let Some(age_days) = shared_age else {
+        return notices.iter().map(ToString::to_string).collect();
+    };
+    let mut lines = Vec::with_capacity(notices.len());
+    for notice in notices {
+        match notice {
+            // Der Satz steht dort, wo der erste der beiden stand.
+            DataNotice::Outdated {
+                kind: PackageKind::Navdata,
+                ..
+            } => lines.push(format!("Luftfahrtdaten sind {age_days} Tage alt")),
+            DataNotice::Outdated {
+                kind: PackageKind::AeroLayer,
+                ..
+            } => {}
+            other => lines.push(other.to_string()),
+        }
+    }
+    if lines.len() == 1 {
+        lines.push(format!("Aktualisieren unter {}", wording::SETTINGS));
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{data_lines, fit, rank, rest_title};
+    use crate::library::PackageKind;
+    use crate::moving_map::DataNotice;
+
+    /// UX-003: Sind Navigationsdaten und Luftfahrtlayer gleich alt, steht
+    /// dafür ein Satz da und darunter, wo sich die Daten erneuern lassen.
+    /// Sind sie verschieden alt oder fehlt eines, bleiben die genauen Sätze.
+    #[test]
+    fn ux_003_equally_old_data_is_one_sentence() {
+        let old = |kind, age_days| DataNotice::Outdated { kind, age_days };
+        // Gleich alt: ein Satz, ohne das Wort aus dem Paketbau.
+        let same = data_lines(&[
+            old(PackageKind::Navdata, 29),
+            old(PackageKind::AeroLayer, 29),
+        ]);
+        assert_eq!(
+            same,
+            [
+                "Luftfahrtdaten sind 29 Tage alt",
+                "Aktualisieren unter Einstellungen"
+            ]
+        );
+        // Die Reihenfolge der beiden ändert daran nichts.
+        let swapped = data_lines(&[
+            old(PackageKind::AeroLayer, 29),
+            old(PackageKind::Navdata, 29),
+        ]);
+        assert_eq!(swapped, same);
+        // Verschieden alt: jeder Satz genau.
+        let different = data_lines(&[
+            old(PackageKind::Navdata, 31),
+            old(PackageKind::AeroLayer, 29),
+        ]);
+        assert_eq!(
+            different,
+            [
+                "Navigationsdaten sind 31 Tage alt",
+                "Luftfahrtlayer sind 29 Tage alt"
+            ]
+        );
+        // Nur eines ist alt, oder eines fehlt: die genauen Sätze.
+        assert_eq!(
+            data_lines(&[old(PackageKind::Navdata, 29)]),
+            ["Navigationsdaten sind 29 Tage alt"]
+        );
+        assert_eq!(
+            data_lines(&[
+                DataNotice::Missing(PackageKind::AeroLayer),
+                old(PackageKind::Navdata, 29),
+            ]),
+            [
+                "Luftfahrtlayer nicht geladen",
+                "Navigationsdaten sind 29 Tage alt"
+            ]
+        );
+        // Kommt etwas anderes dazu, geht es nicht verloren; für den Verweis
+        // auf die Einstellungen ist dann kein Platz, die Zeilen zählen.
+        let with_more = data_lines(&[
+            DataNotice::Missing(PackageKind::Terrain),
+            old(PackageKind::Navdata, 40),
+            old(PackageKind::AeroLayer, 40),
+        ]);
+        assert_eq!(
+            with_more,
+            ["Gelände nicht geladen", "Luftfahrtdaten sind 40 Tage alt"]
+        );
+        // Ohne Hinweise steht nichts da.
+        assert!(data_lines(&[]).is_empty());
+    }
+
+    /// UX-003: Haben nicht alle Meldungen Platz, bleiben die wichtigsten
+    /// stehen, in ihrer Reihenfolge, und die letzte Zeile zählt den Rest.
+    #[test]
+    fn ux_003_the_most_important_messages_stay() {
+        // Alle passen: nichts wird weggelassen.
+        let all = fit(&[rank::ALERT_CAUTION, rank::NEXT_ZONE, rank::DATA], 3);
+        assert_eq!(all.shown, [0, 1, 2]);
+        assert_eq!((all.rest, all.top_hidden), (0, None));
+
+        // Von oben nach unten: bestätigte Warnung, Warnung, nächste Zone,
+        // keine Position, Daten, Hervorhebung. Drei Felder: zwei Meldungen
+        // und die Zeile mit dem Rest.
+        let ranks = [
+            rank::ACKNOWLEDGED,
+            rank::ALERT_WARNING,
+            rank::NEXT_ZONE,
+            rank::POSITION,
+            rank::DATA,
+            rank::HIGHLIGHT,
+        ];
+        let tight = fit(&ranks, 3);
+        assert_eq!(tight.shown, [1, 3], "Warnung und fehlende Position");
+        assert_eq!(tight.rest, 4);
+        assert_eq!(tight.top_hidden, Some(2), "die nächste Zone");
+        assert_eq!(rest_title(tight.rest), "4 weitere Meldungen");
+        assert_eq!(rest_title(1), "1 weitere Meldung");
+
+        // Gleichrangige: Was oben steht, bleibt.
+        let equal = fit(&[rank::DATA, rank::DATA, rank::DATA], 2);
+        assert_eq!(equal.shown, [0]);
+        assert_eq!(equal.rest, 2);
+
+        // Weniger als zwei Felder gibt es nicht: Eine offene Warnung steht
+        // immer selbst da.
+        let narrow = fit(&[rank::NEXT_ZONE, rank::ALERT_WARNING], 0);
+        assert_eq!(narrow.shown, [0, 1]);
+        let narrow = fit(&[rank::NEXT_ZONE, rank::ALERT_WARNING, rank::DATA], 1);
+        assert_eq!(narrow.shown, [1]);
+        assert_eq!(narrow.rest, 2);
+    }
+
+    /// UX-003: Eine offene Warnung geht jeder anderen Meldung vor, und eine
+    /// bestätigte tritt hinter alles zurück, was ein Handeln verlangt.
+    #[test]
+    fn ux_003_ranks_put_action_first() {
+        let order = [
+            rank::ALERT_WARNING,
+            rank::POSITION,
+            rank::SIMULATION,
+            rank::ALERT_CAUTION,
+            rank::MONITORING,
+            rank::ALERT_NOTICE,
+            rank::NEXT_ZONE,
+            rank::ACCURACY,
+            rank::DIRECT_TO,
+            rank::END_FLIGHT,
+            rank::ACKNOWLEDGED,
+            rank::TRAFFIC,
+            rank::DATA,
+            rank::HIGHLIGHT,
+        ];
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+}

@@ -45,6 +45,10 @@ use ofd_core::{
     height_label, metar_lines, runway_wind_text,
 };
 use ofd_core::{
+    DataCell, Layer, LayerDisplay, LayerGroup, Menu, MenuEntry, MenuItem, Message, MessageAction,
+    MessageKind, MessageTone, ThemeChoice, fit, rest_title, wording,
+};
+use ofd_core::{
     FilingMark, FlightPlanView, LogEdit, LogEntry, LogEntryId, LogbookView, PilotInfo, PlannedStop,
     WindsStatus, log_time,
 };
@@ -171,7 +175,10 @@ pub struct Frame {
     pub map_bearing_true_deg: f64,
     /// Ob die Karte der eigenen Position folgt.
     pub follow: bool,
-    /// Ob das Farbschema für die Nacht gewählt ist.
+    /// Ob das Farbschema für die Nacht gilt: gewählt oder, bei der Wahl
+    /// „Automatisch“, weil die Sonne am Ort des Flugzeugs unter dem
+    /// Horizont steht (UX-006). Ändert es sich, lädt die App den Kartenstil
+    /// neu.
     pub night: bool,
     /// Ob die Simulation läuft.
     pub simulating: bool,
@@ -186,7 +193,7 @@ pub struct Frame {
     pub data_notices: Vec<String>,
     /// Die Route im Flug, sobald sie mindestens zwei Wegpunkte hat.
     pub route: Option<RouteFrameView>,
-    /// Die Luftraumwarnungen: nicht quittierte zuerst, die höchste Stufe und
+    /// Die Luftraumwarnungen: nicht bestätigte zuerst, die höchste Stufe und
     /// der früheste Eintritt vorn.
     pub alerts: Vec<AlertView>,
     /// Hinweis, dass die Lufträume voraus gerade nicht überwacht werden und
@@ -214,6 +221,9 @@ pub struct Frame {
     pub qnh_source: Option<String>,
     /// Die Station, von der das QNH stammt, wenn es nicht eingegeben ist.
     pub qnh_station: Option<String>,
+    /// Das QNH, mit dem gerechnet wird, in Worten, wie es im Navlog im
+    /// Flug unter „Laufender Flug“ steht (UX-002).
+    pub qnh_line: QnhLineView,
     /// Quelle und Alter des Wetters, wie sie auf der Karte stehen, solange
     /// Stationen darauf zu sehen sind; fehlt ohne geladenes Wetter.
     pub weather_label: Option<String>,
@@ -233,6 +243,670 @@ pub struct Frame {
     /// Der Verkehrsempfänger (TRF-005); fehlt, solange nie etwas von einem
     /// kam.
     pub traffic: Option<TrafficStatusView>,
+    /// Die Ebenen (UX-004): Kacheln, Farbschema und Ausrichtung.
+    pub layers: LayersView,
+    /// Das Menü dieses Bereichs (UX-007).
+    pub menu: MenuView,
+    /// Die Meldungen links oben, von oben nach unten (UX-003).
+    pub messages: Vec<MessageView>,
+    /// Das Feld Flugdaten (UX-002); fehlt in Bereichen ohne es und wenn die
+    /// Ebene „Flugdaten“ aus ist.
+    pub flight_data: Option<FlightDataView>,
+    /// Die Quellenzeile unten links (UX-009). Sie steht immer da.
+    pub sources: SourceLineView,
+}
+
+/// Eine Kachel unter „Ebenen“.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LayerKind {
+    /// Das Niederschlagsradar.
+    Radar,
+    /// Die Wetterstationen.
+    Metar,
+    /// Der Verkehr vom Empfänger.
+    Traffic,
+    /// Gebiete und Punkte aus NOTAM.
+    Notam,
+    /// Die Lufträume.
+    Airspaces,
+    /// Die Schummerung des Geländes.
+    Terrain,
+    /// Das Feld Flugdaten.
+    FlightData,
+    /// Der nächste Wegpunkt im Feld Flugdaten.
+    Waypoint,
+    /// Das Band mit dem Höhenprofil.
+    Profile,
+}
+
+impl From<Layer> for LayerKind {
+    fn from(layer: Layer) -> Self {
+        match layer {
+            Layer::Radar => Self::Radar,
+            Layer::Metar => Self::Metar,
+            Layer::Traffic => Self::Traffic,
+            Layer::Notam => Self::Notam,
+            Layer::Airspaces => Self::Airspaces,
+            Layer::Terrain => Self::Terrain,
+            Layer::FlightData => Self::FlightData,
+            Layer::Waypoint => Self::Waypoint,
+            Layer::Profile => Self::Profile,
+        }
+    }
+}
+
+impl From<LayerKind> for Layer {
+    fn from(layer: LayerKind) -> Self {
+        match layer {
+            LayerKind::Radar => Self::Radar,
+            LayerKind::Metar => Self::Metar,
+            LayerKind::Traffic => Self::Traffic,
+            LayerKind::Notam => Self::Notam,
+            LayerKind::Airspaces => Self::Airspaces,
+            LayerKind::Terrain => Self::Terrain,
+            LayerKind::FlightData => Self::FlightData,
+            LayerKind::Waypoint => Self::Waypoint,
+            LayerKind::Profile => Self::Profile,
+        }
+    }
+}
+
+/// Die Wahl des Farbschemas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ThemeChoiceKind {
+    /// Immer die helle Karte.
+    Day,
+    /// Immer die dunkle Karte.
+    Night,
+    /// Nach dem Stand der Sonne am Ort des Flugzeugs.
+    Auto,
+}
+
+impl From<ThemeChoice> for ThemeChoiceKind {
+    fn from(choice: ThemeChoice) -> Self {
+        match choice {
+            ThemeChoice::Day => Self::Day,
+            ThemeChoice::Night => Self::Night,
+            ThemeChoice::Auto => Self::Auto,
+        }
+    }
+}
+
+impl From<ThemeChoiceKind> for ThemeChoice {
+    fn from(choice: ThemeChoiceKind) -> Self {
+        match choice {
+            ThemeChoiceKind::Day => Self::Day,
+            ThemeChoiceKind::Night => Self::Night,
+            ThemeChoiceKind::Auto => Self::Auto,
+        }
+    }
+}
+
+/// Das QNH, mit dem gerechnet wird, als Zeile im Navlog im Flug.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct QnhLineView {
+    /// Der Wert mit Einheit: `1016 hPa`, ohne QNH `nicht gesetzt`.
+    pub value: String,
+    /// Woher er stammt: `eingegeben` oder `von EDDB, 15 NM entfernt,
+    /// Meldung 12 min alt`; ohne QNH, was dann gilt.
+    pub origin: String,
+    /// Ob der Pilot es eingegeben hat und es sich zurücknehmen lässt.
+    pub entered: bool,
+    /// Wert und Herkunft als ein Satz für die Sprachausgabe.
+    pub spoken: String,
+}
+
+/// Eine Kachel, wie die App sie zeichnet.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LayerTileView {
+    /// Die Ebene.
+    pub layer: LayerKind,
+    /// Ihre Beschriftung, z.B. `Lufträume`.
+    pub label: String,
+    /// Ob sie gewählt ist.
+    pub on: bool,
+    /// Ob ein Tipp auf sie gerade etwas ändert; sonst ist sie blass.
+    pub enabled: bool,
+}
+
+/// Eine Gruppe von Kacheln mit ihrer Beschriftung.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LayerGroupView {
+    /// Die Beschriftung: `Karteninhalt` oder `Anzeige`.
+    pub label: String,
+    /// Die Kacheln der Gruppe.
+    pub tiles: Vec<LayerTileView>,
+}
+
+/// Eine Wahl des Farbschemas in der Auswahl.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ThemeOptionView {
+    /// Die Wahl.
+    pub choice: ThemeChoiceKind,
+    /// Ihre Beschriftung: `Tag`, `Nacht`, `Automatisch`.
+    pub label: String,
+    /// Ob sie gewählt ist.
+    pub selected: bool,
+}
+
+/// Eine Ausrichtung der Karte in der Auswahl.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OrientationOptionView {
+    /// Ob der Kurs über Grund oben ist; sonst Norden.
+    pub track_up: bool,
+    /// Die Beschriftung: `Kurs oben` oder `Nord oben`.
+    pub label: String,
+    /// Ob sie gewählt ist.
+    pub selected: bool,
+}
+
+/// Was hinter dem Knopf „Ebenen“ liegt (UX-004).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LayersView {
+    /// Die Gruppen mit ihren Kacheln: Karteninhalt, Anzeige. Eine Gruppe
+    /// ohne Kachel in diesem Bereich fehlt.
+    pub groups: Vec<LayerGroupView>,
+    /// Beschriftung der dritten Gruppe: `Darstellung`.
+    pub appearance_label: String,
+    /// Die Auswahl des Farbschemas.
+    pub themes: Vec<ThemeOptionView>,
+    /// Die Auswahl der Ausrichtung.
+    pub orientations: Vec<OrientationOptionView>,
+    /// Ob das Band mit dem Höhenprofil zu sehen ist.
+    pub profile: bool,
+    /// Ändert sich, wann immer sich ändert, was die Karte zeichnet. Dann
+    /// holt die App [`FlightDeck::map_layers`] neu.
+    pub map_stamp: u64,
+}
+
+/// Eine Schicht des Kartenstils, die zu einer Ebene gehört.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MapLayerView {
+    /// Name der Schicht im Stil.
+    pub id: String,
+    /// Ob sie zu sehen ist.
+    pub visible: bool,
+}
+
+/// Eine Zeile im Menü unter den drei Bereichen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MenuEntryKind {
+    /// Die Liste der Flüge.
+    Flights,
+    /// Die Liste der Flugzeuge.
+    Aircraft,
+    /// Die Checklisten.
+    Checklists,
+    /// Die Spalte mit Route und Navlog in der Planung.
+    RouteAndNavlog,
+    /// Das Navlog im Flug.
+    Navlog,
+    /// Das Logbuch.
+    Logbook,
+    /// Die Einstellungen.
+    Settings,
+}
+
+impl From<MenuEntry> for MenuEntryKind {
+    fn from(entry: MenuEntry) -> Self {
+        match entry {
+            MenuEntry::Flights => Self::Flights,
+            MenuEntry::Aircraft => Self::Aircraft,
+            MenuEntry::Checklists => Self::Checklists,
+            MenuEntry::RouteAndNavlog => Self::RouteAndNavlog,
+            MenuEntry::Navlog => Self::Navlog,
+            MenuEntry::Logbook => Self::Logbook,
+            MenuEntry::Settings => Self::Settings,
+        }
+    }
+}
+
+/// Ein Bereich im Menü.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MenuPhaseView {
+    /// Der Bereich.
+    pub phase: PhaseKind,
+    /// Sein Name.
+    pub label: String,
+    /// Ob die App in diesem Bereich ist: Er hat den Haken.
+    pub current: bool,
+}
+
+/// Eine Zeile im Menü.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MenuItemView {
+    /// Wohin sie führt.
+    pub entry: MenuEntryKind,
+    /// Ihre Beschriftung.
+    pub label: String,
+    /// Was klein darunter steht, z.B. `Reiseflug, 2 von 6`.
+    pub detail: Option<String>,
+}
+
+impl From<&MenuItem> for MenuItemView {
+    fn from(item: &MenuItem) -> Self {
+        Self {
+            entry: item.entry.into(),
+            label: item.entry.label().to_owned(),
+            detail: item.detail.clone(),
+        }
+    }
+}
+
+/// Das Menü (UX-007): drei Gruppen ohne Überschriften.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MenuView {
+    /// Die drei Bereiche.
+    pub phases: Vec<MenuPhaseView>,
+    /// Was zum jetzigen Bereich gehört.
+    pub items: Vec<MenuItemView>,
+    /// Die Einstellungen.
+    pub settings: MenuItemView,
+}
+
+impl From<&Menu> for MenuView {
+    fn from(menu: &Menu) -> Self {
+        Self {
+            phases: menu
+                .phases
+                .iter()
+                .map(|entry| MenuPhaseView {
+                    phase: entry.phase.into(),
+                    label: entry.phase.to_string(),
+                    current: entry.current,
+                })
+                .collect(),
+            items: menu.items.iter().map(Into::into).collect(),
+            settings: (&menu.settings).into(),
+        }
+    }
+}
+
+/// Was eine Meldung ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MessageKindView {
+    /// Eine Luftraumwarnung.
+    Alert,
+    /// Die nächste Zone.
+    NextZone,
+    /// Keine Position.
+    Position,
+    /// Die Position stammt aus der Simulation.
+    Simulation,
+    /// Die Position ist ungenau.
+    Accuracy,
+    /// Die Lufträume werden nicht überwacht.
+    Monitoring,
+    /// Der Verkehrsempfänger ist stumm.
+    Traffic,
+    /// Ein Hinweis zu den Daten.
+    Data,
+    /// Ein laufendes Direct-To.
+    DirectTo,
+    /// Die Hervorhebung auf der Karte.
+    Highlight,
+    /// Das Angebot, den Flug zu beenden.
+    EndFlight,
+    /// Die Zeile mit der Zahl der übrigen Meldungen.
+    More,
+}
+
+impl From<MessageKind> for MessageKindView {
+    fn from(kind: MessageKind) -> Self {
+        match kind {
+            MessageKind::Alert => Self::Alert,
+            MessageKind::NextZone => Self::NextZone,
+            MessageKind::Position => Self::Position,
+            MessageKind::Simulation => Self::Simulation,
+            MessageKind::Accuracy => Self::Accuracy,
+            MessageKind::Monitoring => Self::Monitoring,
+            MessageKind::Traffic => Self::Traffic,
+            MessageKind::Data => Self::Data,
+            MessageKind::DirectTo => Self::DirectTo,
+            MessageKind::Highlight => Self::Highlight,
+            MessageKind::EndFlight => Self::EndFlight,
+            MessageKind::More => Self::More,
+        }
+    }
+}
+
+/// Wie dringend eine Meldung ist; danach richtet sich die Farbe des Felds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MessageToneView {
+    /// Rot.
+    Warning,
+    /// Amber.
+    Caution,
+    /// Blau.
+    Notice,
+    /// Ohne Farbe.
+    Plain,
+}
+
+impl From<MessageTone> for MessageToneView {
+    fn from(tone: MessageTone) -> Self {
+        match tone {
+            MessageTone::Warning => Self::Warning,
+            MessageTone::Caution => Self::Caution,
+            MessageTone::Notice => Self::Notice,
+            MessageTone::Plain => Self::Plain,
+        }
+    }
+}
+
+/// Was ein Tipp auf eine Meldung tut.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum MessageActionView {
+    /// Nichts.
+    None,
+    /// Bestätigt die Warnung zu diesem Luftraum.
+    Acknowledge {
+        /// Kürzel der Quelle des Luftraums.
+        source: String,
+        /// Seine Kennung in der Quelle.
+        record_id: String,
+    },
+    /// Zeigt den Luftraum auf der Karte.
+    ShowAirspace {
+        /// Kürzel der Quelle des Luftraums.
+        source: String,
+        /// Seine Kennung in der Quelle.
+        record_id: String,
+    },
+    /// Nimmt den Hinweis auf den stummen Empfänger weg.
+    ForgetReceiver,
+    /// Beendet das Direct-To oder kehrt zur Route zurück.
+    EndDirectTo,
+    /// Nimmt die Hervorhebung von der Karte.
+    ClearHighlight,
+    /// Beendet den Flug.
+    EndFlight,
+    /// Zeigt alle Meldungen.
+    ShowAll,
+}
+
+impl From<&MessageAction> for MessageActionView {
+    fn from(action: &MessageAction) -> Self {
+        match action {
+            MessageAction::None => Self::None,
+            MessageAction::Acknowledge { source, record_id } => Self::Acknowledge {
+                source: source.code().to_owned(),
+                record_id: record_id.clone(),
+            },
+            MessageAction::ShowAirspace { source, record_id } => Self::ShowAirspace {
+                source: source.code().to_owned(),
+                record_id: record_id.clone(),
+            },
+            MessageAction::ForgetReceiver => Self::ForgetReceiver,
+            MessageAction::EndDirectTo => Self::EndDirectTo,
+            MessageAction::ClearHighlight => Self::ClearHighlight,
+            MessageAction::EndFlight => Self::EndFlight,
+            MessageAction::ShowAll => Self::ShowAll,
+        }
+    }
+}
+
+/// Eine Meldung links oben (UX-003).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MessageView {
+    /// Was sie ist.
+    pub kind: MessageKindView,
+    /// Woran die App dieselbe Meldung im nächsten Takt wiedererkennt.
+    pub key: String,
+    /// Wie dringend sie ist.
+    pub tone: MessageToneView,
+    /// Ob der Pilot sie bestätigt hat.
+    pub acknowledged: bool,
+    /// Die erste Zeile.
+    pub title: String,
+    /// Die zweite Zeile.
+    pub detail: Option<String>,
+    /// Eine dritte, kleine Zeile.
+    pub note: Option<String>,
+    /// Rechts: der Rufname, oder der Satz, dass die Daten keine Frequenz
+    /// nennen.
+    pub contact: Option<String>,
+    /// Rechts: die Frequenz zum Rufnamen, z.B. `121,105`. Sie steht für
+    /// sich, damit ein langer Rufname sie nie verdrängt.
+    pub frequency: Option<String>,
+    /// Was klein unter der Frequenz steht: `Frequenz`.
+    pub frequency_caption: Option<String>,
+    /// Was ein Tipp tut.
+    pub action: MessageActionView,
+    /// Beschriftung des Knopfs im Feld, z.B. `Zur Route`.
+    pub action_label: Option<String>,
+    /// Wie wichtig die Meldung ist, wenn nicht alle Platz haben: je kleiner,
+    /// desto wichtiger. Für [`message_fit`].
+    pub rank: u8,
+    /// Die Meldung in einem Stück, wie VoiceOver sie liest.
+    pub spoken: String,
+}
+
+impl From<&Message> for MessageView {
+    fn from(message: &Message) -> Self {
+        let mut spoken = vec![message.title.clone()];
+        spoken.extend(message.detail.clone());
+        spoken.extend(message.note.clone());
+        match (&message.contact, &message.frequency) {
+            (contact, Some(frequency)) => spoken.push(
+                [
+                    Some(wording::FREQUENCY),
+                    contact.as_deref(),
+                    Some(frequency.as_str()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" "),
+            ),
+            (Some(contact), None) => spoken.push(contact.clone()),
+            (None, None) => {}
+        }
+        Self {
+            kind: message.kind.into(),
+            key: message.key.clone(),
+            tone: message.tone.into(),
+            acknowledged: message.acknowledged,
+            title: message.title.clone(),
+            detail: message.detail.clone(),
+            note: message.note.clone(),
+            contact: message.contact.clone(),
+            frequency: message.frequency.clone(),
+            frequency_caption: message
+                .frequency
+                .as_ref()
+                .map(|_| wording::FREQUENCY.to_owned()),
+            action: (&message.action).into(),
+            action_label: message.action_label.map(str::to_owned),
+            rank: message.rank,
+            spoken: spoken.join(", "),
+        }
+    }
+}
+
+/// Welche Meldungen stehen bleiben, wenn nicht alle Platz haben.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MessageFitView {
+    /// Die Nummern der Meldungen, die stehen bleiben, in ihrer Reihenfolge.
+    pub shown: Vec<u32>,
+    /// Die letzte Zeile, z.B. `3 weitere Meldungen`; fehlt, wenn alle Platz
+    /// haben.
+    pub rest_title: Option<String>,
+    /// Die Nummer der wichtigsten Meldung ohne Platz; die letzte Zeile
+    /// nimmt ihre Farbe an.
+    pub top_hidden: Option<u32>,
+}
+
+/// Wählt aus den Meldungen eines Takts die aus, die bei `capacity` Feldern
+/// stehen bleiben (UX-003). `ranks` sind die Ränge der Meldungen in der
+/// Reihenfolge der Anzeige.
+#[uniffi::export]
+#[must_use]
+pub fn message_fit(ranks: Vec<u8>, capacity: u32) -> MessageFitView {
+    let narrow = |index: usize| u32::try_from(index).unwrap_or(u32::MAX);
+    let fit = fit(&ranks, usize::try_from(capacity).unwrap_or(usize::MAX));
+    MessageFitView {
+        shown: fit.shown.into_iter().map(narrow).collect(),
+        rest_title: (fit.rest > 0).then(|| rest_title(fit.rest)),
+        top_hidden: fit.top_hidden.map(narrow),
+    }
+}
+
+/// Eine Angabe im Feld Flugdaten.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DataCellView {
+    /// Die Beschriftung, z.B. `GS`.
+    pub label: String,
+    /// Der Wert, z.B. `98`, oder ein Strich.
+    pub value: String,
+    /// Die Einheit oder der Bezug, z.B. `kt` oder `mw`; leer ohne.
+    pub unit: String,
+    /// Die Angabe in einem Stück, wie VoiceOver sie liest.
+    pub spoken: String,
+}
+
+impl From<&DataCell> for DataCellView {
+    fn from(cell: &DataCell) -> Self {
+        Self {
+            label: cell.label.to_owned(),
+            value: cell.value.clone(),
+            unit: cell.unit.to_owned(),
+            spoken: cell.spoken(),
+        }
+    }
+}
+
+/// Das Feld Flugdaten (UX-002).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FlightDataView {
+    /// Geschwindigkeit über Grund, Kurs über Grund, Höhe.
+    pub flight: Vec<DataCellView>,
+    /// Der nächste Wegpunkt mit Strecke und Zeit; leer ohne Route und wenn
+    /// die Ebene „Wegpunkt“ aus ist.
+    pub waypoint: Vec<DataCellView>,
+}
+
+/// Die Quellenzeile unten links (UX-009).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SourceLineView {
+    /// Quelle und Stand der Luftfahrtdaten mit dem Vermerk zum Stand der
+    /// App.
+    pub main: String,
+    /// Quelle und Alter von METAR, Radar, NOTAM und Verkehr, solange sie
+    /// auf der Karte zu sehen sind.
+    pub extras: Vec<String>,
+    /// Alles in einem Stück, wie VoiceOver es liest.
+    pub spoken: String,
+}
+
+/// Die Wörter auf den Knöpfen des Rahmens (UX-008). Sie stehen im Kern an
+/// einer Stelle; die App schreibt keines selbst.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WordsView {
+    /// `Ebenen`.
+    pub layers: String,
+    /// `Menü`.
+    pub menu: String,
+    /// `Nearest`.
+    pub nearest: String,
+    /// `Zentrieren`.
+    pub center: String,
+    /// `Einstellungen`.
+    pub settings: String,
+    /// `Briefing`.
+    pub briefing: String,
+    /// `Flüge`.
+    pub flights: String,
+    /// `Flugzeuge`.
+    pub aircraft: String,
+    /// `Checklisten`.
+    pub checklists: String,
+    /// `Navlog`.
+    pub navlog: String,
+    /// `Logbuch`.
+    pub logbook: String,
+    /// `Frequenz`.
+    pub frequency: String,
+    /// `bestätigt`.
+    pub acknowledged: String,
+    /// `Planung`.
+    pub phase_plan: String,
+    /// `Flug`.
+    pub phase_fly: String,
+    /// `Nachbereitung`.
+    pub phase_debrief: String,
+}
+
+/// Die Wörter auf den Knöpfen des Rahmens.
+#[uniffi::export]
+#[must_use]
+pub fn words() -> WordsView {
+    WordsView {
+        layers: wording::LAYERS.to_owned(),
+        menu: wording::MENU.to_owned(),
+        nearest: wording::NEAREST.to_owned(),
+        center: wording::CENTER.to_owned(),
+        settings: wording::SETTINGS.to_owned(),
+        briefing: wording::BRIEFING.to_owned(),
+        flights: wording::FLIGHTS.to_owned(),
+        aircraft: wording::AIRCRAFT.to_owned(),
+        checklists: wording::CHECKLISTS.to_owned(),
+        navlog: wording::NAVLOG.to_owned(),
+        logbook: wording::LOGBOOK.to_owned(),
+        frequency: wording::FREQUENCY.to_owned(),
+        acknowledged: wording::ACKNOWLEDGED.to_owned(),
+        phase_plan: wording::PHASE_PLAN.to_owned(),
+        phase_fly: wording::PHASE_FLY.to_owned(),
+        phase_debrief: wording::PHASE_DEBRIEF.to_owned(),
+    }
+}
+
+/// Baut die Ebenen für die App: Gruppen mit Kacheln, Farbschema und
+/// Ausrichtung.
+fn layers_view(display: &LayerDisplay, orientation: Orientation) -> LayersView {
+    let groups = [LayerGroup::MapContent, LayerGroup::Display]
+        .into_iter()
+        .map(|group| LayerGroupView {
+            label: group.label().to_owned(),
+            tiles: display
+                .tiles
+                .iter()
+                .filter(|tile| tile.layer.group() == group)
+                .map(|tile| LayerTileView {
+                    layer: tile.layer.into(),
+                    label: tile.layer.label().to_owned(),
+                    on: tile.on,
+                    enabled: tile.enabled,
+                })
+                .collect(),
+        })
+        .filter(|group| !group.tiles.is_empty())
+        .collect();
+    LayersView {
+        groups,
+        appearance_label: wording::GROUP_APPEARANCE.to_owned(),
+        themes: ThemeChoice::ALL
+            .into_iter()
+            .map(|choice| ThemeOptionView {
+                choice: choice.into(),
+                label: choice.label().to_owned(),
+                selected: choice == display.theme_choice,
+            })
+            .collect(),
+        orientations: [
+            (Orientation::TrackUp, wording::TRACK_UP),
+            (Orientation::NorthUp, wording::NORTH_UP),
+        ]
+        .into_iter()
+        .map(|(option, label)| OrientationOptionView {
+            track_up: option == Orientation::TrackUp,
+            label: label.to_owned(),
+            selected: option == orientation,
+        })
+        .collect(),
+        profile: display.profile,
+        map_stamp: display.map_stamp,
+    }
 }
 
 /// Das Niederschlagsradar des DWD als Rasterebene der Karte (WX-011).
@@ -311,11 +985,11 @@ pub struct FuelInFlightView {
 /// Ein Bereich der App.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum PhaseKind {
-    /// Planen, am Boden.
+    /// Planung, am Boden.
     Plan,
-    /// Fliegen, vom Losrollen bis zum Abstellen.
+    /// Flug, vom Losrollen bis zum Abstellen.
     Fly,
-    /// Nach dem Flug.
+    /// Nachbereitung.
     Debrief,
 }
 
@@ -455,12 +1129,12 @@ impl From<FlightReport> for FlightReportView {
 pub struct PhaseView {
     /// Der Bereich.
     pub phase: PhaseKind,
-    /// Sein Name: `Planen`, `Fliegen`, `Nach dem Flug`.
+    /// Sein Name: `Planung`, `Flug`, `Nachbereitung`.
     pub label: String,
     /// Was er zeigt.
     pub content: PhaseContentView,
     /// Ob sich das Flugzeug bewegt. Dann verlangt der Wechsel aus dem
-    /// Bereich Fliegen eine Bestätigung.
+    /// Bereich Flug eine Bestätigung.
     pub moving: bool,
     /// Der laufende Flug, sobald das Flugzeug losgerollt ist.
     pub flight: Option<FlightReportView>,
@@ -579,13 +1253,13 @@ impl From<AlertLevel> for AlertLevelView {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct AlertView {
     /// Kürzel der Quelle des Luftraums; zusammen mit `record_id` die
-    /// Kennung, mit der die Warnung quittiert wird.
+    /// Kennung, mit der die Warnung bestätigt wird.
     pub source: String,
     /// Kennung des Luftraums in der Quelle.
     pub record_id: String,
     /// Die Stufe.
     pub level: AlertLevelView,
-    /// Ob der Pilot die Warnung in dieser Stufe quittiert hat. Sie bleibt
+    /// Ob der Pilot die Warnung in dieser Stufe bestätigt hat. Sie bleibt
     /// sichtbar, tritt aber zurück.
     pub acknowledged: bool,
     /// Bezeichnung des Luftraums, z.B. `CTR LEIPZIG`.
@@ -652,6 +1326,18 @@ pub struct RouteFrameView {
 impl From<DisplayState> for Frame {
     fn from(state: DisplayState) -> Self {
         Self {
+            layers: layers_view(&state.layers, state.orientation),
+            menu: (&state.menu).into(),
+            messages: state.messages.iter().map(Into::into).collect(),
+            flight_data: state.flight_data.as_ref().map(|field| FlightDataView {
+                flight: field.flight.iter().map(Into::into).collect(),
+                waypoint: field.waypoint.iter().map(Into::into).collect(),
+            }),
+            sources: SourceLineView {
+                spoken: state.sources.spoken(),
+                main: state.sources.main,
+                extras: state.sources.extras,
+            },
             ownship: state.ownship.map(|ownship| OwnshipView {
                 lat: ownship.position.lat(),
                 lon: ownship.position.lon(),
@@ -696,6 +1382,12 @@ impl From<DisplayState> for Frame {
             qnh_station: match &state.qnh_source {
                 Some(ofd_core::QnhSource::Station { station, .. }) => Some(station.clone()),
                 _ => None,
+            },
+            qnh_line: QnhLineView {
+                spoken: state.qnh_line.spoken(),
+                value: state.qnh_line.value,
+                origin: state.qnh_line.origin,
+                entered: state.qnh_line.entered,
             },
             // Den Stand des Wetters kennt nur der Kern; `frame` trägt ihn nach.
             weather_label: None,
@@ -2533,7 +3225,7 @@ impl From<&FrequencyEntry> for RouteFrequencyView {
     }
 }
 
-/// Ein Flug in der Liste „Meine Flüge“.
+/// Ein Flug in der Liste „Flüge“.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FlightEntryView {
     /// Die Kennung im Kern.
@@ -2578,7 +3270,7 @@ impl From<&FlightEntry> for FlightEntryView {
     }
 }
 
-/// Der Zustand einer Zeile der Liste „Bereit zum Flug“.
+/// Der Zustand einer Zeile der Liste „Briefing“.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum BriefingStateView {
     /// Geprüft und in Ordnung.
@@ -2591,7 +3283,7 @@ pub enum BriefingStateView {
     NotChecked,
 }
 
-/// Wohin ein Tipp auf eine Zeile der Liste „Bereit zum Flug“ führt.
+/// Wohin ein Tipp auf eine Zeile der Liste „Briefing“ führt.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum BriefingTargetView {
     /// Der Bildschirm „Daten“.
@@ -2625,7 +3317,7 @@ pub enum BriefingTargetView {
     FlightPlan,
 }
 
-/// Eine Zeile der Liste „Bereit zum Flug“ (BRF-001).
+/// Eine Zeile der Liste „Briefing“ (BRF-001).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct BriefingRowView {
     /// Worum es geht, z.B. `Kraftstoff`.
@@ -4513,7 +5205,7 @@ impl FlightDeck {
         self.execute(Command::SimulateFlight { time }).map(|_| ())
     }
 
-    /// Wechselt den Bereich der App. Aus dem Bereich Fliegen heraus braucht
+    /// Wechselt den Bereich der App. Aus dem Bereich Flug heraus braucht
     /// es `confirmed`, solange sich das Flugzeug bewegt; ohne liefert der
     /// Aufruf dann `false`, und nichts ändert sich. Der Wechsel nach „Nach
     /// dem Flug“ beendet den laufenden Flug.
@@ -4581,7 +5273,7 @@ impl FlightDeck {
     /// Wählt das Farbschema für die Nacht (`true`) oder den Tag.
     pub fn set_night(&self, night: bool) -> Result<(), AppError> {
         let theme = if night { Theme::Night } else { Theme::Day };
-        self.execute(Command::SetTheme(theme)).map(|_| ())
+        self.execute(Command::SetTheme(theme.into())).map(|_| ())
     }
 
     /// „Was ist hier“ für einen Ort. `radius_m` ist der Umkreis, in dem ein
@@ -4883,7 +5575,7 @@ impl FlightDeck {
         })
     }
 
-    // --- Meine Flüge (PLN-006) ---
+    // --- Flüge (PLN-006) ---
 
     /// Die Flüge, der zuletzt geänderte zuerst.
     pub fn flights(&self) -> Result<Vec<FlightEntryView>, AppError> {
@@ -4989,9 +5681,9 @@ impl FlightDeck {
         Ok(!matches!(self.execute(command)?, Outcome::Ignored))
     }
 
-    // --- Bereit zum Flug (BRF-001) und Zeile zeigt Ort (PLN-009) ---
+    // --- Briefing (BRF-001) und Zeile zeigt Ort (PLN-009) ---
 
-    /// Die Liste „Bereit zum Flug“ für den offenen Flug. Ein Gesamturteil
+    /// Die Liste „Briefing“ für den offenen Flug. Ein Gesamturteil
     /// hat sie nicht.
     pub fn briefing(&self, unix_s: f64) -> Result<Vec<BriefingRowView>, AppError> {
         let command = Command::DescribeBriefing {
@@ -5066,8 +5758,8 @@ impl FlightDeck {
             .map(|_| ())
     }
 
-    /// Quittiert die Warnung vor dem Luftraum mit dieser Kennung. Liefert,
-    /// ob dadurch eine Warnung quittiert wurde.
+    /// Bestätigt die Warnung vor dem Luftraum mit dieser Kennung. Liefert,
+    /// ob dadurch eine Warnung bestätigt wurde.
     pub fn acknowledge_alert(&self, source: String, record_id: String) -> Result<bool, AppError> {
         let source = Source::from_code(&source)
             .ok_or_else(|| failed(format!("unbekannte Quelle „{source}“")))?;
@@ -5080,7 +5772,7 @@ impl FlightDeck {
         }
     }
 
-    /// Quittiert alle Warnungen, die gerade gezeigt werden, und liefert ihre
+    /// Bestätigt alle Warnungen, die gerade gezeigt werden, und liefert ihre
     /// Zahl.
     pub fn acknowledge_all_alerts(&self) -> Result<u32, AppError> {
         match self.execute(Command::AcknowledgeAlerts { airspace: None })? {
@@ -5787,9 +6479,51 @@ impl FlightDeck {
         }
     }
 
-    /// Schaltet das Niederschlagsradar ein oder aus (WX-011).
+    /// Schaltet das Niederschlagsradar ein oder aus (WX-011). Dasselbe wie
+    /// [`FlightDeck::set_layer`] mit der Ebene Radar.
     pub fn set_radar(&self, on: bool) -> Result<(), AppError> {
-        self.execute(Command::SetRadar { on }).map(|_| ())
+        self.set_layer(LayerKind::Radar, on)
+    }
+
+    /// Schaltet eine Kachel unter „Ebenen“ (UX-004). An Warnungen und
+    /// Rechnungen ändert das nichts.
+    pub fn set_layer(&self, layer: LayerKind, on: bool) -> Result<(), AppError> {
+        self.execute(Command::SetLayer {
+            layer: layer.into(),
+            on,
+        })
+        .map(|_| ())
+    }
+
+    /// Wählt das Farbschema: Tag, Nacht oder nach dem Stand der Sonne
+    /// (UX-006).
+    pub fn set_theme(&self, choice: ThemeChoiceKind) -> Result<(), AppError> {
+        self.execute(Command::SetTheme(choice.into())).map(|_| ())
+    }
+
+    /// Die Wahl unter „Ebenen“ samt Farbschema und Ausrichtung als Text,
+    /// den die App sichert und nach einem Neustart mit
+    /// [`FlightDeck::restore_layers`] zurückgibt (UX-004).
+    pub fn layers_snapshot(&self) -> String {
+        self.core().layers_snapshot()
+    }
+
+    /// Stellt die Wahl unter „Ebenen“ nach einem Neustart wieder her. Ein
+    /// unlesbarer Stand ändert nichts und wird gemeldet.
+    pub fn restore_layers(&self, snapshot: String) -> Result<(), AppError> {
+        self.execute(Command::RestoreLayers { snapshot })
+            .map(|_| ())
+    }
+
+    /// Die Schichten des Kartenstils, die zu einer Ebene gehören, mit der
+    /// Angabe, ob sie zu sehen sind. Die App setzt danach ihre Sichtbarkeit,
+    /// ohne den Stil neu zu laden.
+    pub fn map_layers(&self) -> Vec<MapLayerView> {
+        self.core()
+            .map_layer_visibility(self.glyphs_dir.as_deref())
+            .into_iter()
+            .map(|(id, visible)| MapLayerView { id, visible })
+            .collect()
     }
 
     /// Übergibt ein GDL90-Datagramm vom Verkehrsempfänger, wie es per UDP
@@ -5921,6 +6655,207 @@ mod tests {
         assert!(!core_version().is_empty());
         assert!(app.inspect(52.0, 13.0, 500.0, 1.2, unix).is_err());
         assert!(app.installed_packages(unix).unwrap().is_empty());
+    }
+
+    /// UX-001: Was an den festen Plätzen steht, kommt in jedem Bereich aus
+    /// dem Kern: das Menü mit den drei Bereichen, die Ebenen mit der
+    /// Darstellung und die Quellenzeile immer, die Flugdaten und Nearest
+    /// nur im Flug. Wie es angeordnet ist, zeigen die Bilder in
+    /// `docs/bedienung-c3.md`.
+    #[test]
+    fn ux_001_fixed_places_have_their_content_in_every_phase() {
+        let app = app("bedienung-c3-rahmen");
+        let unix = 1_795_948_432.0;
+        for (phase, in_flight) in [
+            (PhaseKind::Plan, false),
+            (PhaseKind::Fly, true),
+            (PhaseKind::Debrief, false),
+        ] {
+            app.set_phase(phase, true, 0.0, unix).unwrap();
+            let frame = app.frame(1.0, unix).unwrap();
+            // Rechts oben: Menü und Ebenen.
+            assert_eq!(frame.menu.phases.len(), 3);
+            assert_eq!(
+                frame
+                    .menu
+                    .phases
+                    .iter()
+                    .filter(|entry| entry.current)
+                    .map(|entry| entry.phase)
+                    .collect::<Vec<_>>(),
+                [phase]
+            );
+            assert!(!frame.menu.settings.label.is_empty());
+            assert!(!frame.layers.groups.is_empty());
+            assert_eq!(frame.layers.themes.len(), 3);
+            assert_eq!(frame.layers.orientations.len(), 2);
+            // Links unten: die Quellenzeile.
+            assert!(frame.sources.main.contains("Entwicklungsstand"));
+            // Links oben die Flugdaten und rechts unten Nearest: nur im Flug.
+            assert_eq!(frame.flight_data.is_some(), in_flight);
+            assert_eq!(frame.phase.content.direct_to, in_flight);
+        }
+    }
+
+    /// UX-002 bis UX-009 durch die Brücke: Ebenen, Menü, Meldungen,
+    /// Flugdaten und Quellenzeile stehen in jedem Takt, die Kacheln sind
+    /// Commands, und die Wahl übersteht einen Neustart.
+    #[test]
+    fn ux_004_frame_of_the_new_layout_through_the_bridge() {
+        let app = app("bedienung-c3");
+        let unix = 1_795_948_432.0;
+        let frame = app.frame(0.0, unix).unwrap();
+        // Planung: Menü mit Haken an der Planung, Ebenen ohne Flugdaten.
+        let phases: Vec<(&str, bool)> = frame
+            .menu
+            .phases
+            .iter()
+            .map(|phase| (phase.label.as_str(), phase.current))
+            .collect();
+        assert_eq!(
+            phases,
+            [("Planung", true), ("Flug", false), ("Nachbereitung", false)]
+        );
+        let items: Vec<&str> = frame
+            .menu
+            .items
+            .iter()
+            .map(|item| item.label.as_str())
+            .collect();
+        assert_eq!(
+            items,
+            ["Route und Navlog", "Flüge", "Flugzeuge", "Checklisten"]
+        );
+        assert_eq!(frame.menu.settings.label, "Einstellungen");
+        assert!(frame.flight_data.is_none());
+        assert_eq!(
+            frame.sources.main,
+            "Keine Luftfahrtdaten geladen · Entwicklungsstand, nicht für die Navigation"
+        );
+
+        // Flug: beide Gruppen von Kacheln, das Feld Flugdaten mit Strichen,
+        // die fehlende Position als Meldung.
+        app.set_phase(PhaseKind::Fly, false, 0.0, unix).unwrap();
+        let frame = app.frame(1.0, unix).unwrap();
+        let groups: Vec<(&str, Vec<&str>)> = frame
+            .layers
+            .groups
+            .iter()
+            .map(|group| {
+                (
+                    group.label.as_str(),
+                    group.tiles.iter().map(|tile| tile.label.as_str()).collect(),
+                )
+            })
+            .collect();
+        // Ohne Pakete, NOTAMs und Empfänger gibt es weder Lufträume noch
+        // Gelände, NOTAM oder Verkehr zu schalten.
+        assert_eq!(
+            groups,
+            [
+                ("Karteninhalt", vec!["Radar", "METAR"]),
+                ("Anzeige", vec!["Flugdaten", "Wegpunkt", "Höhenprofil"]),
+            ]
+        );
+        assert_eq!(frame.layers.appearance_label, "Darstellung");
+        let themes: Vec<(&str, bool)> = frame
+            .layers
+            .themes
+            .iter()
+            .map(|theme| (theme.label.as_str(), theme.selected))
+            .collect();
+        assert_eq!(
+            themes,
+            [("Tag", false), ("Nacht", false), ("Automatisch", true)]
+        );
+        let orientations: Vec<(&str, bool)> = frame
+            .layers
+            .orientations
+            .iter()
+            .map(|option| (option.label.as_str(), option.selected))
+            .collect();
+        assert_eq!(orientations, [("Kurs oben", true), ("Nord oben", false)]);
+        let field = frame.flight_data.unwrap();
+        let spoken: Vec<&str> = field
+            .flight
+            .iter()
+            .map(|cell| cell.spoken.as_str())
+            .collect();
+        assert_eq!(spoken, ["GS –", "TRK –", "ALT GPS –"]);
+        assert_eq!(frame.messages[0].kind, MessageKindView::Position);
+        assert_eq!(frame.messages[0].tone, MessageToneView::Warning);
+        assert_eq!(frame.messages[0].title, "Warte auf Position");
+        assert_eq!(
+            frame.messages[0].spoken,
+            "Warte auf Position, keine Luftraumwarnung"
+        );
+
+        // Kacheln und Farbschema sind Commands; der Stand kommt zurück.
+        app.set_layer(LayerKind::Radar, true).unwrap();
+        app.set_layer(LayerKind::FlightData, false).unwrap();
+        app.set_theme(ThemeChoiceKind::Night).unwrap();
+        app.set_track_up(false).unwrap();
+        let frame = app.frame(2.0, unix).unwrap();
+        assert!(frame.radar.is_some());
+        assert!(frame.flight_data.is_none());
+        assert!(frame.night);
+        let on: Vec<&str> = frame
+            .layers
+            .groups
+            .iter()
+            .flat_map(|group| &group.tiles)
+            .filter(|tile| tile.on)
+            .map(|tile| tile.label.as_str())
+            .collect();
+        assert_eq!(on, ["Radar", "METAR", "Wegpunkt", "Höhenprofil"]);
+        assert_eq!(frame.sources.extras.len(), 1);
+        assert!(frame.sources.extras[0].starts_with("Radar "));
+        // Die Schichten der Karte, die zu einer Ebene gehören.
+        let layers = app.map_layers();
+        assert!(
+            layers
+                .iter()
+                .any(|layer| layer.id == "verkehr" && layer.visible)
+        );
+        assert!(layers.iter().any(|layer| layer.id == "notam-flaeche"));
+        app.set_layer(LayerKind::Notam, false).unwrap();
+        assert!(
+            app.map_layers()
+                .iter()
+                .any(|layer| layer.id == "notam-flaeche" && !layer.visible)
+        );
+        assert_ne!(
+            app.frame(2.5, unix).unwrap().layers.map_stamp,
+            frame.layers.map_stamp
+        );
+
+        // Die Wahl übersteht den Neustart.
+        let saved = app.layers_snapshot();
+        let again = self::app("bedienung-c3-neustart");
+        again.restore_layers(saved.clone()).unwrap();
+        let frame = again.frame(0.0, unix).unwrap();
+        assert!(frame.night && !frame.track_up && frame.radar.is_some());
+        assert_eq!(again.layers_snapshot(), saved);
+        assert!(again.restore_layers("kaputt".to_owned()).is_err());
+        assert_eq!(again.layers_snapshot(), saved);
+
+        // Haben nicht alle Meldungen Platz, wählt der Kern aus.
+        let fit = message_fit(vec![10, 0, 6, 1, 12], 3);
+        assert_eq!(fit.shown, [1, 3]);
+        assert_eq!(fit.rest_title.as_deref(), Some("3 weitere Meldungen"));
+        assert_eq!(fit.top_hidden, Some(2));
+        assert_eq!(message_fit(vec![6, 12], 4).rest_title, None);
+        // Die Wörter der Knöpfe stehen im Kern.
+        let words = words();
+        assert_eq!(
+            (
+                words.layers.as_str(),
+                words.menu.as_str(),
+                words.nearest.as_str()
+            ),
+            ("Ebenen", "Menü", "Nearest")
+        );
+        assert_eq!(words.center, "Zentrieren");
     }
 
     /// MAP-007: Die Liste der Ablage läuft durch die Brücke; ohne Pakete auf
@@ -6409,7 +7344,7 @@ mod tests {
     }
 
     /// ALR-002, ALR-005, PLN-005 und PRF-001 durch die Brücke: die Warnung
-    /// mit Stufe, Worten und Frequenz in jedem Takt, Quittieren, Schwellen,
+    /// mit Stufe, Worten und Frequenz in jedem Takt, Bestätigen, Schwellen,
     /// QNH, geplante Flughöhe und das Profil.
     #[test]
     fn alr_002_warnings_and_profile_through_the_bridge() {
@@ -6456,7 +7391,7 @@ mod tests {
         assert!(!alert.acknowledged);
         assert!(frame.overlay_geojson.contains("alert-airspace"));
 
-        // Quittieren mit der Kennung aus dem Takt.
+        // Bestätigen mit der Kennung aus dem Takt.
         assert!(
             app.acknowledge_alert(alert.source.clone(), alert.record_id.clone())
                 .unwrap()
@@ -6637,7 +7572,7 @@ mod tests {
         let unix = 1_795_948_432.0;
         let frame = app.frame(0.0, unix).unwrap();
         assert_eq!(frame.phase.phase, PhaseKind::Plan);
-        assert_eq!(frame.phase.label, "Planen");
+        assert_eq!(frame.phase.label, "Planung");
         assert!(frame.phase.content.route_editing && frame.phase.content.data_and_settings);
         assert!(!frame.phase.content.data_bar && !frame.phase.content.position_notice);
         assert!(!frame.phase.moving && !frame.phase.offer_end);
@@ -6650,7 +7585,7 @@ mod tests {
                 .unwrap()
         );
         let frame = app.frame(1.0, unix + 1.0).unwrap();
-        assert_eq!(frame.phase.label, "Fliegen");
+        assert_eq!(frame.phase.label, "Flug");
         assert!(frame.phase.content.data_bar && frame.phase.content.next_zone);
         assert!(!frame.phase.content.planning_inputs);
         assert!(
@@ -6709,7 +7644,7 @@ mod tests {
                 .unwrap()
         );
         let frame = app.frame(21.0, unix + 21.0).unwrap();
-        assert_eq!(frame.phase.label, "Nach dem Flug");
+        assert_eq!(frame.phase.label, "Nachbereitung");
         assert!(frame.phase.content.flight_summary);
         assert_eq!(frame.phase.flight, None);
         let summary = frame.phase.last_flight.unwrap();
@@ -6807,7 +7742,7 @@ mod tests {
     /// ACFT-001, ACFT-003, ACFT-005, PLN-006 bis PLN-009, FUEL-001 und
     /// BRF-001 durch die Brücke: ein Flugzeug anlegen und wählen, die
     /// Einheit der Anzeige, Kraftstoff, Tageslicht, Frequenzen, die Liste
-    /// „Bereit zum Flug“, der Ort einer Zeile auf der Karte, die Liste der
+    /// „Briefing“, der Ort einer Zeile auf der Karte, die Liste der
     /// Flüge und der gesicherte Stand.
     #[test]
     fn acft_001_aircraft_and_flights_through_the_bridge() {
@@ -6894,17 +7829,17 @@ mod tests {
         assert_eq!(fuel.verdict, FuelVerdictView::Sufficient);
         assert!(fuel.assumed_full);
         assert_eq!(fuel.on_board_l, Some(100.0));
-        assert_eq!(fuel.headline, "Reicht");
+        assert_eq!(fuel.headline, "Reserve eingehalten");
         assert!((leg.fuel_left_l.unwrap() - (100.0 - 12.62)).abs() < 0.01);
 
-        // Kraftstoff an Bord: reicht nicht, mit der fehlenden Menge; mehr
+        // Kraftstoff an Bord: nicht ausreichend, mit der fehlenden Menge; mehr
         // als der Tank fasst, wird abgelehnt.
         let short = app.flight_set_fuel(Some(10.0), unix).unwrap();
         let fuel = short.fuel.as_ref().unwrap();
         assert_eq!(fuel.verdict, FuelVerdictView::Insufficient);
         assert_eq!(
             fuel.headline,
-            "Reicht nicht: Bis zum Ziel fehlen 3 l, mit Reserve 13 l"
+            "Kraftstoff nicht ausreichend: Bis zum Ziel fehlen 3 l, mit Reserve 13 l"
         );
         assert!(short.legs[0].fuel_left_l.unwrap() < 0.0);
         assert!(!fuel.assumed_full);
@@ -6990,7 +7925,7 @@ mod tests {
         assert_eq!(berlin.contact, "Frequenz nicht in den Daten");
         assert!(list.iter().any(|entry| entry.role == "FIS"));
 
-        // Bereit zum Flug: neun Zeilen (seit M8 mit dem Wetter, BRF-002,
+        // Briefing: neun Zeilen (seit M8 mit dem Wetter, BRF-002,
         // seit M9 mit Masse und Schwerpunkt, BRF-003, seit M10 mit den
         // NOTAMs, BRF-004, seit M11 mit dem Flugplan, BRF-005), jede mit
         // Zustand, Grund und Ziel.
@@ -7021,7 +7956,7 @@ mod tests {
         assert!(
             rows[3]
                 .reason
-                .starts_with("Reicht: Rest bei der Landung 27 l")
+                .starts_with("Reserve eingehalten: Rest bei der Landung 27 l")
         );
         // Das Flugzeug hat kein Beladeblatt: nicht geprüft, nie in Ordnung.
         assert_eq!(rows[4].state, BriefingStateView::NotChecked);
@@ -7086,7 +8021,7 @@ mod tests {
         assert_eq!(frame.focus, None);
         assert!(!frame.overlay_geojson.contains("focus-"));
 
-        // Meine Flüge: Rückflug, neuer Flug, öffnen, löschen.
+        // Flüge: Rückflug, neuer Flug, öffnen, löschen.
         let first_flight = day.flight.id;
         let back = app.flight_return(first_flight, unix + 60.0).unwrap();
         assert_eq!(
@@ -7620,6 +8555,14 @@ mod tests {
             Some("von EDDB, 15 NM entfernt, Meldung 17 min alt")
         );
         assert_eq!(frame.qnh_station.as_deref(), Some("EDDB"));
+        // Dasselbe als Zeile für das Navlog im Flug (UX-002).
+        assert_eq!(frame.qnh_line.value, "1030 hPa");
+        assert_eq!(Some(&frame.qnh_line.origin), frame.qnh_source.as_ref());
+        assert!(!frame.qnh_line.entered);
+        assert_eq!(
+            frame.qnh_line.spoken,
+            "QNH 1030 hPa, von EDDB, 15 NM entfernt, Meldung 17 min alt"
+        );
         // Solange Stationen auf der Karte stehen, stehen Quelle und Alter
         // des Wetters dabei.
         assert_eq!(
@@ -7631,6 +8574,14 @@ mod tests {
         assert_eq!(frame.qnh_hpa, Some(1013.0));
         assert_eq!(frame.qnh_source.as_deref(), Some("eingegeben"));
         assert_eq!(frame.qnh_station, None);
+        assert_eq!(
+            (
+                frame.qnh_line.value.as_str(),
+                frame.qnh_line.origin.as_str()
+            ),
+            ("1013 hPa", "eingegeben")
+        );
+        assert!(frame.qnh_line.entered);
         app.set_qnh(None).unwrap();
 
         // Das Radar: das Bild von 06:55, zwölf Minuten alt, mit Quelle.
@@ -7672,7 +8623,7 @@ mod tests {
         );
     }
 
-    /// BRF-002 durch die Brücke: Die Liste „Bereit zum Flug“ hat die Zeile
+    /// BRF-002 durch die Brücke: Die Liste „Briefing“ hat die Zeile
     /// „Wetter“, und ein Tipp darauf führt zum Wetter.
     #[test]
     fn brf_002_weather_row_through_the_bridge() {
@@ -8221,7 +9172,7 @@ mod tests {
             Some("Nachgestellt, Abruf vor 20 h 00 min, veraltet")
         );
 
-        // Die Zeile in „Bereit zum Flug“ führt zu den NOTAMs.
+        // Die Zeile in „Briefing“ führt zu den NOTAMs.
         let rows = app.briefing(now).unwrap();
         let row = rows.iter().find(|row| row.topic == "NOTAMs").unwrap();
         // Ohne Abflugzeit zählen die nächsten 24 Stunden, und darin ist das

@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ofd_core::mapstyle::{ICON_TRAFFIC, ICON_TRAFFIC_NO_TRACK, ICONS};
-use ofd_core::{Clock, Command, Core, Outcome, TrafficPicture, height_label};
+use ofd_core::{Clock, Command, Core, Layer, Outcome, TrafficPicture, height_label};
 use ofd_flight::PositionFix;
 use ofd_geo::LatLon;
 use ofd_traffic::capture::{Payload, Record, parse_capture};
@@ -227,10 +227,20 @@ fn trf_004_targets_from_flarm() {
 fn trf_005_receiver_status() {
     let records = capture("gdl90-nachgestellt.capture");
     let mut core = core();
-    // Ohne Empfänger zeigt die Anzeige nichts dazu.
+    // Ohne Empfänger zeigt die Anzeige nichts dazu, und unter „Ebenen“
+    // gibt es keine Kachel „Verkehr“ (UX-004).
     assert!(core.display(clock(0.0)).traffic.is_none());
+    let has_tile = |core: &Core, at: f64| {
+        core.display(clock(at))
+            .layers
+            .tiles
+            .iter()
+            .any(|tile| tile.layer == Layer::Traffic)
+    };
+    assert!(!has_tile(&core, 0.0));
 
     replay(&mut core, &records, 2.5);
+    assert!(has_tile(&core, 2.5));
     let status = core.display(clock(2.5)).traffic.unwrap();
     assert!(status.connected);
     assert_eq!(status.silent_for, None);

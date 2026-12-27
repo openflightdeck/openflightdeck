@@ -1,10 +1,10 @@
-//! Die drei Bereiche der App nach Flugphase (M7b): Planen, Fliegen, Nach
-//! dem Flug.
+//! Die drei Bereiche der App nach Flugphase (M7b): Planung, Flug und
+//! Nachbereitung.
 //!
 //! Der Bereich ist Zustand im Kern und wechselt nur über
-//! [`crate::Command::SetPhase`] oder von selbst nach Fliegen, sobald das
+//! [`crate::Command::SetPhase`] oder von selbst zu Flug, sobald das
 //! Flugzeug rollt (PHASE-001, PHASE-002). Von selbst verlässt die App den
-//! Bereich Fliegen nie (PHASE-003).
+//! Bereich Flug nie (PHASE-003).
 //!
 //! Der Bereich bestimmt nur, was die Oberfläche zeigt; die Tabelle dazu ist
 //! [`Phase::content`] (PHASE-006). Position, Warnungen und die Zeiten des
@@ -29,13 +29,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::command::CoreError;
 use crate::time::{Clock, unix_seconds, utc_from_unix};
+use crate::wording;
 
 /// Steht das Flugzeug nach einem Flug so lange, bietet die App „Flug
 /// beenden“ an. Ein Startwert wie die Schwellen des Flugzustands.
 pub const STANDSTILL_BEFORE_OFFER: Duration = Duration::from_secs(120);
 
 /// Ist ein gesicherter Stand älter, gilt sein laufender Flug als beendet,
-/// und die App beginnt im Bereich Planen: Das ist ein neuer Tag und kein
+/// und die App beginnt im Bereich Planung: Das ist ein neuer Tag und kein
 /// Neustart im Flug.
 pub const MAX_RESUME_AGE: Duration = Duration::from_secs(6 * 3600);
 
@@ -45,12 +46,12 @@ const SNAPSHOT_FORMAT: u32 = 1;
 /// Ein Bereich der App.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Phase {
-    /// Planen, am Boden: Route, Navlog, Daten und Einstellungen.
+    /// Planung, am Boden: Route, Navlog, Daten und Einstellungen.
     #[default]
     Plan,
-    /// Fliegen, vom Losrollen bis zum Abstellen.
+    /// Flug, vom Losrollen bis zum Abstellen.
     Fly,
-    /// Nach dem Flug: Zeiten und Strecke, später Track und Logbuch.
+    /// Nachbereitung: Zeiten und Strecke, später Track und Logbuch.
     Debrief,
 }
 
@@ -129,9 +130,9 @@ impl Phase {
 impl fmt::Display for Phase {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Plan => "Planen",
-            Self::Fly => "Fliegen",
-            Self::Debrief => "Nach dem Flug",
+            Self::Plan => wording::PHASE_PLAN,
+            Self::Fly => wording::PHASE_FLY,
+            Self::Debrief => wording::PHASE_DEBRIEF,
         })
     }
 }
@@ -169,7 +170,7 @@ pub struct PhaseContent {
 pub enum PhaseChange {
     /// Der Bereich gilt jetzt.
     Set(Phase),
-    /// Das Flugzeug bewegt sich: Der Bereich Fliegen wird nur mit
+    /// Das Flugzeug bewegt sich: Der Bereich Flug wird nur mit
     /// Bestätigung verlassen. Geändert ist nichts.
     ConfirmationNeeded {
         /// Wohin es gehen sollte.
@@ -210,11 +211,11 @@ pub struct PhaseStatus {
     /// Was er zeigt.
     pub content: PhaseContent,
     /// Ob sich das Flugzeug bewegt. Dann verlangt der Wechsel aus dem
-    /// Bereich Fliegen eine Bestätigung.
+    /// Bereich Flug eine Bestätigung.
     pub moving: bool,
     /// Der laufende Flug, sobald das Flugzeug losgerollt ist.
     pub flight: Option<FlightReport>,
-    /// Ob die App „Flug beenden“ anbietet: im Bereich Fliegen, nach einer
+    /// Ob die App „Flug beenden“ anbietet: im Bereich Flug, nach einer
     /// Landung, wenn das Flugzeug [`STANDSTILL_BEFORE_OFFER`] steht.
     pub offer_end: bool,
     /// Der zuletzt beendete Flug.
@@ -334,8 +335,8 @@ impl Session {
         })
     }
 
-    /// `phase.set`: wechselt den Bereich. Aus dem Bereich Fliegen heraus
-    /// braucht es in Bewegung `confirmed`. Der Wechsel nach „Nach dem Flug“
+    /// `phase.set`: wechselt den Bereich. Aus dem Bereich Flug heraus
+    /// braucht es in Bewegung `confirmed`. Der Wechsel nach „Nachbereitung“
     /// beendet den laufenden Flug.
     pub(crate) fn set_phase(
         &mut self,
@@ -630,6 +631,6 @@ mod tests {
         assert_eq!(Phase::ALL.map(Phase::code), ["plan", "fly", "debrief"]);
         assert_eq!(Phase::from_code("flug"), None);
         assert_eq!(Phase::default(), Phase::Plan);
-        assert_eq!(Phase::Debrief.to_string(), "Nach dem Flug");
+        assert_eq!(Phase::Debrief.to_string(), "Nachbereitung");
     }
 }

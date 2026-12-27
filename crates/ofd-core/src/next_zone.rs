@@ -7,7 +7,7 @@
 //! 1. Den Luftraum, in den das Flugzeug auf dem jetzigen Kurs über Grund
 //!    als Nächstes einfliegt, wenn dort etwas zu tun ist. Geschaut wird
 //!    [`NEXT_ZONE_REACH`] voraus, weiter als die Warnungen. Wird es eng,
-//!    übernimmt das Warnbanner: Solange es denselben Luftraum unquittiert
+//!    übernimmt das Warnbanner: Solange es denselben Luftraum unbestätigt
 //!    zeigt, steht die Zeile nicht da.
 //! 2. Sonst den Luftraum dieser Art, in dem das Flugzeug gerade ist oder an
 //!    dem es in der Höhe knapp vorbeifliegt.
@@ -268,13 +268,15 @@ pub(crate) fn destination_zone(
 #[must_use]
 pub fn contact_line(contact: &Contact) -> String {
     // Manche Frequenzen stehen in der Quelle ohne Rufnamen.
-    format!(
-        "{} {}",
-        contact.callsign,
-        format!("{:.3}", contact.frequency.as_mhz()).replace('.', ",")
-    )
-    .trim()
-    .to_owned()
+    format!("{} {}", contact.callsign, frequency_text(contact))
+        .trim()
+        .to_owned()
+}
+
+/// Die Frequenz allein, wie sie in der Anzeige steht, z.B. `121,105`.
+#[must_use]
+pub fn frequency_text(contact: &Contact) -> String {
+    format!("{:.3}", contact.frequency.as_mhz()).replace('.', ",")
 }
 
 /// Zeit bis zum Eintritt in ganzen Minuten, abgerundet: lieber zu früh

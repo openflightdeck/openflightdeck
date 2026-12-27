@@ -28,7 +28,7 @@ final class TrafficSource {
     /// Adresse eines Geräts, das seine NMEA-Sätze über TCP anbietet, etwa
     /// `192.168.1.1:2000`; leer, wenn es keines gibt.
     private(set) var streamAddress = ""
-    /// Was beim Einrichten schiefging, für den Bildschirm „Daten“.
+    /// Was beim Einrichten schiefging, für den Bildschirm „Einstellungen“.
     private(set) var problem: String?
     /// Wie die TCP-Verbindung steht, wenn eine Adresse eingetragen ist.
     private(set) var streamState: String?

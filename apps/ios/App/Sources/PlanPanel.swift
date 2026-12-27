@@ -4,13 +4,13 @@ import SwiftUI
 /// Die Spalte neben der Karte: Flugzeug und Flug wählen, suchen, die Route
 /// zusammenstellen, die Angaben zum Flug, das Navlog, Kraftstoff, Masse und
 /// Schwerpunkt, Tageslicht, die Frequenzen in Flugreihenfolge, die Lufträume
-/// entlang der Route und die Liste „Bereit zum Flug“. Jede Eingabe geht als Command an
+/// entlang der Route und die Liste „Briefing“. Jede Eingabe geht als Command an
 /// den Kern; hier wird nichts gerechnet.
 ///
 /// Jede Zeile, die einen Ort hat, zeigt ihn auf der Karte, wenn man sie
 /// antippt (PLN-009).
 ///
-/// Im Bereich Planen mit allen Eingaben, im Bereich Fliegen dieselbe Spalte
+/// Im Bereich Planung mit allen Eingaben, im Bereich Flug dieselbe Spalte
 /// nur zum Lesen: Was der Bereich zulässt, sagt der Kern (PHASE-006).
 struct PlanPanel: View {
     let model: AppModel
@@ -35,6 +35,7 @@ struct PlanPanel: View {
                     resultsSection
                 } else {
                     noticesSection
+                    flightTimesSection
                     if content.planningInputs { flightSection }
                     routeSection
                     if content.planningInputs, let flight = route?.flight {
@@ -70,7 +71,7 @@ struct PlanPanel: View {
 
     private var header: some View {
         HStack {
-            Text(editing ? "Flug planen" : "Navlog")
+            Text(editing ? Design.words.phasePlan : Design.words.navlog)
                 .font(.title2.weight(.bold))
             Spacer()
             Button {
@@ -246,7 +247,7 @@ struct PlanPanel: View {
                     Image(systemName: "list.bullet.rectangle")
                         .font(.system(size: 20, weight: .semibold))
                         .frame(width: 30)
-                    Text("Meine Flüge")
+                    Text("Flüge")
                         .font(.headline)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
@@ -406,6 +407,52 @@ struct PlanPanel: View {
         }
     }
 
+    // MARK: Zeiten des laufenden Flugs
+
+    /// Im Flug: das QNH, mit dem gerechnet wird, und Flugzeit und Blockzeit
+    /// des laufenden Flugs. Sie standen früher im Feld über der Karte. Das
+    /// QNH steht hier auch dann, wenn das Feld Flugdaten ausgeblendet ist.
+    @ViewBuilder
+    private var flightTimesSection: some View {
+        if !editing, content.guidance {
+            let flight = model.hud.phase.flight
+            Section {
+                if let qnh = model.hud.qnhLine {
+                    QnhRow(line: qnh) { model.asksQnh = true }
+                }
+                if let flight {
+                    if flight.takeoff != nil || flight.airborne {
+                        LabeledContent("Flugzeit") {
+                            Text("\(flight.flightTime) h")
+                                .monospacedDigit()
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    LabeledContent("Blockzeit") {
+                        Text("\(flight.blockTime) h")
+                            .monospacedDigit()
+                    }
+                    if let offBlock = flight.offBlock {
+                        LabeledContent("Losrollen") {
+                            Text(offBlock).monospacedDigit()
+                        }
+                    }
+                    if let takeoff = flight.takeoff {
+                        LabeledContent("Abheben") {
+                            Text(takeoff).monospacedDigit()
+                        }
+                    }
+                }
+            } header: {
+                Text("Laufender Flug")
+            } footer: {
+                Text(flight == nil
+                    ? "Mit dem QNH vergleicht die App Grenzen, die als Flugfläche angegeben sind: in Warnungen, nächster Zone und Höhenprofil."
+                    : "Mit dem QNH vergleicht die App Grenzen, die als Flugfläche angegeben sind. Die Zeiten sind aus den Positionen des Empfängers gerechnet, nicht gemessen; für das Bordbuch zählt die Uhr im Cockpit.")
+            }
+        }
+    }
+
     // MARK: Etappen
 
     /// Die Etappen eines Flugs mit Zwischenlandung (FLT-006): je Etappe
@@ -470,12 +517,12 @@ struct PlanPanel: View {
                     }
                 }
                 if let inFlight = model.hud.fuel {
-                    LabeledContent("Reserve wird angegriffen ab") {
+                    LabeledContent("Reserve erreicht um") {
                         Text(inFlight.reserveAt)
                             .monospacedDigit()
                             .fontWeight(.semibold)
                     }
-                    LabeledContent("Kraftstoff reicht bis") {
+                    LabeledContent("Kraftstoff aufgebraucht um") {
                         Text(inFlight.dryAt)
                             .monospacedDigit()
                             .fontWeight(.semibold)
@@ -566,9 +613,9 @@ struct PlanPanel: View {
         }
     }
 
-    // MARK: Bereit zum Flug
+    // MARK: Briefing
 
-    /// Die Liste „Bereit zum Flug“ (BRF-001): was der Kern geprüft hat und
+    /// Die Liste „Briefing“ (BRF-001): was der Kern geprüft hat und
     /// was er nicht prüfen kann. Ein Gesamturteil gibt es nicht.
     @ViewBuilder
     private var briefingSection: some View {
@@ -584,7 +631,7 @@ struct PlanPanel: View {
                     .buttonStyle(.plain)
                 }
             } header: {
-                Text("Bereit zum Flug")
+                Text("Briefing")
             } footer: {
                 Text("Die Liste sagt, was die App geprüft hat, und nennt kein Gesamturteil. Das Wetter ordnet sie nur nach Flugkategorie ein; das ersetzt keine Flugwetterberatung. NOTAMs wählt sie nur aus einem geladenen NOTAM-Paket aus; das ersetzt keine Flugberatung. Masse und Schwerpunkt rechnet sie aus dem Beladeblatt, das du angelegt hast; maßgeblich bleibt das Flughandbuch.")
             }
@@ -596,7 +643,7 @@ struct PlanPanel: View {
     private func open(_ target: BriefingTargetView) {
         switch target {
         case .data: model.showsData = true
-        case .profile: model.showsProfile = true
+        case .profile: model.showProfile()
         case .airspace(let source, let recordId): model.focus(.airspace(source: source, recordId: recordId))
         case .aircraft: model.showsAircraft = true
         case .route: model.showRouteOnMap()
@@ -651,9 +698,9 @@ struct PlanPanel: View {
                         .font(.subheadline)
                 }
                 Button {
-                    model.showsProfile = true
+                    model.showProfile()
                 } label: {
-                    Label("Profil zeigen", systemImage: "chart.xyaxis.line")
+                    Label("Höhenprofil ausklappen", systemImage: "chart.xyaxis.line")
                 }
             } header: {
                 Text("Gelände")
@@ -743,7 +790,7 @@ struct PlanPanel: View {
         .buttonStyle(.plain)
     }
 
-    /// Am Ende der Planung: „Flug starten“ wechselt in den Bereich Fliegen.
+    /// Am Ende der Planung: „Flug starten“ wechselt in den Bereich Flug.
     /// Die App tut das auch von selbst, sobald das Flugzeug rollt.
     private var startSection: some View {
         Section {
@@ -759,7 +806,7 @@ struct PlanPanel: View {
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         } footer: {
-            Text("Wechselt in den Bereich Fliegen mit Datenleiste, nächstem Wegpunkt und nächster Zone. Sobald das Flugzeug rollt, wechselt die App auch von selbst.")
+            Text("Wechselt in den Bereich Flug mit Flugdaten, nächstem Wegpunkt und nächster Zone. Sobald das Flugzeug rollt, wechselt die App auch von selbst.")
         }
     }
 
@@ -1144,7 +1191,7 @@ private struct FrequencyRow: View {
     }
 }
 
-/// Eine Zeile der Liste „Bereit zum Flug“: Zustand, Thema und Grund.
+/// Eine Zeile der Liste „Briefing“: Zustand, Thema und Grund.
 private struct BriefingRow: View {
     let row: BriefingRowView
 
@@ -1569,5 +1616,35 @@ private struct RouteAirspaceRow: View {
         let entry = section.entryNm.map { Format.decimal($0, 1) } ?? "Start"
         let exit = section.exitNm.map { Format.decimal($0, 1) } ?? "Ziel"
         return "\(entry) bis \(exit) (\(Format.decimal(section.lengthNm, 1)) NM)"
+    }
+}
+
+/// Das QNH, mit dem gerechnet wird, als Zeile im Navlog im Flug: der Wert,
+/// darunter woher er stammt, rechts „Ändern“. Was dasteht, liefert der Kern.
+private struct QnhRow: View {
+    let line: QnhLineView
+    let change: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("QNH")
+                    Spacer(minLength: 8)
+                    Text(line.value)
+                        .monospacedDigit()
+                        .fontWeight(.semibold)
+                }
+                Text(line.origin)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(line.spoken)
+            Button("Ändern", action: change)
+                .buttonStyle(.bordered)
+                .accessibilityLabel("QNH ändern")
+        }
     }
 }

@@ -408,7 +408,7 @@ fn overlay(state: &DisplayState) -> Vec<Value> {
 }
 
 /// ALR-002, ALR-005 und ALR-008: Die Warnung in der Anzeige, in Worten, mit
-/// Grenze auf der Karte; Quittieren und Schwellen als Commands; ohne
+/// Grenze auf der Karte; Bestätigen und Schwellen als Commands; ohne
 /// Position gibt es keine Warnung, und die Anzeige sagt das.
 #[test]
 fn alr_002_warning_in_the_display() {
@@ -457,7 +457,7 @@ fn alr_002_warning_in_the_display() {
     assert_eq!(ring.len(), 5);
     assert_eq!(ring[0], ring[4]);
 
-    // Ein Tipp quittiert; die Warnung bleibt sichtbar, tritt aber zurück.
+    // Ein Tipp bestätigt; die Warnung bleibt sichtbar, tritt aber zurück.
     let record = display.alert.airspace.origin.record_id.clone();
     let acknowledge = Command::AcknowledgeAlerts {
         airspace: Some((Source::OpenAip, record)),

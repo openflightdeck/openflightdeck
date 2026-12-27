@@ -1,7 +1,7 @@
 import OFDCore
 import SwiftUI
 
-/// Masse und Schwerpunkt des offenen Flugs in der Spalte „Flug planen“
+/// Masse und Schwerpunkt des offenen Flugs in der Spalte der Planung
 /// (WB-002, WB-003): was an jeder Station liegt, der Beladeplan, das Urteil
 /// gegen die Grenzen des Beladeblatts und die Hüllkurve. Gerechnet ist alles
 /// im Kern.

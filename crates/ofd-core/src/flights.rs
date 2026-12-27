@@ -202,7 +202,7 @@ pub struct FlownSummary {
     pub landings: u32,
 }
 
-/// Ein Flug in der Liste „Meine Flüge“.
+/// Ein Flug in der Liste „Flüge“.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FlightEntry {
     /// Die Kennung.

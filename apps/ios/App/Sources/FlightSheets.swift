@@ -419,7 +419,7 @@ private struct AircraftEditor: View {
     }
 }
 
-/// Die Liste „Meine Flüge“: geplante und geflogene Flüge. Ein Tipp öffnet
+/// Die Liste „Flüge“: geplante und geflogene Flüge. Ein Tipp öffnet
 /// einen Flug; „Noch einmal fliegen“ und „Rückflug“ legen eine Kopie an
 /// (PLN-006).
 struct FlightsSheet: View {
@@ -479,7 +479,7 @@ struct FlightsSheet: View {
                     Text("Ein neuer Flug nimmt das zuletzt gewählte Flugzeug.")
                 }
             }
-            .navigationTitle("Meine Flüge")
+            .navigationTitle("Flüge")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

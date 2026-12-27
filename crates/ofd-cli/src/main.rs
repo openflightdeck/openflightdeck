@@ -83,7 +83,7 @@ const HELP: &str = "Befehle:
         steht in der Flugzeugdatei unter „flight_plan“. Das Programm gibt den
         Flugplan nicht auf; das tut der Pilot bei der Flugberatung.
   brief --data <paketordner> [wie plan] <wegpunkt> <wegpunkt> [<wegpunkt> ...]
-        Die Liste „Bereit zum Flug“ für diesen Flug: was der Kern geprüft hat
+        Die Liste „Briefing“ für diesen Flug: was der Kern geprüft hat
         (Daten, Gelände, Lufträume, Kraftstoff, Masse und Schwerpunkt,
         Tageslicht, Wetter, NOTAMs, Flugplan) und was er nicht prüfen kann.
         Ein Gesamturteil gibt es nicht. Für Masse und Schwerpunkt braucht es

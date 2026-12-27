@@ -12,16 +12,20 @@ pub mod briefing;
 pub mod checklists;
 pub mod command;
 pub mod daylight;
+pub mod flight_data;
 pub mod flightplan;
 pub mod flights;
 pub mod focus;
 pub mod frequencies;
 pub mod install;
 pub mod labels;
+pub mod layers;
 pub mod library;
 pub mod loading;
 pub mod logbook;
 pub mod mapstyle;
+pub mod menu;
+pub mod messages;
 pub mod moving_map;
 pub mod next_zone;
 pub mod notams;
@@ -31,17 +35,20 @@ pub mod plan;
 pub mod points;
 pub mod profile;
 pub mod sim;
+pub mod sources;
 pub mod state;
 pub mod time;
 pub mod traffic;
 pub mod weather;
 pub mod winds;
+pub mod wording;
 
 pub use alerting::{AlertDisplay, AlertMonitoring, Contact};
 pub use briefing::{Briefing, BriefingRow, BriefingState, BriefingTarget, BriefingTopic};
 pub use checklists::{ChecklistBoard, ChecklistProgress};
 pub use command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 pub use daylight::FlightDaylight;
+pub use flight_data::{DataCell, FlightDataField, QnhLine};
 pub use flights::{
     AircraftId, ChecklistId, ChecklistTicks, FlightEntry, FlightExtras, FlightId, FlightList,
     FlightSetup, FlightStatus, FlownSummary, Hangar, LegacyPlanning, StoredAircraft,
@@ -49,8 +56,16 @@ pub use flights::{
 };
 pub use focus::{FocusTarget, Highlight, MapFocus};
 pub use frequencies::{FrequencyEntry, FrequencyRole};
+pub use layers::{
+    Layer, LayerAvailability, LayerChoice, LayerDisplay, LayerGroup, LayerTile, ThemeChoice,
+};
 pub use library::{InstalledPackage, Library, PackageId, PackageKind};
 pub use loading::{LoadTotal, LoadingGap, LoadingReport, LoadingState};
+pub use menu::{Menu, MenuEntry, MenuItem, MenuPhase};
+pub use messages::{
+    MIN_MESSAGE_CAPACITY, Message, MessageAction, MessageFit, MessageKind, MessageTone, fit,
+    rest_title,
+};
 pub use moving_map::{DisplayState, FuelInFlight, InspectMap, Inspection, Orientation, Theme};
 pub use next_zone::NextZone;
 pub use notams::{
@@ -68,6 +83,7 @@ pub use profile::{
     Profile, ProfileAirspace, ProfileBox, ProfileColumn, ProfileKind, ProfileRequest,
     ProfileWaypoint, TerrainSource,
 };
+pub use sources::SourceLine;
 pub use state::{Core, DataStatus, NAVDATA_FILE};
 pub use time::Clock;
 pub use traffic::{TrafficPicture, TrafficStatus, height_label};

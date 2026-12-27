@@ -11,7 +11,7 @@ use ofd_alerts::{
     AlertMonitor, AlertSettings, Observation, highest_level, lookahead_line, sample_corridor,
 };
 use ofd_flight::{
-    FuelError, PositionError, PositionFix, PositionTracker, RouteError, RouteTracker,
+    FuelError, PositionError, PositionFix, PositionState, PositionTracker, RouteError, RouteTracker,
 };
 use ofd_geo::LatLon;
 use ofd_navdata::{
@@ -24,6 +24,7 @@ use crate::alerting::{AlertDisplay, AlertMonitoring, Contact, contact_for, descr
 use crate::briefing::{Briefing, BriefingInputs, WeatherInputs, briefing};
 use crate::checklists::ChecklistBoard;
 use crate::command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
+use crate::flight_data::{flight_data, qnh_line};
 use crate::flightplan::{FiledPlan, FilingMark, FlightPlanView, flight_plans};
 use crate::flights::{
     AircraftId, ChecklistId, FlightBook, FlightEntry, FlightExtras, FlightId, FlightList,
@@ -31,10 +32,13 @@ use crate::flights::{
     StoredChecklist, StoredFlight,
 };
 use crate::focus::{FocusTarget, Highlight, MapFocus};
+use crate::layers::{self, Layer, LayerAvailability, LayerChoice};
 use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES};
 use crate::loading::{LoadingState, loading_state};
 use crate::logbook::{LogEntry, LogEntryId, Logbook};
-use crate::mapstyle::{StyleInputs, map_style};
+use crate::mapstyle::{StyleInputs, hide_layers, map_style, switchable_layers};
+use crate::menu::menu;
+use crate::messages::{MessageInputs, messages};
 use crate::moving_map::{
     DataNotice, DataSummary, DisplayState, FuelInFlight, InspectMap, InspectedTerrain, Inspection,
     MAX_INSPECT_AIRPORTS, MAX_INSPECT_RADIUS_M, MIN_INSPECT_RADIUS_M, MIN_TRACK_SPEED_KT,
@@ -60,6 +64,7 @@ use crate::profile::{
     REACH_NM, TerrainSource,
 };
 use crate::sim::{PathPoint, SimulatedFlight, pattern_at_schoenhagen, whole_flight};
+use crate::sources::{SourceInputs, source_line};
 use crate::time::{Clock, unix_seconds, utc_from_unix};
 use crate::traffic::{OwnState, Receiver, traffic_features};
 use crate::weather::{
@@ -210,8 +215,8 @@ pub struct Core {
     logbook: Logbook,
     /// Die NOTAMs.
     notams: NotamBook,
-    /// Ob das Niederschlagsradar über der Karte liegt.
-    radar: bool,
+    /// Was der Pilot unter „Ebenen“ gewählt hat, samt Farbschema (UX-004).
+    layers: LayerChoice,
     /// Der Verkehrsempfänger und sein Verkehrsbild.
     receiver: Receiver,
     /// Zeitpunkt des Fixes, bei dem zuletzt geprüft wurde, ob die Route mit
@@ -245,7 +250,6 @@ pub struct Core {
     last_track: TrueCourse,
     orientation: Orientation,
     follow: bool,
-    theme: Theme,
     inspected: Option<LatLon>,
     /// Was eine angetippte Zeile auf der Karte hervorhebt.
     focus: Option<MapFocus>,
@@ -330,7 +334,7 @@ impl Core {
             winds: WindsBook::default(),
             logbook: Logbook::default(),
             notams: NotamBook::default(),
-            radar: false,
+            layers: LayerChoice::default(),
             receiver: Receiver::default(),
             qnh_checked_at: None,
             position: PositionTracker::new(),
@@ -347,7 +351,6 @@ impl Core {
             last_track: TrueCourse::NORTH,
             orientation: Orientation::default(),
             follow: true,
-            theme: Theme::default(),
             inspected: None,
             focus: None,
         }
@@ -741,8 +744,8 @@ impl Core {
                 self.follow = follow;
                 Ok(Outcome::Done)
             }
-            Command::SetTheme(theme) => {
-                self.theme = theme;
+            Command::SetTheme(choice) => {
+                self.layers.theme = choice;
                 Ok(Outcome::Done)
             }
             Command::InspectMap(parameters) => {
@@ -1135,8 +1138,16 @@ impl Core {
                     self.airport_weather(airport, &clock),
                 )))
             }
-            Command::SetRadar { on } => {
-                self.radar = on;
+            Command::SetLayer { layer, on } => {
+                // Nur was gezeichnet wird: Warnungen, nächste Zone und alle
+                // Rechnungen fragen nie nach einer Ebene (UX-005).
+                self.layers.set(layer, on);
+                Ok(Outcome::Done)
+            }
+            Command::RestoreLayers { snapshot } => {
+                let (choice, orientation) = LayerChoice::restored(&snapshot)?;
+                self.layers = choice;
+                self.orientation = orientation;
                 Ok(Outcome::Done)
             }
             Command::IngestGdl90 { datagram, time } => {
@@ -1390,7 +1401,7 @@ impl Core {
         self.weather.describe(airport, at, moment, clock)
     }
 
-    /// Das Wetter zur Route für die Liste „Bereit zum Flug“ (BRF-002).
+    /// Das Wetter zur Route für die Liste „Briefing“ (BRF-002).
     fn weather_inputs(&self, clock: &Clock) -> WeatherInputs {
         let state = &self.route.state;
         let (Some(plan), Some(first), Some(last)) =
@@ -2467,7 +2478,7 @@ impl Core {
         focus.ok_or(nothing)
     }
 
-    /// `flight.briefing`: die Liste „Bereit zum Flug“ (BRF-001).
+    /// `flight.briefing`: die Liste „Briefing“ (BRF-001).
     fn briefing(&self, clock: &Clock, local_offset_s: Option<i32>) -> Briefing {
         // Hinweise zu den Paketen gibt es nur über einer Paketablage; ein
         // Kern über einem einzelnen Paket hat keine.
@@ -2942,8 +2953,8 @@ impl Core {
         let route = self.route_display(position.ownship.as_ref(), &clock);
         let (alerts, alert_monitoring) = self.alert_display(position.ownship.is_some(), &clock);
         // Wird es eng, übernimmt das Warnbanner: Solange es denselben
-        // Luftraum unquittiert zeigt, tritt die Zeile zurück. Nach dem
-        // Quittieren steht sie mit der Frequenz wieder da.
+        // Luftraum unbestätigt zeigt, tritt die Zeile zurück. Nach dem
+        // Bestätigen steht sie mit der Frequenz wieder da.
         let next_zone = self
             .next_zone_display(position.ownship.is_some(), clock.monotonic)
             .filter(|zone| match zone {
@@ -2963,8 +2974,62 @@ impl Core {
         };
         let targets = self.receiver.targets(&own, clock.monotonic);
         let now = ofd_wx::UnixTime::from_seconds(unix_seconds(clock.utc).floor() as i64);
+        let radar = self
+            .layers
+            .is_on(Layer::Radar)
+            .then(|| RadarDisplay::at(now))
+            .flatten();
+        let traffic = self.receiver.status(&targets, clock.monotonic);
+        let speed_unit = self
+            .flight_aircraft()
+            .map(|aircraft| aircraft.profile.speed_unit)
+            .unwrap_or_default();
+        let notam_status = self.notams.status(unix_time(&clock));
+        let layers = layers::display(
+            phase.content,
+            self.layer_availability(notam_status.origin.is_some(), traffic.is_some()),
+            &self.layers,
+        );
+        let messages = messages(&MessageInputs {
+            content: phase.content,
+            alerts: &alerts,
+            next_zone: next_zone.as_ref(),
+            position_notice: position.notice,
+            last_fix_age: position.last_fix_age,
+            ownship: position.ownship.as_ref(),
+            monitoring: alert_monitoring,
+            simulating: self.simulation.is_some(),
+            traffic: traffic.as_ref(),
+            data: &data.notices,
+            route: route.as_ref(),
+            highlight: self.focus.as_ref().map(|focus| focus.title.as_str()),
+            offer_end: phase.offer_end,
+        });
+        let flight_data = layers.flight_data.then(|| {
+            flight_data(
+                position.ownship.as_ref(),
+                speed_unit,
+                route.as_ref().filter(|_| phase.content.guidance),
+                layers.waypoint,
+            )
+        });
+        let sources = source_line(&SourceInputs {
+            data: &data,
+            choice: &self.layers,
+            weather: &self.weather.status(&clock),
+            notams: &notam_status,
+            radar: radar.as_ref(),
+            traffic: traffic.as_ref(),
+        });
+        let qnh_source = self.qnh_source(&clock);
         DisplayState {
-            qnh_source: self.qnh_source(&clock),
+            menu: menu(phase.phase, &self.checklist_board()),
+            layers,
+            messages,
+            flight_data,
+            sources,
+            qnh_line: qnh_line(self.effective_qnh(), qnh_source.as_ref()),
+            qnh_source,
             // Der Bestand zählt mit jeder Änderung hoch; dazu kommt die
             // Minute, weil eine Meldung mit der Zeit veraltet.
             weather_stamp: self
@@ -2979,13 +3044,10 @@ impl Core {
                 .revision()
                 .wrapping_mul(100_000)
                 .wrapping_add((now.as_seconds() / 600).rem_euclid(100_000).unsigned_abs()),
-            radar: self.radar.then(|| RadarDisplay::at(now)).flatten(),
-            traffic: self.receiver.status(&targets, clock.monotonic),
+            radar,
+            traffic,
             fuel: self.fuel_in_flight(&phase),
-            speed_unit: self
-                .flight_aircraft()
-                .map(|aircraft| aircraft.profile.speed_unit)
-                .unwrap_or_default(),
+            speed_unit,
             focus: self.focus.clone(),
             phase,
             next_zone,
@@ -3014,7 +3076,7 @@ impl Core {
             orientation: self.orientation,
             map_bearing,
             follow: self.follow,
-            theme: self.theme,
+            theme: self.theme_at(&clock),
             simulating: self.simulation.is_some(),
             data,
             inspected: self.inspected,
@@ -3067,23 +3129,88 @@ impl Core {
     }
 
     /// Der Kartenstil für MapLibre als JSON: aus den geladenen Paketen, im
-    /// gewählten Farbschema. `glyphs_dir` ist der Ordner mit den Schriften
+    /// geltenden Farbschema und ohne die Ebenen, die der Pilot von der Karte
+    /// genommen hat (UX-004). `glyphs_dir` ist der Ordner mit den Schriften
     /// der App; ohne ihn hat die Karte keine Beschriftung.
     #[must_use]
     pub fn map_style(&self, glyphs_dir: Option<&Path>) -> String {
+        let mut style = self.full_map_style(glyphs_dir);
+        hide_layers(&mut style, &self.layers.hidden_map_content());
+        style.to_string()
+    }
+
+    /// Der Kartenstil mit allen Schichten.
+    fn full_map_style(&self, glyphs_dir: Option<&Path>) -> serde_json::Value {
         let file = |kind: PackageKind| {
             self.library
                 .current(kind)
                 .and_then(InstalledPackage::data_file)
         };
         map_style(&StyleInputs {
-            theme: self.theme,
+            theme: self.theme(),
             base_map: file(PackageKind::BaseMap),
             aero_layer: file(PackageKind::AeroLayer),
             relief: file(PackageKind::Hillshade),
             glyphs_dir: glyphs_dir.map(Path::to_owned),
         })
-        .to_string()
+    }
+
+    /// Die Schichten des Kartenstils, die zu einer Ebene gehören, mit der
+    /// Angabe, ob sie zu sehen sind (UX-004). Damit schaltet die Oberfläche
+    /// eine Ebene, ohne den ganzen Stil neu zu laden. Die Grenze eines
+    /// Luftraums, vor dem gewarnt wird, gehört zu keiner Ebene und bleibt
+    /// stehen.
+    #[must_use]
+    pub fn map_layer_visibility(&self, glyphs_dir: Option<&Path>) -> Vec<(String, bool)> {
+        switchable_layers(&self.full_map_style(glyphs_dir))
+            .into_iter()
+            .map(|(id, layer)| (id, self.layers.is_on(layer)))
+            .collect()
+    }
+
+    /// Was der Pilot unter „Ebenen“ gewählt hat.
+    #[must_use]
+    pub fn layer_choice(&self) -> &LayerChoice {
+        &self.layers
+    }
+
+    /// Sichert die Wahl unter „Ebenen“ samt Farbschema und Ausrichtung, für
+    /// [`Command::RestoreLayers`] nach einem Neustart (UX-004).
+    #[must_use]
+    pub fn layers_snapshot(&self) -> String {
+        self.layers.snapshot(self.orientation)
+    }
+
+    /// Wozu es etwas zu zeigen gibt: ohne das gibt es die Kachel nicht.
+    /// `notams` sagt, ob NOTAMs geladen sind, `traffic`, ob ein
+    /// Verkehrsempfänger etwas gemeldet hat.
+    fn layer_availability(&self, notams: bool, traffic: bool) -> LayerAvailability {
+        let loaded = |kind: PackageKind| {
+            self.library
+                .current(kind)
+                .and_then(InstalledPackage::data_file)
+                .is_some()
+        };
+        LayerAvailability {
+            airspaces: loaded(PackageKind::AeroLayer),
+            terrain: loaded(PackageKind::Hillshade),
+            notams,
+            traffic,
+        }
+    }
+
+    /// Das Farbschema, das zum Zeitpunkt `clock` gilt (UX-006). Bei der Wahl
+    /// „Automatisch“ zählt der Ort des Flugzeugs: der gültige Fix, sonst der
+    /// letzte, den der Empfänger genannt hat. Fällt die Position nachts aus,
+    /// springt die Karte so nicht auf den hellen Tagstil. Gab es noch nie
+    /// eine Position, gilt der Tagstil.
+    fn theme_at(&self, clock: &Clock) -> Theme {
+        let position = match self.position.state(clock.monotonic) {
+            PositionState::Valid { fix, .. } => Some(fix.position),
+            PositionState::Lost { last, .. } => last.map(|fix| fix.position),
+            PositionState::Waiting => None,
+        };
+        self.layers.theme.theme_at(position, clock.utc)
     }
 
     /// Herkunft der geladenen Navigationsdaten, wenn welche geladen sind.
@@ -3098,10 +3225,15 @@ impl Core {
         &self.library
     }
 
-    /// Das gewählte Farbschema.
+    /// Das Farbschema, das gilt: nach der Wahl des Piloten und, bei
+    /// „Automatisch“, nach der letzten Uhr, die die App genannt hat. Ohne
+    /// Uhr gilt der Tagstil.
     #[must_use]
     pub fn theme(&self) -> Theme {
-        self.theme
+        match self.last_clock.get() {
+            Some(clock) => self.theme_at(&clock),
+            None => self.layers.theme.without_position(),
+        }
     }
 
     /// Die Route mit Legs, Lufträumen und Navlog, sobald sie mindestens
