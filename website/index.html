@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OpenFlightDeck – das freie Flight Deck für VFR-Piloten</title>
-  <meta name="description" content="OpenFlightDeck ist ein freies Open-Source-EFB fürs iPad: Flug planen, mit Karte und Luftraumwarnung fliegen, danach ins Logbuch. Für VFR in Deutschland. Kostenlos, offline, ohne Konto.">
+  <title>OpenFlightDeck – das freie Flight Deck für VFR</title>
+  <meta name="description" content="OpenFlightDeck ist ein freies Open-Source-EFB für das iPad: Flugplanung, Moving Map mit Luftraumwarnung und Logbuch. Für VFR-Flüge in Deutschland. Kostenlos, offline nutzbar, ohne Konto.">
   <meta name="theme-color" content="#f3f3f5">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -43,13 +43,13 @@
 <section class="hero">
   <div class="hero-copy">
     <h1><span>Das freie</span> <span>Flight Deck</span> <span>für VFR.</span></h1>
-    <p class="lead">OpenFlightDeck ist ein Electronic Flight Bag fürs iPad. Du planst deinen Flug, fliegst mit Karte und Luftraumwarnung und schreibst ihn danach ins Logbuch. Kostenlos, quelloffen und ohne Konto.</p>
+    <p class="lead">OpenFlightDeck ist ein Electronic Flight Bag für das iPad. Die App begleitet den Flug von der Planung über die Navigation mit Karte und Luftraumwarnung bis zum Eintrag im Logbuch. Kostenlos, quelloffen und ohne Konto.</p>
     <div class="actions">
       <!-- TODO: App-Store- bzw. TestFlight-Link eintragen -->
       <a class="btn" href="#">Kostenlos laden</a>
       <a class="btn btn--ghost" href="https://github.com/openflightdeck/openflightdeck">Code auf GitHub</a>
     </div>
-    <ul class="facts" aria-label="Kurz gesagt">
+    <ul class="facts" aria-label="Eckdaten">
       <li>iPad</li>
       <li>VFR Deutschland</li>
       <li>Karte offline</li>
@@ -72,7 +72,7 @@
         <button type="button" class="level level--notice" data-key="hinweis" aria-pressed="false"><b>Hinweis</b><span>2:07 vor der Grenze</span></button>
         <button type="button" class="level level--caution" data-key="vorsicht" aria-pressed="false"><b>Vorsicht</b><span>1:32 vor der Grenze</span></button>
         <button type="button" class="level level--warning" data-key="warnung" aria-pressed="true"><b>Warnung</b><span>0:44, mit Ton</span></button>
-        <button type="button" class="level level--ack" data-key="bestaetigt" aria-pressed="false"><b>Bestätigt</b><span>mit einem Tipp</span></button>
+        <button type="button" class="level level--ack" data-key="bestaetigt" aria-pressed="false"><b>Bestätigt</b><span>durch Antippen</span></button>
       </div>
     </figcaption>
   </figure>
@@ -80,8 +80,8 @@
 
 <!-- ============ Drei Bereiche ============ -->
 <section class="intro">
-  <h2>Drei Bereiche, wie der Flug selbst.</h2>
-  <p class="lead">Jeder Bereich zeigt nur, was du in dieser Phase brauchst. Rollst du los, wechselt die App von selbst in den Flug.</p>
+  <h2>Drei Bereiche für drei Flugphasen.</h2>
+  <p class="lead">Jeder Bereich zeigt nur, was in dieser Phase gebraucht wird. Beim Losrollen wechselt die App selbstständig in den Bereich Flug.</p>
   <nav class="overview" aria-label="Die drei Bereiche der App">
     <a href="#planung"><span class="wp">1</span><b>Planung</b><span>Am Boden: Route, Flugzeug, Navlog und Briefing.</span></a>
     <a href="#flug"><span class="wp">2</span><b>Flug</b><span>In der Luft: Karte, Luftraumwarnung, Wetter und Verkehr.</span></a>
@@ -95,8 +95,8 @@
   <section class="chapter" id="planung">
     <header class="chapter-head">
       <p class="waypoint"><span class="wp">1</span>Planung</p>
-      <h2>Am Boden: vier Schritte bis zum Briefing.</h2>
-      <p class="lead">Die Planung ist eine Seite ohne Karte. Oben steht das Ergebnis: Strecke, Flugzeit, Kraftstoff bei der Landung, Reserve und Tageslicht. Unten läuft das Höhenprofil der Route mit Gelände und Lufträumen mit.</p>
+      <h2>Flugplanung in vier Schritten.</h2>
+      <p class="lead">Die Planung ist eine Seite ohne Karte. Oben steht das Ergebnis: Strecke, Flugzeit, Kraftstoff bei der Landung, Reserve und Tageslicht. Am unteren Rand zeigt das Höhenprofil die Route mit Gelände und Lufträumen.</p>
     </header>
 
     <div class="demo demo--side" data-demo>
@@ -109,17 +109,17 @@
         <button type="button" class="tab" data-key="flugzeug" aria-pressed="false">
           <span class="tab-n">2</span>
           <span class="tab-t">Flugzeug</span>
-          <span class="tab-d">Dein Flugzeug legst du einmal an: Reisegeschwindigkeit, Verbrauch, Tank, Steigleistung, Beladeblatt. Daraus rechnet die App Kraftstoff, Masse und Schwerpunkt.</span>
+          <span class="tab-d">Jedes Flugzeug wird einmal angelegt: Reisegeschwindigkeit, Verbrauch, Tankinhalt, Steigleistung und Beladeblatt. Daraus berechnet die App Kraftstoff, Masse und Schwerpunkt.</span>
         </button>
         <button type="button" class="tab" data-key="navlog" aria-pressed="false">
           <span class="tab-n">3</span>
           <span class="tab-t">Navlog</span>
-          <span class="tab-d">Kurs, Zeit und Kraftstoff für jeden Abschnitt, mit dem Höhenwind aus der Vorhersage. Dazu Tageslicht am Ziel, Frequenzen in Flugreihenfolge und die Lufträume entlang der Route.</span>
+          <span class="tab-d">Kurs, Zeit und Kraftstoff für jeden Abschnitt, berechnet mit dem Höhenwind aus der Vorhersage. Hinzu kommen das Tageslicht am Ziel, die Frequenzen in Flugreihenfolge und die Lufträume entlang der Route.</span>
         </button>
         <button type="button" class="tab" data-key="briefing" aria-pressed="false">
           <span class="tab-n">4</span>
           <span class="tab-t">Briefing</span>
-          <span class="tab-d">Eine Liste zeigt, was in Ordnung ist und was dem Flug entgegensteht: Datenstand, Abstand zum Gelände, Lufträume mit Freigabe, Kraftstoff, Wetter und NOTAMs.</span>
+          <span class="tab-d">Eine Liste bewertet jeden Punkt der Flugvorbereitung: Datenstand, Abstand zum Gelände, Lufträume mit Freigabe, Kraftstoff, Wetter und NOTAMs.</span>
         </button>
       </div>
       <div class="demo-stage">
@@ -128,7 +128,7 @@
             <img data-key="route" class="is-on" src="img/planung-route.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Planung, Schritt Route: EDAZ, EDAK mit Zwischenlandung, EDDC. Oben das Ergebnis mit 68,9 NM und 0:40 h, unten das Höhenprofil der Route.">
             <img data-key="flugzeug" src="img/planung-flugzeug.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Planung, Schritt Flugzeug: das gewählte Flugzeug mit 110 kt und 28 l/h, Checklisten und Kraftstoff an Bord.">
             <img data-key="navlog" src="img/planung-navlog.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Planung, Schritt Navlog: zwei Abschnitte mit Kurs, Geschwindigkeit über Grund, Zeit und Litern, darunter die Summe je Etappe.">
-            <img data-key="briefing" src="img/planung-briefing.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Planung, Schritt Briefing: Liste mit Daten aktuell, Abstand zum Gelände, Lufträume mit Freigabe und Kraftstoff, jeweils mit Urteil.">
+            <img data-key="briefing" src="img/planung-briefing.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Planung, Schritt Briefing: Liste mit Daten aktuell, Abstand zum Gelände, Lufträume mit Freigabe und Kraftstoff, jeweils mit Bewertung.">
           </div>
         </div>
       </div>
@@ -136,7 +136,7 @@
     </div>
 
     <div class="also">
-      <h3>Gehört auch zur Planung</h3>
+      <h3>Weitere Funktionen der Planung</h3>
       <ul class="also-list">
         <li>
           <button type="button" class="thumb" data-zoom="img/planung-notam.webp" aria-label="Seite NOTAM vergrößern"><img src="img/planung-notam.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Seite NOTAM mit den NOTAMs für Startplatz und Route."></button>
@@ -144,15 +144,15 @@
         </li>
         <li>
           <button type="button" class="thumb" data-zoom="img/planung-flugplan.webp" aria-label="Seite Flugplan vergrößern"><img src="img/planung-flugplan.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Seite Flugplan mit den Feldern des VFR-Flugplans und der fertigen Meldung."></button>
-          <div><b>VFR-Flugplan</b><p>Die App stellt die Meldung nach ICAO zusammen. Du gibst sie bei der Flugberatung auf.</p></div>
+          <div><b>VFR-Flugplan</b><p>Die App erstellt die Flugplanmeldung im ICAO-Format. Aufgegeben wird sie bei der Flugberatung.</p></div>
         </li>
         <li>
           <button type="button" class="thumb" data-zoom="img/beladeblatt.webp" aria-label="Seite Beladeblatt vergrößern"><img src="img/beladeblatt.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Seite Beladeblatt mit Stationen, Hebelarmen und den Punkten der Hüllkurve."></button>
-          <div><b>Masse und Schwerpunkt</b><p>Beladung je Station und ein Urteil gegen die Hüllkurve aus deinem Flughandbuch.</p></div>
+          <div><b>Masse und Schwerpunkt</b><p>Beladung je Station und Prüfung gegen die Hüllkurve aus dem Flughandbuch.</p></div>
         </li>
         <li>
           <button type="button" class="thumb" data-zoom="img/planung-karte.webp" aria-label="Karte der Planung vergrößern"><img src="img/planung-karte.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Karte der Planung mit der Route von Schönhagen über Großenhain nach Dresden."></button>
-          <div><b>Karte, wenn du sie brauchst</b><p>Ein Knopf wechselt zwischen Plan und Karte. Ein Tipp auf einen Luftraum in der Liste zeigt ihn dort.</p></div>
+          <div><b>Karte bei Bedarf</b><p>Eine Schaltfläche wechselt zwischen Plan und Karte. Ein Luftraum aus der Liste wird durch Antippen auf der Karte gezeigt.</p></div>
         </li>
       </ul>
     </div>
@@ -162,35 +162,35 @@
   <section class="chapter" id="flug">
     <header class="chapter-head">
       <p class="waypoint"><span class="wp">2</span>Flug</p>
-      <h2>In der Luft gehört der Bildschirm der Karte.</h2>
-      <p class="lead">Alles andere hat einen festen Platz und ist mit einem Tipp erreichbar. Jede Schaltfläche ist 15&nbsp;mm groß, damit du sie auch bei Turbulenz triffst.</p>
+      <h2>Im Flug steht die Karte im Mittelpunkt.</h2>
+      <p class="lead">Alle weiteren Funktionen haben einen festen Platz und sind mit einem Tipp erreichbar. Jede Schaltfläche misst 15&nbsp;mm und lässt sich auch bei Turbulenz sicher bedienen.</p>
     </header>
 
     <div class="demo demo--center" data-demo>
       <div class="demo-tabs" role="group" aria-label="Die Flugansicht">
         <button type="button" class="tab" data-key="karte" aria-pressed="true">
           <span class="tab-t">Flugdaten</span>
-          <span class="tab-d">Oben links stehen Geschwindigkeit, Kurs, Höhe und der nächste Wegpunkt. Darunter melden sich Luftraum und nächste Zone, mit der passenden Frequenz.</span>
+          <span class="tab-d">Oben links stehen Geschwindigkeit, Kurs, Höhe und der nächste Wegpunkt. Darunter erscheinen die Meldungen zu Luftraum und nächster Zone, jeweils mit der zugehörigen Frequenz.</span>
         </button>
         <button type="button" class="tab" data-key="ebenen" aria-pressed="false">
           <span class="tab-t">Ebenen</span>
-          <span class="tab-d">Radar, METAR, Lufträume, Gelände und Flugdaten schaltest du mit einem Tipp ein und aus. Kurs oben oder Nord oben.</span>
+          <span class="tab-d">Radar, METAR, Lufträume, Gelände und Flugdaten lassen sich einzeln ein- und ausblenden. Die Karte ist wahlweise nach Kurs oder nach Norden ausgerichtet.</span>
         </button>
         <button type="button" class="tab" data-key="profil" aria-pressed="false">
           <span class="tab-t">Höhenprofil</span>
-          <span class="tab-d">Das Band am unteren Rand zeigt Gelände und Lufträume voraus. Ausgeklappt siehst du, wo es eng wird.</span>
+          <span class="tab-d">Das Band am unteren Rand zeigt Gelände und Lufträume voraus. Ausgeklappt nennt es den geringsten Abstand zum Gelände.</span>
         </button>
         <button type="button" class="tab" data-key="nearest" aria-pressed="false">
           <span class="tab-t">Nearest</span>
-          <span class="tab-d">Ein Knopf, immer unten rechts: die nächsten Flugplätze mit Entfernung, Kurs und Piste. Ein weiterer Tipp ist Direct-To.</span>
+          <span class="tab-d">Die Schaltfläche unten rechts öffnet die nächstgelegenen Flugplätze mit Entfernung, Kurs und Piste. Direct-To führt von dort unmittelbar zum gewählten Platz.</span>
         </button>
         <button type="button" class="tab" data-key="checkliste" aria-pressed="false">
           <span class="tab-t">Checklisten</span>
-          <span class="tab-d">Deine eigenen Checklisten je Flugzeug, mit großen Zeilen und einem Knopf zum Bestätigen.</span>
+          <span class="tab-d">Eigene Checklisten je Flugzeug, mit großen Zeilen und einer Schaltfläche zum Bestätigen.</span>
         </button>
         <button type="button" class="tab" data-key="navlog" aria-pressed="false">
           <span class="tab-t">Navlog im Flug</span>
-          <span class="tab-d">Wegpunkt entfernen, einfügen oder direkt anfliegen. Jede Änderung der Route lässt sich zurücknehmen.</span>
+          <span class="tab-d">Wegpunkte entfernen, einfügen oder direkt anfliegen. Jede Änderung der Route lässt sich rückgängig machen.</span>
         </button>
       </div>
       <div class="demo-stage">
@@ -200,8 +200,8 @@
             <img data-key="ebenen" src="img/flug-ebenen.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Flugansicht mit geöffnetem Feld Ebenen: Kacheln für Radar, METAR, Lufträume, Gelände, Flugdaten, Wegpunkt und Höhenprofil.">
             <img data-key="profil" src="img/flug-profil.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Flugansicht mit ausgeklapptem Höhenprofil voraus auf der Route.">
             <img data-key="nearest" src="img/flug-nearest.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Blatt „Nächste Flugplätze“ über der Karte mit Entfernung, Kurs und Direct-To je Platz.">
-            <img data-key="checkliste" src="img/flug-checkliste.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Blatt Checkliste „Vor dem Anlassen“ über der Karte mit dem Knopf Bestätigen.">
-            <img data-key="navlog" src="img/flug-navlog.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Blatt Navlog über der Karte mit QNH, Route und den Knöpfen Info, Direct-To und Entfernen.">
+            <img data-key="checkliste" src="img/flug-checkliste.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Blatt Checkliste „Vor dem Anlassen“ über der Karte mit der Schaltfläche „Bestätigen“.">
+            <img data-key="navlog" src="img/flug-navlog.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Blatt Navlog über der Karte mit QNH, Route und den Schaltflächen Info, Direct-To und Entfernen.">
           </div>
         </div>
       </div>
@@ -210,9 +210,9 @@
 
     <div class="feature">
       <div class="feature-copy">
-        <h3>Kurz vor dem Ziel kommt der Platz von selbst.</h3>
-        <p>10&nbsp;NM oder 5&nbsp;Minuten vor der Landung öffnet sich das Blatt des Zielplatzes. Es zeigt die Pisten als Skizze, den Wind aus dem METAR und die Piste gegen den Wind mit Gegenwind und Seitenwind. Die Frequenz steht schon in der Meldung darüber.</p>
-        <p class="note">Das Bild stammt aus der Simulation, daher der gelbe Rahmen. Mit ihr spielst du jeden geplanten Flug am Boden durch.</p>
+        <h3>Der Zielplatz öffnet sich vor der Ankunft.</h3>
+        <p>10&nbsp;NM oder 5&nbsp;Minuten vor dem Ziel öffnet die App das Blatt des Zielplatzes. Es zeigt die Pisten als Skizze, den Wind aus dem METAR und die Piste gegen den Wind mit Gegenwind- und Seitenwindanteil. Die Frequenz steht in der Meldung darüber.</p>
+        <p class="note">Das Bild stammt aus der Simulation, erkennbar am gelben Rahmen. Mit ihr lässt sich jeder geplante Flug am Boden zur Probe abfliegen.</p>
       </div>
       <button type="button" class="device device--landscape" data-zoom="img/flug-zielplatz.webp" aria-label="Bild vergrößern: Anflug auf Lüsse">
         <span class="screen"><img class="is-on" src="img/flug-zielplatz.webp" width="1300" height="903" loading="lazy" decoding="async" alt="Flugansicht im Querformat beim Anflug auf Lüsse: Blatt EDOJ mit Pistenskizze, „Piste 24 liegt gegen den Wind, Gegenwind 6 kt, Seitenwind 1 kt von links“."></span>
@@ -222,22 +222,22 @@
     <div class="pair">
       <div>
         <h3>Wetter</h3>
-        <p>METAR und TAF stehen an den Flugplätzen, mit Flugkategorie und dem Alter der Meldung. Das Regenradar des Deutschen Wetterdienstes legst du als Ebene über die Karte. Das QNH der nächsten Station geht in die Warnungen ein.</p>
+        <p>METAR und TAF stehen an den Flugplätzen, mit Flugkategorie und dem Alter der Meldung. Das Regenradar des Deutschen Wetterdienstes lässt sich als Ebene über die Karte legen. Das QNH der nächsten Station geht in die Luftraumwarnungen ein.</p>
       </div>
       <div>
         <h3>Verkehr</h3>
-        <p>Mit einem Empfänger im WLAN, etwa Stratux, SkyEcho oder einem FLARM-Gerät, zeigt die Karte anderen Verkehr mit relativer Höhe und Steigen oder Sinken.</p>
+        <p>Mit einem Empfänger im WLAN, etwa Stratux, SkyEcho oder einem FLARM-Gerät, zeigt die Karte den umgebenden Verkehr mit relativer Höhe und Steig- oder Sinktendenz.</p>
       </div>
       <div>
         <h3>Was ist hier?</h3>
-        <p>Ein Tipp auf die Karte öffnet immer dasselbe Blatt: die Lufträume an diesem Ort mit ihren Grenzen, der nächste Flugplatz, Entfernung und Kurs.</p>
+        <p>Ein Tipp auf die Karte öffnet ein Blatt mit den Lufträumen an diesem Ort und ihren Grenzen, dem nächsten Flugplatz sowie Entfernung und Kurs.</p>
       </div>
     </div>
 
     <div class="night">
       <div class="night-copy">
-        <h3>Nachts wird sie dunkel.</h3>
-        <p>Von Sonnenuntergang bis Sonnenaufgang wechselt die App von selbst in den Nachtstil, auf der Karte und auf jeder Seite. Du kannst Tag oder Nacht auch fest wählen.</p>
+        <h3>Automatischer Nachtstil</h3>
+        <p>Von Sonnenuntergang bis Sonnenaufgang wechselt die App selbstständig in den Nachtstil, auf der Karte und auf jeder Seite. Tag oder Nacht lassen sich auch fest einstellen.</p>
       </div>
       <div class="night-shots">
         <button type="button" class="device" data-zoom="img/nacht-planung.webp" aria-label="Bild vergrößern: Planung im Nachtstil"><span class="screen"><img class="is-on" src="img/nacht-planung.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Planung im Nachtstil."></span></button>
@@ -251,20 +251,20 @@
   <section class="chapter" id="nachbereitung">
     <header class="chapter-head">
       <p class="waypoint"><span class="wp">3</span>Nachbereitung</p>
-      <h2>Nach der Landung: die Zahlen fürs Logbuch.</h2>
-      <p class="lead">Die App erkennt Losrollen, Abheben, Aufsetzen und Stillstand und rechnet daraus Flugzeit und Blockzeit. Du prüfst den Eintrag und übernimmst ihn ins Logbuch.</p>
+      <h2>Nach der Landung: Flugzeiten und Logbuch.</h2>
+      <p class="lead">Die App erkennt Losrollen, Abheben, Aufsetzen und Stillstand und berechnet daraus Flugzeit und Blockzeit. Der Eintrag wird geprüft und anschließend ins Logbuch übernommen.</p>
     </header>
 
     <div class="duo">
       <div class="duo-shots">
-        <button type="button" class="device" data-zoom="img/nach-zahlen.webp" aria-label="Bild vergrößern: Nachbereitung"><span class="screen"><img class="is-on" src="img/nach-zahlen.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Seite Nachbereitung mit Flugzeit, Strecke, Blockzeit, Landungen, den Uhrzeiten des Flugs und dem Eintrag fürs Logbuch."></span></button>
+        <button type="button" class="device" data-zoom="img/nach-zahlen.webp" aria-label="Bild vergrößern: Nachbereitung"><span class="screen"><img class="is-on" src="img/nach-zahlen.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Seite Nachbereitung mit Flugzeit, Strecke, Blockzeit, Landungen, den Uhrzeiten des Flugs und dem Eintrag für das Logbuch."></span></button>
         <button type="button" class="device" data-zoom="img/nach-logbuch.webp" aria-label="Bild vergrößern: Logbuch"><span class="screen"><img class="is-on" src="img/nach-logbuch.webp" width="903" height="1300" loading="lazy" decoding="async" alt="Seite Logbuch mit den Summen und den Flügen, der jüngste zuerst."></span></button>
       </div>
       <dl class="points">
-        <div><dt>Zeiten aus dem Flug</dt><dd>Losrollen, Abheben, Aufsetzen und Stillstand stehen mit Uhrzeit in UTC da, gerechnet aus den Positionen des Empfängers.</dd></div>
-        <div><dt>Eintrag zum Prüfen</dt><dd>Orte, Landungen, Name und Bemerkungen änderst du, bevor der Flug ins Logbuch geht. Was am Eintrag noch fehlt, sagt die App.</dd></div>
-        <div><dt>Logbuch mit Summen</dt><dd>Flüge, Flugzeit, Blockzeit und Landungen auf einen Blick. Das ganze Logbuch gibst du als Tabelle weiter.</dd></div>
-        <div><dt>Flüge wiederverwenden</dt><dd>Jeder Flug bleibt in der Liste. Duplizieren oder Rückflug legen eine Kopie mit Flugzeug, Route und Höhe an.</dd></div>
+        <div><dt>Zeiten aus dem Flug</dt><dd>Losrollen, Abheben, Aufsetzen und Stillstand werden mit Uhrzeit in UTC festgehalten, ermittelt aus den Positionsdaten des Empfängers.</dd></div>
+        <div><dt>Eintrag zum Prüfen</dt><dd>Orte, Landungen, Name und Bemerkungen lassen sich ändern, bevor der Flug ins Logbuch übernommen wird. Fehlende Angaben nennt die App.</dd></div>
+        <div><dt>Logbuch mit Summen</dt><dd>Flüge, Flugzeit, Blockzeit und Landungen in der Übersicht. Das gesamte Logbuch lässt sich als Tabelle weitergeben.</dd></div>
+        <div><dt>Flüge wiederverwenden</dt><dd>Jeder Flug bleibt gespeichert. „Duplizieren“ und „Rückflug“ legen eine Kopie mit Flugzeug, Route und Höhe an.</dd></div>
       </dl>
     </div>
   </section>
@@ -274,8 +274,8 @@
 <!-- ============ Funktionen ============ -->
 <section class="band" id="funktionen">
   <div class="band-head">
-    <h2>Was OpenFlightDeck kann.</h2>
-    <p class="lead">Die ganze Liste, nach Bereichen sortiert.</p>
+    <h2>Funktionen im Überblick.</h2>
+    <p class="lead">Alle Funktionen, geordnet nach den drei Bereichen.</p>
   </div>
   <div class="spec">
     <div class="spec-col">
@@ -285,20 +285,20 @@
         <li><b>Etappen</b> mit Zwischenlandung und Zeit am Boden</li>
         <li><b>Flugzeuge</b> mit Werten aus dem Flughandbuch</li>
         <li><b>Navlog</b> mit Höhenwind aus der Vorhersage</li>
-        <li><b>Kraftstoff</b> mit Reserve und Urteil</li>
+        <li><b>Kraftstoff</b> mit Reserve und Bewertung</li>
         <li><b>Masse und Schwerpunkt</b> mit Hüllkurve</li>
         <li><b>Tageslicht</b> zur Ankunft am Ziel</li>
         <li><b>Höhenprofil</b> der Route mit Gelände und Lufträumen</li>
         <li><b>NOTAMs</b> entlang der Route</li>
         <li><b>VFR-Flugplan</b> als fertige Meldung</li>
-        <li><b>Briefing</b> als Liste mit Urteil</li>
+        <li><b>Briefing</b> als Liste mit Bewertung</li>
         <li><b>Simulation</b> des geplanten Flugs</li>
       </ul>
     </div>
     <div class="spec-col">
       <h3><span class="wp wp--small">2</span>Flug</h3>
       <ul>
-        <li><b>Moving Map</b>, die ohne Netz funktioniert</li>
+        <li><b>Moving Map</b>, auch ohne Netzverbindung</li>
         <li><b>Luftraumwarnung</b> in drei Stufen, mit Ton</li>
         <li><b>Nächste Zone</b> mit Rufname und Frequenz</li>
         <li><b>Höhenprofil</b> voraus, als Band oder ausgeklappt</li>
@@ -306,7 +306,7 @@
         <li><b>Was ist hier</b> mit einem Tipp auf die Karte</li>
         <li><b>Route ändern</b> im Flug, mit Rückgängig</li>
         <li><b>Zielplatz</b> mit Pistenskizze und Wind</li>
-        <li><b>Checklisten</b>, die du selbst anlegst</li>
+        <li><b>Checklisten</b>, frei anzulegen je Flugzeug</li>
         <li><b>METAR, TAF</b> und Regenradar</li>
         <li><b>Verkehr</b> über GDL90 oder FLARM</li>
         <li><b>Tag und Nacht</b>, Hoch- und Querformat</li>
@@ -315,12 +315,12 @@
     <div class="spec-col">
       <h3><span class="wp wp--small">3</span>Nachbereitung</h3>
       <ul>
-        <li><b>Flugzeit und Blockzeit</b> von selbst erkannt</li>
+        <li><b>Flugzeit und Blockzeit</b> automatisch ermittelt</li>
         <li><b>Logbuch</b> mit Summen</li>
         <li><b>Weitergabe</b> des Logbuchs als Tabelle</li>
         <li><b>Flüge</b> duplizieren und als Rückflug anlegen</li>
       </ul>
-      <h3 class="spec-more">Immer</h3>
+      <h3 class="spec-more">In allen Bereichen</h3>
       <ul>
         <li><b>Quelle und Stand</b> der Daten auf jedem Bildschirm</li>
         <li><b>Datenpakete</b> signiert und geprüft</li>
@@ -333,25 +333,25 @@
 <!-- ============ Grundsätze ============ -->
 <section class="band band--plain" id="grundsaetze">
   <div class="band-head">
-    <h2>Frei, offline und ehrlich bei den Daten.</h2>
+    <h2>Frei, offline nutzbar und transparent bei den Daten.</h2>
   </div>
   <div class="principles">
     <article>
       <h3>Kostenlos und quelloffen</h3>
-      <p>Kein Abo, keine Werbung. Der Code steht unter MPL-2.0 auf GitHub. Jeder kann nachlesen, wie eine Warnung entsteht, und mithelfen.</p>
+      <p>Kein Abonnement, keine Werbung. Der Quellcode steht unter der MPL-2.0 auf GitHub. Wie eine Warnung entsteht, ist dort nachvollziehbar, und Beiträge sind willkommen.</p>
     </article>
     <article>
       <h3>Kein Konto</h3>
-      <p>Keine Anmeldung, keine Auswertung deiner Flüge. Flugzeuge, Flüge und Logbuch liegen auf deinem iPad.</p>
+      <p>Keine Anmeldung, keine Auswertung der Flüge. Flugzeuge, Flüge und Logbuch bleiben auf dem iPad gespeichert.</p>
     </article>
     <article>
       <h3>Offline im Cockpit</h3>
-      <p>Karte, Gelände und Navigationsdaten kommen als signierte Pakete aufs Gerät. Im Flug braucht die Karte kein Netz.</p>
+      <p>Karte, Gelände und Navigationsdaten werden als signierte Pakete auf dem Gerät gespeichert. Im Flug benötigt die Karte keine Netzverbindung.</p>
     </article>
     <article class="principle--wide">
       <div>
-        <h3>Das Alter der Daten steht immer da</h3>
-        <p>Auf jedem Bildschirm stehen Quelle und Stand. Sind die Luftfahrtdaten älter als 28&nbsp;Tage, sagt die App das unübersehbar, auch in den Bildern auf dieser Seite.</p>
+        <h3>Quelle und Alter der Daten sind immer sichtbar</h3>
+        <p>Jeder Bildschirm nennt Quelle und Stand der Daten. Sind die Luftfahrtdaten älter als 28&nbsp;Tage, weist die App deutlich darauf hin. Dieser Hinweis ist auch in den Bildern auf dieser Seite zu sehen.</p>
       </div>
       <div class="evidence" aria-label="So steht es in der App">
         <p class="msg msg--caution"><span class="msg-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 1.8 20.5h20.4L12 3z" fill="currentColor"/><path d="M12 9.5v5.2M12 17.4v.2" stroke="#f29e12" stroke-width="2.2" stroke-linecap="round"/></svg></span><span><b>Luftfahrtdaten sind 29 Tage alt</b><span>Aktualisieren unter Einstellungen</span></span></p>
@@ -364,8 +364,8 @@
 <!-- ============ Daten ============ -->
 <section class="band" id="daten">
   <div class="band-head">
-    <h2>Gebaut auf offenen Daten.</h2>
-    <p class="lead">OpenFlightDeck nutzt nur Quellen, die frei verfügbar sind. Danke an alle, die sie pflegen und bereitstellen.</p>
+    <h2>Grundlage sind offene Daten.</h2>
+    <p class="lead">OpenFlightDeck verwendet ausschließlich frei verfügbare Quellen. Unser Dank gilt allen, die diese Daten pflegen und bereitstellen.</p>
   </div>
   <div class="table-wrap">
     <table class="sources">
@@ -387,13 +387,13 @@
 <section class="band band--plain" id="technik">
   <div class="tech">
     <div class="tech-copy">
-      <h2>Ein Kern in Rust rechnet. Die App zeichnet.</h2>
-      <p class="lead">Lufträume, Warnungen, Navlog, Kraftstoff, Wetter und Verkehr rechnet ein gemeinsamer Kern in Rust. Die iPad-App zeichnet, liest die Sensoren und ruft die Befehle des Kerns auf. Dieselbe geprüfte Logik läuft später auf Android.</p>
+      <h2>Die Logik liegt in einem Kern in Rust.</h2>
+      <p class="lead">Lufträume, Warnungen, Navlog, Kraftstoff, Wetter und Verkehr berechnet ein gemeinsamer Kern in Rust. Die iPad-App übernimmt Darstellung und Sensoren und ruft die Befehle des Kerns auf. Dieselbe geprüfte Logik wird später auch unter Android eingesetzt.</p>
       <ul class="tech-facts">
-        <li><b>Einheiten sind Typen.</b> Eine Höhe ist AMSL, AGL oder FL, ein Kurs rechtweisend oder missweisend, nie eine nackte Zahl.</li>
-        <li><b>Kein Absturz im Flug.</b> Im Kern gibt es kein <code>unsafe</code> und kein <code>panic</code>. Jeder Fehler ist ein Ergebnis mit Typ.</li>
-        <li><b>Mehr als 750 Tests.</b> Jede Funktion hat ein Kriterium und einen Test, jede Fehlerbehebung einen Regressionstest.</li>
-        <li><b>Vier Augen.</b> Änderungen an Einheiten, Geometrie und Warnungen gehen nur nach Durchsicht durch einen Maintainer in den Hauptzweig.</li>
+        <li><b>Einheiten sind Typen.</b> Eine Höhe hat immer einen Bezug (AMSL, AGL oder FL), ein Kurs ist rechtweisend oder missweisend. Werte ohne Bezug gibt es im Kern nicht.</li>
+        <li><b>Fehler führen nicht zum Absturz.</b> Der Kern kommt ohne <code>unsafe</code> und ohne <code>panic</code> aus. Jeder Fehler wird als typisiertes Ergebnis behandelt.</li>
+        <li><b>Mehr als 750 Tests.</b> Jede Funktion hat ein Akzeptanzkriterium und einen Test, jede Fehlerbehebung einen Regressionstest.</li>
+        <li><b>Vier-Augen-Prinzip.</b> Änderungen an Einheiten, Geometrie und Warnungen gelangen nur nach Durchsicht durch einen Maintainer in den Hauptzweig.</li>
       </ul>
       <a class="textlink" href="https://github.com/openflightdeck/openflightdeck">Code auf GitHub ansehen</a>
     </div>
@@ -411,8 +411,8 @@
 <!-- ============ Roadmap ============ -->
 <section class="band" id="roadmap">
   <div class="band-head">
-    <h2>Wie es weitergeht.</h2>
-    <p class="lead">Neue Funktionen kommen erst, wenn die vorherigen im Cockpit zuverlässig laufen.</p>
+    <h2>Die weitere Entwicklung.</h2>
+    <p class="lead">Neue Funktionen folgen erst, wenn die vorhandenen im Cockpit zuverlässig arbeiten.</p>
   </div>
   <ol class="legs">
     <li class="leg leg--done">
@@ -423,7 +423,7 @@
     </li>
     <li class="leg leg--now">
       <span class="leg-wp" aria-hidden="true"></span>
-      <p class="leg-meta">Phase 1 · jetzt</p>
+      <p class="leg-meta">Phase 1 · aktuell</p>
       <h3>VFR Deutschland auf dem iPad</h3>
       <p>Planung mit Navlog, Moving Map mit Luftraumwarnung, Wetter, Verkehr, NOTAMs, Checklisten und Logbuch.</p>
     </li>
@@ -452,11 +452,11 @@
 <section class="join" id="mitmachen">
   <div class="join-inner">
     <h2>Von Piloten für Piloten.</h2>
-    <p class="lead">OpenFlightDeck ist ein nicht-kommerzielles Projekt. Es lebt von Leuten, die fliegen, programmieren oder sich mit Luftfahrtdaten auskennen.</p>
+    <p class="lead">OpenFlightDeck ist ein nicht-kommerzielles Projekt. Es ist auf Menschen angewiesen, die fliegen, programmieren oder sich mit Luftfahrtdaten auskennen.</p>
     <div class="roles">
-      <div><h3>Fliegen und melden</h3><p>Fehler und Wünsche direkt aus dem Cockpit. Jede Abweichung im Flug wird zu einem neuen Testfall.</p></div>
-      <div><h3>Mitentwickeln</h3><p>Rust, Swift, Karten und Daten. Der Einstieg steht in CONTRIBUTING.md im Repository.</p></div>
-      <div><h3>Daten und Vereine</h3><p>Länderdaten für Europa, dazu Flugschulen und Vereine, die die App einsetzen.</p></div>
+      <div><h3>Erprobung im Flug</h3><p>Fehler und Wünsche aus der Praxis. Jede im Flug festgestellte Abweichung wird zu einem neuen Testfall.</p></div>
+      <div><h3>Mitentwickeln</h3><p>Rust, Swift, Karten und Daten. Der Einstieg ist in CONTRIBUTING.md im Repository beschrieben.</p></div>
+      <div><h3>Daten und Vereine</h3><p>Länderdaten für Europa sowie Flugschulen und Vereine, die die App einsetzen.</p></div>
     </div>
     <div class="actions">
       <!-- TODO: App-Store- bzw. TestFlight-Link eintragen -->
@@ -467,8 +467,8 @@
 </section>
 
 <aside class="disclaimer">
-  <h2>Gut zu wissen</h2>
-  <p>OpenFlightDeck ist ein Hilfsmittel und kein zugelassenes Navigationsmittel. Es ersetzt weder die amtliche Karte noch die vorgeschriebene Flugvorbereitung und die Flugberatung. Wetter, NOTAMs und andere Angaben aus dem Netz gelten als Ergänzung. Die Verantwortung liegt immer beim verantwortlichen Piloten.</p>
+  <h2>Hinweis zur Nutzung</h2>
+  <p>OpenFlightDeck ist ein Hilfsmittel und kein zugelassenes Navigationsmittel. Es ersetzt weder die amtliche Karte noch die vorgeschriebene Flugvorbereitung und die Flugberatung. Wetter, NOTAMs und andere Angaben aus dem Internet gelten als Ergänzung. Die Verantwortung liegt immer beim verantwortlichen Piloten.</p>
 </aside>
 
 </main>

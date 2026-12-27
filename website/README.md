@@ -3,7 +3,7 @@
 Statische Seite ohne Build-Schritt und ohne externe Requests (Schriften und Bilder liegen im Ordner).
 Zum Ansehen lokal ausliefern, z. B. `python3 -m http.server` in diesem Ordner, und `http://localhost:8000` öffnen.
 
-- `index.html` – Inhalt (Deutsch, Du-Form, im Stand des Launchs geschrieben)
+- `index.html` – Inhalt (Deutsch, sachlich und ohne direkte Anrede, im Stand des Launchs geschrieben)
 - `styles.css` – Gestaltung. Die Seite übernimmt die Formensprache der App: heller Grund, weiße Felder mit dünner Linie, Schwarz für das Gewählte, Magenta nur für die Route, die Farben der Meldungen aus `Design.swift`.
 - `main.js` – Umschalter für die Bilder (Luftraummeldung, Schritte der Planung, Ansichten im Flug), Vergrößern eines Bilds, Markierung des aktuellen Abschnitts. Ohne JavaScript bleibt die Seite lesbar und zeigt je Umschalter ein Bild.
 - `img/` – Bildschirmfotos der App als WebP. Sie entstehen mit `bilder.py` aus `docs/img/c3-*.jpg` und werden nicht von Hand bearbeitet.
