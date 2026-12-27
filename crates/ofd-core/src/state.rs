@@ -53,11 +53,12 @@ use crate::notams::{
     FlightNotams, FlightQuery, NOTAM_FILE, NOTAM_PACKAGE_PREFIX, NotamBook, NotamStatus, NotamView,
 };
 use crate::packages::trusted_package_keys;
-use crate::phase::Session;
+use crate::phase::{Phase, PhaseChange, Session};
 use crate::plan::{
     PlanContext, PlannedWaypoint, Planning, RoutePlan, RouteState, RouteStatus, altitude_plan,
     snapshot_reversed, snapshot_title, snapshot_without_stop_fuel,
 };
+use crate::plan_page::{PlanPage, PlanPageInputs, PlanPlace, PlanView, plan_page};
 use crate::points::{PointIndex, landable};
 use crate::profile::{
     self, DEFAULT_REACH_NM, Profile, ProfileKind, ProfileParts, ProfileRequest, ProfileWaypoint,
@@ -217,6 +218,9 @@ pub struct Core {
     notams: NotamBook,
     /// Was der Pilot unter „Ebenen“ gewählt hat, samt Farbschema (UX-004).
     layers: LayerChoice,
+    /// Wo der Pilot in der Planung steht: Seite oder Karte, und welcher
+    /// Schritt (UX-010).
+    plan_place: PlanPlace,
     /// Der Verkehrsempfänger und sein Verkehrsbild.
     receiver: Receiver,
     /// Zeitpunkt des Fixes, bei dem zuletzt geprüft wurde, ob die Route mit
@@ -335,6 +339,7 @@ impl Core {
             logbook: Logbook::default(),
             notams: NotamBook::default(),
             layers: LayerChoice::default(),
+            plan_place: PlanPlace::default(),
             receiver: Receiver::default(),
             qnh_checked_at: None,
             position: PositionTracker::new(),
@@ -727,6 +732,11 @@ impl Core {
                         self.logbook.add(entry);
                     }
                 }
+                // Wer in die Planung wechselt, steht auf der Seite, im
+                // Schritt von zuletzt (UX-010).
+                if change == PhaseChange::Set(Phase::Plan) {
+                    self.plan_place.view = PlanView::Page;
+                }
                 Ok(Outcome::Phase(change))
             }
             Command::RestoreSession { snapshot, clock } => {
@@ -762,6 +772,11 @@ impl Core {
             Command::FocusMap(target) => {
                 let focus = self.focus_on(&target)?;
                 self.focus = Some(focus.clone());
+                // In der Planung zeigt die Karte, was gewählt ist; „Plan“
+                // führt in denselben Schritt zurück (UX-010, PLN-009).
+                if self.session.phase() == Phase::Plan {
+                    self.plan_place.view = PlanView::Map;
+                }
                 Ok(Outcome::Focus(Box::new(focus)))
             }
             Command::ClearFocus => {
@@ -1088,6 +1103,32 @@ impl Core {
                 Ok(Outcome::Logbook(self.logbook.view()))
             }
             Command::ExportLogbook => Ok(Outcome::Export(self.logbook.csv())),
+            Command::SetPlanView(view) => {
+                self.plan_place.view = view;
+                // Was die Karte hervorhebt, gehört zur Karte: Zurück auf
+                // der Seite ist es zurückgenommen.
+                if view == PlanView::Page {
+                    self.focus = None;
+                }
+                Ok(Outcome::Done)
+            }
+            Command::SetPlanStep(step) => {
+                self.plan_place = PlanPlace {
+                    view: PlanView::Page,
+                    step,
+                };
+                self.focus = None;
+                Ok(Outcome::Done)
+            }
+            Command::DescribePlanPage {
+                clock,
+                local_offset_s,
+            } => {
+                self.last_clock.set(Some(clock));
+                Ok(Outcome::PlanPage(Box::new(
+                    self.plan_page(&clock, local_offset_s),
+                )))
+            }
             Command::PlanWinds { clock } => {
                 self.last_clock.set(Some(clock));
                 let need = self.winds_need(&clock);
@@ -1952,6 +1993,8 @@ impl Core {
         self.pending_route = None;
         // Was die Karte hervorhebt, gehörte zum Flug von eben.
         self.focus = None;
+        // Ein anderer Flug beginnt auf der Seite Planung im ersten Schritt.
+        self.plan_place = PlanPlace::default();
         let Some(stored) = stored else {
             self.flight = FlightSetup::default();
             self.extras = FlightExtras::default();
@@ -2476,6 +2519,17 @@ impl Core {
                 }),
         };
         focus.ok_or(nothing)
+    }
+
+    /// `plan.page`: die Seite Planung (UX-010, UX-011).
+    fn plan_page(&self, clock: &Clock, local_offset_s: Option<i32>) -> PlanPage {
+        plan_page(&PlanPageInputs {
+            place: self.plan_place,
+            route: &self.route_status(),
+            flight: &self.flight_status(),
+            briefing: &self.briefing(clock, local_offset_s),
+            local_offset_s,
+        })
     }
 
     /// `flight.briefing`: die Liste „Briefing“ (BRF-001).
@@ -3024,6 +3078,7 @@ impl Core {
         let qnh_source = self.qnh_source(&clock);
         DisplayState {
             menu: menu(phase.phase, &self.checklist_board()),
+            plan: self.plan_place,
             layers,
             messages,
             flight_data,
