@@ -4,7 +4,9 @@
 //! Der Ablauf von [`build_package`]:
 //!
 //! 1. Exportdateien lesen und ins gemeinsame Modell überführen.
-//! 2. Den Bestand prüfen.
+//! 2. Den Bestand prüfen, auch gegen das Paket davor: Fehlt gegenüber dem
+//!    Vorgänger mehr als ein Zehntel einer Objektart, blockiert das
+//!    (NAV-016).
 //! 3. Den Mängelbericht schreiben, in jedem Fall.
 //! 4. Blockiert ein Mangel: aufhören. Es entsteht kein Paket.
 //! 5. Sonst: SQLite-Datei schreiben, Manifest erstellen, signieren, alles in
@@ -31,6 +33,7 @@ pub mod relief;
 pub mod seal;
 pub mod terrain;
 
+use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -43,6 +46,13 @@ use ofd_navdata::{
 
 /// Name der Datenbank im Paket.
 pub const DATABASE_FILE: &str = "navdata.sqlite";
+
+/// Um mehr als so viele Prozent darf eine Objektart gegenüber dem Paket davor
+/// nicht schrumpfen, sonst entsteht kein Paket. Eine Quelle, die auf einen
+/// Schlag einen großen Teil ihrer Hindernisse oder Lufträume verliert, hat
+/// eher einen Fehler als eine Neuigkeit; das soll ein Mensch ansehen, bevor
+/// es auf einer Karte fehlt.
+pub const MAX_LOSS_PERCENT: usize = 10;
 
 /// Fehler, die den Bau abbrechen, bevor ein Ergebnis feststeht. Mängel an den
 /// Daten sind kein Fehler, sondern das Ergebnis [`Outcome::Stopped`].
@@ -148,6 +158,11 @@ pub struct BuildConfig {
     /// Ordner, in dem das Paket entsteht. Darf noch nicht existieren. Der
     /// Mängelbericht landet daneben in `<Ordner>-bericht.txt`.
     pub output_dir: PathBuf,
+    /// Ordner des Pakets davor, gegen das der neue Bestand verglichen wird.
+    /// Es muss mit demselben Schlüssel signiert sein und zur selben Region
+    /// gehören. `None` nur für das erste Paket einer Region oder wenn ein
+    /// Mensch den Schwund geprüft hat; der Bericht nennt das.
+    pub previous: Option<PathBuf>,
     /// Geheimer Signaturschlüssel der Pipeline.
     pub signing_key: [u8; 32],
 }
@@ -164,6 +179,7 @@ impl fmt::Debug for BuildConfig {
             .field("created", &self.created)
             .field("source_name", &self.source_name)
             .field("output_dir", &self.output_dir)
+            .field("previous", &self.previous)
             .field("signing_key", &"(geheim)")
             .finish_non_exhaustive()
     }
@@ -184,6 +200,100 @@ pub struct Counts {
     pub reporting_points: usize,
 }
 
+impl Counts {
+    fn of(data: &NavData) -> Self {
+        Self {
+            airspaces: data.airspaces.len(),
+            airports: data.airports.len(),
+            navaids: data.navaids.len(),
+            obstacles: data.obstacles.len(),
+            reporting_points: data.reporting_points.len(),
+        }
+    }
+
+    /// Die Zahlen mit dem Namen ihrer Objektart, in fester Reihenfolge.
+    fn named(self) -> [(&'static str, usize); 5] {
+        [
+            ("Lufträume", self.airspaces),
+            ("Flugplätze", self.airports),
+            ("Navaids", self.navaids),
+            ("Hindernisse", self.obstacles),
+            ("Meldepunkte", self.reporting_points),
+        ]
+    }
+}
+
+/// Eine Objektart, von der gegenüber dem Paket davor zu viel fehlt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StockLoss {
+    /// Name der Objektart, z.B. „Hindernisse“.
+    pub kind: &'static str,
+    /// Zahl im Paket davor.
+    pub before: usize,
+    /// Zahl im neuen Bestand.
+    pub now: usize,
+}
+
+impl StockLoss {
+    /// Schwund in ganzen Prozent, abgerundet.
+    #[must_use]
+    pub fn percent(&self) -> usize {
+        self.before
+            .saturating_sub(self.now)
+            .saturating_mul(100)
+            .checked_div(self.before)
+            .unwrap_or(0)
+    }
+}
+
+impl fmt::Display for StockLoss {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "STOPP: {}: {} statt {} im Paket davor, {} % weniger (erlaubt sind höchstens {MAX_LOSS_PERCENT} %)",
+            self.kind,
+            self.now,
+            self.before,
+            self.percent()
+        )
+    }
+}
+
+/// Die Objektarten, die gegenüber `before` um mehr als
+/// [`MAX_LOSS_PERCENT`] geschrumpft sind. Zuwachs und kleiner Schwund sind
+/// kein Befund.
+#[must_use]
+pub fn stock_losses(before: Counts, now: Counts) -> Vec<StockLoss> {
+    before
+        .named()
+        .into_iter()
+        .zip(now.named())
+        .filter_map(|((kind, before), (_, now))| {
+            let lost = before.saturating_sub(now);
+            // Ganzzahlig: mehr als ein Zehntel, ohne zu runden.
+            (lost.saturating_mul(100) > before.saturating_mul(MAX_LOSS_PERCENT))
+                .then_some(StockLoss { kind, before, now })
+        })
+        .collect()
+}
+
+/// Der Vergleich des neuen Bestands mit dem Paket davor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comparison {
+    /// Version des Pakets davor.
+    pub previous_version: String,
+    /// Zahlen des Pakets davor.
+    pub previous: Counts,
+    /// Objektarten mit zu großem Schwund. Jede blockiert.
+    pub losses: Vec<StockLoss>,
+    /// Lufträume, Flugplätze, Navaids und Meldepunkte, die das Paket davor
+    /// kannte und der neue Bestand nicht mehr; je eine Zeile für den
+    /// Bericht. Hindernisse stehen wegen ihrer Zahl nur in den Summen.
+    pub removed: Vec<String>,
+    /// Dieselben Objektarten, soweit sie neu sind.
+    pub added: Vec<String>,
+}
+
 /// Ausgang des Paketbaus.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
@@ -200,6 +310,8 @@ pub struct BuildReport {
     pub counts: Counts,
     /// Alle Mängel aus Import und Prüfung.
     pub issues: Vec<Issue>,
+    /// Der Vergleich mit dem Paket davor, wenn eines angegeben war.
+    pub comparison: Option<Comparison>,
     /// Wo der Mängelbericht liegt.
     pub report_path: PathBuf,
     /// Ob ein Paket entstanden ist.
@@ -207,14 +319,20 @@ pub struct BuildReport {
 }
 
 impl BuildReport {
-    /// Zahl der Mängel, die die Veröffentlichung stoppen.
+    /// Zahl der Mängel, die die Veröffentlichung stoppen: blockierende
+    /// Mängel an Datensätzen und jede Objektart mit zu großem Schwund.
     #[must_use]
     pub fn blocking(&self) -> usize {
-        self.issues
-            .iter()
-            .filter(|issue| issue.severity == Severity::Blocking)
-            .count()
+        blocking_count(&self.issues, self.comparison.as_ref())
     }
+}
+
+fn blocking_count(issues: &[Issue], comparison: Option<&Comparison>) -> usize {
+    issues
+        .iter()
+        .filter(|issue| issue.severity == Severity::Blocking)
+        .count()
+        + comparison.map_or(0, |comparison| comparison.losses.len())
 }
 
 /// Pfad des Mängelberichts zu einem Ausgabeordner.
@@ -274,19 +392,20 @@ pub fn build_package(config: &BuildConfig) -> Result<BuildReport, PipelineError>
         ),
     };
 
-    // 2. Prüfen.
+    // 2. Prüfen, auch gegen das Paket davor.
     issues.extend(check(&data, &CheckLimits::default()));
-    let counts = Counts {
-        airspaces: data.airspaces.len(),
-        airports: data.airports.len(),
-        navaids: data.navaids.len(),
-        obstacles: data.obstacles.len(),
-        reporting_points: data.reporting_points.len(),
+    let counts = Counts::of(&data);
+    let comparison = match &config.previous {
+        Some(directory) => Some(compare_with_previous(config, directory, &data)?),
+        None => None,
     };
-    let publishable = is_publishable(&issues);
+    let publishable = is_publishable(&issues)
+        && comparison
+            .as_ref()
+            .is_none_or(|comparison| comparison.losses.is_empty());
 
     // 3. Bericht schreiben, in jedem Fall.
-    let report_text = render_report(config, counts, &issues, publishable);
+    let report_text = render_report(config, counts, &issues, comparison.as_ref(), publishable);
     std::fs::write(&report_file, report_text).map_err(|err| io_error(&report_file, &err))?;
 
     // 4. Bei blockierenden Mängeln entsteht kein Paket.
@@ -294,6 +413,7 @@ pub fn build_package(config: &BuildConfig) -> Result<BuildReport, PipelineError>
         return Ok(BuildReport {
             counts,
             issues,
+            comparison,
             report_path: report_file,
             outcome: Outcome::Stopped,
         });
@@ -320,9 +440,103 @@ pub fn build_package(config: &BuildConfig) -> Result<BuildReport, PipelineError>
     Ok(BuildReport {
         counts,
         issues,
+        comparison,
         report_path: report_file,
         outcome: Outcome::Published(verified),
     })
+}
+
+/// Öffnet das Paket davor so, wie die App es tun würde, und vergleicht
+/// seinen Bestand mit dem neuen. Ein Paket mit fremder Signatur oder aus
+/// einer anderen Region ist kein Vorgänger: Der Bau bricht ab.
+fn compare_with_previous(
+    config: &BuildConfig,
+    directory: &Path,
+    data: &NavData,
+) -> Result<Comparison, PipelineError> {
+    let manifest = open_package(directory, &[public_key(&config.signing_key)])?;
+    if !manifest.region.eq_ignore_ascii_case(&config.region) {
+        return Err(PipelineError::Usage(format!(
+            "{}: das Paket davor gehört zur Region {}, gebaut wird {}",
+            directory.display(),
+            manifest.region,
+            config.region
+        )));
+    }
+    let before = NavStore::open(&directory.join(DATABASE_FILE))?.load_all()?;
+
+    let mut removed = Vec::new();
+    let mut added = Vec::new();
+    let mut note = |kind: &str, before: Vec<(&str, String)>, now: Vec<(&str, String)>| {
+        let known: HashSet<&str> = before.iter().map(|(id, _)| *id).collect();
+        let current: HashSet<&str> = now.iter().map(|(id, _)| *id).collect();
+        for (id, name) in &before {
+            if !current.contains(id) {
+                removed.push(format!("{kind} „{name}“ ({id})"));
+            }
+        }
+        for (id, name) in &now {
+            if !known.contains(id) {
+                added.push(format!("{kind} „{name}“ ({id})"));
+            }
+        }
+    };
+    note("Luftraum", airspace_names(&before), airspace_names(data));
+    note("Flugplatz", airport_names(&before), airport_names(data));
+    note("Navaid", navaid_names(&before), navaid_names(data));
+    note("Meldepunkt", point_names(&before), point_names(data));
+
+    let previous = Counts::of(&before);
+    Ok(Comparison {
+        previous_version: manifest.version,
+        previous,
+        losses: stock_losses(previous, Counts::of(data)),
+        removed,
+        added,
+    })
+}
+
+/// Kennung und Name jedes Luftraums, für den Vergleich mit dem Paket davor.
+fn airspace_names(data: &NavData) -> Vec<(&str, String)> {
+    data.airspaces
+        .iter()
+        .map(|airspace| (airspace.origin.record_id.as_str(), airspace.name.clone()))
+        .collect()
+}
+
+/// Kennung und Name jedes Flugplatzes, mit ICAO-Kennung, wenn er eine hat.
+fn airport_names(data: &NavData) -> Vec<(&str, String)> {
+    data.airports
+        .iter()
+        .map(|airport| {
+            let name = match &airport.icao {
+                Some(icao) => format!("{icao} {}", airport.name),
+                None => airport.name.clone(),
+            };
+            (airport.origin.record_id.as_str(), name)
+        })
+        .collect()
+}
+
+/// Kennung und Name jeder Funknavigationsanlage.
+fn navaid_names(data: &NavData) -> Vec<(&str, String)> {
+    data.navaids
+        .iter()
+        .map(|navaid| {
+            (
+                navaid.origin.record_id.as_str(),
+                format!("{} {}", navaid.identifier, navaid.name),
+            )
+        })
+        .collect()
+}
+
+/// Kennung und Name jedes Meldepunkts.
+fn point_names(data: &NavData) -> Vec<(&str, String)> {
+    data.reporting_points
+        .iter()
+        .map(|point| (point.origin.record_id.as_str(), point.name.clone()))
+        .collect()
 }
 
 /// Arbeitsordner neben dem Ausgabeordner.
@@ -381,13 +595,11 @@ fn render_report(
     config: &BuildConfig,
     counts: Counts,
     issues: &[Issue],
+    comparison: Option<&Comparison>,
     publishable: bool,
 ) -> String {
     use std::fmt::Write as _;
-    let blocking = issues
-        .iter()
-        .filter(|issue| issue.severity == Severity::Blocking)
-        .count();
+    let blocking = blocking_count(issues, comparison);
     let mut text = String::new();
     // In einen String zu schreiben kann nicht fehlschlagen.
     let _ = writeln!(
@@ -410,7 +622,10 @@ fn render_report(
     let _ = writeln!(
         text,
         "Mängel: {blocking} blockierend, {} Hinweise",
-        issues.len() - blocking
+        issues
+            .iter()
+            .filter(|issue| issue.severity != Severity::Blocking)
+            .count()
     );
     let _ = writeln!(
         text,
@@ -428,6 +643,37 @@ fn render_report(
     for severity in [Severity::Blocking, Severity::Warning] {
         for issue in issues.iter().filter(|issue| issue.severity == severity) {
             let _ = writeln!(text, "{issue}");
+        }
+    }
+
+    let _ = writeln!(text);
+    match comparison {
+        None => {
+            let _ = writeln!(
+                text,
+                "Kein Paket davor angegeben: Der Bestand ist nicht mit einem früheren verglichen."
+            );
+        }
+        Some(comparison) => {
+            let _ = writeln!(
+                text,
+                "Vergleich mit dem Paket davor, {} {}:",
+                config.region, comparison.previous_version
+            );
+            for ((kind, now), (_, before)) in
+                counts.named().into_iter().zip(comparison.previous.named())
+            {
+                let _ = writeln!(text, "{kind}: {now}, davor {before}");
+            }
+            for loss in &comparison.losses {
+                let _ = writeln!(text, "{loss}");
+            }
+            for line in &comparison.removed {
+                let _ = writeln!(text, "Entfallen: {line}");
+            }
+            for line in &comparison.added {
+                let _ = writeln!(text, "Neu: {line}");
+            }
         }
     }
     text
