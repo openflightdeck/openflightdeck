@@ -18,14 +18,15 @@
 use std::time::Duration;
 
 use ofd_flight::{
-    FlightPlanDraft, FlightPlanInput, FplAerodrome, FplAircraft, FplPoint, OffBlockTime,
+    FlightPlanDraft, FlightPlanInput, FplAerodrome, FplAircraft, FplGap, FplPoint, OffBlockTime,
     flight_plan,
 };
 use ofd_navdata::UtcTime;
 
 use crate::daylight::FlightDaylight;
-use crate::flights::FlightStatus;
+use crate::flights::{AircraftId, FlightStatus};
 use crate::plan::{PlannedStage, PlannedWaypoint, RoutePlan, WaypointKind};
+use crate::plan_page::PlanStep;
 use crate::time::{german_moment, unix_seconds, utc_from_unix};
 
 /// Wo der Pilot in Deutschland einen Flugplan aufgibt: das AIS-Portal der
@@ -163,6 +164,171 @@ impl FilingState {
     }
 }
 
+/// Eine Eingabe auf der Seite „Flugplan“ (FPL-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FplField {
+    /// Personen an Bord.
+    Persons,
+    /// Ausweichplätze.
+    Alternates,
+    /// Name des verantwortlichen Piloten.
+    PilotName,
+    /// ICAO-Typenbezeichnung des Flugzeugs.
+    TypeDesignator,
+    /// Muster in Worten, zu `ZZZZ`.
+    TypeName,
+    /// Feld 10a: Funk und Navigation.
+    Equipment,
+    /// Feld 10b: Transponder.
+    Surveillance,
+    /// Farbe und Markierungen.
+    Colour,
+}
+
+impl FplField {
+    /// Feste Kennung, für die Oberfläche und das CLI.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Persons => "persons",
+            Self::Alternates => "alternates",
+            Self::PilotName => "pilot-name",
+            Self::TypeDesignator => "type-designator",
+            Self::TypeName => "type-name",
+            Self::Equipment => "equipment",
+            Self::Surveillance => "surveillance",
+            Self::Colour => "colour",
+        }
+    }
+
+    /// Der Abschnitt der Seite, in dem die Eingabe steht.
+    #[must_use]
+    pub fn section(self) -> &'static str {
+        match self {
+            Self::Persons | Self::Alternates => "Angaben zu diesem Flug",
+            Self::PilotName => "Pilot",
+            Self::TypeDesignator
+            | Self::TypeName
+            | Self::Equipment
+            | Self::Surveillance
+            | Self::Colour => "Flugzeug",
+        }
+    }
+}
+
+/// Eine Eingabe in der Planung, zu der eine Lücke im Flugplan führt
+/// (FPL-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanEntry {
+    /// Die Wegpunkte der Route.
+    Route,
+    /// Die Abflugzeit.
+    Departure,
+    /// Die Auswahl des Flugzeugs.
+    Aircraft,
+    /// Kraftstoff an Bord.
+    FuelOnBoard,
+    /// Das Navlog: Dort steht, warum es keines gibt.
+    Navlog,
+}
+
+impl PlanEntry {
+    /// Feste Kennung, für die Oberfläche und das CLI.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Route => "route",
+            Self::Departure => "departure",
+            Self::Aircraft => "aircraft",
+            Self::FuelOnBoard => "fuel-on-board",
+            Self::Navlog => "navlog",
+        }
+    }
+
+    /// Der Schritt der Planung, in dem die Eingabe steht.
+    #[must_use]
+    pub fn step(self) -> PlanStep {
+        match self {
+            Self::Route | Self::Departure => PlanStep::Route,
+            Self::Aircraft | Self::FuelOnBoard => PlanStep::Aircraft,
+            Self::Navlog => PlanStep::Navlog,
+        }
+    }
+}
+
+/// Eine Eingabe in den Angaben eines Flugzeugs, zu der eine Lücke im
+/// Flugplan führt (FPL-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AircraftEntry {
+    /// Das Kennzeichen.
+    Registration,
+    /// Die Reisegeschwindigkeit.
+    CruiseSpeed,
+    /// Der Verbrauch im Reiseflug.
+    FuelFlow,
+}
+
+impl AircraftEntry {
+    /// Feste Kennung, für die Oberfläche und das CLI.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Registration => "registration",
+            Self::CruiseSpeed => "cruise-speed",
+            Self::FuelFlow => "fuel-flow",
+        }
+    }
+}
+
+/// Wo der Pilot einträgt, was dem Flugplan fehlt (FPL-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FplTarget {
+    /// Eine Eingabe auf der Seite „Flugplan“ selbst.
+    Field(FplField),
+    /// Eine Eingabe in der Planung; ihr Schritt ist [`PlanEntry::step`].
+    Plan(PlanEntry),
+    /// Eine Eingabe in den Angaben des gewählten Flugzeugs.
+    Aircraft {
+        /// Das Flugzeug.
+        aircraft: AircraftId,
+        /// Die Eingabe.
+        entry: AircraftEntry,
+    },
+}
+
+impl FplTarget {
+    /// Wohin der Tipp führt, in Worten: So steht es an der Zeile, damit
+    /// niemand rät, was passiert.
+    #[must_use]
+    pub fn place(self) -> String {
+        match self {
+            Self::Field(field) => format!("Eintragen unter „{}“", field.section()),
+            Self::Plan(entry) => {
+                format!(
+                    "Eintragen in der Planung, Schritt „{}“",
+                    entry.step().label()
+                )
+            }
+            Self::Aircraft { .. } => "Eintragen in den Angaben des Flugzeugs".to_owned(),
+        }
+    }
+}
+
+/// Eine Lücke im Flugplan einer Etappe mit dem, was der Pilot dazu wissen
+/// muss: was genau fehlt und wo er es einträgt (FPL-002).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FplGapNote {
+    /// Die Lücke.
+    pub gap: FplGap,
+    /// Die Angabe, die fehlt, in wenigen Worten, z.B. `Kraftstoff an Bord`:
+    /// So steht sie am Feld des Formulars.
+    pub subject: String,
+    /// Was fehlt und warum, in einem Satz.
+    pub text: String,
+    /// Wo es eingetragen wird.
+    pub target: FplTarget,
+}
+
 /// Der Flugplan einer Etappe.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StageFlightPlan {
@@ -177,8 +343,19 @@ pub struct StageFlightPlan {
     pub off_block: Option<UtcTime>,
     /// Die Felder, die Lücken und die Meldung.
     pub draft: FlightPlanDraft,
+    /// Zu jeder Lücke aus `draft.gaps`, in derselben Reihenfolge: was
+    /// genau fehlt und wo es eingetragen wird (FPL-002).
+    pub notes: Vec<FplGapNote>,
     /// Was der Pilot zum Aufgeben festgehalten hat.
     pub filing: FilingState,
+}
+
+impl StageFlightPlan {
+    /// Die Notiz zu einer Lücke; `None`, wenn der Etappe das nicht fehlt.
+    #[must_use]
+    pub fn note(&self, gap: FplGap) -> Option<&FplGapNote> {
+        self.notes.iter().find(|note| note.gap == gap)
+    }
 }
 
 /// Alles zum Flugplan des offenen Flugs.
@@ -280,6 +457,23 @@ fn at_night(daylight: Option<&FlightDaylight>) -> bool {
     })
 }
 
+/// Ob der Kraftstoff an Bord beim Abflug zu einer Etappe auf eine Angabe
+/// des Piloten zurückgeht: bei der ersten auf „Kraftstoff an Bord“, bei
+/// jeder weiteren auf das, was er für den Platz davor als getankt angegeben
+/// hat, sonst auf den Rest der Etappe davor, wenn der seinerseits auf einer
+/// Angabe beruht. Ein voller Tank, den die Planung nur annimmt, zählt nicht,
+/// und auch nicht, was aus ihm gerechnet ist.
+fn fuel_is_stated(plan: &RoutePlan, index: usize) -> bool {
+    (0..=index).rev().find_map(|at| {
+        let stage = plan.stages.get(at)?;
+        if at == 0 {
+            Some(stage.fuel.as_ref().is_some_and(|fuel| !fuel.assumed_full))
+        } else {
+            stage.fuel_on_departure.map(|_| true)
+        }
+    }) == Some(true)
+}
+
 fn stage_plan(
     index: usize,
     stage: &PlannedStage,
@@ -306,10 +500,11 @@ fn stage_plan(
         .collect();
     // Die Höchstflugdauer gilt nur mit dem, was der Pilot als Kraftstoff an
     // Bord angegeben hat. Ein angenommener voller Tank wäre geraten.
+    let fuel_stated = fuel_is_stated(plan, index);
     let endurance = stage
         .fuel
         .as_ref()
-        .filter(|fuel| !fuel.assumed_full)
+        .filter(|_| fuel_stated)
         .map(ofd_flight::FuelPlan::endurance);
     let input = FlightPlanInput {
         registration: profile.and_then(|profile| profile.registration.clone()),
@@ -331,6 +526,11 @@ fn stage_plan(
         remarks: Some(details.remarks.clone()).filter(|remarks| !remarks.trim().is_empty()),
     };
     let draft = flight_plan(&input);
+    let notes = draft
+        .gaps
+        .iter()
+        .map(|gap| gap_note(*gap, index, stage, flight, fuel_stated))
+        .collect();
     let filing = match details.filed.iter().find(|filed| filed.stage == index) {
         None => FilingState::NotFiled,
         Some(filed) if draft.message.as_deref() != Some(filed.message.as_str()) => {
@@ -348,7 +548,151 @@ fn stage_plan(
         to: name(last),
         off_block,
         draft,
+        notes,
         filing,
+    }
+}
+
+/// Was zu einer Lücke zu sagen ist: Der Kern weiß, warum die Angabe fehlt,
+/// und nennt genau das und den Ort, an dem sie eingetragen wird (FPL-002).
+/// Was vom Flugzeug kommt, führt ohne gewähltes Flugzeug zur Auswahl des
+/// Flugzeugs.
+fn gap_note(
+    gap: FplGap,
+    index: usize,
+    stage: &PlannedStage,
+    flight: &FlightStatus,
+    fuel_stated: bool,
+) -> FplGapNote {
+    let aircraft = flight.aircraft.as_ref();
+    let note = |subject: &str, text: String, target: FplTarget| FplGapNote {
+        gap,
+        subject: subject.to_owned(),
+        text,
+        target,
+    };
+    let plain = |target: FplTarget| note(gap.subject(), gap.to_string(), target);
+    // Kein Flugzeug gewählt: Dann fehlt nicht die einzelne Angabe, sondern
+    // das Flugzeug, und dorthin führt der Tipp.
+    let choose = |what: &str| {
+        note(
+            "Flugzeug",
+            format!("{what} fehlt: Für den Flug ist kein Flugzeug gewählt"),
+            FplTarget::Plan(PlanEntry::Aircraft),
+        )
+    };
+    // Kein Navlog: Fehlt die Reisegeschwindigkeit, liegt es an ihr; sonst
+    // sagt das Navlog selbst, warum es keines gibt.
+    let no_navlog = |what: &str| match aircraft {
+        None => choose(what),
+        Some(aircraft) if aircraft.profile.cruise_speed.is_none() => note(
+            "Reisegeschwindigkeit",
+            format!(
+                "{what} fehlt, weil es kein Navlog gibt: Beim Flugzeug fehlt die \
+                 Reisegeschwindigkeit"
+            ),
+            FplTarget::Aircraft {
+                aircraft: aircraft.id,
+                entry: AircraftEntry::CruiseSpeed,
+            },
+        ),
+        Some(_) => note(
+            "Navlog",
+            format!("{what} fehlt, weil es kein Navlog gibt"),
+            FplTarget::Plan(PlanEntry::Navlog),
+        ),
+    };
+    match gap {
+        FplGap::Registration => match aircraft {
+            None => choose("Kennzeichen"),
+            Some(aircraft) => plain(FplTarget::Aircraft {
+                aircraft: aircraft.id,
+                entry: AircraftEntry::Registration,
+            }),
+        },
+        FplGap::Aircraft => match aircraft {
+            None => choose("Typ, Ausrüstung und Farbe"),
+            Some(_) => plain(FplTarget::Field(FplField::TypeDesignator)),
+        },
+        FplGap::TypeName => plain(FplTarget::Field(FplField::TypeName)),
+        FplGap::Equipment => plain(FplTarget::Field(FplField::Equipment)),
+        FplGap::Surveillance => plain(FplTarget::Field(FplField::Surveillance)),
+        FplGap::Colour => plain(FplTarget::Field(FplField::Colour)),
+        FplGap::Alternate => plain(FplTarget::Field(FplField::Alternates)),
+        FplGap::Persons => plain(FplTarget::Field(FplField::Persons)),
+        FplGap::Pilot => plain(FplTarget::Field(FplField::PilotName)),
+        FplGap::Departure | FplGap::Destination | FplGap::RouteTooLong => {
+            plain(FplTarget::Plan(PlanEntry::Route))
+        }
+        FplGap::OffBlock => {
+            if flight.setup.departure.is_none() {
+                plain(FplTarget::Plan(PlanEntry::Departure))
+            } else {
+                // Die Abflugzeit des Flugs steht; die dieser Etappe ergibt
+                // sich erst aus dem Navlog davor.
+                no_navlog("Abflugzeit dieser Etappe")
+            }
+        }
+        FplGap::Speed => match aircraft {
+            None => choose("Reisegeschwindigkeit"),
+            Some(aircraft) => note(
+                gap.subject(),
+                "Reisegeschwindigkeit fehlt beim Flugzeug".to_owned(),
+                FplTarget::Aircraft {
+                    aircraft: aircraft.id,
+                    entry: AircraftEntry::CruiseSpeed,
+                },
+            ),
+        },
+        FplGap::Elapsed => no_navlog("Flugzeit"),
+        FplGap::Endurance => {
+            let what = "Höchstflugdauer";
+            match aircraft {
+                None => choose(what),
+                Some(aircraft) if aircraft.profile.fuel_flow.is_none() => note(
+                    "Verbrauch im Reiseflug",
+                    format!("{what} fehlt: Beim Flugzeug fehlt der Verbrauch im Reiseflug"),
+                    FplTarget::Aircraft {
+                        aircraft: aircraft.id,
+                        entry: AircraftEntry::FuelFlow,
+                    },
+                ),
+                Some(_) if stage.navlog.is_none() => no_navlog(what),
+                // Angegeben, aber nicht zu gebrauchen: mehr, als der Tank
+                // des inzwischen gewählten Flugzeugs fasst, oder eine
+                // Dauer, die nicht in vier Ziffern passt.
+                Some(_) if fuel_stated || (index == 0 && flight.setup.fuel_on_board.is_some()) => {
+                    note(
+                        "Kraftstoff an Bord",
+                        format!(
+                            "{what} fehlt: Mit dem angegebenen Kraftstoff an Bord lässt sie \
+                             sich nicht rechnen. Die Angabe prüfen"
+                        ),
+                        FplTarget::Plan(PlanEntry::FuelOnBoard),
+                    )
+                }
+                // Verbrauch und Navlog sind da: Es fehlt die Angabe des
+                // Piloten, wie viel Kraftstoff an Bord ist. Der volle Tank,
+                // mit dem die Planung ersatzweise rechnet, gilt im Flugplan
+                // nicht.
+                Some(_) => note(
+                    "Kraftstoff an Bord",
+                    if index == 0 {
+                        format!(
+                            "{what} fehlt: Kraftstoff an Bord ist nicht angegeben. Einen \
+                             vollen Tank nimmt die App für den Flugplan nicht an"
+                        )
+                    } else {
+                        format!(
+                            "{what} fehlt: Kraftstoff an Bord ist weder für den Abflug noch \
+                             für diese Etappe angegeben. Einen vollen Tank nimmt die App für \
+                             den Flugplan nicht an"
+                        )
+                    },
+                    FplTarget::Plan(PlanEntry::FuelOnBoard),
+                ),
+            }
+        }
     }
 }
 
