@@ -262,7 +262,7 @@ Jede ist hier genannt, damit Rene sie ändern lassen kann.
 
 ## Stand: Schritt 2 ist gebaut (27.12.2026)
 
-Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 2 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (682 Tests). Nachgebessert am selben Tag: der Stand der Schritte in drei Stufen, die kleine Zeile unter „Briefing“ und was sich die Seite merkt; die Bilder sind danach neu aufgenommen. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
+Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 33) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (682 Tests). Nachgebessert am selben Tag: der Stand der Schritte in drei Stufen, die kleine Zeile unter „Briefing“ und was sich die Seite merkt; die Bilder sind danach neu aufgenommen. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
 
 ### Was jetzt wo steht
 
@@ -410,7 +410,7 @@ Durchgezählt an der Spalte, wie sie nach Schritt 1 war. Jede Funktion steht in 
 
 ## Stand: Schritt 3 ist gebaut (27.12.2026)
 
-Gebaut ist „Listen und Seiten“ (UX-020 und UX-021), im Kern, an der Brücke und in der App. Der Stand liegt auf dem Branch `claude/project-thread-gn1qfr`; es gibt dazu noch keinen Pull Request, er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit den gespeicherten Flügen, Flugzeugen und dem Logbuch, die dort lagen, im Hoch- und im Querformat, im Tag- und im Nachtstil. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt (Flüge, Flugzeuge, Logbuch), hat dasselbe Format wie vorher.
+Gebaut ist „Listen und Seiten“ (UX-020 und UX-021), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 34) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit den gespeicherten Flügen, Flugzeugen und dem Logbuch, die dort lagen, im Hoch- und im Querformat, im Tag- und im Nachtstil. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt (Flüge, Flugzeuge, Logbuch), hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
@@ -663,7 +663,7 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 ### Was fehlt oder offen ist
 
 - **Auf dem iPad** hat den Stand noch niemand gesehen.
-- **Kein Pull Request.** Der Stand liegt auf dem Branch; Schritt 2 liegt als Entwurf in seinem eigenen Pull Request.
+- **In `main`** seit dem 27.12.2026 (Pull Request 34).
 - **VoiceOver:** Jeder Knopf einer Zeile nennt, wovon er handelt („Öffnen: EDAZ → EDOJ“, „Weitere Aktionen: Zweisitzer (D-ETWO)“); der offene Flug und das gewählte Flugzeug sind als ausgewählt gekennzeichnet. Geprüft über die Liste der Elemente im Simulator, nicht mit eingeschaltetem VoiceOver.
 - **Die Anordnung misst kein automatischer Test.** Welche Seite offen ist, was im Kopf steht, was eine Zeile anbietet und was die Nachbereitung zeigt, prüfen die Tests `ux_020_…` und `ux_021_…` im Kern und an der Brücke; dass es richtig sitzt, zeigen die Bilder. Die Rückfrage „Änderungen verwerfen?“ und die Entwürfe leben in der App und haben keinen Test.
 - **Mit eingeblendeter Bildschirmtastatur** hat die Seiten noch niemand gesehen; der Simulator hatte die Tastatur des Mac. Zeile und Knopf unten weichen dann.
@@ -674,7 +674,7 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 
 ## Stand: Schritt 4 ist gebaut (27.12.2026)
 
-Gebaut ist „Blätter über der Karte, Route im Flug ändern“ (UX-030 und UX-031), im Kern, an der Brücke und in der App. Der Stand liegt auf dem Branch `claude/project-thread-gn1qfr`; es gibt dazu keinen Pull Request, er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC und der laufenden Simulation dieses Flugs, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
+Gebaut ist „Blätter über der Karte, Route im Flug ändern“ (UX-030 und UX-031), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 4 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC und der laufenden Simulation dieses Flugs, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
@@ -859,7 +859,7 @@ In der Planung liegt ein Blatt über der Seite und ist höher; hier der Flugplat
 ### Was fehlt oder offen ist
 
 - **Auf dem iPad** hat den Stand noch niemand gesehen, und niemand hat ihn im Flug benutzt.
-- **Kein Pull Request.** Schritt 3 und Schritt 4 liegen auf dem Branch.
+- **Nicht in `main`.** Schritt 4 liegt im Pull Request zu Schritt 4; Schritt 3 ist seit dem 27.12.2026 in `main` (Pull Request 34).
 - **Die Anordnung misst kein automatischer Test.** Welches Blatt offen ist, wie hoch, was im Kopf steht, was eine Wegpunktzeile anbietet, wohin ein neuer Wegpunkt kommt und was „Rückgängig“ wiederherstellt, prüfen die Tests `ux_030_…` und `ux_031_…` im Kern und an der Brücke. Dass Meldungen und Flugzeug über dem Blatt frei bleiben, zeigen die Bilder für das iPad mit 11 Zoll; auf anderen Größen sorgt die Rechnung der App dafür, gesehen ist es dort nicht.
 - **VoiceOver:** Jeder Knopf nennt, wovon er handelt („EDAK aus der Route entfernen“, „Rückgängig: EDAK entfernt“, „Blatt höher stellen“). Über einer Seite steht das Blatt für VoiceOver allein, über der Karte bleiben Meldungen und Knöpfe erreichbar. Geprüft über die Liste der Elemente im Simulator, nicht mit eingeschaltetem VoiceOver.
 - **Mit eingeblendeter Bildschirmtastatur** ist die Suche hinter „Einfügen“ nicht gesehen; der Simulator hatte die Tastatur des Mac.
