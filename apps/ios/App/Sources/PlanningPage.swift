@@ -16,6 +16,10 @@ import UIKit
 /// Jede Zeile, die einen Ort hat, wechselt zur Karte und zeigt ihn dort
 /// (PLN-009).
 ///
+/// Führt eine Lücke im Flugplan hierher (FPL-002), rollt die Seite zu der
+/// Eingabe, hebt sie kurz hervor und bietet unten „Zurück zum Flugplan“
+/// an. Welche Eingabe es ist und ob es den Weg zurück gibt, sagt der Kern.
+///
 /// Die Seite bleibt bestehen, solange der Bereich Planung offen ist, auch
 /// unter der Karte, und jeder der vier Schritte behält seine Listen: So
 /// steht jeder Schritt nach „Karte“ und „Plan“ und nach einem Wechsel des
@@ -30,6 +34,14 @@ struct PlanningPage: View {
     @State private var stopDraft: StopDraft?
     /// Ob die Tastatur zu sehen ist: Dann gehört die Höhe dem Schritt.
     @State private var keyboardUp = false
+    /// Die Eingabe, zu der eine Lücke im Flugplan geführt hat: Sie ist kurz
+    /// hervorgehoben.
+    @State private var arrived: EntryJump<PlanEntryKind>?
+    /// Der Schritt, in dem sie steht: der, den der Kern dazu gewählt hat.
+    @State private var arrivedStep: PlanStepKind?
+    /// Zählt je Schritt hoch, wenn seine Spalten wieder oben beginnen
+    /// sollen.
+    @State private var tops: [PlanStepKind: Int] = [:]
 
     /// Ab dieser Breite stehen zwei Spalten nebeneinander.
     private static let wide: CGFloat = 1000
@@ -76,18 +88,25 @@ struct PlanningPage: View {
                 // Alle vier Schritte bestehen nebeneinander, zu sehen ist
                 // der offene: So behält jeder die Stelle, bis zu der
                 // gerollt wurde. Ein anderer Flug beginnt oben.
-                ZStack {
-                    ForEach(Self.steps, id: \.self) { kind in
-                        stepContent(kind, wide: wide)
-                            .opacity(kind == step ? 1 : 0)
-                            .allowsHitTesting(kind == step)
-                            .accessibilityHidden(kind != step)
+                ScrollViewReader { proxy in
+                    ZStack {
+                        ForEach(Self.steps, id: \.self) { kind in
+                            stepContent(kind, wide: wide)
+                                .id("\(kind)-\(tops[kind, default: 0])")
+                                .opacity(kind == step ? 1 : 0)
+                                .allowsHitTesting(kind == step)
+                                .accessibilityHidden(kind != step)
+                        }
+                    }
+                    .id(route?.flight.id)
+                    // Eine Lücke im Flugplan hat hierher geführt.
+                    .onChange(of: model.planJump, initial: true) { _, jump in
+                        arrive(jump, proxy)
                     }
                 }
-                .id(route?.flight.id)
                 if !keyboardUp {
                     profile(open: profileOpen ?? !wide)
-                    bottomRow
+                    bottomRow(wide: wide)
                 }
             }
             .padding(Design.gap)
@@ -96,11 +115,22 @@ struct PlanningPage: View {
         .animation(.easeOut(duration: 0.15), value: step)
         .animation(.easeOut(duration: 0.2), value: profileOpen)
         .onAppear { model.planPageAppeared() }
-        .onChange(of: step) { _, _ in
+        .onChange(of: step) { _, new in
             // Die Suche gehört zum Schritt Route.
             query = ""
             hits = []
             searching = false
+            // Die Eingabe, zu der eine Lücke geführt hat, gehört zu ihrem
+            // Schritt: In einem anderen ist sie nicht mehr hervorgehoben.
+            if arrived != nil, new != arrivedStep { arrived = nil }
+            // Die Schreibmarke bleibt nicht in einem Feld, das nicht mehr
+            // zu sehen ist: Sonst hielte die Tastatur die Knöpfe unten
+            // verdeckt.
+            if new != arrivedStep || arrived == nil {
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+                )
+            }
         }
         // Unter der Karte nimmt die Seite keine Eingabe an.
         .onChange(of: model.showsPlanPage) { _, shown in
@@ -115,6 +145,40 @@ struct PlanningPage: View {
         .sheet(item: $stopDraft) { draft in
             StopEditor(model: model, draft: draft)
         }
+    }
+
+    /// Zeigt die Eingabe, zu der eine Lücke im Flugplan geführt hat: Die
+    /// Seite rollt hin und hebt sie kurz hervor. Den Schritt hat der Kern
+    /// schon gewählt.
+    private func arrive(_ jump: EntryJump<PlanEntryKind>?, _ proxy: ScrollViewProxy) {
+        guard let jump else { return }
+        model.planJump = nil
+        endSearch()
+        arrived = jump
+        arrivedStep = step
+        switch jump.entry {
+        case .route, .aircraft, .navlog:
+            // Diese Abschnitte stehen oben in ihrem Schritt: Seine Spalten
+            // beginnen wieder oben.
+            tops[step, default: 0] += 1
+        case .departure, .fuelOnBoard:
+            Task {
+                // Erst wenn der Schritt zu sehen ist.
+                try? await Task.sleep(for: .milliseconds(250))
+                withAnimation(.easeOut(duration: 0.25)) {
+                    proxy.scrollTo(jump.entry, anchor: .center)
+                }
+            }
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if arrived == jump { arrived = nil }
+        }
+    }
+
+    /// Die Tönung der Zeilen, zu denen eine Lücke geführt hat.
+    private func tint(_ entry: PlanEntryKind) -> Color? {
+        arrived?.entry == entry ? Design.selectedRow : nil
     }
 
     // MARK: Kopf
@@ -222,16 +286,20 @@ struct PlanningPage: View {
             } else {
                 openSection(step)
                 sections.routeSection
+                    .listRowBackground(tint(.route))
                 inputs([.altitude, .departure], step)
             }
         case .aircraft:
             openSection(step)
             aircraftSection
+                .listRowBackground(tint(.aircraft))
             inputs([.fuel], step)
             sections.fuelSection
         case .navlog:
             openSection(step)
+                .listRowBackground(arrived?.entry == .navlog ? Design.selectedRow : nil)
             sections.navlogSection
+                .listRowBackground(tint(.navlog))
             inputs([.wind], step)
             sections.stagesSection
         case .briefing:
@@ -292,7 +360,7 @@ struct PlanningPage: View {
     @ViewBuilder
     private func inputs(_ parts: Set<FlightInputsSection.Part>, _ step: PlanStepKind) -> some View {
         if content.planningInputs, let flight = route?.flight {
-            FlightInputsSection(model: model, flight: flight, parts: parts)
+            FlightInputsSection(model: model, flight: flight, parts: parts, jump: arrived)
                 // Ein anderer Flug bringt andere Angaben mit.
                 .id("\(flight.id)-\(step)")
         }
@@ -568,11 +636,47 @@ struct PlanningPage: View {
 
     /// Unten: links Quelle und Stand der Daten, rechts „Weiter“, im letzten
     /// Schritt „Flug starten“.
-    private var bottomRow: some View {
-        HStack(alignment: .bottom, spacing: Design.gap) {
-            SourceLine(sources: model.hud.sources) { model.openSources() }
-            Spacer(minLength: 0)
-            if let page {
+    @ViewBuilder
+    private func bottomRow(wide: Bool) -> some View {
+        // Im Hochformat sind drei Knöpfe und die Zeile der Quellen zu viel
+        // für eine Reihe: Dann steht die Zeile über den Knöpfen.
+        if !wide, let page, page.backTo != nil, page.simulateLabel != nil {
+            VStack(alignment: .leading, spacing: Design.gap) {
+                SourceLine(sources: model.hud.sources) { model.openSources() }
+                HStack(alignment: .bottom, spacing: Design.gap) {
+                    Spacer(minLength: 0)
+                    actions(page)
+                }
+            }
+        } else {
+            HStack(alignment: .bottom, spacing: Design.gap) {
+                SourceLine(sources: model.hud.sources) { model.openSources() }
+                Spacer(minLength: 0)
+                if let page {
+                    actions(page)
+                }
+            }
+        }
+    }
+
+    /// Die Knöpfe unten rechts: grau, was neben der Hauptaktion steht,
+    /// schwarz die Hauptaktion des Schritts.
+    @ViewBuilder
+    private func actions(_ page: PlanPageView) -> some View {
+                // Grau neben der Hauptaktion, in jedem Schritt an derselben
+                // Stelle: der Weg zurück auf die Seite, von der eine
+                // fehlende Angabe hierher geführt hat (FPL-002). Ob der
+                // Knopf dasteht und wie er heißt, sagt der Kern.
+                if let back = page.backTo {
+                    Button {
+                        searching = false
+                        model.openPage(back.page)
+                    } label: {
+                        SecondaryLabel(label: back.label, symbol: "chevron.left")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(back.label)
+                }
                 // Im Briefing, grau neben der Hauptaktion: der geplante
                 // Flug zur Probe (UX-040). Ob der Knopf dasteht und wie er
                 // heißt, sagt der Kern.
@@ -581,13 +685,7 @@ struct PlanningPage: View {
                         searching = false
                         model.startSimulation()
                     } label: {
-                        Text(simulate)
-                            .font(.system(size: 19, weight: .bold))
-                            .padding(.horizontal, 24)
-                            .frame(minHeight: 56)
-                            .foregroundStyle(Color.primary)
-                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: Design.corner))
-                            .contentShape(Rectangle())
+                        SecondaryLabel(label: simulate)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(simulate)
@@ -610,8 +708,32 @@ struct PlanningPage: View {
                 .accessibilityLabel(page.nextStep == nil
                     ? page.primaryLabel
                     : "\(page.primaryLabel) zum nächsten Schritt")
+    }
+}
+
+/// Ein grauer Knopf neben der Hauptaktion unten rechts, so hoch wie sie:
+/// „Simulieren“, „Zurück zum Flugplan“.
+private struct SecondaryLabel: View {
+    let label: String
+    var symbol: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .bold))
+                    .accessibilityHidden(true)
             }
+            Text(label)
+                .font(.system(size: 19, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
+        .padding(.horizontal, 20)
+        .frame(minHeight: 56)
+        .foregroundStyle(Color.primary)
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: Design.corner))
+        .contentShape(Rectangle())
     }
 }
 

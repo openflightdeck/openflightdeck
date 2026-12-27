@@ -1712,6 +1712,56 @@ fn fpl_002_resolving_a_gap_leads_to_its_input() {
     assert_eq!(planning(&mut core).back_to, None);
 }
 
+/// FPL-002: Fehlt dem Flug das Flugzeug, führt die Lücke in den Schritt
+/// „Flugzeug“ der Planung, und gewählt wird es auf der Seite „Flugzeuge“.
+/// Der Weg zurück zum Flugplan übersteht das: Die Seiten des Flugzeugs
+/// gehören zu diesem Schritt. Eine Seite, die nichts mit ihm zu tun hat,
+/// nimmt den Weg zurück mit.
+#[test]
+fn fpl_002_the_way_back_survives_choosing_the_aircraft() {
+    let mut core = core();
+    let id = ready_to_file(&mut core);
+    route(
+        &mut core,
+        Command::SetFlightAircraft {
+            aircraft: None,
+            clock: clock(0.0),
+        },
+    );
+    core.execute(Command::OpenPage(Page::FlightPlan)).unwrap();
+    assert_eq!(
+        resolve(&mut core, 0, FplGap::Registration),
+        Ok(FplTarget::Plan(PlanEntry::Aircraft))
+    );
+    assert!(planning(&mut core).back_to.is_some());
+
+    // Der Pilot öffnet die Liste der Flugzeuge, wählt eines und ist wieder
+    // in der Planung: Der Weg zurück steht noch da.
+    core.execute(Command::OpenPage(Page::Aircraft)).unwrap();
+    route(
+        &mut core,
+        Command::SetFlightAircraft {
+            aircraft: Some(id),
+            clock: clock(0.0),
+        },
+    );
+    core.execute(Command::PageBack).unwrap();
+    assert_eq!(open_pages(&mut core), Vec::new());
+    assert!(planning(&mut core).back_to.is_some());
+
+    // Auch wer die Angaben des Flugzeugs ansieht und zurückkommt, behält
+    // ihn.
+    core.execute(Command::OpenPage(Page::AircraftEdit { aircraft: Some(id) }))
+        .unwrap();
+    core.execute(Command::PageBack).unwrap();
+    assert!(planning(&mut core).back_to.is_some());
+
+    // Das Logbuch hat mit der Lücke nichts zu tun: Der Weg zurück ist weg.
+    core.execute(Command::OpenPage(Page::Logbook)).unwrap();
+    core.execute(Command::PageBack).unwrap();
+    assert_eq!(planning(&mut core).back_to, None);
+}
+
 /// FUEL-004: „Voll getankt“ macht den ausfliegbaren Tankinhalt des
 /// Flugzeugs zur Angabe des Piloten. Danach ist der volle Tank nicht mehr
 /// angenommen, sondern angegeben, und der Flugplan hat seine

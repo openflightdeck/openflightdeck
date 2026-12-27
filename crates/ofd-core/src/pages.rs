@@ -258,6 +258,18 @@ impl PageKind {
         self != Self::Debrief
     }
 
+    /// Ob die Seite zum Flugzeug gehört: die Liste der Flugzeuge, die
+    /// Angaben eines Flugzeugs, sein Beladeblatt und seine Checklisten. Auf
+    /// ihnen wählt und ändert der Pilot, was der Schritt „Flugzeug“ der
+    /// Planung braucht.
+    #[must_use]
+    pub fn of_aircraft(self) -> bool {
+        matches!(
+            self,
+            Self::Aircraft | Self::AircraftEdit | Self::LoadSheet | Self::ChecklistEdit
+        )
+    }
+
     /// Ob die Seite für sich steht: Flüge, Flugzeuge, Logbuch,
     /// Einstellungen, NOTAM und Flugplan. Wer eine solche Seite öffnet,
     /// verlässt die Seiten davor; „Zurück“ führt von ihr in den Bereich.
