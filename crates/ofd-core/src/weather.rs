@@ -1113,7 +1113,7 @@ fn hundreds_of_feet(height: ofd_units::HeightAgl) -> String {
     format!("{:.0} ft", (height.as_ft() / 100.0).round() * 100.0)
 }
 
-fn wind_text(wind: &ofd_wx::SurfaceWind) -> String {
+pub(crate) fn wind_text(wind: &ofd_wx::SurfaceWind) -> String {
     let knots = |speed: ofd_units::Speed| format!("{:.0} kt", speed.as_kt());
     if wind.is_calm() {
         return "Windstille".to_owned();

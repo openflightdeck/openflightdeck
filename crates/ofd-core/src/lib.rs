@@ -7,7 +7,9 @@
 //! Datenpaket nur, wenn dessen Signatur zu einem Schlüssel der App passt, und
 //! jedes Ergebnis nennt mit [`DataStatus`], aus welchen Daten es stammt.
 
+pub mod airfield;
 pub mod alerting;
+pub mod arrival;
 pub mod briefing;
 pub mod checklists;
 pub mod command;
@@ -47,7 +49,9 @@ pub mod weather;
 pub mod winds;
 pub mod wording;
 
+pub use airfield::{AirfieldSketch, IntoWind, SketchPoint, SketchWind, Strip, StripEnd};
 pub use alerting::{AlertDisplay, AlertMonitoring, Contact};
+pub use arrival::{ARRIVAL_REACH_NM, ARRIVAL_REACH_TIME, ArrivalOffer};
 pub use briefing::{Briefing, BriefingRow, BriefingState, BriefingTarget, BriefingTopic};
 pub use checklists::{ChecklistBoard, ChecklistProgress};
 pub use command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};

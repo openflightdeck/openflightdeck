@@ -327,6 +327,7 @@ final class AppModel {
         core.setLocalOffset(secondsEast: Int32(TimeZone.current.secondsFromGMT()))
         sound.prepare()
         restoreAlertPreferences()
+        restoreArrivalSheet()
         restoreLayers()
         // Für Bildschirmfotos und zum Ausprobieren: Farbschema und
         // Ausrichtung fest vorgeben, ohne die gesicherte Wahl zu ändern.
@@ -344,7 +345,10 @@ final class AppModel {
         // neues kommt, sobald es Netz gibt. Mit ihm kann sich das QNH
         // ändern, und damit Navlog und „Briefing“.
         weather?.onChanged = { [weak self] in self?.reloadRoute() }
-        weather?.start()
+        // `-ofdNoWeather YES`: für Bildschirmfotos ohne Wetter. Dann wird
+        // weder der letzte Bestand geholt noch geladen.
+        let withoutWeather = arguments.bool(forKey: "ofdNoWeather")
+        if !withoutWeather { weather?.start() }
         // Der Höhenwind von zuletzt steht mit seinem Alter gleich wieder da.
         // Kommt ein neuer, rechnet der Kern das Navlog damit neu.
         winds?.onChanged = { [weak self] in self?.reloadRoute() }
@@ -424,7 +428,7 @@ final class AppModel {
         if let code = arguments.string(forKey: "ofdAirport") {
             Task { [weak self] in
                 for _ in 0..<60 {
-                    if self?.weatherStatus()?.loaded == true { break }
+                    if withoutWeather || self?.weatherStatus()?.loaded == true { break }
                     try? await Task.sleep(for: .milliseconds(500))
                 }
                 if let key = self?.search(code).first(where: { $0.isAirport })?.key {
@@ -666,6 +670,8 @@ final class AppModel {
             tick()
         case .endSimulation:
             endSimulation()
+        case .openAirport(let key):
+            showAirport(key)
         }
     }
 
@@ -975,6 +981,29 @@ final class AppModel {
         }
     }
 
+    // MARK: Zielplatz
+
+    private static let arrivalKey = "ofdArrivalSheet"
+
+    /// Der Schalter „Zielplatz vor der Ankunft von selbst öffnen“ mit
+    /// seinen Texten, wie der Kern sie nennt (UX-041).
+    func arrivalSetting() -> ArrivalSettingView? {
+        core?.arrivalSheetSetting()
+    }
+
+    /// Nennt dem Kern beim Start die gemerkte Wahl. Ohne gemerkte Wahl
+    /// gilt, was der Kern von sich aus tut: Das Blatt öffnet sich.
+    private func restoreArrivalSheet() {
+        guard UserDefaults.standard.object(forKey: Self.arrivalKey) != nil else { return }
+        try? core?.setArrivalSheetAutomatic(automatic: UserDefaults.standard.bool(forKey: Self.arrivalKey))
+    }
+
+    /// Stellt das Öffnen von selbst an oder ab und merkt es sich.
+    func setArrivalSheet(automatic: Bool) {
+        run { try $0.setArrivalSheetAutomatic(automatic: automatic) }
+        UserDefaults.standard.set(automatic, forKey: Self.arrivalKey)
+    }
+
     // MARK: Warnungen
 
     private static let alertKey = "ofdAlerts"
@@ -1049,6 +1078,12 @@ final class AppModel {
     /// METAR, Wind je Piste und TAF zu einem Flugplatz (WX-006).
     func airportWeather(_ key: PointKeyView) -> AirportWeatherView? {
         try? core?.airportWeather(key: key, monotonicS: CACurrentMediaTime(), unixS: unixNow)
+    }
+
+    /// Die Skizze eines Flugplatzes aus seinen Pistendaten, mit Wind und
+    /// der Piste gegen den Wind (UX-041). Gerechnet und formuliert im Kern.
+    func airfieldSketch(_ key: PointKeyView) -> AirfieldSketchView? {
+        try? core?.airfieldSketch(key: key, monotonicS: CACurrentMediaTime(), unixS: unixNow)
     }
 
     /// Quelle und Stand der Abrufe, für den Bildschirm „Einstellungen“.

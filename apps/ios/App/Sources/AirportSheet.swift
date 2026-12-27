@@ -27,12 +27,15 @@ struct AirportContent: View {
     }
 }
 
-/// Was die Daten über einen Flugplatz sagen: Höhe, Pisten, Frequenzen
-/// (APT-001), dazu das Wetter (WX-006). Im Flug stehen „Direct-To“ und
-/// „Einfügen“ da, beim Planen „Zur Route“.
+/// Was die Daten über einen Flugplatz sagen: oben die Skizze aus den
+/// Pistendaten mit Wind und der Piste gegen den Wind (UX-041), darunter die
+/// Frequenzen, dann Höhe, Wetter und Pisten (APT-001, WX-006). Im Flug
+/// stehen „Direct-To“ und „Einfügen“ da, beim Planen „Zur Route“.
 struct AirportDetail: View {
     let model: AppModel
     let airport: AirportDetailView
+    /// Die Skizze des Platzes, wie der Kern sie liefert.
+    @State private var sketch: AirfieldSketchView?
     /// METAR, Wind je Piste und TAF, wie der Kern sie zum Platz nennt.
     @State private var weather: AirportWeatherView?
     /// Die NOTAMs des Platzes und ihr Stand (NTM-004).
@@ -42,7 +45,18 @@ struct AirportDetail: View {
     var body: some View {
         List {
             Section {
-                // Oben, damit es auch im niedrigen Blatt gleich dasteht.
+                // Die Skizze steht zuoberst: Sie ist, was das niedrige
+                // Blatt kurz vor dem Ziel zeigt. Eine Anflugkarte ist sie
+                // nicht; an dieser Stelle kann später eine stehen.
+                if let sketch {
+                    AirfieldSketchBlock(sketch: sketch)
+                }
+                if airport.ppr {
+                    Label("Vorherige Genehmigung nötig (PPR)", systemImage: "exclamationmark.circle")
+                }
+                if airport.privateUse {
+                    Label("Privatplatz", systemImage: "lock")
+                }
                 if SheetTargetButtons.offers(model) {
                     HStack(spacing: 10) {
                         SheetTargetButtons(
@@ -52,22 +66,21 @@ struct AirportDetail: View {
                         Spacer(minLength: 0)
                     }
                 }
+            }
+
+            frequencies
+
+            Section("Platz") {
                 LabeledContent("Art", value: airport.kind)
                 if let feet = airport.elevationFt, let meters = airport.elevationM {
                     LabeledContent("Platzhöhe", value: String(format: "%.0f ft (%.0f m)", feet, meters))
                 } else {
                     LabeledContent("Platzhöhe", value: "nicht in den Daten")
                 }
-                if airport.ppr {
-                    Label("Vorherige Genehmigung nötig (PPR)", systemImage: "exclamationmark.circle")
-                }
-                if airport.privateUse {
-                    Label("Privatplatz", systemImage: "lock")
-                }
             }
 
             if let weather {
-                WeatherSections(weather: weather)
+                WeatherSections(weather: weather, doubt: sketch?.doubt)
             }
 
             Section("Pisten") {
@@ -102,28 +115,6 @@ struct AirportDetail: View {
                 }
             }
 
-            Section("Frequenzen") {
-                if airport.frequencies.isEmpty {
-                    Text("Keine Frequenz in den Daten.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(airport.frequencies, id: \.self) { frequency in
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(frequency.name.isEmpty ? frequency.kind : frequency.name)
-                                .font(.body.weight(frequency.primary ? .bold : .regular))
-                            Text(frequency.primary ? "\(frequency.kind) · Hauptfrequenz" : frequency.kind)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(frequency.frequency)
-                            .font(.title3.weight(.semibold))
-                            .monospacedDigit()
-                    }
-                }
-            }
-
             if let notamStatus, airport.icao != nil {
                 Section {
                     if !notamStatus.loaded {
@@ -143,13 +134,6 @@ struct AirportDetail: View {
                 }
             }
 
-            Section {
-                Text("Die Platzrunde steht nicht in den Daten. Maßgeblich sind das Luftfahrthandbuch (AIP) und die Sichtanflugkarte.")
-                    .font(.subheadline)
-            } header: {
-                Text("Platzrunde")
-            }
-
             Section("Daten") {
                 Text("\(airport.origin) · \(airport.data)")
                     .font(.caption)
@@ -162,10 +146,36 @@ struct AirportDetail: View {
             // Solange das Blatt offen ist, altert die Meldung, und es kann
             // eine neue kommen.
             while !Task.isCancelled {
+                sketch = model.airfieldSketch(airport.key)
                 weather = model.airportWeather(airport.key)
                 notamStatus = model.notamStatus()
                 notams = airport.icao.map { model.airportNotams($0) } ?? []
                 try? await Task.sleep(for: .seconds(20))
+            }
+        }
+    }
+
+    /// Die Frequenzen, gleich unter der Skizze.
+    private var frequencies: some View {
+        Section("Frequenzen") {
+            if airport.frequencies.isEmpty {
+                Text("Keine Frequenz in den Daten.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(airport.frequencies, id: \.self) { frequency in
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(frequency.name.isEmpty ? frequency.kind : frequency.name)
+                            .font(.body.weight(frequency.primary ? .bold : .regular))
+                        Text(frequency.primary ? "\(frequency.kind) · Hauptfrequenz" : frequency.kind)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(frequency.frequency)
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                }
             }
         }
     }
@@ -187,6 +197,9 @@ struct AirportDetail: View {
 /// alles stammt (WX-006, WX-009, WX-010). Gelesen und gerechnet hat der Kern.
 private struct WeatherSections: View {
     let weather: AirportWeatherView
+    /// Der Hinweis des Kerns, dass Bezeichnung und Richtung einer Piste in
+    /// den Daten nicht zusammenpassen: Dann sind auch diese Zahlen fraglich.
+    var doubt: String?
 
     var body: some View {
         Section {
@@ -245,10 +258,17 @@ private struct WeatherSections: View {
             } header: {
                 Text("Wind je Piste")
             } footer: {
-                if let metar = weather.metar, metar.fromOtherStation {
-                    Text("Gerechnet mit dem Wind von \(metar.station), nicht mit dem am Platz.")
-                } else {
-                    Text("Gerechnet aus dem Wind des METAR und der Richtung der Piste.")
+                VStack(alignment: .leading, spacing: 4) {
+                    if let metar = weather.metar, metar.fromOtherStation {
+                        Text("Gerechnet mit dem Wind von \(metar.station), nicht mit dem am Platz.")
+                    } else {
+                        Text("Gerechnet aus dem Wind des METAR und der Richtung der Piste.")
+                    }
+                    if let doubt {
+                        Text("\(doubt).")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Design.caution)
+                    }
                 }
             }
         }

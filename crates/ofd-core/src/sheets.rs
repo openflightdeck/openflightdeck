@@ -280,6 +280,11 @@ struct OpenSheet {
     /// Der Name aus den Daten, z.B. `EDAZ  Schönhagen`; leer, wo die
     /// Überschrift nicht aus den Daten stammt.
     name: String,
+    /// Eine eigene Höhe nur für dieses Blatt, solange es offen ist: Das
+    /// Blatt zum Zielplatz, das sich kurz vor dem Ziel von selbst öffnet,
+    /// steht niedrig da (UX-041), gleich wie hoch der Pilot Flugplätze
+    /// sonst gestellt hat. `None`: Es gilt die Höhe seiner Art.
+    own_height: Option<SheetHeight>,
 }
 
 /// Die offenen Blätter: das unterste zuerst, das sichtbare zuletzt. Leer,
@@ -340,11 +345,33 @@ impl SheetStack {
             .unwrap_or_else(|| kind.first_height())
     }
 
+    /// Die Höhe des sichtbaren Blatts: seine eigene, wenn es sich von
+    /// selbst geöffnet hat, sonst die seiner Art.
+    #[must_use]
+    pub fn top_height(&self) -> Option<SheetHeight> {
+        let open = self.sheets.last()?;
+        Some(
+            open.own_height
+                .unwrap_or_else(|| self.height(open.sheet.kind())),
+        )
+    }
+
     /// Öffnet ein Blatt. Eines, das für sich steht, ersetzt alle offenen.
     /// Die anderen legen sich über das sichtbare; ist eines derselben Art
     /// schon offen, tritt das neue an seine Stelle, und was darüber lag,
     /// geht zu.
     pub(crate) fn open(&mut self, sheet: Sheet, name: String) {
+        self.open_with(sheet, name, None);
+    }
+
+    /// Öffnet ein Blatt in der niedrigsten Höhe, ohne die Höhe zu ändern,
+    /// die der Pilot für seine Art gestellt hat (UX-041). Stellt er dieses
+    /// Blatt höher, gilt das nur, solange es offen ist.
+    pub(crate) fn open_low(&mut self, sheet: Sheet, name: String) {
+        self.open_with(sheet, name, Some(SheetHeight::Low));
+    }
+
+    fn open_with(&mut self, sheet: Sheet, name: String, own_height: Option<SheetHeight>) {
         let kind = sheet.kind();
         if kind.stands_alone() {
             self.sheets.clear();
@@ -355,7 +382,11 @@ impl SheetStack {
         {
             self.sheets.truncate(place);
         }
-        self.sheets.push(OpenSheet { sheet, name });
+        self.sheets.push(OpenSheet {
+            sheet,
+            name,
+            own_height,
+        });
     }
 
     /// „Zurück“: schließt das sichtbare Blatt; das darunter steht wieder
@@ -383,7 +414,13 @@ impl SheetStack {
     /// Stellt die Höhe des sichtbaren Blatts. Sie gilt für seine Art, bis
     /// der Pilot sie wieder ändert.
     pub(crate) fn set_height(&mut self, height: SheetHeight) -> Result<(), CoreError> {
-        let kind = self.top().map(Sheet::kind).ok_or(CoreError::NoSheet)?;
+        let open = self.sheets.last_mut().ok_or(CoreError::NoSheet)?;
+        // Ein Blatt mit eigener Höhe behält sie für sich.
+        if let Some(own) = &mut open.own_height {
+            *own = height;
+            return Ok(());
+        }
+        let kind = open.sheet.kind();
         if let Some(slot) = self.heights.get_mut(kind.index()) {
             *slot = height;
         }
@@ -564,6 +601,40 @@ mod tests {
         stack.open(Sheet::Navlog, String::new());
         assert_eq!(stack.height(SheetKind::Navlog), SheetHeight::High);
         assert_eq!(stack.height(SheetKind::Nearest), SheetHeight::Half);
+    }
+
+    /// UX-041: Das Blatt, das sich von selbst öffnet, steht niedrig da und
+    /// behält seine Höhe für sich: Die Höhe, die der Pilot für Flugplätze
+    /// gestellt hat, bleibt, und stellt er dieses Blatt höher, gilt das
+    /// nur, solange es offen ist.
+    #[test]
+    fn ux_041_a_sheet_that_opens_by_itself_keeps_its_own_height() {
+        let airport = || Sheet::Airport {
+            key: crate::points::PointKey {
+                kind: crate::points::PointKind::Airport,
+                source: ofd_navdata::Source::OpenAip,
+                record_id: "ziel".to_owned(),
+            },
+        };
+        let mut stack = SheetStack::default();
+        assert_eq!(stack.top_height(), None);
+        stack.open(airport(), String::new());
+        assert_eq!(stack.top_height(), Some(SheetHeight::Half));
+        stack.set_height(SheetHeight::High).unwrap();
+        stack.clear();
+
+        stack.open_low(airport(), "EDDC  DRESDEN".to_owned());
+        assert_eq!(stack.top_height(), Some(SheetHeight::Low));
+        assert_eq!(stack.top_name(), "EDDC  DRESDEN");
+        assert_eq!(stack.height(SheetKind::Airport), SheetHeight::High);
+        stack.set_height(SheetHeight::Half).unwrap();
+        assert_eq!(stack.top_height(), Some(SheetHeight::Half));
+        assert_eq!(stack.height(SheetKind::Airport), SheetHeight::High);
+        stack.clear();
+
+        // Von Hand geöffnet gilt wieder die Höhe der Art.
+        stack.open(airport(), String::new());
+        assert_eq!(stack.top_height(), Some(SheetHeight::High));
     }
 
     #[test]
