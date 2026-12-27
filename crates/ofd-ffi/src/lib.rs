@@ -47,7 +47,8 @@ use ofd_core::{
 };
 use ofd_core::{
     DataCell, Layer, LayerDisplay, LayerGroup, Menu, MenuEntry, MenuItem, Message, MessageAction,
-    MessageKind, MessageTone, ThemeChoice, fit, rest_title, wording,
+    MessageKind, MessageTone, ThemeChoice, fields_over_sheet, fit, fit_over_sheet, rest_title,
+    wording,
 };
 use ofd_core::{
     DebriefLine, DebriefPage, DebriefPoint, DebriefTarget, Page, PageFrame, RowAction, RowOffer,
@@ -62,7 +63,7 @@ use ofd_core::{
     OpenPoint, PlanPage, PlanPrimary, PlanStep, PlanView, PointLevel, ResultCell, ResultTone,
     StepState, StepStatus,
 };
-use ofd_core::{RouteChanges, Sheet, SheetFrame, SheetHeight};
+use ofd_core::{RouteChanges, Sheet, SheetFrame, SheetHeight, SheetSpace, room_over_sheet};
 use ofd_flight::{
     AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EmergencyRadio,
     EnvelopePoint, FplAircraft, FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, LifeJackets,
@@ -1011,8 +1012,12 @@ pub struct SheetFrameView {
     pub subtitle: String,
     /// Wie hoch das Blatt steht.
     pub height: SheetHeightKind,
-    /// Der Anteil an der Höhe des Bildschirms, den es einnimmt.
+    /// Der Anteil an der Höhe des Bildschirms, den es einnimmt, wenn es
+    /// die ganze Breite hat: im Hochformat.
     pub fraction: f64,
+    /// Der Anteil, wenn es neben der Karte steht: im Querformat unten
+    /// links.
+    pub fraction_beside_map: f64,
     /// Die nächste Höhe nach oben; fehlt beim höchsten.
     pub higher: Option<SheetHeightKind>,
     /// Die nächste Höhe nach unten; fehlt beim niedrigsten.
@@ -1029,6 +1034,7 @@ impl From<&SheetFrame> for SheetFrameView {
             subtitle: frame.subtitle.clone(),
             height: frame.height.into(),
             fraction: frame.fraction,
+            fraction_beside_map: frame.fraction_beside_map,
             higher: frame.height.higher().map(Into::into),
             lower: frame.height.lower().map(Into::into),
             has_back: frame.has_back,
@@ -1467,6 +1473,10 @@ pub struct MessageView {
     /// Wie wichtig die Meldung ist, wenn nicht alle Platz haben: je kleiner,
     /// desto wichtiger. Für [`message_fit`].
     pub rank: u8,
+    /// Ob die Meldung von einem Luftraum handelt, vor dem der Kern warnt.
+    /// Über einem offenen Blatt wird eine solche nie zusammengefasst; für
+    /// [`sheet_room`] und [`message_fit_over_sheet`].
+    pub airspace: bool,
     /// Die Meldung in einem Stück, wie VoiceOver sie liest.
     pub spoken: String,
 }
@@ -1508,6 +1518,7 @@ impl From<&Message> for MessageView {
             action: (&message.action).into(),
             action_label: message.action_label.map(str::to_owned),
             rank: message.rank,
+            airspace: message.is_airspace(),
             spoken: spoken.join(", "),
         }
     }
@@ -1538,6 +1549,88 @@ pub fn message_fit(ranks: Vec<u8>, capacity: u32) -> MessageFitView {
         shown: fit.shown.into_iter().map(narrow).collect(),
         rest_title: (fit.rest > 0).then(|| rest_title(fit.rest)),
         top_hidden: fit.top_hidden.map(narrow),
+    }
+}
+
+/// Wie [`message_fit`], über einem offenen Blatt (UX-030): Die
+/// Luftraummeldungen (`airspace`, je Meldung ob sie eine ist) bleiben vor
+/// allen anderen stehen.
+#[uniffi::export]
+#[must_use]
+pub fn message_fit_over_sheet(
+    ranks: Vec<u8>,
+    airspace: Vec<bool>,
+    capacity: u32,
+) -> MessageFitView {
+    let narrow = |index: usize| u32::try_from(index).unwrap_or(u32::MAX);
+    let fit = fit_over_sheet(
+        &ranks,
+        &airspace,
+        usize::try_from(capacity).unwrap_or(usize::MAX),
+    );
+    MessageFitView {
+        shown: fit.shown.into_iter().map(narrow).collect(),
+        rest_title: (fit.rest > 0).then(|| rest_title(fit.rest)),
+        top_hidden: fit.top_hidden.map(narrow),
+    }
+}
+
+/// Der Platz, den sich die Meldungen links oben und ein Blatt darunter
+/// teilen, in Punkten des Bildschirms (UX-030). Die App misst ihn aus.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct SheetSpaceView {
+    /// Höhe der Fläche, in der oben die Meldungen und unten das Blatt
+    /// stehen.
+    pub height: f64,
+    /// Was über den Meldungen fest steht: das Feld Flugdaten, in einem
+    /// schmalen Fenster die Reihe der Knöpfe.
+    pub above: f64,
+    /// Was zwischen den Meldungen und dem Blatt frei bleibt.
+    pub between: f64,
+    /// Höhe eines Felds mit seinem Abstand zum nächsten.
+    pub field: f64,
+    /// So hoch soll das Blatt nach seiner Stellung sein.
+    pub wanted: f64,
+    /// Niedriger wird das Blatt nicht.
+    pub least: f64,
+    /// Bis wohin die Meldungen von oben höchstens reichen; fehlt, wenn das
+    /// Blatt neben der Karte steht.
+    pub limit: Option<f64>,
+}
+
+/// Wie hoch ein Blatt wirklich wird und wie viele Felder darüber für
+/// Meldungen bleiben.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct SheetRoomView {
+    /// Höhe des Blatts in Punkten.
+    pub height: f64,
+    /// Zahl der Felder für Meldungen über dem Blatt; für
+    /// [`message_fit_over_sheet`].
+    pub capacity: u32,
+}
+
+/// Teilt den Platz zwischen Meldungen und Blatt (UX-030): Das Blatt wird
+/// so hoch, wie seine Stellung sagt, aber nie so hoch, dass darüber eine
+/// Luftraummeldung zusammengefasst werden müsste. `airspace` nennt je
+/// Meldung des Takts, ob sie eine ist.
+#[uniffi::export]
+#[must_use]
+pub fn sheet_room(space: SheetSpaceView, airspace: Vec<bool>) -> SheetRoomView {
+    let room = room_over_sheet(
+        &SheetSpace {
+            height: space.height,
+            above: space.above,
+            between: space.between,
+            field: space.field,
+            wanted: space.wanted,
+            least: space.least,
+            limit: space.limit,
+        },
+        fields_over_sheet(&airspace),
+    );
+    SheetRoomView {
+        height: room.height,
+        capacity: u32::try_from(room.capacity).unwrap_or(u32::MAX),
     }
 }
 
@@ -8809,6 +8902,26 @@ mod tests {
             (Some(SheetHeightKind::High), Some(SheetHeightKind::Low))
         );
         assert!(!sheet.has_back && sheet.fraction < 0.5);
+        // Neben der Karte, im Querformat, steht es höher.
+        assert!(sheet.fraction_beside_map > sheet.fraction);
+        // Über dem Blatt bleibt eine Luftraummeldung stehen, und das Blatt
+        // macht ihr Platz: zwei Felder für eine Warnung und die Zeile mit
+        // den übrigen.
+        let space = SheetSpaceView {
+            height: 796.0,
+            above: 90.0,
+            between: 12.0,
+            field: 90.0,
+            wanted: 574.0,
+            least: 94.0,
+            limit: None,
+        };
+        let room = sheet_room(space, vec![false, true, false]);
+        assert_eq!((room.height, room.capacity), (514.0, 2));
+        let fit = message_fit_over_sheet(vec![2, 11, 13], vec![false, true, false], room.capacity);
+        assert_eq!(fit.shown, [1]);
+        assert_eq!(fit.rest_title.as_deref(), Some("2 weitere Meldungen"));
+        assert_eq!(fit.top_hidden, Some(0));
         let changes = frame.route_changes.unwrap();
         assert!(changes.insert && changes.undo.is_none());
         assert_eq!(
