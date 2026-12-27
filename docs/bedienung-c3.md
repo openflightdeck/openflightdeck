@@ -143,7 +143,7 @@ Jeder Schritt wird im Simulator auf Renes Mac gebaut und angesehen, mit einem si
 
 ## Stand: Schritt 1 ist gebaut (27.12.2026)
 
-Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand liegt im Branch `claude/project-thread-gn1qfr`, nicht in `main`, und ist nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (664 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
+Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand liegt im Pull Request zu Schritt 1 (Branch `claude/project-thread-svp7se`), nicht in `main`, und ist nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (664 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
 
 ### Was jetzt wo steht
 
