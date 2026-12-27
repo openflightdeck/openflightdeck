@@ -2,7 +2,7 @@
 //! Einstellungen der Karte und die aktuelle Route.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +11,8 @@ use ofd_alerts::{
     AlertMonitor, AlertSettings, Observation, highest_level, lookahead_line, sample_corridor,
 };
 use ofd_flight::{
-    FuelError, PositionError, PositionFix, PositionState, PositionTracker, RouteError, RouteTracker,
+    FlightDetector, FlightEvent, FlightThresholds, FuelError, MotionSample, PositionError,
+    PositionFix, PositionState, PositionTracker, RouteError, RouteTracker,
 };
 use ofd_geo::LatLon;
 use ofd_navdata::{
@@ -54,12 +55,12 @@ use crate::notams::{
 };
 use crate::packages::trusted_package_keys;
 use crate::pages::{DebriefInputs, DebriefPage, Page, PageFrame, PageStack, debrief_page};
-use crate::phase::{Phase, PhaseChange, Session};
+use crate::phase::{FlightReport, Phase, PhaseChange, Session};
 use crate::plan::{
     PlanContext, PlannedWaypoint, Planning, RoutePlan, RouteState, RouteStatus, altitude_plan,
     snapshot_reversed, snapshot_title, snapshot_without_stop_fuel,
 };
-use crate::plan_page::{PlanPage, PlanPageInputs, PlanPlace, PlanView, plan_page};
+use crate::plan_page::{PlanPage, PlanPageInputs, PlanPlace, PlanStep, PlanView, plan_page};
 use crate::points::{PointIndex, landable};
 use crate::profile::{
     self, DEFAULT_REACH_NM, Profile, ProfileKind, ProfileParts, ProfileRequest, ProfileWaypoint,
@@ -67,7 +68,9 @@ use crate::profile::{
 };
 use crate::route_changes::{self, RouteChanges, UNDO_DEPTH};
 use crate::sheets::{Sheet, SheetFrame, SheetKind, SheetStack, place_text};
-use crate::sim::{PathPoint, SimulatedFlight, pattern_at_schoenhagen, whole_flight};
+use crate::sim::{
+    PathPoint, SimulatedFlight, SimulationDisplay, pattern_at_schoenhagen, whole_flight,
+};
 use crate::sources::{SourceInputs, source_line};
 use crate::time::{Clock, german_date, unix_seconds, utc_from_unix};
 use crate::traffic::{OwnState, Receiver, traffic_features};
@@ -197,6 +200,85 @@ struct RouteUndo {
 /// Wie lange nach einer Änderung der Route im Flug „Rückgängig“ bei den
 /// Meldungen steht. Im Navlog bleibt es bis zur nächsten Änderung stehen.
 const ROUTE_CHANGE_NOTICE: Duration = Duration::from_secs(120);
+/// So lange steht die Meldung, dass die Simulation von selbst geendet hat
+/// (UX-040).
+const SIMULATION_ENDED_NOTICE: Duration = Duration::from_secs(120);
+/// So weit zurück merkt sich die Simulation die echten Fixe. Das Losrollen
+/// steht nach [`ofd_flight`]s Haltezeit von fünf Sekunden fest; mit diesen
+/// Fixen sieht es der Kern danach noch einmal von Anfang an.
+const REAL_FIX_MEMORY: Duration = Duration::from_secs(15);
+/// Mehr echte Fixe merkt sich die Simulation nicht.
+const REAL_FIX_LIMIT: usize = 256;
+
+/// Die Simulation, solange sie läuft oder angehalten ist (UX-040).
+#[derive(Debug, Clone)]
+struct Simulation {
+    /// Der simulierte Flug.
+    flight: SimulatedFlight,
+    /// Seit wann sie angehalten ist.
+    paused_at: Option<Duration>,
+    /// Sieht in den echten Fixen, ob das Flugzeug wirklich losrollt oder
+    /// fliegt. Die echte Position zählt währenddessen sonst nicht.
+    real: FlightDetector,
+    /// Die letzten echten Fixe, der älteste zuerst.
+    recent: VecDeque<PositionFix>,
+}
+
+impl Simulation {
+    fn new(flight: SimulatedFlight) -> Self {
+        Self {
+            flight,
+            paused_at: None,
+            real: FlightDetector::new(),
+            recent: VecDeque::new(),
+        }
+    }
+
+    /// Nimmt einen echten Fix zur Kenntnis und sagt, ob das Flugzeug
+    /// damit wirklich losgerollt ist oder fliegt. `ground` ist die
+    /// Geländehöhe am Ort, `stall` die Überziehgeschwindigkeit des
+    /// Flugzeugs, nach der sich die Schwellen richten.
+    fn real_fix(
+        &mut self,
+        fix: &PositionFix,
+        ground: Option<AltitudeAmsl>,
+        stall: Option<Speed>,
+    ) -> bool {
+        while self.recent.len() >= REAL_FIX_LIMIT
+            || self
+                .recent
+                .front()
+                .is_some_and(|old| fix.time.saturating_sub(old.time) > REAL_FIX_MEMORY)
+        {
+            self.recent.pop_front();
+        }
+        // Nur was in der Reihenfolge der Zeit kommt, zählt: Der
+        // Verkehrsempfänger nennt denselben Fix in jedem Takt wieder, und
+        // nur ein neuer lässt sich später noch einmal annehmen.
+        if self.recent.back().is_some_and(|last| fix.time <= last.time) {
+            return false;
+        }
+        self.recent.push_back(*fix);
+        self.real
+            .set_thresholds(FlightThresholds::for_stall_speed(stall));
+        self.real
+            .update(&MotionSample {
+                time: fix.time,
+                position: fix.position,
+                ground_speed: fix.ground_speed,
+                altitude: fix.gnss_altitude,
+                ground,
+                horizontal_accuracy: fix.horizontal_accuracy,
+            })
+            .iter()
+            .any(|event| {
+                matches!(
+                    event,
+                    FlightEvent::RollStarted { .. } | FlightEvent::Airborne { .. }
+                )
+            })
+    }
+}
 
 /// Geöffnetes Gelände mit dem Ordner seines Pakets.
 #[derive(Debug)]
@@ -265,7 +347,11 @@ pub struct Core {
     /// dem geltenden QNH gerechnet ist.
     qnh_checked_at: Option<Duration>,
     position: PositionTracker,
-    simulation: Option<SimulatedFlight>,
+    /// Die Simulation, solange sie läuft oder angehalten ist.
+    simulation: Option<Simulation>,
+    /// Wann die Simulation von selbst geendet hat, weil sich das Flugzeug
+    /// wirklich bewegt (UX-040); die Meldung dazu steht kurz.
+    simulation_ended_at: Option<Duration>,
     /// Die Luftraumwarnungen.
     alerts: AlertMonitor,
     /// Zeitpunkt des Fixes, mit dem die Warnungen zuletzt gerechnet wurden.
@@ -387,6 +473,7 @@ impl Core {
             qnh_checked_at: None,
             position: PositionTracker::new(),
             simulation: None,
+            simulation_ended_at: None,
             alerts: AlertMonitor::default(),
             alerts_at: None,
             alerts_failed: false,
@@ -702,8 +789,18 @@ impl Core {
                     .note_device_altitude(fix.gnss_altitude, fix.time);
                 // Die Position des Empfängers geht der des Geräts vor
                 // (TRF-006); bleibt sie aus, zählt dieser Fix wieder.
-                if self.simulation.is_some() || self.receiver.leads(fix.time) {
+                if self.receiver.leads(fix.time) {
                     return Ok(Outcome::Ignored);
+                }
+                // Läuft die Simulation, wird der Fix nicht zur Position.
+                // Zeigt er, dass das Flugzeug wirklich rollt oder fliegt,
+                // endet die Simulation von selbst (UX-040).
+                if self.simulation.is_some() {
+                    return Ok(if self.watch_real_movement(fix) {
+                        Outcome::Done
+                    } else {
+                        Outcome::Ignored
+                    });
                 }
                 match self.take_fix(fix) {
                     // Der Fix ist älter als der letzte vom Empfänger.
@@ -720,6 +817,79 @@ impl Core {
                     return Ok(Outcome::Ignored);
                 }
                 self.position.report_unavailable(time);
+                Ok(Outcome::Done)
+            }
+            Command::StartSimulation { clock } => {
+                self.last_clock.set(Some(clock));
+                if self.simulation.is_some() {
+                    return Ok(Outcome::Ignored);
+                }
+                // Eine echte Position darf nie hinter einer simulierten
+                // verschwinden: Rollt oder fliegt das Flugzeug, gibt es
+                // keine Simulation. Ein Flug in der Luft gilt dabei auch
+                // ohne Position weiter; er muss erst beendet sein. Dass das
+                // Flugzeug rollt, zählt nur, solange eine echte Position
+                // gilt: Ohne sie gibt es nichts zu verdecken, und kehrt sie
+                // zurück, endet die Simulation von selbst.
+                let status = self.session.status(clock.monotonic);
+                let in_flight = status.flight.is_some_and(|flight| flight.times.airborne);
+                let position_known = self.position.state(clock.monotonic).valid_fix().is_some();
+                if in_flight {
+                    return Err(CoreError::SimulationDuringFlight);
+                }
+                if status.moving && position_known {
+                    return Err(CoreError::SimulationWhileMoving);
+                }
+                let flight = self.simulated_whole_flight(clock.monotonic)?;
+                self.change_source(Some(flight));
+                let phase_before = self.session.phase();
+                self.session.set_phase(Phase::Fly, true, &clock);
+                if self.session.phase() != phase_before {
+                    self.phase_changed();
+                }
+                Ok(Outcome::Done)
+            }
+            Command::PauseSimulation { time } => match &mut self.simulation {
+                Some(simulation) if simulation.paused_at.is_none() => {
+                    simulation.paused_at = Some(time);
+                    Ok(Outcome::Done)
+                }
+                _ => Ok(Outcome::Ignored),
+            },
+            Command::ResumeSimulation { time } => {
+                let Some(simulation) = &mut self.simulation else {
+                    return Ok(Outcome::Ignored);
+                };
+                let Some(paused_at) = simulation.paused_at.take() else {
+                    return Ok(Outcome::Ignored);
+                };
+                // Alles Weitere geschieht um die Pause später.
+                simulation.flight.delay(time.saturating_sub(paused_at));
+                Ok(Outcome::Done)
+            }
+            Command::EndSimulation { clock } => {
+                self.last_clock.set(Some(clock));
+                if self.simulation.is_none() {
+                    return Ok(Outcome::Ignored);
+                }
+                // Der simulierte Flug endet hier und steht, wenn er
+                // abgehoben ist, als simuliert im Logbuch.
+                self.end_flight(&clock);
+                self.change_source(None);
+                // Zurück in die Planung, auf das Briefing, wo die
+                // Simulation gestartet wurde.
+                let phase_before = self.session.phase();
+                self.session.set_phase(Phase::Plan, true, &clock);
+                if self.session.phase() != phase_before {
+                    self.phase_changed();
+                }
+                self.pages.clear();
+                self.sheets.clear();
+                self.plan_place = PlanPlace {
+                    view: PlanView::Page,
+                    step: PlanStep::Briefing,
+                };
+                self.focus = None;
                 Ok(Outcome::Done)
             }
             Command::SetSimulation { on, time } => {
@@ -740,15 +910,21 @@ impl Core {
                 Ok(Outcome::Done)
             }
             Command::AdvanceSimulation { time } => {
-                let Some(flight) = &self.simulation else {
+                let Some(simulation) = &self.simulation else {
                     return Ok(Outcome::Ignored);
                 };
-                let mut fix = flight.fix_at(time).map_err(|err| CoreError::Simulation {
+                // Angehalten steht das Flugzeug, wo es beim Anhalten war.
+                // Der Fix kommt trotzdem mit der Zeit von jetzt: Die
+                // Position bleibt gültig, und die Anzeige bleibt stehen.
+                let at = simulation.paused_at.unwrap_or(time);
+                let flight = &simulation.flight;
+                let mut fix = flight.fix_at(at).map_err(|err| CoreError::Simulation {
                     detail: err.to_string(),
                 })?;
+                fix.time = time;
                 // Am Boden folgt das simulierte Flugzeug dem Gelände, wie
                 // ein echtes es tut.
-                if flight.on_ground_at(time)
+                if flight.on_ground_at(at)
                     && let Some(ground) = self.ground_at(fix.position)
                 {
                     fix.gnss_altitude = Some(ground);
@@ -762,33 +938,14 @@ impl Core {
                 clock,
             } => {
                 self.last_clock.set(Some(clock));
-                let before = self.session.status(clock.monotonic).last_flight;
+                let before = self.session.last_flight();
                 let phase_before = self.session.phase();
                 let change = self.session.set_phase(phase, confirmed, &clock);
                 if self.session.phase() != phase_before {
                     self.phase_changed();
                 }
-                // „Flug beenden“: Der Flug, der geplant und geflogen wurde,
-                // steht mit seinen Zeiten in der Liste der Flüge. Ein
-                // simulierter wird nicht festgehalten.
-                if let Some(report) = self.session.status(clock.monotonic).last_flight
-                    && Some(report) != before
-                {
-                    if !report.simulated {
-                        self.book.mark_flown(FlownSummary {
-                            ended: report.ended,
-                            flight_time: report.times.flight_time,
-                            block_time: report.times.block_time,
-                            landings: report.times.landings,
-                        });
-                    }
-                    // Ins Logbuch kommt, was geflogen ist (LOG-001). Wer nur
-                    // gerollt ist, hat keinen Flug gemacht.
-                    if report.times.takeoffs > 0 || report.times.takeoff_unseen {
-                        let entry = self.log_entry(&report);
-                        self.logbook.add(entry);
-                    }
-                }
+                // „Flug beenden“.
+                self.keep_ended_flight(before);
                 // Wer in die Planung wechselt, steht auf der Seite, im
                 // Schritt von zuletzt (UX-010).
                 if change == PhaseChange::Set(Phase::Plan) {
@@ -1488,6 +1645,12 @@ impl Core {
     /// liefert (TRF-006). Läuft die Simulation, bleibt es bei ihr.
     fn take_receiver_fix(&mut self, now: Duration) {
         if self.simulation.is_some() {
+            // Auch der Empfänger kann zeigen, dass das Flugzeug wirklich
+            // rollt: Dann endet die Simulation (UX-040).
+            // Zur eigenen Position wird sein Fix dabei nicht.
+            if let Some(fix) = self.receiver.newest_fix(now) {
+                self.watch_real_movement(fix);
+            }
             return;
         }
         if let Some(fix) = self.receiver.next_fix(now) {
@@ -1792,7 +1955,95 @@ impl Core {
         self.next_zone_at = None;
         self.next_zone_pending = None;
         self.session.source_changed();
-        self.simulation = simulation;
+        self.simulation = simulation.map(Simulation::new);
+        self.simulation_ended_at = None;
+    }
+
+    /// Beendet den laufenden Flug zum Zeitpunkt `clock` und hält ihn fest,
+    /// ohne den Bereich zu wechseln.
+    fn end_flight(&mut self, clock: &Clock) {
+        let before = self.session.last_flight();
+        self.session.end_flight(clock);
+        self.keep_ended_flight(before);
+    }
+
+    /// Hält einen eben beendeten Flug fest; `before` ist der zuletzt
+    /// beendete Flug von vorher. Der Flug, der geplant und geflogen wurde,
+    /// steht mit seinen Zeiten in der Liste der Flüge; ein simulierter wird
+    /// dort nicht festgehalten.
+    fn keep_ended_flight(&mut self, before: Option<FlightReport>) {
+        let Some(report) = self.session.last_flight() else {
+            return;
+        };
+        if Some(report) == before {
+            return;
+        }
+        if !report.simulated {
+            self.book.mark_flown(FlownSummary {
+                ended: report.ended,
+                flight_time: report.times.flight_time,
+                block_time: report.times.block_time,
+                landings: report.times.landings,
+            });
+        }
+        // Ins Logbuch kommt, was geflogen ist (LOG-001). Wer nur gerollt
+        // ist, hat keinen Flug gemacht.
+        if report.times.takeoffs > 0 || report.times.takeoff_unseen {
+            let entry = self.log_entry(&report);
+            self.logbook.add(entry);
+        }
+    }
+
+    /// Ein echter Fix, während die Simulation läuft (UX-040). Er wird
+    /// nicht zur Position. Zeigt er aber, dass das Flugzeug wirklich
+    /// losrollt oder fliegt, endet die Simulation von selbst: Der
+    /// simulierte Flug ist vorbei, die Quelle ist wieder der Empfänger, und
+    /// die letzten echten Fixe gelten von Anfang an, sodass Losrollen und
+    /// Blockzeit des echten Flugs stimmen. Sagt, ob die Simulation geendet
+    /// hat.
+    fn watch_real_movement(&mut self, fix: PositionFix) -> bool {
+        let ground = self.ground_at(fix.position);
+        let stall = self
+            .flight_aircraft()
+            .and_then(|aircraft| aircraft.profile.stall_speed);
+        let Some(simulation) = self.simulation.as_mut() else {
+            return false;
+        };
+        if !simulation.real_fix(&fix, ground, stall) {
+            return false;
+        }
+        let recent: Vec<PositionFix> = simulation.recent.drain(..).collect();
+        // Die Uhrzeit zum Fix, wenn die App eine genannt hat. Ohne sie
+        // lässt sich der simulierte Flug nicht festhalten; er entfällt.
+        if let Some(clock) = self
+            .last_clock
+            .get()
+            .and_then(|clock| clock.at(fix.time).ok())
+        {
+            self.end_flight(&clock);
+        }
+        self.change_source(None);
+        self.simulation_ended_at = Some(fix.time);
+        for fix in recent {
+            // Ein Fix, der sich nicht annehmen lässt, wird übergangen; der
+            // nächste kommt gleich.
+            let _ = self.take_fix(fix);
+        }
+        true
+    }
+
+    /// Die Simulation für die Anzeige, solange sie läuft oder angehalten
+    /// ist.
+    fn simulation_display(&self) -> Option<SimulationDisplay> {
+        self.simulation
+            .as_ref()
+            .map(|simulation| SimulationDisplay::new(simulation.paused_at.is_some()))
+    }
+
+    /// Ob die Meldung dasteht, dass die Simulation von selbst geendet hat.
+    fn simulation_ended_notice(&self, now: Duration) -> bool {
+        self.simulation_ended_at
+            .is_some_and(|at| now.saturating_sub(at) <= SIMULATION_ENDED_NOTICE)
     }
 
     /// Geländehöhe an `position`, wenn ein Geländepaket geladen ist und den
@@ -1995,7 +2246,7 @@ impl Core {
     }
 
     /// Der Eintrag im Logbuch zu einem beendeten Flug.
-    fn log_entry(&mut self, report: &crate::phase::FlightReport) -> LogEntry {
+    fn log_entry(&mut self, report: &FlightReport) -> LogEntry {
         let from = self.log_place(report.takeoff_position);
         let to = self.log_place(report.landing_position);
         let aircraft = self.flight_aircraft();
@@ -2900,7 +3151,7 @@ impl Core {
             .flight_aircraft()
             .and_then(|aircraft| aircraft.profile.stall_speed);
         self.session
-            .set_thresholds(ofd_flight::FlightThresholds::for_stall_speed(stall));
+            .set_thresholds(FlightThresholds::for_stall_speed(stall));
         let phase_before = self.session.phase();
         self.session
             .observe(&fix, ground, self.simulation.is_some(), &utc_at);
@@ -3097,6 +3348,7 @@ impl Core {
             flight: &self.flight_status(),
             briefing: &self.briefing(clock, local_offset_s),
             local_offset_s,
+            simulating: self.simulation.is_some(),
         })
     }
 
@@ -3620,7 +3872,8 @@ impl Core {
             last_fix_age: position.last_fix_age,
             ownship: position.ownship.as_ref(),
             monitoring: alert_monitoring,
-            simulating: self.simulation.is_some(),
+            simulation: self.simulation_display(),
+            simulation_ended: self.simulation_ended_notice(clock.monotonic),
             traffic: traffic.as_ref(),
             data: &data.notices,
             route: route.as_ref(),
@@ -3707,6 +3960,7 @@ impl Core {
             follow: self.follow,
             theme: self.theme_at(&clock),
             simulating: self.simulation.is_some(),
+            simulation: self.simulation_display(),
             data,
             inspected: self.inspected,
         }

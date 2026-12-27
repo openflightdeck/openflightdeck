@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ofd_core::mapstyle::{ICON_TRAFFIC, ICON_TRAFFIC_NO_TRACK, ICONS};
-use ofd_core::{Clock, Command, Core, Layer, Outcome, TrafficPicture, height_label};
+use ofd_core::{Clock, Command, Core, Layer, MessageKind, Outcome, TrafficPicture, height_label};
 use ofd_flight::PositionFix;
 use ofd_geo::LatLon;
 use ofd_traffic::capture::{Payload, Record, parse_capture};
@@ -565,4 +565,41 @@ fn trf_007_no_relative_height_without_own_altitude() {
         .find(|target| target.label.as_deref() == Some("DLH4AB"))
         .unwrap();
     assert_eq!(height_label(airliner), "≈+800 ft ↓");
+}
+
+/// UX-040: Auch der Verkehrsempfänger kann zeigen, dass das Flugzeug
+/// wirklich fliegt. Seine Position wird während der Simulation nicht zur
+/// eigenen; meldet er aber über die Haltezeit hinweg Fahrt, endet die
+/// Simulation von selbst, und danach gilt seine Position.
+#[test]
+fn ux_040_a_moving_receiver_ends_the_simulation() {
+    let records = capture("gdl90-nachgestellt.capture");
+    let last = records.last().unwrap().time.as_secs_f64();
+    let mut core = core();
+    core.execute(Command::StartSimulation { clock: clock(0.0) })
+        .unwrap();
+    core.execute(Command::AdvanceSimulation { time: seconds(0.5) })
+        .unwrap();
+    assert!(core.display(clock(0.5)).simulating);
+    // Die ersten Sekunden: Die Simulation bleibt, das Flugzeug steht, wo
+    // sie es hinstellt.
+    replay(&mut core, &records, 2.0);
+    core.execute(Command::AdvanceSimulation { time: seconds(2.0) })
+        .unwrap();
+    let state = core.display(clock(2.0));
+    assert!(state.simulating && state.simulation.is_some());
+    assert!(state.ownship.unwrap().simulated);
+    // Der ganze Mitschnitt: Der Empfänger meldet durchgehend Fahrt.
+    replay(&mut core, &records, last);
+    let state = core.display(clock(last));
+    assert!(!state.simulating && state.simulation.is_none());
+    assert!(
+        state
+            .messages
+            .iter()
+            .any(|message| message.kind == MessageKind::SimulationEnded)
+    );
+    let ownship = state.ownship.expect("die Position des Empfängers gilt");
+    assert!(!ownship.simulated);
+    assert!(state.traffic.unwrap().position_from_receiver);
 }

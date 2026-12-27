@@ -193,6 +193,10 @@ pub struct Frame {
     pub night: bool,
     /// Ob die Simulation läuft.
     pub simulating: bool,
+    /// Die Simulation, solange sie läuft oder angehalten ist (UX-040).
+    /// Dann zieht die App einen Rahmen um den ganzen Bildschirm, mit
+    /// diesem Wort, über allem anderen.
+    pub simulation: Option<SimulationView>,
     /// GeoJSON für die Quelle `overlay` des Kartenstils.
     pub overlay_geojson: String,
     /// Die Zeile mit Quelle und Stand der Luftfahrtdaten, die dauerhaft auf
@@ -702,6 +706,10 @@ pub struct PlanPageView {
     /// Wohin „Weiter“ führt; fehlt im letzten Schritt: Dann startet der
     /// Knopf den Flug.
     pub next_step: Option<PlanStepKind>,
+    /// Der graue Knopf links neben „Flug starten“: `Simulieren` (UX-040,
+    /// [`FlightDeck::start_simulation`]). Fehlt in den anderen Schritten
+    /// und solange die Simulation läuft.
+    pub simulate_label: Option<String>,
 }
 
 impl From<&PlanPage> for PlanPageView {
@@ -718,8 +726,21 @@ impl From<&PlanPage> for PlanPageView {
                 PlanPrimary::Next(step) => Some(step.into()),
                 PlanPrimary::StartFlight => None,
             },
+            simulate_label: page.simulate.map(str::to_owned),
         }
     }
+}
+
+/// Die Simulation, solange sie läuft oder angehalten ist (UX-040).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SimulationView {
+    /// Ob sie angehalten ist.
+    pub paused: bool,
+    /// Das Wort am Rahmen: `Simulation`, angehalten `Simulation
+    /// angehalten`.
+    pub title: String,
+    /// Der Satz dazu: `Die Position ist nicht echt`.
+    pub detail: String,
 }
 
 /// Ein Abschnitt der Einstellungen (UX-021).
@@ -733,8 +754,6 @@ pub enum SettingsSectionKind {
     Traffic,
     /// Schwellen und Ton der Luftraumwarnungen.
     Alerts,
-    /// Die simulierte Position.
-    Simulation,
     /// Die Namensnennungen im Wortlaut.
     Sources,
     /// Version und Stand der App.
@@ -748,7 +767,6 @@ impl From<SettingsSection> for SettingsSectionKind {
             SettingsSection::Weather => Self::Weather,
             SettingsSection::Traffic => Self::Traffic,
             SettingsSection::Alerts => Self::Alerts,
-            SettingsSection::Simulation => Self::Simulation,
             SettingsSection::Sources => Self::Sources,
             SettingsSection::About => Self::About,
         }
@@ -762,7 +780,6 @@ impl From<SettingsSectionKind> for SettingsSection {
             SettingsSectionKind::Weather => Self::Weather,
             SettingsSectionKind::Traffic => Self::Traffic,
             SettingsSectionKind::Alerts => Self::Alerts,
-            SettingsSectionKind::Simulation => Self::Simulation,
             SettingsSectionKind::Sources => Self::Sources,
             SettingsSectionKind::About => Self::About,
         }
@@ -1340,6 +1357,9 @@ pub enum MessageKindView {
     EndFlight,
     /// Die Zeile mit der Zahl der übrigen Meldungen.
     More,
+    /// Die Simulation hat von selbst geendet, weil sich das Flugzeug
+    /// wirklich bewegt (UX-040).
+    SimulationEnded,
 }
 
 impl From<MessageKind> for MessageKindView {
@@ -1358,6 +1378,7 @@ impl From<MessageKind> for MessageKindView {
             MessageKind::Highlight => Self::Highlight,
             MessageKind::EndFlight => Self::EndFlight,
             MessageKind::More => Self::More,
+            MessageKind::SimulationEnded => Self::SimulationEnded,
         }
     }
 }
@@ -1417,6 +1438,12 @@ pub enum MessageActionView {
     EndFlight,
     /// Zeigt alle Meldungen.
     ShowAll,
+    /// Hält die Simulation an ([`FlightDeck::pause_simulation`]).
+    PauseSimulation,
+    /// Setzt die Simulation fort ([`FlightDeck::resume_simulation`]).
+    ResumeSimulation,
+    /// Beendet die Simulation ([`FlightDeck::end_simulation`]).
+    EndSimulation,
 }
 
 impl From<&MessageAction> for MessageActionView {
@@ -1437,6 +1464,9 @@ impl From<&MessageAction> for MessageActionView {
             MessageAction::ClearHighlight => Self::ClearHighlight,
             MessageAction::EndFlight => Self::EndFlight,
             MessageAction::ShowAll => Self::ShowAll,
+            MessageAction::PauseSimulation => Self::PauseSimulation,
+            MessageAction::ResumeSimulation => Self::ResumeSimulation,
+            MessageAction::EndSimulation => Self::EndSimulation,
         }
     }
 }
@@ -1470,6 +1500,11 @@ pub struct MessageView {
     pub action: MessageActionView,
     /// Beschriftung des Knopfs im Feld, z.B. `Zur Route`.
     pub action_label: Option<String>,
+    /// Beschriftung eines zweiten Knopfs rechts daneben, z.B. `Beenden` in
+    /// der Meldung zur Simulation (UX-040).
+    pub second_label: Option<String>,
+    /// Was der zweite Knopf tut; ohne ihn nichts.
+    pub second_action: MessageActionView,
     /// Wie wichtig die Meldung ist, wenn nicht alle Platz haben: je kleiner,
     /// desto wichtiger. Für [`message_fit`].
     pub rank: u8,
@@ -1517,6 +1552,14 @@ impl From<&Message> for MessageView {
                 .map(|_| wording::FREQUENCY.to_owned()),
             action: (&message.action).into(),
             action_label: message.action_label.map(str::to_owned),
+            second_label: message
+                .second
+                .as_ref()
+                .map(|button| button.label.to_owned()),
+            second_action: message
+                .second
+                .as_ref()
+                .map_or(MessageActionView::None, |button| (&button.action).into()),
             rank: message.rank,
             airspace: message.is_airspace(),
             spoken: spoken.join(", "),
@@ -2310,6 +2353,11 @@ impl From<DisplayState> for Frame {
             follow: state.follow,
             night: state.theme == Theme::Night,
             simulating: state.simulating,
+            simulation: state.simulation.map(|simulation| SimulationView {
+                paused: simulation.paused,
+                title: simulation.title.to_owned(),
+                detail: simulation.detail.to_owned(),
+            }),
             overlay_geojson: state.overlay_geojson,
             data_label: state.data.map_label(),
             data_credits: state.data.map_credits(),
@@ -6214,6 +6262,42 @@ impl FlightDeck {
         self.execute(Command::SimulateFlight { time }).map(|_| ())
     }
 
+    /// „Simulieren“ im Briefing (UX-040): schaltet die Simulation des
+    /// ganzen Flugs ein und wechselt in den Bereich Flug. Bewegt sich das
+    /// Flugzeug wirklich, gibt es einen Fehler und keine Simulation. Liefert
+    /// `false`, wenn sie schon lief.
+    pub fn start_simulation(&self, monotonic_s: f64, unix_s: f64) -> Result<bool, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        self.execute(Command::StartSimulation { clock })
+            .map(|outcome| outcome == Outcome::Done)
+    }
+
+    /// „Anhalten“: Das simulierte Flugzeug bleibt stehen, wo es ist.
+    /// Liefert `false`, wenn nichts anzuhalten war.
+    pub fn pause_simulation(&self, monotonic_s: f64) -> Result<bool, AppError> {
+        let time = seconds(monotonic_s)?;
+        self.execute(Command::PauseSimulation { time })
+            .map(|outcome| outcome == Outcome::Done)
+    }
+
+    /// „Fortsetzen“: Die Simulation läuft dort weiter, wo sie angehalten
+    /// wurde. Liefert `false`, wenn sie nicht angehalten war.
+    pub fn resume_simulation(&self, monotonic_s: f64) -> Result<bool, AppError> {
+        let time = seconds(monotonic_s)?;
+        self.execute(Command::ResumeSimulation { time })
+            .map(|outcome| outcome == Outcome::Done)
+    }
+
+    /// „Beenden“: schaltet die Simulation aus und führt in die Planung auf
+    /// das Briefing. Der simulierte Flug steht, wenn er abgehoben ist, als
+    /// simuliert im Logbuch; die App legt Flüge und Logbuch danach ab.
+    /// Liefert `false`, wenn keine Simulation lief.
+    pub fn end_simulation(&self, monotonic_s: f64, unix_s: f64) -> Result<bool, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        self.execute(Command::EndSimulation { clock })
+            .map(|outcome| outcome == Outcome::Done)
+    }
+
     /// Wechselt den Bereich der App. Aus dem Bereich Flug heraus braucht
     /// es `confirmed`, solange sich das Flugzeug bewegt; ohne liefert der
     /// Aufruf dann `false`, und nichts ändert sich. Der Wechsel nach „Nach
@@ -9033,6 +9117,124 @@ mod tests {
         );
     }
 
+    /// UX-040 durch die Brücke: „Simulieren“ steht im Briefing, startet die
+    /// Simulation im Bereich Flug, die App sieht in jedem Takt den Rahmen
+    /// und die Meldung mit ihren Knöpfen, „Anhalten“ hält das Flugzeug,
+    /// „Beenden“ führt in die Planung, und der Flug steht als simuliert im
+    /// Logbuch. Die Einstellungen haben keinen Abschnitt dazu mehr.
+    #[test]
+    fn ux_040_simulation_through_the_bridge() {
+        let app = app_over_germany();
+        let unix = 1_795_948_432.0;
+        for code in ["EDAZ", "EDAK", "EDDC"] {
+            append_airport(&app, code);
+        }
+        // Der Knopf steht nur im Briefing.
+        app.set_plan_step(PlanStepKind::Route).unwrap();
+        assert_eq!(app.plan_page(unix).unwrap().simulate_label, None);
+        app.set_plan_step(PlanStepKind::Briefing).unwrap();
+        let page = app.plan_page(unix).unwrap();
+        assert_eq!(page.simulate_label.as_deref(), Some("Simulieren"));
+        assert_eq!(page.primary_label, "Flug starten");
+        let frame = app.frame(0.0, unix).unwrap();
+        assert!(!frame.simulating && frame.simulation.is_none());
+
+        assert!(app.start_simulation(0.0, unix).unwrap());
+        assert!(!app.start_simulation(0.5, unix + 0.5).unwrap());
+        let frame = app.frame(1.0, unix + 1.0).unwrap();
+        assert_eq!(frame.phase.phase, PhaseKind::Fly);
+        assert!(frame.simulating && frame.ownship.as_ref().unwrap().simulated);
+        let simulation = frame.simulation.clone().unwrap();
+        assert!(!simulation.paused);
+        assert_eq!(simulation.title, "Simulation");
+        assert_eq!(simulation.detail, "Die Position ist nicht echt");
+        let message = frame
+            .messages
+            .iter()
+            .find(|message| message.kind == MessageKindView::Simulation)
+            .unwrap();
+        assert_eq!(message.action, MessageActionView::PauseSimulation);
+        assert_eq!(message.action_label.as_deref(), Some("Anhalten"));
+        assert_eq!(message.second_action, MessageActionView::EndSimulation);
+        assert_eq!(message.second_label.as_deref(), Some("Beenden"));
+        // Die anderen Meldungen haben keinen zweiten Knopf.
+        assert!(
+            frame
+                .messages
+                .iter()
+                .filter(|message| message.kind != MessageKindView::Simulation)
+                .all(|message| message.second_label.is_none()
+                    && message.second_action == MessageActionView::None)
+        );
+        assert_eq!(app.plan_page(unix + 1.0).unwrap().simulate_label, None);
+
+        // Bis in die Luft, dann anhalten: Das Flugzeug bleibt, wo es ist.
+        let mut frame = frame;
+        for tenth in 11..=900 {
+            let time = f64::from(tenth) / 10.0;
+            frame = app.frame(time, unix + time).unwrap();
+            assert!(frame.simulation.is_some());
+        }
+        assert!(frame.phase.flight.as_ref().unwrap().airborne);
+        assert!(app.pause_simulation(90.0).unwrap());
+        assert!(!app.pause_simulation(90.5).unwrap());
+        let held = app.frame(91.0, unix + 91.0).unwrap();
+        let later = app.frame(120.0, unix + 120.0).unwrap();
+        let simulation = later.simulation.clone().unwrap();
+        assert!(simulation.paused);
+        assert_eq!(simulation.title, "Simulation angehalten");
+        let (before, after) = (held.ownship.unwrap(), later.ownship.unwrap());
+        assert_eq!((before.lat, before.lon), (after.lat, after.lon));
+        let message = later
+            .messages
+            .iter()
+            .find(|message| message.kind == MessageKindView::Simulation)
+            .unwrap();
+        assert_eq!(message.title, "Simulation angehalten");
+        assert_eq!(message.action, MessageActionView::ResumeSimulation);
+        assert_eq!(message.action_label.as_deref(), Some("Fortsetzen"));
+        assert!(app.resume_simulation(120.0).unwrap());
+        assert!(!app.resume_simulation(120.5).unwrap());
+        let moved = app.frame(125.0, unix + 125.0).unwrap();
+        assert!(!moved.simulation.unwrap().paused);
+        let after = moved.ownship.unwrap();
+        assert_ne!((before.lat, before.lon), (after.lat, after.lon));
+
+        // Über einem Blatt bleibt der Rahmen; „Beenden“ schließt das Blatt
+        // und führt in die Planung auf das Briefing.
+        app.open_sheet(SheetRef::Navlog).unwrap();
+        let frame = app.frame(126.0, unix + 126.0).unwrap();
+        assert!(frame.sheet.is_some() && frame.simulation.is_some());
+        assert!(app.end_simulation(127.0, unix + 127.0).unwrap());
+        assert!(!app.end_simulation(127.5, unix + 127.5).unwrap());
+        let frame = app.frame(128.0, unix + 128.0).unwrap();
+        assert_eq!(frame.phase.phase, PhaseKind::Plan);
+        assert!(!frame.simulating && frame.simulation.is_none());
+        assert!(frame.sheet.is_none() && frame.ownship.is_none());
+        assert!(
+            frame
+                .messages
+                .iter()
+                .all(|message| message.kind != MessageKindView::Simulation)
+        );
+        let page = app.plan_page(unix + 128.0).unwrap();
+        assert_eq!(page.step, PlanStepKind::Briefing);
+        assert_eq!(page.simulate_label.as_deref(), Some("Simulieren"));
+        let book = app.logbook().unwrap();
+        assert_eq!(book.entries.len(), 1);
+        assert!(book.entries[0].simulated);
+        assert_eq!(book.flights, 0);
+
+        // Die Einstellungen kennen den Abschnitt nicht mehr.
+        let sections = settings_sections();
+        assert_eq!(sections.len(), 6);
+        assert!(
+            sections
+                .iter()
+                .all(|section| !section.title.contains("Simulation"))
+        );
+    }
+
     /// UX-020 und UX-021 durch die Brücke: die offenen Seiten mit Kopf und
     /// Hauptaktion im Takt der Anzeige, was die Zeilen der Listen anbieten,
     /// die Abschnitte der Einstellungen und die Seite Nachbereitung.
@@ -9194,7 +9396,9 @@ mod tests {
             ["Ändern", "Löschen"]
         );
 
-        // Die Abschnitte der Einstellungen in fester Reihenfolge.
+        // Die Abschnitte der Einstellungen in fester Reihenfolge. Den
+        // Abschnitt „Simulation“ gibt es seit UX-040 nicht mehr: Sie
+        // startet aus dem Briefing.
         assert_eq!(
             settings_sections()
                 .iter()
@@ -9205,7 +9409,6 @@ mod tests {
                 "Wetter und NOTAM",
                 "Verkehrsempfänger",
                 "Luftraumwarnungen",
-                "Simulation",
                 "Quellen und Lizenzen",
                 "Über die App",
             ]
