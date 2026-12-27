@@ -29,7 +29,7 @@ M3 verlangt ein signiert ausgeliefertes Paket. Der Bau stand, es fehlten ein ech
 
 ### Bau
 
-- Bis zur Beta baut ein Maintainer die Pakete von Hand mit den Befehlen aus `pipeline/README.md`. Ein regelmäßiger Lauf ohne Mensch (täglicher Export von openAIP, Bau, Veröffentlichung) kommt vor der Beta (M12); er braucht eine Antwort auf die Frage, wo der geheime Schlüssel dann liegt.
+- Bis zur Beta baut ein Maintainer die Pakete von Hand mit den Befehlen aus `pipeline/README.md`. Ein regelmäßiger Lauf ohne Mensch (täglicher Export von openAIP, Bau, Veröffentlichung) kommt vor der Beta (M12); er braucht eine Antwort auf die Frage, wo der geheime Schlüssel dann liegt. Die Antwort steht seit dem 27.12.2026 in [0013](0013-datenlauf.md): Der Lauf bekommt einen eigenen Schlüssel, der in der App nur für Navigationsdaten, Luftfahrtlayer und NOTAMs gilt.
 
 ## Folgen
 

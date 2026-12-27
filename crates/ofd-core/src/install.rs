@@ -21,12 +21,13 @@ use std::path::Path;
 
 use ofd_navdata::{
     FileCheck, MANIFEST_FILE, PackageError, PartList, SIGNATURE_FILE, join_parts_removing,
-    open_package_with, read_part_list, read_signed_manifest,
+    read_part_list,
 };
 use serde::Deserialize;
 
 use crate::command::CoreError;
 use crate::library::{InstalledPackage, PackageId, compare_versions};
+use crate::packages::{open_checked, read_manifest};
 
 /// Adresse der Liste aller Releases auf der Ablage.
 pub const CATALOG_URL: &str =
@@ -314,7 +315,7 @@ pub fn next_step(
         return Ok(InstallStep::Download(first));
     }
 
-    let manifest = match read_signed_manifest(staging, trusted_keys) {
+    let manifest = match read_manifest(staging, trusted_keys) {
         Ok(manifest) => manifest,
         Err(err) => {
             let _ = std::fs::remove_file(staging.join(MANIFEST_FILE));
@@ -393,7 +394,7 @@ pub fn install(
     library_root: &Path,
     trusted_keys: &[[u8; 32]],
 ) -> Result<InstalledPackage, CoreError> {
-    let manifest = read_signed_manifest(staging, trusted_keys)?;
+    let manifest = read_manifest(staging, trusted_keys)?;
     if !id.matches(&manifest) {
         return Err(CoreError::WrongPackage {
             expected: id.name(),
@@ -408,7 +409,7 @@ pub fn install(
         }
     }
 
-    let manifest = match open_package_with(staging, trusted_keys, FileCheck::Full) {
+    let manifest = match open_checked(staging, trusted_keys, FileCheck::Full) {
         Ok(manifest) => manifest,
         Err(err) => {
             // Eine Datei mit falscher Größe oder Prüfsumme muss neu geladen
@@ -449,7 +450,7 @@ pub fn install(
     if target.exists() {
         // Unter dem Namen liegt schon etwas. Ein gültiges Paket bleibt
         // stehen, alles andere macht Platz.
-        if open_package_with(&target, trusted_keys, FileCheck::Full).is_ok() {
+        if open_checked(&target, trusted_keys, FileCheck::Full).is_ok() {
             return Err(CoreError::AlreadyInstalled { package: id.name() });
         }
         std::fs::remove_dir_all(&target).map_err(|err| io_error(&target, &err))?;

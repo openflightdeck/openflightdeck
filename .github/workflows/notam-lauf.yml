@@ -1,0 +1,117 @@
+name: NOTAM-Lauf
+
+# Testlauf ohne Mensch (NTM-005): ruft jede Stunde den NOTAM-Dienst ab, baut
+# ein signiertes Paket und legt es in der privaten Ablage ab. Was der Lauf
+# tut, steht in tools/notam/lauf.sh, die Festlegungen in
+# docs/decisions/0013-datenlauf.md.
+#
+# - Der Lauf ist aus, solange die Variable NOTAM_LAUF des Repositorys nicht
+#   „an“ ist. Eingerichtet wird er mit tools/notam/lauf-einrichten.sh.
+# - Die Geheimnisse liegen in der Umgebung „daten-lauf“, die nur der Zweig
+#   main benutzen darf. Nur der Job „lauf“ bekommt sie, und er benutzt
+#   keine Aktionen von Dritten.
+# - Das Protokoll dieses Laufs ist öffentlich. Der Wortlaut von NOTAMs
+#   steht deshalb nie darin (die Lizenz ist nicht geklärt, Entscheidung
+#   0011), und es werden keine Daten als Artefakt abgelegt.
+on:
+  schedule:
+    # Nicht zur vollen Stunde: Dann ist bei GitHub am meisten los, und
+    # geplante Läufe verspäten sich oder fallen aus.
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notam-lauf
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  bau:
+    name: Pipeline bauen
+    if: vars.NOTAM_LAUF == 'an'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: ofd-pipeline bauen
+        run: cargo build --release --locked -p ofd-pipeline
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ofd-pipeline
+          path: target/release/ofd-pipeline
+          if-no-files-found: error
+          retention-days: 1
+
+  lauf:
+    name: Abrufen, bauen, ablegen
+    needs: bau
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: daten-lauf
+    permissions:
+      contents: read
+      issues: write
+    env:
+      NOTAM_ABLAGE: git@github.com:openflightdeck/notam-test.git
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ofd-pipeline
+          path: ${{ runner.temp }}/bin
+      - name: Lauf
+        env:
+          NMS_CLIENT_ID: ${{ secrets.NMS_CLIENT_ID }}
+          NMS_CLIENT_SECRET: ${{ secrets.NMS_CLIENT_SECRET }}
+          LAUF_SCHLUESSEL: ${{ secrets.LAUF_SCHLUESSEL }}
+          NOTAM_ABLAGE_SCHLUESSEL: ${{ secrets.NOTAM_ABLAGE_SCHLUESSEL }}
+        run: |
+          set -euo pipefail
+          for name in NMS_CLIENT_ID NMS_CLIENT_SECRET LAUF_SCHLUESSEL NOTAM_ABLAGE_SCHLUESSEL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Das Geheimnis $name fehlt in der Umgebung daten-lauf (tools/notam/lauf-einrichten.sh)."
+              exit 1
+            fi
+          done
+          umask 077
+          keys="$RUNNER_TEMP/schluessel"
+          mkdir -p "$keys"
+          # Die Schlüssel liegen nur für diesen Schritt als Datei da.
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$LAUF_SCHLUESSEL" > "$keys/lauf.key"
+          printf '%s\n' "$NOTAM_ABLAGE_SCHLUESSEL" > "$keys/ablage"
+          unset LAUF_SCHLUESSEL NOTAM_ABLAGE_SCHLUESSEL
+          chmod +x "$RUNNER_TEMP/bin/ofd-pipeline"
+          LAUF_SCHLUESSEL_DATEI="$keys/lauf.key" \
+          NOTAM_ABLAGE_SCHLUESSEL_DATEI="$keys/ablage" \
+            tools/notam/lauf.sh "$RUNNER_TEMP/bin/ofd-pipeline" "$RUNNER_TEMP/notam"
+      - name: Scheitern melden
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="NOTAM-Lauf gescheitert"
+          body="Der Lauf ist am $(date -u +'%d.%m.%Y um %H:%M UTC') gescheitert: $RUN_URL"
+          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            # Höchstens alle sechs Stunden ein Kommentar, damit ein längerer
+            # Ausfall nicht jede Stunde eine Nachricht schickt.
+            updated="$(gh issue view "$number" --repo "$GITHUB_REPOSITORY" --json updatedAt --jq .updatedAt)"
+            if [ "$(date -u -d "$updated" +%s)" -lt "$(( $(date -u +%s) - 21600 ))" ]; then
+              gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+            fi
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+              --body "$body Solange der Lauf scheitert, kommt hier höchstens alle sechs Stunden ein Kommentar dazu. Wenn die Ursache behoben ist, bitte schließen."
+          fi

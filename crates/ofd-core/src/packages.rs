@@ -6,18 +6,42 @@
 //! Signatur zu einem dieser Schlüssel passt und jede Datei ihre Prüfsumme
 //! hat.
 //!
+//! Es gibt zwei Arten von Schlüsseln (NAV-016):
+//!
+//! - [`TRUSTED_PACKAGE_KEYS`] gelten für jedes Paket. Ihr geheimer Teil
+//!   liegt beim Maintainer, der Pakete von Hand baut.
+//! - [`RUN_PACKAGE_KEYS`] gehören dem Lauf ohne Mensch. Sein geheimer Teil
+//!   liegt bei dem Dienst, der den Lauf ausführt, also auf einem fremden
+//!   Rechner. Deshalb gilt er nur für Pakete, die sich oft ändern und klein
+//!   sind: Navigationsdaten, Luftfahrtlayer und NOTAMs ([`RUN_KEY_FILES`]).
+//!   Eine Karte oder ein Geländepaket mit dieser Signatur lehnt die App ab.
+//!
 //! Einen Schlüssel ablösen: den neuen hier ergänzen, mit einer App-Version
 //! ausliefern, danach erst Pakete mit dem neuen Schlüssel signieren. Der alte
 //! bleibt stehen, solange noch Pakete von ihm im Umlauf sind.
 
 use std::path::Path;
 
-use ofd_navdata::{Manifest, PackageError, open_package};
+use ofd_navdata::{FileCheck, Manifest, PackageError, open_package_with, read_signed_manifest};
+
+use crate::library::AERO_LAYER_FILE;
+use crate::notams::NOTAM_FILE;
+use crate::state::NAVDATA_FILE;
 
 /// Öffentliche Schlüssel der Pipeline als 64 Hex-Zeichen, der aktuelle
 /// zuerst. Der zugehörige geheime Schlüssel wurde am 29.11.2026 erzeugt.
 pub const TRUSTED_PACKAGE_KEYS: [&str; 1] =
     ["44e50767489e0d44eaf5e25a2ce2e7b6b6e61d24a4728805ad9b23e9869f9889"];
+
+/// Öffentliche Schlüssel des Laufs ohne Mensch als 64 Hex-Zeichen. Sie
+/// gelten nur für Pakete, die ausschließlich Dateien aus [`RUN_KEY_FILES`]
+/// enthalten. Noch ist keiner eingetragen: Der Schlüssel entsteht auf dem
+/// Rechner des Maintainers (`tools/notam/lauf-einrichten.sh`), und sein
+/// öffentlicher Teil kommt erst nach dessen Durchsicht hierher.
+pub const RUN_PACKAGE_KEYS: [&str; 0] = [];
+
+/// Die Dateien, für die ein Schlüssel aus [`RUN_PACKAGE_KEYS`] gilt.
+pub const RUN_KEY_FILES: [&str; 3] = [NAVDATA_FILE, AERO_LAYER_FILE, NOTAM_FILE];
 
 /// Die Schlüssel aus [`TRUSTED_PACKAGE_KEYS`] als Bytes.
 pub fn trusted_package_keys() -> Result<Vec<[u8; 32]>, PackageError> {
@@ -27,10 +51,94 @@ pub fn trusted_package_keys() -> Result<Vec<[u8; 32]>, PackageError> {
         .collect()
 }
 
+/// Die Schlüssel aus [`RUN_PACKAGE_KEYS`] als Bytes.
+pub fn run_package_keys() -> Result<Vec<[u8; 32]>, PackageError> {
+    RUN_PACKAGE_KEYS
+        .iter()
+        .map(|hex| parse_public_key(hex))
+        .collect()
+}
+
 /// Prüft ein Paket gegen die Schlüssel der App und liefert sein Manifest.
 /// Erst danach dürfen die Dateien des Pakets benutzt werden.
 pub fn open_trusted_package(directory: &Path) -> Result<Manifest, PackageError> {
-    open_package(directory, &trusted_package_keys()?)
+    open_checked(directory, &trusted_package_keys()?, FileCheck::Full)
+}
+
+/// Liest das Manifest eines Pakets, nachdem die Signatur geprüft ist.
+/// `trusted_keys` gelten für jedes Paket; zusätzlich gelten die Schlüssel
+/// des Laufs für die Pakete, die er signieren darf. Die Dateien selbst sind
+/// damit noch nicht geprüft.
+pub fn read_manifest(
+    directory: &Path,
+    trusted_keys: &[[u8; 32]],
+) -> Result<Manifest, PackageError> {
+    read_manifest_with(directory, trusted_keys, &run_package_keys()?)
+}
+
+/// Prüft ein Paket und liefert sein Manifest: Signatur wie bei
+/// [`read_manifest`], dazu Größe und, je nach `check`, Prüfsumme jeder
+/// Datei. Erst nach `Ok` dürfen die Dateien des Pakets benutzt werden.
+pub fn open_checked(
+    directory: &Path,
+    trusted_keys: &[[u8; 32]],
+    check: FileCheck,
+) -> Result<Manifest, PackageError> {
+    open_checked_with(directory, trusted_keys, &run_package_keys()?, check)
+}
+
+/// Wie [`read_manifest`], mit den Schlüsseln des Laufs als Angabe. Für
+/// Tests und Werkzeuge; die App benutzt [`read_manifest`].
+///
+/// Passt die Signatur zu einem Schlüssel aus `trusted_keys`, gilt das
+/// Paket ohne Einschränkung. Passt sie nur zu einem Schlüssel aus
+/// `run_keys`, muss jede Datei des Manifests in [`RUN_KEY_FILES`] stehen;
+/// sonst endet der Aufruf mit [`PackageError::KeyNotAllowed`].
+pub fn read_manifest_with(
+    directory: &Path,
+    trusted_keys: &[[u8; 32]],
+    run_keys: &[[u8; 32]],
+) -> Result<Manifest, PackageError> {
+    let by_any_key = if trusted_keys.is_empty() {
+        Err(PackageError::NoTrustedKey)
+    } else {
+        read_signed_manifest(directory, trusted_keys)
+    };
+    match by_any_key {
+        Err(PackageError::SignatureInvalid | PackageError::NoTrustedKey)
+            if !run_keys.is_empty() =>
+        {
+            let manifest = read_signed_manifest(directory, run_keys)?;
+            match manifest
+                .files
+                .iter()
+                .find(|file| !RUN_KEY_FILES.contains(&file.path.as_str()))
+            {
+                Some(outside) => Err(PackageError::KeyNotAllowed {
+                    path: outside.path.clone(),
+                }),
+                None => Ok(manifest),
+            }
+        }
+        other => other,
+    }
+}
+
+/// Wie [`open_checked`], mit den Schlüsseln des Laufs als Angabe. Für Tests
+/// und Werkzeuge; die App benutzt [`open_checked`].
+pub fn open_checked_with(
+    directory: &Path,
+    trusted_keys: &[[u8; 32]],
+    run_keys: &[[u8; 32]],
+    check: FileCheck,
+) -> Result<Manifest, PackageError> {
+    // Zuerst entscheidet sich, ob der Schlüssel für dieses Paket gilt. Die
+    // Dateien prüft danach dieselbe Stelle wie immer; sie liest Manifest
+    // und Signatur dafür noch einmal.
+    read_manifest_with(directory, trusted_keys, run_keys)?;
+    let mut keys = trusted_keys.to_vec();
+    keys.extend_from_slice(run_keys);
+    open_package_with(directory, &keys, check)
 }
 
 /// Liest einen öffentlichen Schlüssel aus 64 Hex-Zeichen.
