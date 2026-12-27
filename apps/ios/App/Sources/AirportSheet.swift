@@ -1,54 +1,38 @@
 import OFDCore
 import SwiftUI
 
-/// Macht die Auskunft zu einem Flugplatz für `sheet(item:)` unterscheidbar.
-extension AirportDetailView: @retroactive Identifiable {
-    public var id: String { key.recordId }
-}
-
-/// Flugplatzinfos als eigenes Blatt.
-struct AirportSheet: View {
-    let model: AppModel
-    let airport: AirportDetailView
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            AirportDetail(model: model, airport: airport) { dismiss() }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Schließen") { dismiss() }
-                    }
-                }
-        }
-    }
-}
-
-/// Holt die Flugplatzinfos zu einer Bezeichnung, wenn sie aus einer Liste
-/// heraus geöffnet werden.
-struct AirportLoader: View {
+/// Die Auskunft zu einem Flugplatz als Inhalt eines Blatts (UX-030). Die
+/// Überschrift mit Ortskennung und Name steht im Kopf des Blatts; sie kommt
+/// aus dem Kern.
+struct AirportContent: View {
     let model: AppModel
     let key: PointKeyView
-    /// Schließt nach Direct-To oder „Zur Route“ das Blatt, aus dem die
-    /// Auskunft geöffnet wurde.
-    let done: () -> Void
+    @State private var airport: AirportDetailView?
+    @State private var missing = false
 
     var body: some View {
-        if let airport = model.airportDetail(key) {
-            AirportDetail(model: model, airport: airport, done: done)
-        } else {
-            ContentUnavailableView("Flugplatz nicht in den Daten", systemImage: "questionmark.circle")
+        Group {
+            if let airport {
+                AirportDetail(model: model, airport: airport)
+            } else if missing {
+                ContentUnavailableView("Flugplatz nicht in den Daten", systemImage: "questionmark.circle")
+            } else {
+                Color.clear
+            }
+        }
+        .task(id: key.recordId) {
+            airport = model.airportDetail(key)
+            missing = airport == nil
         }
     }
 }
 
 /// Was die Daten über einen Flugplatz sagen: Höhe, Pisten, Frequenzen
-/// (APT-001), dazu das Wetter (WX-006) und Direct-To und „Zur Route“.
+/// (APT-001), dazu das Wetter (WX-006). Im Flug stehen „Direct-To“ und
+/// „Einfügen“ da, beim Planen „Zur Route“.
 struct AirportDetail: View {
     let model: AppModel
     let airport: AirportDetailView
-    /// Schließt die Ansicht nach einer Aktion.
-    let done: () -> Void
     /// METAR, Wind je Piste und TAF, wie der Kern sie zum Platz nennt.
     @State private var weather: AirportWeatherView?
     /// Die NOTAMs des Platzes und ihr Stand (NTM-004).
@@ -58,6 +42,16 @@ struct AirportDetail: View {
     var body: some View {
         List {
             Section {
+                // Oben, damit es auch im niedrigen Blatt gleich dasteht.
+                if SheetTargetButtons.offers(model) {
+                    HStack(spacing: 10) {
+                        SheetTargetButtons(
+                            model: model, target: .record(key: airport.key),
+                            name: airport.icao ?? airport.name
+                        )
+                        Spacer(minLength: 0)
+                    }
+                }
                 LabeledContent("Art", value: airport.kind)
                 if let feet = airport.elevationFt, let meters = airport.elevationM {
                     LabeledContent("Platzhöhe", value: String(format: "%.0f ft (%.0f m)", feet, meters))
@@ -69,32 +63,6 @@ struct AirportDetail: View {
                 }
                 if airport.privateUse {
                     Label("Privatplatz", systemImage: "lock")
-                }
-                // Direct-To im Flug, „Zur Route“ beim Planen.
-                let content = model.hud.phase.content
-                if content.directTo || content.routeEditing {
-                    HStack(spacing: 12) {
-                        if content.directTo {
-                            Button {
-                                if model.directTo(.record(key: airport.key)) { done() }
-                            } label: {
-                                Label("Direct-To", systemImage: "arrow.up.right")
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                        if content.routeEditing {
-                            Button {
-                                model.appendWaypoint(.record(key: airport.key))
-                                done()
-                            } label: {
-                                Label("Zur Route", systemImage: "plus")
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    .font(.headline)
                 }
             }
 
@@ -189,8 +157,7 @@ struct AirportDetail: View {
                     .font(.caption.weight(.semibold))
             }
         }
-        .navigationTitle([airport.icao, airport.name].compactMap { $0 }.joined(separator: "  "))
-        .navigationBarTitleDisplayMode(.inline)
+        .sheetList()
         .task(id: airport.key.recordId) {
             // Solange das Blatt offen ist, altert die Meldung, und es kann
             // eine neue kommen.

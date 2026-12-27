@@ -34,6 +34,24 @@ impl ChecklistProgress {
         self.next_item.is_none()
     }
 
+    /// Der Stand in Worten, wie er unter dem Namen der Checkliste steht:
+    /// `6 Punkte`, `2 von 6` oder `fertig`.
+    #[must_use]
+    pub fn progress_text(&self) -> String {
+        let count = self.checklist.items.len();
+        if self.checked == count {
+            "fertig".to_owned()
+        } else if self.checked == 0 {
+            if count == 1 {
+                "1 Punkt".to_owned()
+            } else {
+                format!("{count} Punkte")
+            }
+        } else {
+            format!("{} von {count}", self.checked)
+        }
+    }
+
     /// Ob noch kein Punkt abgehakt ist.
     #[must_use]
     pub fn untouched(&self) -> bool {

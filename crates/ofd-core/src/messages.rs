@@ -13,8 +13,9 @@
 //! 3. die Hinweise: Position, Simulation, Genauigkeit, Überwachung der
 //!    Lufträume, Verkehrsempfänger, Daten,
 //! 4. ein laufendes Direct-To,
-//! 5. die Hervorhebung auf der Karte,
-//! 6. „Flug beenden“.
+//! 5. eine Änderung der Route im Flug mit „Rückgängig“ (UX-031),
+//! 6. die Hervorhebung auf der Karte,
+//! 7. „Flug beenden“.
 //!
 //! Keine Ebene nimmt eine Meldung weg. Haben nicht alle Platz, bleiben die
 //! wichtigsten stehen ([`fit`]), und eine letzte Zeile nennt die Zahl der
@@ -57,6 +58,8 @@ pub enum MessageKind {
     Data,
     /// Ein laufendes Direct-To.
     DirectTo,
+    /// Eine Änderung der Route im Flug, die sich zurücknehmen lässt.
+    RouteChange,
     /// Was eine angetippte Zeile auf der Karte hervorhebt.
     Highlight,
     /// Das Angebot, den Flug zu beenden.
@@ -113,6 +116,9 @@ pub enum MessageAction {
     ForgetReceiver,
     /// Beendet das Direct-To oder kehrt zur Route zurück.
     EndDirectTo,
+    /// Nimmt die letzte Änderung der Route im Flug zurück
+    /// ([`crate::Command::UndoRouteChange`]).
+    UndoRouteChange,
     /// Nimmt die Hervorhebung von der Karte
     /// ([`crate::Command::ClearFocus`]).
     ClearHighlight,
@@ -169,11 +175,12 @@ mod rank {
     pub(super) const NEXT_ZONE: u8 = 6;
     pub(super) const ACCURACY: u8 = 7;
     pub(super) const DIRECT_TO: u8 = 8;
-    pub(super) const END_FLIGHT: u8 = 9;
-    pub(super) const ACKNOWLEDGED: u8 = 10;
-    pub(super) const TRAFFIC: u8 = 11;
-    pub(super) const DATA: u8 = 12;
-    pub(super) const HIGHLIGHT: u8 = 13;
+    pub(super) const ROUTE_CHANGE: u8 = 9;
+    pub(super) const END_FLIGHT: u8 = 10;
+    pub(super) const ACKNOWLEDGED: u8 = 11;
+    pub(super) const TRAFFIC: u8 = 12;
+    pub(super) const DATA: u8 = 13;
+    pub(super) const HIGHLIGHT: u8 = 14;
 }
 
 /// Woraus die Meldungen gebaut werden: der Stand, wie der Kern ihn für
@@ -191,6 +198,9 @@ pub(crate) struct MessageInputs<'a> {
     pub data: &'a [DataNotice],
     pub route: Option<&'a RouteDisplay>,
     pub highlight: Option<&'a str>,
+    /// Was zuletzt an der Route im Flug geändert wurde, solange
+    /// „Rückgängig“ bei den Meldungen stehen soll.
+    pub route_change: Option<&'a str>,
     pub offer_end: bool,
 }
 
@@ -468,6 +478,22 @@ pub(crate) fn messages(inputs: &MessageInputs<'_>) -> Vec<Message> {
                 MessageTone::Plain,
                 format!("Direct-To {}", route.target_name),
                 rank::DIRECT_TO,
+            )
+        });
+    }
+    if content.route_changes
+        && let Some(change) = inputs.route_change
+    {
+        list.push(Message {
+            detail: Some(change.to_owned()),
+            action: MessageAction::UndoRouteChange,
+            action_label: Some(wording::UNDO),
+            ..plain(
+                MessageKind::RouteChange,
+                "route-change",
+                MessageTone::Plain,
+                wording::ROUTE_CHANGED.to_owned(),
+                rank::ROUTE_CHANGE,
             )
         });
     }

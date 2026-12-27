@@ -34,6 +34,7 @@ use crate::plan::{PlannedStop, RouteHit, RoutePlan, RouteStatus};
 use crate::plan_page::{PlanPage, PlanStep, PlanView};
 use crate::points::{NearbyAirport, PointKey, SearchHit};
 use crate::profile::{Profile, ProfileRequest};
+use crate::sheets::{Sheet, SheetHeight};
 use crate::state::DataStatus;
 use crate::time::Clock;
 use crate::traffic::TrafficPicture;
@@ -620,6 +621,25 @@ pub enum Command {
     PageBack,
     /// Schließt alle Seiten (UX-021): Der Bereich ist zu sehen.
     ClosePages,
+    /// Öffnet ein Blatt über der Karte (UX-030): Die nächsten Flugplätze,
+    /// das Navlog und die Checklisten ersetzen, was offen ist; ein
+    /// Flugplatz und eine einzelne Checkliste legen sich über das sichtbare
+    /// Blatt. „Was ist hier“ öffnet [`Command::InspectMap`]. Eine offene
+    /// Seite geht zu.
+    OpenSheet(Sheet),
+    /// „Zurück“ im Kopf eines Blatts (UX-030): schließt das sichtbare
+    /// Blatt, das darunter steht wieder da. Ohne offenes Blatt ändert sich
+    /// nichts.
+    SheetBack,
+    /// „Schließen“ (UX-030): schließt alle Blätter.
+    CloseSheets,
+    /// Stellt die Höhe des sichtbaren Blatts (UX-030). Sie gilt für seine
+    /// Art, bis der Pilot sie wieder ändert.
+    SetSheetHeight(SheetHeight),
+    /// „Rückgängig“ (UX-031): nimmt die letzte Änderung der Route im Flug
+    /// zurück. Route, nächster Wegpunkt und eine wartende geplante Route
+    /// stehen danach wie vor der Änderung da.
+    UndoRouteChange,
     /// Wechselt in der Nachbereitung zwischen der Seite und der Karte
     /// (UX-021); „Übersicht“ führt von der Karte zurück.
     SetDebriefView(PlanView),
@@ -645,6 +665,16 @@ pub enum RouteEdit {
         index: usize,
         /// Der neue Wegpunkt.
         waypoint: WaypointRef,
+    },
+    /// Fügt einen Wegpunkt voraus ein, ohne dass der Pilot die Stelle
+    /// nennt (UX-031): in das Leg ab dem nächsten Wegpunkt, in dem der Umweg
+    /// am kleinsten ist. Im Leg zum nächsten Wegpunkt zählt der Weg von der
+    /// eigenen Position, wenn sie gilt.
+    InsertAhead {
+        /// Der neue Wegpunkt.
+        waypoint: WaypointRef,
+        /// Jetzt, für die eigene Position.
+        clock: Clock,
     },
     /// Ersetzt den Wegpunkt `index`.
     Replace {
@@ -708,6 +738,7 @@ impl RouteEdit {
         match self {
             Self::Append(_) => "route.append",
             Self::Insert { .. } => "route.insert",
+            Self::InsertAhead { .. } => "route.insert-ahead",
             Self::Replace { .. } => "route.replace",
             Self::Remove { .. } => "route.remove",
             Self::Move { .. } => "route.move",
@@ -726,7 +757,7 @@ impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] und die Ebenen von
     /// [`Command::SetLayer`] stehen an deren Stelle.
-    pub const IDS: [&'static str; 112] = [
+    pub const IDS: [&'static str; 118] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -761,6 +792,7 @@ impl Command {
         "flights.adopt-legacy",
         "route.append",
         "route.insert",
+        "route.insert-ahead",
         "route.replace",
         "route.remove",
         "route.move",
@@ -837,6 +869,11 @@ impl Command {
         "page.open",
         "page.back",
         "page.close",
+        "sheet.open",
+        "sheet.back",
+        "sheet.close",
+        "sheet.height",
+        "route.undo",
         "debrief.view",
         "debrief.page",
     ];
@@ -936,6 +973,11 @@ impl Command {
             Self::OpenPage(_) => "page.open",
             Self::PageBack => "page.back",
             Self::ClosePages => "page.close",
+            Self::OpenSheet(_) => "sheet.open",
+            Self::SheetBack => "sheet.back",
+            Self::CloseSheets => "sheet.close",
+            Self::SetSheetHeight(_) => "sheet.height",
+            Self::UndoRouteChange => "route.undo",
             Self::SetDebriefView(_) => "debrief.view",
             Self::DescribeDebrief { .. } => "debrief.page",
         }
@@ -1251,6 +1293,26 @@ pub enum CoreError {
         /// Die Überschrift der Seite.
         title: &'static str,
     },
+    /// Das Blatt gibt es in diesem Bereich nicht: Das Navlog als Blatt
+    /// gehört zum Flug, die nächsten Flugplätze gibt es mit Direct-To.
+    SheetUnavailable {
+        /// Die Überschrift des Blatts.
+        title: &'static str,
+    },
+    /// Es ist kein Blatt offen, dessen Höhe sich stellen ließe.
+    NoSheet,
+    /// Es gibt keine Änderung der Route im Flug, die sich zurücknehmen
+    /// ließe.
+    NothingToUndo,
+    /// Der Wegpunkt lässt sich im Flug nicht entfernen: Er liegt schon
+    /// hinter dem Flugzeug, oder die Route hätte danach kein Leg mehr.
+    WaypointFixedInFlight {
+        /// Bezeichnung des Wegpunkts.
+        name: String,
+    },
+    /// Voraus lässt sich nichts einfügen: Es gibt keine Route mit einem
+    /// Leg.
+    NoRouteAhead,
     /// Die Checkliste hat keinen Punkt mit dieser Nummer.
     ChecklistItem {
         /// Die Nummer, ab 0.
@@ -1370,6 +1432,22 @@ impl fmt::Display for CoreError {
                 f,
                 "einen Eintrag mit der Kennung {} gibt es im Logbuch nicht",
                 id.0
+            ),
+            Self::SheetUnavailable { title } => {
+                write!(f, "„{title}“ gibt es in diesem Bereich nicht")
+            }
+            Self::NoSheet => write!(f, "es ist kein Blatt offen"),
+            Self::NothingToUndo => write!(
+                f,
+                "es gibt keine Änderung der Route, die sich zurücknehmen ließe"
+            ),
+            Self::WaypointFixedInFlight { name } => write!(
+                f,
+                "{name} lässt sich im Flug nicht entfernen: Der Wegpunkt liegt schon hinter dem Flugzeug, oder die Route hätte danach kein Leg mehr"
+            ),
+            Self::NoRouteAhead => write!(
+                f,
+                "es gibt keine Route, in die sich voraus ein Wegpunkt einfügen ließe; Direct-To führt geradewegs dorthin"
             ),
             Self::PageUnavailable { title } => {
                 write!(
@@ -1556,6 +1634,10 @@ mod tests {
             Command::EditRoute(RouteEdit::Insert {
                 index: 0,
                 waypoint: here.clone(),
+            }),
+            Command::EditRoute(RouteEdit::InsertAhead {
+                waypoint: here.clone(),
+                clock,
             }),
             Command::EditRoute(RouteEdit::Replace {
                 index: 0,
@@ -1790,6 +1872,11 @@ mod tests {
             Command::OpenPage(crate::Page::Flights),
             Command::PageBack,
             Command::ClosePages,
+            Command::OpenSheet(crate::Sheet::Nearest),
+            Command::SheetBack,
+            Command::CloseSheets,
+            Command::SetSheetHeight(crate::SheetHeight::High),
+            Command::UndoRouteChange,
             Command::SetDebriefView(crate::PlanView::Map),
             Command::DescribeDebrief {
                 local_offset_s: None,

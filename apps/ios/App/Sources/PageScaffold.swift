@@ -321,6 +321,9 @@ struct ActionRow<RowLabel: View>: View {
     let offer: RowOfferView
     /// Wovon die Zeile handelt, für VoiceOver: „Öffnen: EDAZ → EDDC“.
     let name: String
+    /// Ob die Zeile hervorgehoben ist, ohne gewählt zu sein: die
+    /// Checkliste, die als nächste dran ist.
+    var highlighted = false
     let perform: (RowActionKind) -> Void
     @ViewBuilder let label: () -> RowLabel
     @State private var asksDelete = false
@@ -356,7 +359,7 @@ struct ActionRow<RowLabel: View>: View {
             }
         }
         .frame(minHeight: 56)
-        .listRowBackground(offer.mark == nil ? nil : SelectedRowBackground())
+        .listRowBackground(offer.mark == nil && !highlighted ? nil : SelectedRowBackground())
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // Von rechts nach links: Löschen steht außen.
             ForEach(offer.more.reversed(), id: \.action) { action in

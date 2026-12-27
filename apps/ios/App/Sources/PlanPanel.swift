@@ -1,64 +1,281 @@
 import OFDCore
 import SwiftUI
 
-/// Die Spalte neben der Karte im Bereich Flug: der laufende Flug mit QNH
-/// und Zeiten, die Route, das Navlog, Kraftstoff, Masse und Schwerpunkt,
-/// Tageslicht, Gelände, die Frequenzen in Flugreihenfolge und die Lufträume
-/// entlang der Route. Hier wird nur gelesen; geplant wird auf der Seite
-/// Planung (`PlanningPage`, UX-010). Gerechnet ist alles im Kern.
+/// Das Navlog im Flug als Inhalt eines Blatts (UX-030): die Route mit dem,
+/// was sich im Flug an ihr ändern lässt (UX-031), das Navlog, der laufende
+/// Flug mit QNH und Zeiten, Kraftstoff, Masse und Schwerpunkt, Tageslicht,
+/// Gelände, die Frequenzen in Flugreihenfolge und die Lufträume entlang der
+/// Route. Geplant wird auf der Seite Planung (`PlanningPage`, UX-010).
+/// Gerechnet ist alles im Kern.
 ///
 /// Jede Zeile, die einen Ort hat, zeigt ihn auf der Karte, wenn man sie
 /// antippt (PLN-009).
-struct PlanPanel: View {
+struct NavlogContent: View {
     let model: AppModel
+    /// Ob die Suche nach einem Wegpunkt zum Einfügen offen ist.
+    @State private var inserting = false
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         let sections = PlanSections(model: model)
         VStack(spacing: 0) {
-            header
-            List {
-                sections.noticesSection
-                sections.flightTimesSection
-                sections.routeSection
-                sections.navlogSection
-                sections.stagesSection
-                sections.fuelSection
-                sections.loadingSection
-                sections.daylightSection
-                sections.terrainSection
-                sections.frequencySection
-                sections.airspaceSections
-                sections.footerSection
-            }
-            .listStyle(.insetGrouped)
+            undoBar
+            list(sections)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .shadow(radius: 8, y: 2)
     }
 
-    private var header: some View {
-        HStack {
-            Text(Design.words.navlog)
-                .font(.title2.weight(.bold))
-            Spacer()
-            Button {
-                model.showsPlan = false
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(width: 52, height: 52)
-            }
-            .accessibilityLabel("Spalte schließen")
+    private func list(_ sections: PlanSections) -> some View {
+        List {
+            sections.noticesSection
+            sections.qnhSection
+            routeSection
+            sections.navlogSection
+            sections.flightTimesSection
+            sections.stagesSection
+            sections.fuelSection
+            sections.loadingSection
+            sections.daylightSection
+            sections.terrainSection
+            sections.frequencySection
+            sections.airspaceSections
+            sections.footerSection
         }
-        .padding(.leading, 20)
-        .padding(.trailing, 6)
-        .padding(.top, 6)
+        .sheetList()
+    }
+
+    private var route: RouteView? { model.route }
+    private var waypoints: [RouteWaypointView] { route?.waypoints ?? [] }
+    private var changes: RouteChangesView? { model.hud.routeChanges }
+
+    /// „Rückgängig“ zur letzten Änderung der Route im Flug. Die Zeile steht
+    /// fest über der Liste, damit sie nach jeder Änderung zu sehen ist, wo
+    /// auch immer die Liste gerade steht; sie bleibt, bis die nächste
+    /// Änderung kommt.
+    @ViewBuilder
+    private var undoBar: some View {
+        if let undo = changes?.undo {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Design.words.routeChanged)
+                        .font(.headline)
+                    Text(undo)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                WordButton(
+                    Design.words.undo, symbol: "arrow.uturn.backward",
+                    spoken: "Rückgängig: \(undo)"
+                ) {
+                    model.undoRouteChange()
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            Divider()
+        }
+    }
+
+    /// Die Route im Flug: je Wegpunkt, was der Kern für ihn anbietet, und
+    /// darunter „Einfügen“ mit der Suche.
+    private var routeSection: some View {
+        Section {
+            if waypoints.isEmpty {
+                Text("Keine Route geplant. Direct-To und die nächsten Flugplätze gibt es unten rechts.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(waypoints.enumerated()), id: \.offset) { index, waypoint in
+                let offer = changes?.waypoints.indices.contains(index) == true ? changes?.waypoints[index] : nil
+                FlightWaypointRow(
+                    number: index + 1,
+                    waypoint: waypoint,
+                    isTarget: route?.target.map(Int.init) == index,
+                    show: { model.focus(.waypoint(index: UInt32(index))) },
+                    info: waypoint.kind == "airport" ? waypoint.key.map { key in
+                        { model.openSheet(.airport(key: key)) }
+                    } : nil,
+                    direct: offer?.direct == true ? { model.directTo(waypointInput(waypoint)) } : nil,
+                    remove: offer?.remove == true ? { model.removeWaypoint(at: index) } : nil
+                )
+            }
+            if waypoints.count > 1 || changes?.insert == true {
+                HStack(spacing: 10) {
+                    if waypoints.count > 1 {
+                        WordButton("Zeigen", spoken: "Route auf der Karte zeigen") { model.showRouteOnMap() }
+                    }
+                    if changes?.insert == true, !inserting {
+                        WordButton(Design.words.insert, symbol: "plus", spoken: "Wegpunkt einfügen") {
+                            inserting = true
+                            searchFocused = true
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            if inserting { insertRows }
+        } header: {
+            HStack {
+                Text(route?.directTo == true ? "Direct-To" : "Route")
+                Spacer()
+                if let route, !route.legs.isEmpty {
+                    Text(Format.nauticalMiles(route.totalDistanceNm))
+                        .monospacedDigit()
+                }
+            }
+        } footer: {
+            if changes?.insert == true {
+                Text("Tippen zeigt den Wegpunkt auf der Karte. „Einfügen“ setzt einen Wegpunkt voraus dorthin, wo der Umweg am kleinsten ist; das geht auch mit einem Tipp auf die Karte und „Einfügen“ im Blatt „Was ist hier“. Entfernen lässt sich nur, was voraus liegt.")
+            }
+        }
+    }
+
+    /// Die Suche nach dem Wegpunkt, der eingefügt werden soll.
+    @ViewBuilder
+    private var insertRows: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Flugplatz, Funkfeuer oder Meldepunkt", text: $query)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .frame(minHeight: 44)
+            WordButton("Abbrechen", spoken: "Einfügen abbrechen") { endInsert() }
+        }
+        let hits = query.trimmingCharacters(in: .whitespaces).count >= 2 ? Array(model.search(query).prefix(6)) : []
+        ForEach(hits, id: \.key) { hit in
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(hit.title)
+                            .font(.headline)
+                        Spacer(minLength: 8)
+                        if let distance = hit.distanceNm {
+                            Text(Format.nauticalMiles(distance))
+                                .font(.subheadline)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text(hit.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(hit.origin)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                WordButton(Design.words.insert, symbol: "plus", spoken: "\(hit.title) einfügen") {
+                    if model.insertAhead(.record(key: hit.key)) { endInsert() }
+                }
+            }
+        }
+    }
+
+    private func endInsert() {
+        inserting = false
+        query = ""
+        searchFocused = false
+    }
+
+    /// Der Wegpunkt als Ziel eines Direct-To: der Eintrag der Daten, sonst
+    /// sein Ort.
+    private func waypointInput(_ waypoint: RouteWaypointView) -> WaypointInput {
+        if let key = waypoint.key { return .record(key: key) }
+        return .position(lat: waypoint.lat, lon: waypoint.lon)
     }
 }
 
-/// Die Abschnitte zu Route und Navlog, wie die Spalte im Flug und die Seite
-/// Planung sie zeigen: dieselben Zeilen an beiden Stellen. Was eingegeben
+/// Ein Wegpunkt im Navlog im Flug (UX-031): Ein Tipp auf die Zeile zeigt
+/// ihn auf der Karte; daneben stehen als Knöpfe mit Wort „Info“ zu einem
+/// Flugplatz, „Direct-To“ und, rot, „Entfernen“. Was davon dasteht, sagt
+/// der Kern. Im schmalen Blatt bricht die Beschreibung um, damit die Knöpfe
+/// in der Zeile bleiben.
+private struct FlightWaypointRow: View {
+    let number: Int
+    let waypoint: RouteWaypointView
+    let isTarget: Bool
+    let show: () -> Void
+    let info: (() -> Void)?
+    let direct: (() -> Void)?
+    let remove: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            label
+            buttons
+        }
+        .frame(minHeight: 52)
+    }
+
+    private var label: some View {
+        Button(action: show) {
+            HStack(spacing: 10) {
+                Text("\(number)")
+                    .font(.subheadline.weight(.bold))
+                    .monospacedDigit()
+                    .frame(width: 26, height: 26)
+                    .foregroundStyle(isTarget ? Color.white : Color.primary)
+                    .background(isTarget ? Design.route : Color(uiColor: .tertiarySystemFill), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(waypoint.name)
+                            .font(.headline)
+                            .lineLimit(1)
+                        if isTarget {
+                            Text("als nächster")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Design.route)
+                                .lineLimit(1)
+                        }
+                    }
+                    Text(waypoint.description)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                    if let planned = waypoint.stop {
+                        Label(StopDraft.summary(planned), systemImage: "airplane.arrival")
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                            .lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Zeigt den Wegpunkt auf der Karte")
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        if let info {
+            WordButton("Info", spoken: "Flugplatzinfos \(waypoint.name)", action: info)
+        }
+        if let direct {
+            WordButton(Design.words.directTo, spoken: "Direct-To \(waypoint.name)", action: direct)
+        }
+        if let remove {
+            WordButton(
+                Design.words.remove, destructive: true,
+                spoken: "\(waypoint.name) aus der Route entfernen", action: remove
+            )
+        }
+    }
+}
+
+/// Die Abschnitte zu Route und Navlog, wie das Blatt „Navlog“ im Flug und
+/// die Seite Planung sie zeigen: dieselben Zeilen an beiden Stellen. Was eingegeben
 /// werden darf, sagt der Kern (PHASE-006); hier wird nichts gerechnet.
 @MainActor
 struct PlanSections {
@@ -217,18 +434,30 @@ struct PlanSections {
 
     // MARK: Zeiten des laufenden Flugs
 
-    /// Im Flug: das QNH, mit dem gerechnet wird, und Flugzeit und Blockzeit
-    /// des laufenden Flugs. Sie standen früher im Feld über der Karte. Das
-    /// QNH steht hier auch dann, wenn das Feld Flugdaten ausgeblendet ist.
+    /// Im Flug ganz oben: das QNH, mit dem gerechnet wird, mit Herkunft und
+    /// „Ändern“. Es steht hier auch dann, wenn das Feld Flugdaten
+    /// ausgeblendet ist.
+    @ViewBuilder
+    var qnhSection: some View {
+        if !editing, content.guidance, let qnh = model.hud.qnhLine {
+            Section {
+                QnhRow(line: qnh) { model.asksQnh = true }
+            } footer: {
+                // Mit laufendem Flug steht der Satz unter „Laufender
+                // Flug“, damit die Route gleich unter dem QNH beginnt.
+                if model.hud.phase.flight == nil {
+                    Text("Mit dem QNH vergleicht die App Grenzen, die als Flugfläche angegeben sind: in Warnungen, nächster Zone und Höhenprofil.")
+                }
+            }
+        }
+    }
+
+    /// Im Flug: Flugzeit und Blockzeit des laufenden Flugs.
     @ViewBuilder
     var flightTimesSection: some View {
-        if !editing, content.guidance {
-            let flight = model.hud.phase.flight
+        if !editing, content.guidance, let flight = model.hud.phase.flight {
             Section {
-                if let qnh = model.hud.qnhLine {
-                    QnhRow(line: qnh) { model.asksQnh = true }
-                }
-                if let flight {
+                Group {
                     if flight.takeoff != nil || flight.airborne {
                         LabeledContent("Flugzeit") {
                             Text("\(flight.flightTime) h")
@@ -254,9 +483,7 @@ struct PlanSections {
             } header: {
                 Text("Laufender Flug")
             } footer: {
-                Text(flight == nil
-                    ? "Mit dem QNH vergleicht die App Grenzen, die als Flugfläche angegeben sind: in Warnungen, nächster Zone und Höhenprofil."
-                    : "Mit dem QNH vergleicht die App Grenzen, die als Flugfläche angegeben sind. Die Zeiten sind aus den Positionen des Empfängers gerechnet, nicht gemessen; für das Bordbuch zählt die Uhr im Cockpit.")
+                Text("Mit dem QNH oben vergleicht die App Grenzen, die als Flugfläche angegeben sind. Die Zeiten sind aus den Positionen des Empfängers gerechnet, nicht gemessen; für das Bordbuch zählt die Uhr im Cockpit.")
             }
         }
     }
