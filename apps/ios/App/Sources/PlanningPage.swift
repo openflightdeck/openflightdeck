@@ -15,6 +15,12 @@ import UIKit
 ///
 /// Jede Zeile, die einen Ort hat, wechselt zur Karte und zeigt ihn dort
 /// (PLN-009).
+///
+/// Die Seite bleibt bestehen, solange der Bereich Planung offen ist, auch
+/// unter der Karte, und jeder der vier Schritte behält seine Listen: So
+/// steht jeder Schritt nach „Karte“ und „Plan“ und nach einem Wechsel des
+/// Reiters an der Stelle, bis zu der gerollt wurde. Ob das Höhenprofil
+/// aus- oder eingeklappt ist, hält der Kern.
 struct PlanningPage: View {
     let model: AppModel
     @State private var query = ""
@@ -24,9 +30,6 @@ struct PlanningPage: View {
     @State private var stopDraft: StopDraft?
     /// Das Flugzeug, das gerade geändert wird.
     @State private var aircraftDraft: AircraftDraft?
-    /// Ob das Höhenprofil ausgeklappt ist. Ohne Wahl richtet es sich nach
-    /// dem Format: im Hochformat ausgeklappt, im Querformat schmal.
-    @State private var profileOpen: Bool?
     /// Ob die Tastatur zu sehen ist: Dann gehört die Höhe dem Schritt.
     @State private var keyboardUp = false
 
@@ -35,8 +38,15 @@ struct PlanningPage: View {
     /// Breite der Meldungen neben der Überschrift.
     private static let messagesWidth: CGFloat = 400
 
+    /// Die Schritte in der Reihenfolge der Reiter.
+    private static let steps: [PlanStepKind] = [.route, .aircraft, .navlog, .briefing]
+
     private var page: PlanPageView? { model.planPage }
     private var step: PlanStepKind { model.hud.planStep }
+    /// Ob das Höhenprofil ausgeklappt ist, wie der Pilot es gewählt hat.
+    /// Ohne Wahl richtet es sich nach dem Format: im Hochformat
+    /// ausgeklappt, im Querformat schmal.
+    private var profileOpen: Bool? { model.hud.planProfileOpen }
     private var route: RouteView? { model.route }
     private var content: PhaseContentView { model.hud.phase.content }
 
@@ -47,7 +57,7 @@ struct PlanningPage: View {
             blur: { searching = false },
             editStop: { stopDraft = $0 },
             openRow: { open($0) },
-            showProfile: { profileOpen = true }
+            showProfile: { model.setPlanProfile(true) }
         )
     }
 
@@ -65,7 +75,18 @@ struct PlanningPage: View {
                     ResultField(cells: page.result, columns: wide ? page.result.count : 3)
                     tabs(page.steps)
                 }
-                stepContent(wide: wide)
+                // Alle vier Schritte bestehen nebeneinander, zu sehen ist
+                // der offene: So behält jeder die Stelle, bis zu der
+                // gerollt wurde. Ein anderer Flug beginnt oben.
+                ZStack {
+                    ForEach(Self.steps, id: \.self) { kind in
+                        stepContent(kind, wide: wide)
+                            .opacity(kind == step ? 1 : 0)
+                            .allowsHitTesting(kind == step)
+                            .accessibilityHidden(kind != step)
+                    }
+                }
+                .id(route?.flight.id)
                 if !keyboardUp {
                     profile(open: profileOpen ?? !wide)
                     bottomRow
@@ -82,6 +103,10 @@ struct PlanningPage: View {
             query = ""
             hits = []
             searching = false
+        }
+        // Unter der Karte nimmt die Seite keine Eingabe an.
+        .onChange(of: model.showsPlanPage) { _, shown in
+            if !shown { searching = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardUp = true
@@ -144,7 +169,8 @@ struct PlanningPage: View {
     // MARK: Reiter
 
     /// Die vier Schritte als Reiter, gleich breit. Jeder zeigt seinen
-    /// Stand: Haken oder Warnzeichen; das Wort dazu spricht VoiceOver.
+    /// Stand in drei Stufen: Haken, leerer Kreis oder Warnzeichen; das
+    /// Wort dazu spricht VoiceOver.
     private func tabs(_ steps: [PlanStepView]) -> some View {
         HStack(spacing: Design.gap) {
             ForEach(steps, id: \.step) { status in
@@ -160,21 +186,21 @@ struct PlanningPage: View {
     /// Der Inhalt des Schritts füllt die Seite und rollt. Bei genug Breite
     /// in zwei Spalten, sonst untereinander.
     @ViewBuilder
-    private func stepContent(wide: Bool) -> some View {
+    private func stepContent(_ step: PlanStepKind, wide: Bool) -> some View {
         if wide {
             HStack(alignment: .top, spacing: Design.gap) {
                 VStack(spacing: Design.gap) {
-                    if step == .route { searchField }
-                    column { left }
+                    if step == .route, step == self.step { searchField }
+                    column { left(step) }
                 }
-                column { right }
+                column { right(step) }
             }
         } else {
             VStack(spacing: Design.gap) {
-                if step == .route { searchField }
+                if step == .route, step == self.step { searchField }
                 column {
-                    left
-                    right
+                    left(step)
+                    right(step)
                 }
             }
         }
@@ -195,25 +221,25 @@ struct PlanningPage: View {
 
     /// Die linke Spalte: was der Pilot in diesem Schritt eingibt.
     @ViewBuilder
-    private var left: some View {
+    private func left(_ step: PlanStepKind) -> some View {
         switch step {
         case .route:
             if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 resultsSection
             } else {
-                openSection
+                openSection(step)
                 sections.routeSection
-                inputs([.altitude, .departure])
+                inputs([.altitude, .departure], step)
             }
         case .aircraft:
-            openSection
+            openSection(step)
             aircraftSection
-            inputs([.fuel])
+            inputs([.fuel], step)
             sections.fuelSection
         case .navlog:
-            openSection
+            openSection(step)
             sections.navlogSection
-            inputs([.wind])
+            inputs([.wind], step)
             sections.stagesSection
         case .briefing:
             if model.briefing.isEmpty {
@@ -230,7 +256,7 @@ struct PlanningPage: View {
 
     /// Die rechte Spalte: was der Kern dazu sagt.
     @ViewBuilder
-    private var right: some View {
+    private func right(_ step: PlanStepKind) -> some View {
         switch step {
         case .route:
             if (route?.legs ?? []).isEmpty {
@@ -271,7 +297,7 @@ struct PlanningPage: View {
 
     /// Die Angaben zum Flug, die in diesen Schritt gehören.
     @ViewBuilder
-    private func inputs(_ parts: Set<FlightInputsSection.Part>) -> some View {
+    private func inputs(_ parts: Set<FlightInputsSection.Part>, _ step: PlanStepKind) -> some View {
         if content.planningInputs, let flight = route?.flight {
             FlightInputsSection(model: model, flight: flight, parts: parts)
                 // Ein anderer Flug bringt andere Angaben mit.
@@ -279,33 +305,41 @@ struct PlanningPage: View {
         }
     }
 
-    /// Was in diesem Schritt offen ist, wie der Kern es nennt (UX-011).
-    /// Im Schritt Briefing sagt es die Liste selbst.
+    /// Was in diesem Schritt offen ist, wie der Kern es nennt (UX-011):
+    /// zuerst die Probleme mit dem Warnzeichen, dann ruhig, was fehlt oder
+    /// durchzusehen ist. Im Schritt Briefing sagt es die Liste selbst.
     @ViewBuilder
-    private var openSection: some View {
+    private func openSection(_ step: PlanStepKind) -> some View {
         if let status = page?.steps.first(where: { $0.step == step }), !status.open.isEmpty {
             Section {
-                ForEach(status.open, id: \.self) { point in
+                ForEach(status.open, id: \.text) { point in
                     Label {
-                        Text(point)
+                        Text(point.text)
                             .font(.subheadline.weight(.semibold))
                     } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Design.caution)
+                        Image(systemName: (point.problem ? StepStateKind.problem : .open).symbol)
+                            .foregroundStyle(point.problem ? Design.warning : Color.secondary)
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(point.problem ? "Problem: \(point.text)" : point.text)
                 }
             } header: {
-                Text(status.open.count == 1 ? "Offen: 1 Punkt" : "Offen: \(status.open.count) Punkte")
+                // Der Kern nennt den Stand: „1 Problem, 2 Punkte offen“.
+                Text(status.summary)
             }
         }
     }
 
     // MARK: Schritt Route
 
+    /// Das Suchfeld über der Route. Es steht nur da, solange der Schritt
+    /// Route offen ist: Ein Feld, das man nicht sieht, soll auch VoiceOver
+    /// nicht finden.
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             TextField("Flugplatz, Funkfeuer, Meldepunkt", text: $query)
                 .focused($searching)
                 .textInputAutocapitalization(.characters)
@@ -530,7 +564,7 @@ struct PlanningPage: View {
             problem: "Mit Start und Ziel steht hier das Höhenprofil der Route.",
             expanded: open && model.profile != nil
         ) {
-            profileOpen = !open
+            model.setPlanProfile(!open)
         }
         .clipShape(RoundedRectangle(cornerRadius: Design.corner))
         .overlay {
@@ -643,8 +677,8 @@ private struct ResultCell: View {
                 Text(cell.note.isEmpty ? " " : cell.note)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(cell.tone == .plain ? Color.secondary : Color.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
             }
         }
         .padding(.horizontal, 14)
@@ -695,9 +729,9 @@ private struct StepTab: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
-                Image(systemName: status.complete ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                Image(systemName: status.state.symbol)
                     .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(status.complete ? Color.green : Design.caution)
+                    .foregroundStyle(mark)
             }
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 56)
@@ -712,5 +746,27 @@ private struct StepTab: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(status.spoken)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    /// Die Farbe des Zeichens: Grün für den Haken, die Warnfarbe nur für
+    /// ein Problem. „Offen“ ist ruhig.
+    private var mark: Color {
+        switch status.state {
+        case .complete: .green
+        case .open: selected ? Design.onSelected.opacity(0.7) : Color.secondary
+        case .problem: Design.warning
+        }
+    }
+}
+
+extension StepStateKind {
+    /// Ein Zeichen je Stufe (UX-011): Haken, leerer Kreis, Warnzeichen. An
+    /// der Farbe allein soll es niemand ablesen müssen.
+    var symbol: String {
+        switch self {
+        case .complete: "checkmark.circle.fill"
+        case .open: "circle"
+        case .problem: "exclamationmark.triangle.fill"
+        }
     }
 }

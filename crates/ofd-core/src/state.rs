@@ -221,6 +221,10 @@ pub struct Core {
     /// Wo der Pilot in der Planung steht: Seite oder Karte, und welcher
     /// Schritt (UX-010).
     plan_place: PlanPlace,
+    /// Ob der Pilot das Höhenprofil der Seite Planung aus- oder eingeklappt
+    /// hat (UX-010); `None`, solange er nicht gewählt hat. Gehört zu keinem
+    /// Flug und wird mit den Ebenen gesichert.
+    plan_profile: Option<bool>,
     /// Der Verkehrsempfänger und sein Verkehrsbild.
     receiver: Receiver,
     /// Zeitpunkt des Fixes, bei dem zuletzt geprüft wurde, ob die Route mit
@@ -340,6 +344,7 @@ impl Core {
             notams: NotamBook::default(),
             layers: LayerChoice::default(),
             plan_place: PlanPlace::default(),
+            plan_profile: None,
             receiver: Receiver::default(),
             qnh_checked_at: None,
             position: PositionTracker::new(),
@@ -1120,6 +1125,10 @@ impl Core {
                 self.focus = None;
                 Ok(Outcome::Done)
             }
+            Command::SetPlanProfile { open } => {
+                self.plan_profile = Some(open);
+                Ok(Outcome::Done)
+            }
             Command::DescribePlanPage {
                 clock,
                 local_offset_s,
@@ -1186,9 +1195,10 @@ impl Core {
                 Ok(Outcome::Done)
             }
             Command::RestoreLayers { snapshot } => {
-                let (choice, orientation) = LayerChoice::restored(&snapshot)?;
+                let (choice, orientation, plan_profile) = LayerChoice::restored(&snapshot)?;
                 self.layers = choice;
                 self.orientation = orientation;
+                self.plan_profile = plan_profile;
                 Ok(Outcome::Done)
             }
             Command::IngestGdl90 { datagram, time } => {
@@ -3079,6 +3089,7 @@ impl Core {
         DisplayState {
             menu: menu(phase.phase, &self.checklist_board()),
             plan: self.plan_place,
+            plan_profile_open: self.plan_profile,
             layers,
             messages,
             flight_data,
@@ -3230,10 +3241,12 @@ impl Core {
     }
 
     /// Sichert die Wahl unter „Ebenen“ samt Farbschema und Ausrichtung, für
-    /// [`Command::RestoreLayers`] nach einem Neustart (UX-004).
+    /// [`Command::RestoreLayers`] nach einem Neustart (UX-004). Im selben
+    /// Stand steht, ob das Höhenprofil der Seite Planung aus- oder
+    /// eingeklappt ist (UX-010).
     #[must_use]
     pub fn layers_snapshot(&self) -> String {
-        self.layers.snapshot(self.orientation)
+        self.layers.snapshot(self.orientation, self.plan_profile)
     }
 
     /// Wozu es etwas zu zeigen gibt: ohne das gibt es die Kachel nicht.

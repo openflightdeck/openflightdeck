@@ -47,6 +47,9 @@ struct Hud: Equatable {
     var planView: PlanViewKind = .page
     /// Der Schritt der Planung, der offen ist.
     var planStep: PlanStepKind = .route
+    /// Ob der Pilot das Höhenprofil der Seite Planung aus- oder eingeklappt
+    /// hat; ohne Wahl richtet sich die Seite nach dem Format.
+    var planProfileOpen: Bool?
 }
 
 /// Kraftstoff im Flug: gerechnet, nicht gemessen.
@@ -501,6 +504,7 @@ final class AppModel {
         hud.sources = frame.sources
         hud.planView = frame.planView
         hud.planStep = frame.planStep
+        hud.planProfileOpen = frame.planProfileOpen
         return hud
     }
 
@@ -1030,6 +1034,14 @@ final class AppModel {
             lastFocus = nil
             planPageAppeared()
         }
+    }
+
+    /// Klappt das Höhenprofil der Seite Planung aus oder ein. Die Wahl
+    /// hält der Kern; sie übersteht mit den Ebenen einen Neustart.
+    func setPlanProfile(_ open: Bool) {
+        run { try $0.setPlanProfile(open: open) }
+        hud.planProfileOpen = open
+        saveLayers()
     }
 
     /// „Karte“ auf der Seite Planung: wechselt zur Karte. Sie zeigt die

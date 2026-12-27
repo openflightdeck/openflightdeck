@@ -593,6 +593,12 @@ pub enum Command {
     SetPlanView(PlanView),
     /// Öffnet einen Schritt der Planung (UX-010) und zeigt die Seite.
     SetPlanStep(PlanStep),
+    /// Klappt das Höhenprofil der Seite Planung aus oder ein (UX-010). Die
+    /// Wahl gilt für jeden Flug und wird mit den Ebenen gesichert.
+    SetPlanProfile {
+        /// Ausgeklappt oder schmal.
+        open: bool,
+    },
     /// Die Seite Planung (UX-010, UX-011): der Flug als Überschrift, das
     /// Ergebnis in einem Feld und die vier Schritte mit ihrem Stand.
     DescribePlanPage {
@@ -697,7 +703,7 @@ impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] und die Ebenen von
     /// [`Command::SetLayer`] stehen an deren Stelle.
-    pub const IDS: [&'static str; 106] = [
+    pub const IDS: [&'static str; 107] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -803,6 +809,7 @@ impl Command {
         "logbook.export",
         "plan.view",
         "plan.step",
+        "plan.profile",
         "plan.page",
     ];
 
@@ -896,6 +903,7 @@ impl Command {
             Self::ExportLogbook => "logbook.export",
             Self::SetPlanView(_) => "plan.view",
             Self::SetPlanStep(_) => "plan.step",
+            Self::SetPlanProfile { .. } => "plan.profile",
             Self::DescribePlanPage { .. } => "plan.page",
         }
     }
@@ -1727,6 +1735,7 @@ mod tests {
             Command::ExportLogbook,
             Command::SetPlanView(crate::PlanView::Map),
             Command::SetPlanStep(crate::PlanStep::Navlog),
+            Command::SetPlanProfile { open: true },
             Command::DescribePlanPage {
                 clock,
                 local_offset_s: None,

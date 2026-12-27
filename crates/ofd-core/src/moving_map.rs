@@ -430,6 +430,10 @@ pub struct DisplayState {
     /// Wo der Pilot in der Planung steht (UX-010): Seite oder Karte, und
     /// welcher Schritt. Außerhalb der Planung ohne Bedeutung.
     pub plan: PlanPlace,
+    /// Ob der Pilot das Höhenprofil der Seite Planung aus- oder eingeklappt
+    /// hat (UX-010); `None`, solange er nicht gewählt hat: Dann richtet
+    /// sich die Seite nach dem Format.
+    pub plan_profile_open: Option<bool>,
     /// Die Meldungen links oben, von oben nach unten (UX-003).
     pub messages: Vec<Message>,
     /// Das Feld Flugdaten (UX-002); `None` in Bereichen ohne es und wenn

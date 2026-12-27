@@ -54,7 +54,8 @@ use ofd_core::{
 };
 use ofd_core::{FlightNotams, NOTAM_CAVEAT, NotamStatus, NotamView};
 use ofd_core::{
-    PlanPage, PlanPrimary, PlanStep, PlanView, ResultCell, ResultTone, StepState, StepStatus,
+    OpenPoint, PlanPage, PlanPrimary, PlanStep, PlanView, PointLevel, ResultCell, ResultTone,
+    StepState, StepStatus,
 };
 use ofd_flight::{
     AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EmergencyRadio,
@@ -255,6 +256,10 @@ pub struct Frame {
     /// In der Planung: der offene Schritt; von der Karte führt „Plan“ in
     /// ihn zurück.
     pub plan_step: PlanStepKind,
+    /// Ob der Pilot das Höhenprofil der Seite Planung aus- oder eingeklappt
+    /// hat (UX-010); fehlt, solange er nicht gewählt hat: Dann richtet sich
+    /// die Seite nach dem Format.
+    pub plan_profile_open: Option<bool>,
     /// Die Meldungen links oben, von oben nach unten (UX-003).
     pub messages: Vec<MessageView>,
     /// Das Feld Flugdaten (UX-002); fehlt in Bereichen ohne es und wenn die
@@ -577,6 +582,47 @@ impl From<&ResultCell> for ResultCellView {
     }
 }
 
+/// Der Stand eines Schritts der Planung in drei Stufen (UX-011).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum StepStateKind {
+    /// Alles da, nichts gemeldet: ein Haken.
+    Complete,
+    /// Eine Angabe fehlt oder es gibt einen Hinweis zum Durchsehen: ein
+    /// ruhiges Zeichen ohne Warnfarbe.
+    Open,
+    /// Etwas steht dem Flug entgegen: ein Warnzeichen.
+    Problem,
+}
+
+impl From<StepState> for StepStateKind {
+    fn from(state: StepState) -> Self {
+        match state {
+            StepState::Complete => Self::Complete,
+            StepState::Open => Self::Open,
+            StepState::Problem => Self::Problem,
+        }
+    }
+}
+
+/// Ein Punkt, der in einem Schritt offen ist (UX-011).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OpenPointView {
+    /// Der Punkt in einem Satz.
+    pub text: String,
+    /// Ob er dem Flug entgegensteht: Dann steht er mit Warnzeichen da,
+    /// sonst ruhig.
+    pub problem: bool,
+}
+
+impl From<&OpenPoint> for OpenPointView {
+    fn from(point: &OpenPoint) -> Self {
+        Self {
+            text: point.text.clone(),
+            problem: point.level == PointLevel::Problem,
+        }
+    }
+}
+
 /// Ein Reiter der Planung mit seinem Stand (UX-011).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PlanStepView {
@@ -586,13 +632,15 @@ pub struct PlanStepView {
     pub number: u32,
     /// Die Beschriftung.
     pub label: String,
-    /// Ob der Schritt vollständig ist: Dann zeigt der Reiter einen Haken,
-    /// sonst ein Warnzeichen.
-    pub complete: bool,
-    /// Das Wort zum Zeichen: `vollständig` oder `offen`.
+    /// Der Stand: Haken, ruhiges Zeichen oder Warnzeichen.
+    pub state: StepStateKind,
+    /// Das Wort zum Zeichen: `vollständig`, `offen` oder `Problem`.
     pub state_label: String,
-    /// Was offen ist, ein Satz je Punkt.
-    pub open: Vec<String>,
+    /// Was offen ist, ein Satz je Punkt, die Probleme zuerst.
+    pub open: Vec<OpenPointView>,
+    /// Der Stand in wenigen Worten, als Überschrift über den Punkten:
+    /// `1 Problem, 2 Punkte offen`.
+    pub summary: String,
     /// Der Reiter in Worten, für VoiceOver.
     pub spoken: String,
 }
@@ -603,9 +651,10 @@ impl From<&StepStatus> for PlanStepView {
             step: status.step.into(),
             number: u32::try_from(status.step.number()).unwrap_or(u32::MAX),
             label: status.step.label().to_owned(),
-            complete: status.state == StepState::Complete,
+            state: status.state.into(),
             state_label: status.state.label().to_owned(),
-            open: status.open.clone(),
+            open: status.open.iter().map(OpenPointView::from).collect(),
+            summary: status.summary(),
             spoken: status.spoken(),
         }
     }
@@ -1530,6 +1579,7 @@ impl From<DisplayState> for Frame {
             menu: (&state.menu).into(),
             plan_view: state.plan.view.into(),
             plan_step: state.plan.step.into(),
+            plan_profile_open: state.plan_profile_open,
             messages: state.messages.iter().map(Into::into).collect(),
             flight_data: state.flight_data.as_ref().map(|field| FlightDataView {
                 flight: field.flight.iter().map(Into::into).collect(),
@@ -5928,6 +5978,13 @@ impl FlightDeck {
         self.execute(Command::SetPlanStep(step.into())).map(|_| ())
     }
 
+    /// Klappt das Höhenprofil der Seite Planung aus oder ein (UX-010). Die
+    /// Wahl steht im Stand von [`FlightDeck::layers_snapshot`] und
+    /// übersteht so einen Neustart.
+    pub fn set_plan_profile(&self, open: bool) -> Result<(), AppError> {
+        self.execute(Command::SetPlanProfile { open }).map(|_| ())
+    }
+
     /// Zeigt den Ort einer Zeile auf der Karte: liefert den Kartenausschnitt
     /// und hebt den Luftraum, Wegpunkt, das Leg oder den Flugplatz im
     /// Overlay hervor.
@@ -7992,18 +8049,29 @@ mod tests {
             empty
                 .steps
                 .iter()
-                .map(|step| (step.number, step.label.as_str(), step.complete))
+                .map(|step| (step.number, step.label.as_str(), step.state))
                 .collect::<Vec<_>>(),
             [
-                (1, "Route", false),
-                (2, "Flugzeug", false),
-                (3, "Navlog", false),
-                (4, "Briefing", false)
+                (1, "Route", StepStateKind::Open),
+                (2, "Flugzeug", StepStateKind::Open),
+                (3, "Navlog", StepStateKind::Open),
+                (4, "Briefing", StepStateKind::Open)
             ]
         );
         assert_eq!(empty.steps[0].state_label, "offen");
+        assert_eq!(empty.steps[0].summary, "3 Punkte offen");
+        assert!(
+            empty
+                .steps
+                .iter()
+                .all(|step| step.open.iter().all(|point| !point.problem))
+        );
         assert_eq!(
-            empty.steps[0].open,
+            empty.steps[0]
+                .open
+                .iter()
+                .map(|point| point.text.as_str())
+                .collect::<Vec<_>>(),
             [
                 "Start und Ziel fehlen",
                 "Flughöhe fehlt",
@@ -8012,7 +8080,7 @@ mod tests {
         );
         assert_eq!(
             empty.steps[0].spoken,
-            "Schritt 1 von 4, Route, offen, 3 Punkte"
+            "Schritt 1 von 4, Route, 3 Punkte offen"
         );
         assert_eq!(empty.primary_label, "Weiter");
         assert_eq!(empty.next_step, Some(PlanStepKind::Aircraft));
@@ -8083,17 +8151,63 @@ mod tests {
         // Route und Navlog sind vollständig; dem Flugzeug fehlt das
         // Beladeblatt, und das Briefing bekommt nie einen Haken.
         assert_eq!(
-            page.steps
-                .iter()
-                .map(|step| step.complete)
-                .collect::<Vec<_>>(),
-            [true, false, true, false]
+            page.steps.iter().map(|step| step.state).collect::<Vec<_>>(),
+            [
+                StepStateKind::Complete,
+                StepStateKind::Open,
+                StepStateKind::Complete,
+                StepStateKind::Open
+            ]
         );
         assert_eq!(
             page.steps[1].open,
-            ["Masse und Schwerpunkt: Das Flugzeug hat kein Beladeblatt"]
+            [OpenPointView {
+                text: "Masse und Schwerpunkt: Das Flugzeug hat kein Beladeblatt".to_owned(),
+                problem: false
+            }]
         );
         assert_eq!(page.steps[0].state_label, "vollständig");
+        // Die kleine Zeile unter „Briefing“ sagt, was der Liste fehlt; ein
+        // Problem ist nicht dabei.
+        assert!(cells[5].3.contains("Hinweis"), "{:?}", cells[5]);
+        assert!(!cells[5].3.contains("Problem"), "{:?}", cells[5]);
+        assert_eq!(page.result[5].tone, ResultToneKind::Plain);
+
+        // 5 l an Bord genügen nicht bis zum Ziel: Der Schritt Flugzeug
+        // zeigt das Warnzeichen, das Problem steht vor dem offenen Punkt,
+        // und die kleine Zeile unter „Briefing“ nennt es.
+        app.flight_set_fuel(Some(5.0), unix).unwrap();
+        let short = app.plan_page(unix).unwrap();
+        assert_eq!(short.steps[1].state, StepStateKind::Problem);
+        assert_eq!(short.steps[1].state_label, "Problem");
+        assert_eq!(short.steps[1].summary, "1 Problem, 1 Punkt offen");
+        assert_eq!(
+            short.steps[1].spoken,
+            "Schritt 2 von 4, Flugzeug, 1 Problem, 1 Punkt offen"
+        );
+        assert_eq!(
+            short.steps[1]
+                .open
+                .iter()
+                .map(|point| point.problem)
+                .collect::<Vec<_>>(),
+            [true, false]
+        );
+        assert!(
+            short.steps[1].open[0]
+                .text
+                .starts_with("Kraftstoff nicht ausreichend"),
+            "{:?}",
+            short.steps[1].open
+        );
+        assert_eq!(short.steps[3].state, StepStateKind::Problem);
+        assert!(
+            short.result[5].note.starts_with("1 Problem, "),
+            "{:?}",
+            short.result[5]
+        );
+        assert_eq!(short.result[5].tone, ResultToneKind::Problem);
+        app.flight_set_fuel(Some(40.0), unix).unwrap();
 
         // Eine Zeile der Liste „Briefing“ nennt den Schritt, in dem die
         // Angabe gemacht wird.
@@ -8131,6 +8245,20 @@ mod tests {
         );
         app.set_plan_view(PlanViewKind::Page).unwrap();
         assert_eq!(app.plan_page(unix).unwrap().view, PlanViewKind::Page);
+
+        // Das Höhenprofil der Seite: ohne Wahl nach dem Format, mit Wahl
+        // so, auch nach „Karte“ und „Plan“ und nach einem Neustart.
+        assert_eq!(frame.plan_profile_open, None);
+        app.set_plan_profile(false).unwrap();
+        app.set_plan_view(PlanViewKind::Map).unwrap();
+        app.set_plan_step(PlanStepKind::Route).unwrap();
+        assert_eq!(app.frame(2.5, unix).unwrap().plan_profile_open, Some(false));
+        let again = self::app("planung-profil-neustart");
+        again.restore_layers(app.layers_snapshot()).unwrap();
+        assert_eq!(
+            again.frame(0.0, unix).unwrap().plan_profile_open,
+            Some(false)
+        );
 
         // Im Flug gibt es die Seite nicht.
         app.set_phase(PhaseKind::Fly, false, 3.0, unix).unwrap();

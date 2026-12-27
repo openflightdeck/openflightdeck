@@ -11,19 +11,32 @@
 //! keinen Neustart: Die App öffnet die Planung immer auf der Seite, im
 //! Schritt Route.
 //!
-//! Ob ein Schritt vollständig ist oder etwas offen hat, steht hier als
-//! Tabelle ([`open_points`]); die Oberfläche zeichnet Haken oder
-//! Warnzeichen und entscheidet nichts selbst. Die Regel:
+//! Wie es um einen Schritt steht, sagt hier eine Tabelle
+//! ([`open_points`]) in drei Stufen ([`StepState`]); die Oberfläche
+//! zeichnet Haken, Kreis oder Warnzeichen und entscheidet nichts selbst.
+//! Die Regel:
 //!
-//! - Ein Schritt ist offen, solange eine Angabe fehlt, die in ihm gemacht
-//!   wird, oder solange eine Zeile der Liste „Briefing“, die zu ihm gehört,
-//!   etwas meldet ([`BriefingTopic::keeps_step_open`]). Ist eine Zeile
-//!   „nicht geprüft“, weil eine Angabe aus einem anderen Schritt fehlt,
-//!   steht der Punkt dort und nicht hier.
-//! - Der Schritt Briefing ist offen, solange nicht jede Zeile der Liste „in
+//! - Ein Schritt hat einen Punkt, solange eine Angabe fehlt, die in ihm
+//!   gemacht wird, oder solange eine Zeile der Liste „Briefing“, die zu ihm
+//!   gehört, etwas meldet ([`BriefingTopic::keeps_step_open`]). Ist eine
+//!   Zeile „nicht geprüft“, weil eine Angabe aus einem anderen Schritt
+//!   fehlt, steht der Punkt dort und nicht hier.
+//! - Im Schritt Briefing ist jede Zeile der Liste ein Punkt, die nicht „in
 //!   Ordnung“ ist. Die Zeile NOTAMs ist das nie (BRF-004); der Schritt
 //!   Briefing bekommt deshalb nie einen Haken. Ein Gesamturteil ist das
 //!   nicht: Die Liste nennt weiter keines.
+//! - Ein Punkt ist ein Problem ([`PointLevel::Problem`]), wenn etwas dem
+//!   Flug entgegensteht: wenn die Zeile der Liste „Briefing“ ein Problem
+//!   meldet (Kraftstoff nicht ausreichend, Gelände über der Flughöhe, ein
+//!   gesperrtes Gebiet auf der Route) oder wenn sich mit einer Angabe nicht
+//!   rechnen lässt (ein Wind, mit dem sich die Route nicht fliegen lässt).
+//!   Alles andere ist offen: eine fehlende Angabe, ein Hinweis zum
+//!   Durchsehen, eine Zeile, die sich nicht prüfen ließ. Die Stufe kommt
+//!   von der Liste „Briefing“ und wird hier nicht neu beurteilt: Was dort
+//!   „Hinweis“ ist, etwa „Reserve unterschritten“ oder eine Ankunft bei
+//!   Nacht, ist hier offen und kein Problem.
+//! - Der Schritt zeigt die höchste Stufe seiner Punkte: ein Problem, sonst
+//!   offen, ohne Punkt vollständig.
 //!
 //! Gerechnet wird hier nichts. Strecke, Flugzeit, Kraftstoff und Tageslicht
 //! kommen aus der Route, die Urteile aus der Liste „Briefing“.
@@ -149,13 +162,16 @@ pub struct PlanPlace {
     pub step: PlanStep,
 }
 
-/// Der Stand eines Schritts: genau einer von zweien.
+/// Der Stand eines Schritts: genau einer von dreien.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StepState {
     /// Alles da, nichts gemeldet: Der Reiter zeigt einen Haken.
     Complete,
-    /// Etwas fehlt oder ist gemeldet: Der Reiter zeigt ein Warnzeichen.
+    /// Eine Angabe fehlt, oder es gibt einen Hinweis zum Durchsehen: Der
+    /// Reiter zeigt ein ruhiges Zeichen ohne Warnfarbe.
     Open,
+    /// Etwas steht dem Flug entgegen: Der Reiter zeigt ein Warnzeichen.
+    Problem,
 }
 
 impl StepState {
@@ -165,6 +181,7 @@ impl StepState {
         match self {
             Self::Complete => "complete",
             Self::Open => "open",
+            Self::Problem => "problem",
         }
     }
 
@@ -174,8 +191,49 @@ impl StepState {
         match self {
             Self::Complete => wording::STEP_COMPLETE,
             Self::Open => wording::STEP_OPEN,
+            Self::Problem => wording::STEP_PROBLEM,
         }
     }
+}
+
+/// Wie ein Punkt zu lesen ist, der in einem Schritt offen ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum PointLevel {
+    /// Steht dem Flug entgegen; mit Warnzeichen, und zuerst genannt.
+    Problem,
+    /// Eine fehlende Angabe oder ein Hinweis zum Durchsehen; ruhig.
+    Open,
+}
+
+impl PointLevel {
+    /// Feste Kennung, für die Oberfläche und das CLI.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Problem => "problem",
+            Self::Open => "open",
+        }
+    }
+}
+
+impl From<BriefingState> for PointLevel {
+    /// Die Stufe einer Zeile der Liste „Briefing“, die nicht „in Ordnung“
+    /// ist: Nur ihr „Problem“ ist hier eines.
+    fn from(state: BriefingState) -> Self {
+        match state {
+            BriefingState::Problem => Self::Problem,
+            BriefingState::Ok | BriefingState::Notice | BriefingState::NotChecked => Self::Open,
+        }
+    }
+}
+
+/// Ein Punkt, der in einem Schritt offen ist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenPoint {
+    /// Der Punkt in einem Satz.
+    pub text: String,
+    /// Problem oder offen.
+    pub level: PointLevel,
 }
 
 /// Ein Reiter mit seinem Stand.
@@ -183,29 +241,70 @@ impl StepState {
 pub struct StepStatus {
     /// Der Schritt.
     pub step: PlanStep,
-    /// Vollständig oder offen.
+    /// Vollständig, offen oder Problem: die höchste Stufe der Punkte.
     pub state: StepState,
-    /// Was offen ist, ein Satz je Punkt; leer, wenn der Schritt vollständig
-    /// ist.
-    pub open: Vec<String>,
+    /// Was offen ist, ein Satz je Punkt, die Probleme zuerst; leer, wenn
+    /// der Schritt vollständig ist.
+    pub open: Vec<OpenPoint>,
 }
 
 impl StepStatus {
+    /// Der Stand zu einer Liste von Punkten. Die Probleme rücken nach vorn,
+    /// sonst bleibt die Reihenfolge.
+    #[must_use]
+    pub fn new(step: PlanStep, mut open: Vec<OpenPoint>) -> Self {
+        open.sort_by_key(|point| point.level);
+        let state = match open.first().map(|point| point.level) {
+            None => StepState::Complete,
+            Some(PointLevel::Problem) => StepState::Problem,
+            Some(PointLevel::Open) => StepState::Open,
+        };
+        Self { step, state, open }
+    }
+
+    /// Wie viele Punkte ein Problem sind.
+    #[must_use]
+    pub fn problems(&self) -> usize {
+        self.open
+            .iter()
+            .filter(|point| point.level == PointLevel::Problem)
+            .count()
+    }
+
+    /// Der Stand in wenigen Worten: `vollständig`, `2 Punkte offen`,
+    /// `1 Problem`, `1 Problem, 2 Punkte offen`. Steht über der Liste der
+    /// Punkte und gehört zum gesprochenen Reiter.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let problems = self.problems();
+        let others = self.open.len() - problems;
+        let problems_text = match problems {
+            0 => None,
+            1 => Some("1 Problem".to_owned()),
+            count => Some(format!("{count} Probleme")),
+        };
+        let others_text = match others {
+            0 => None,
+            1 => Some("1 Punkt offen".to_owned()),
+            count => Some(format!("{count} Punkte offen")),
+        };
+        match (problems_text, others_text) {
+            (None, None) => self.state.label().to_owned(),
+            (Some(text), None) | (None, Some(text)) => text,
+            (Some(problems), Some(others)) => format!("{problems}, {others}"),
+        }
+    }
+
     /// Der Reiter in Worten, für VoiceOver: Nummer, Name und Stand.
     #[must_use]
     pub fn spoken(&self) -> String {
-        let head = format!(
+        format!(
             "Schritt {} von {}, {}, {}",
             self.step.number(),
             PlanStep::ALL.len(),
             self.step.label(),
-            self.state.label()
-        );
-        match self.open.len() {
-            0 => head,
-            1 => format!("{head}, 1 Punkt"),
-            count => format!("{head}, {count} Punkte"),
-        }
+            self.summary()
+        )
     }
 }
 
@@ -398,18 +497,7 @@ pub(crate) fn plan_page(inputs: &PlanPageInputs<'_>) -> PlanPage {
         result: result(inputs),
         steps: PlanStep::ALL
             .into_iter()
-            .map(|step| {
-                let open = open_points(step, inputs);
-                StepStatus {
-                    step,
-                    state: if open.is_empty() {
-                        StepState::Complete
-                    } else {
-                        StepState::Open
-                    },
-                    open,
-                }
-            })
+            .map(|step| StepStatus::new(step, open_points(step, inputs)))
             .collect(),
         primary: inputs
             .place
@@ -490,18 +578,27 @@ fn missing(label: &'static str, note: impl Into<String>) -> ResultCell {
     }
 }
 
-/// Warum es kein Navlog gibt, in wenigen Worten.
-fn navlog_gap(inputs: &PlanPageInputs<'_>) -> Option<String> {
+/// Warum es kein Navlog gibt, in wenigen Worten. Lässt sich mit einer
+/// Angabe nicht rechnen, etwa mit einem Wind, der keine Fahrt über Grund
+/// übrig lässt, ist das ein Problem; fehlt nur etwas, ist der Punkt offen.
+fn navlog_gap(inputs: &PlanPageInputs<'_>) -> Option<OpenPoint> {
+    let open = |text: &str| OpenPoint {
+        text: text.to_owned(),
+        level: PointLevel::Open,
+    };
     let Some(plan) = &inputs.route.plan else {
-        return Some("Ohne Route kein Navlog".to_owned());
+        return Some(open("Ohne Route kein Navlog"));
     };
     match &plan.navlog {
         NavlogState::Computed(_) => None,
-        NavlogState::Failed(err) => Some(capitalized(&err.to_string())),
+        NavlogState::Failed(err) => Some(OpenPoint {
+            text: capitalized(&err.to_string()),
+            level: PointLevel::Problem,
+        }),
         NavlogState::NotRequested => Some(match &inputs.flight.aircraft {
-            None => "Ohne Flugzeug kein Navlog".to_owned(),
-            Some(aircraft) if aircraft.profile.cruise_speed.is_none() => NO_CRUISE_SPEED.to_owned(),
-            Some(_) => "Kein Navlog gerechnet".to_owned(),
+            None => open("Ohne Flugzeug kein Navlog"),
+            Some(aircraft) if aircraft.profile.cruise_speed.is_none() => open(NO_CRUISE_SPEED),
+            Some(_) => open("Kein Navlog gerechnet"),
         }),
     }
 }
@@ -627,19 +724,53 @@ fn result(inputs: &PlanPageInputs<'_>) -> Vec<ResultCell> {
     };
 
     let rows = &inputs.briefing.rows;
-    let fine = rows
-        .iter()
-        .filter(|row| row.state == BriefingState::Ok)
-        .count();
+    let count = |state: BriefingState| rows.iter().filter(|row| row.state == state).count();
+    let problems = count(BriefingState::Problem);
     let briefing = ResultCell {
         label: wording::BRIEFING,
-        value: format!("{fine} von {}", rows.len()),
+        value: format!("{} von {}", count(BriefingState::Ok), rows.len()),
         unit: "",
-        note: BriefingState::Ok.to_string(),
-        tone: ResultTone::Plain,
+        note: briefing_note(
+            problems,
+            count(BriefingState::Notice),
+            count(BriefingState::NotChecked),
+        ),
+        // Ein Urteil über das Ganze ist das nicht: Die Farbe sagt nur, ob
+        // eine Zeile ein Problem meldet.
+        tone: if problems > 0 {
+            ResultTone::Problem
+        } else {
+            ResultTone::Plain
+        },
     };
 
     vec![distance, time, at_landing, reserve, daylight, briefing]
+}
+
+/// Was der Liste „Briefing“ zu „in Ordnung“ fehlt, in ihren drei Stufen:
+/// `1 Problem, 4 Hinweise, 2 nicht geprüft`; Stufen ohne Zeile fallen weg.
+/// Ist jede Zeile in Ordnung, steht das da, als Aussage über die Zeilen und
+/// nicht über den Flug.
+fn briefing_note(problems: usize, notices: usize, not_checked: usize) -> String {
+    let mut parts = Vec::new();
+    match problems {
+        0 => {}
+        1 => parts.push("1 Problem".to_owned()),
+        count => parts.push(format!("{count} Probleme")),
+    }
+    match notices {
+        0 => {}
+        1 => parts.push("1 Hinweis".to_owned()),
+        count => parts.push(format!("{count} Hinweise")),
+    }
+    if not_checked > 0 {
+        parts.push(format!("{not_checked} {}", BriefingState::NotChecked));
+    }
+    if parts.is_empty() {
+        wording::BRIEFING_ALL_FINE.to_owned()
+    } else {
+        parts.join(", ")
+    }
 }
 
 /// Die Ankunft als Uhrzeit: am Ort, wenn die Ortszeit bekannt ist, sonst
@@ -664,43 +795,48 @@ fn reserve_without_verdict(
 }
 
 /// Die Tabelle zu UX-011: was in einem Schritt offen ist, ein Satz je
-/// Punkt. Leer heißt: Der Schritt ist vollständig.
-pub(crate) fn open_points(step: PlanStep, inputs: &PlanPageInputs<'_>) -> Vec<String> {
-    let mut points: Vec<String> = Vec::new();
-    let add = |points: &mut Vec<String>, point: String| {
-        if !points.contains(&point) {
-            points.push(point);
+/// Punkt mit seiner Stufe, in der Reihenfolge, in der die Sachen im Schritt
+/// stehen. Leer heißt: Der Schritt ist vollständig.
+pub(crate) fn open_points(step: PlanStep, inputs: &PlanPageInputs<'_>) -> Vec<OpenPoint> {
+    let mut points: Vec<OpenPoint> = Vec::new();
+    let add = |points: &mut Vec<OpenPoint>, text: String, level: PointLevel| {
+        if !points.iter().any(|point| point.text == text) {
+            points.push(OpenPoint { text, level });
         }
+    };
+    // Eine Angabe, die fehlt, ist offen und kein Problem.
+    let missing = |points: &mut Vec<OpenPoint>, text: &str| {
+        add(points, text.to_owned(), PointLevel::Open);
     };
     let setup = &inputs.flight.setup;
     match step {
         PlanStep::Route => {
             match inputs.route.waypoints.len() {
-                0 => add(&mut points, "Start und Ziel fehlen".to_owned()),
-                1 => add(&mut points, "Das Ziel fehlt".to_owned()),
+                0 => missing(&mut points, "Start und Ziel fehlen"),
+                1 => missing(&mut points, "Das Ziel fehlt"),
                 _ => {}
             }
             for notice in &inputs.route.notices {
-                add(&mut points, notice.clone());
+                add(&mut points, notice.clone(), PointLevel::Open);
             }
             if setup.altitude.is_none() {
-                add(&mut points, "Flughöhe fehlt".to_owned());
+                missing(&mut points, "Flughöhe fehlt");
             }
             if setup.departure.is_none() {
-                add(&mut points, "Abflugzeit fehlt".to_owned());
+                missing(&mut points, "Abflugzeit fehlt");
             }
         }
         PlanStep::Aircraft => match &inputs.flight.aircraft {
-            None => add(&mut points, NO_AIRCRAFT.to_owned()),
+            None => missing(&mut points, NO_AIRCRAFT),
             Some(aircraft) => {
                 if aircraft.profile.cruise_speed.is_none() {
-                    add(&mut points, NO_CRUISE_SPEED.to_owned());
+                    missing(&mut points, NO_CRUISE_SPEED);
                 }
             }
         },
         PlanStep::Navlog => {
             if let Some(gap) = navlog_gap(inputs) {
-                add(&mut points, gap);
+                add(&mut points, gap.text, gap.level);
             }
         }
         PlanStep::Briefing => {}
@@ -710,7 +846,11 @@ pub(crate) fn open_points(step: PlanStep, inputs: &PlanPageInputs<'_>) -> Vec<St
         // früheren Schritte.
         for row in &inputs.briefing.rows {
             if row.state != BriefingState::Ok {
-                add(&mut points, format!("{}: {}", row.topic, row.state));
+                add(
+                    &mut points,
+                    format!("{}: {}", row.topic, row.state),
+                    row.state.into(),
+                );
             }
         }
         return points;
@@ -724,17 +864,18 @@ pub(crate) fn open_points(step: PlanStep, inputs: &PlanPageInputs<'_>) -> Vec<St
         }
         // Was schon als fehlende Angabe dasteht, steht nicht noch einmal
         // als Grund einer Zeile da.
-        if points.contains(&row.reason) {
+        if points.iter().any(|point| point.text == row.reason) {
             continue;
         }
         // Nennt der Grund die Sache schon selbst („Kraftstoff nicht
         // ausreichend: …“), steht sie nicht noch einmal davor.
         let topic = row.topic.to_string();
-        if row.reason.starts_with(&topic) {
-            add(&mut points, row.reason.clone());
+        let text = if row.reason.starts_with(&topic) {
+            row.reason.clone()
         } else {
-            add(&mut points, format!("{topic}: {}", row.reason));
-        }
+            format!("{topic}: {}", row.reason)
+        };
+        add(&mut points, text, row.state.into());
     }
     points
 }
@@ -749,7 +890,10 @@ fn checkable_in(step: PlanStep, row: &BriefingRow) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{PlanPrimary, PlanStep, PlanView, StepState, StepStatus};
+    use super::{
+        OpenPoint, PlanPrimary, PlanStep, PlanView, PointLevel, StepState, StepStatus,
+        briefing_note,
+    };
     use crate::briefing::{BriefingState, BriefingTarget, BriefingTopic};
 
     /// UX-010: vier Schritte in fester Reihenfolge, mit Nummer, Kennung und
@@ -844,30 +988,113 @@ mod tests {
         }
     }
 
-    /// UX-011: Der Reiter in Worten nennt Nummer, Name, Stand und die Zahl
-    /// der offenen Punkte.
+    /// UX-011: Der Stand hat drei Stufen und ist die höchste Stufe der
+    /// Punkte. Die Probleme stehen zuerst. Der Reiter in Worten nennt
+    /// Nummer, Name und den Stand mit der Zahl der Punkte.
     #[test]
-    fn ux_011_tab_is_spoken_with_its_state() {
-        let status = |step, open: &[&str]| StepStatus {
-            step,
-            state: if open.is_empty() {
-                StepState::Complete
-            } else {
-                StepState::Open
-            },
-            open: open.iter().map(|point| (*point).to_owned()).collect(),
+    fn ux_011_tab_has_three_states_and_is_spoken() {
+        use PointLevel::{Open, Problem};
+        let status = |step, open: &[(&str, PointLevel)]| {
+            StepStatus::new(
+                step,
+                open.iter()
+                    .map(|(text, level)| OpenPoint {
+                        text: (*text).to_owned(),
+                        level: *level,
+                    })
+                    .collect(),
+            )
         };
         assert_eq!(
-            status(PlanStep::Route, &[]).spoken(),
-            "Schritt 1 von 4, Route, vollständig"
+            [StepState::Complete, StepState::Open, StepState::Problem].map(StepState::label),
+            ["vollständig", "offen", "Problem"]
         );
         assert_eq!(
-            status(PlanStep::Aircraft, &["Kein Flugzeug gewählt"]).spoken(),
-            "Schritt 2 von 4, Flugzeug, offen, 1 Punkt"
+            [StepState::Complete, StepState::Open, StepState::Problem].map(StepState::code),
+            ["complete", "open", "problem"]
+        );
+
+        let complete = status(PlanStep::Route, &[]);
+        assert_eq!(complete.state, StepState::Complete);
+        assert_eq!(complete.summary(), "vollständig");
+        assert_eq!(complete.spoken(), "Schritt 1 von 4, Route, vollständig");
+
+        let open = status(PlanStep::Aircraft, &[("Kein Flugzeug gewählt", Open)]);
+        assert_eq!(open.state, StepState::Open);
+        assert_eq!(open.spoken(), "Schritt 2 von 4, Flugzeug, 1 Punkt offen");
+        let open = status(
+            PlanStep::Briefing,
+            &[("Wetter: Hinweis", Open), ("NOTAMs: Hinweis", Open)],
+        );
+        assert_eq!(open.state, StepState::Open);
+        assert_eq!(open.spoken(), "Schritt 4 von 4, Briefing, 2 Punkte offen");
+
+        // Ein Problem genügt für das Warnzeichen und rückt nach vorn; die
+        // übrigen Punkte behalten ihre Reihenfolge.
+        let problem = status(
+            PlanStep::Aircraft,
+            &[
+                ("Masse und Schwerpunkt: Keine Beladung angegeben", Open),
+                ("Kraftstoff nicht ausreichend", Problem),
+                ("Noch ein Punkt", Open),
+            ],
+        );
+        assert_eq!(problem.state, StepState::Problem);
+        assert_eq!(
+            problem
+                .open
+                .iter()
+                .map(|point| point.text.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Kraftstoff nicht ausreichend",
+                "Masse und Schwerpunkt: Keine Beladung angegeben",
+                "Noch ein Punkt"
+            ]
+        );
+        assert_eq!(problem.problems(), 1);
+        assert_eq!(
+            problem.spoken(),
+            "Schritt 2 von 4, Flugzeug, 1 Problem, 2 Punkte offen"
+        );
+        let problems = status(
+            PlanStep::Navlog,
+            &[("Leg 1: kein Vorankommen", Problem), ("Noch eins", Problem)],
+        );
+        assert_eq!(problems.summary(), "2 Probleme");
+    }
+
+    /// UX-011: Die Stufe eines Punkts kommt von der Liste „Briefing“: Nur
+    /// ihr „Problem“ ist eines. Ein Hinweis und eine Zeile, die sich nicht
+    /// prüfen ließ, sind offen.
+    #[test]
+    fn ux_011_point_level_follows_the_briefing_state() {
+        assert_eq!(
+            [
+                BriefingState::Notice,
+                BriefingState::Problem,
+                BriefingState::NotChecked
+            ]
+            .map(PointLevel::from),
+            [PointLevel::Open, PointLevel::Problem, PointLevel::Open]
         );
         assert_eq!(
-            status(PlanStep::Briefing, &["Wetter: Hinweis", "NOTAMs: Hinweis"]).spoken(),
-            "Schritt 4 von 4, Briefing, offen, 2 Punkte"
+            [PointLevel::Problem, PointLevel::Open].map(PointLevel::code),
+            ["problem", "open"]
         );
+    }
+
+    /// UX-011: Die kleine Zeile unter „Briefing“ im Ergebnis sagt, was der
+    /// Liste fehlt, in ihren drei Stufen, und lässt Stufen ohne Zeile weg.
+    #[test]
+    fn ux_011_briefing_note_says_what_is_missing() {
+        assert_eq!(briefing_note(1, 4, 0), "1 Problem, 4 Hinweise");
+        assert_eq!(
+            briefing_note(2, 1, 3),
+            "2 Probleme, 1 Hinweis, 3 nicht geprüft"
+        );
+        assert_eq!(briefing_note(0, 3, 2), "3 Hinweise, 2 nicht geprüft");
+        assert_eq!(briefing_note(0, 0, 1), "1 nicht geprüft");
+        assert_eq!(briefing_note(0, 0, 0), "alles in Ordnung");
     }
 }

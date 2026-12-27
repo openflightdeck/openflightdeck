@@ -8,7 +8,9 @@
 //!
 //! Jede Kachel ist ein Command ([`crate::Command::SetLayer`]) mit eigener
 //! Kennung. Die Wahl ist Zustand im Kern und übersteht einen Neustart über
-//! [`LayerChoice::snapshot`] und [`crate::Command::RestoreLayers`].
+//! [`LayerChoice::snapshot`] und [`crate::Command::RestoreLayers`]. Im
+//! selben Stand steht, ob das Höhenprofil der Seite Planung aus- oder
+//! eingeklappt ist (UX-010).
 //!
 //! Eine Ebene bestimmt nur, was gezeichnet wird. Warnungen, die nächste
 //! Zone und alle Rechnungen laufen unverändert weiter (UX-005): Wer die
@@ -318,9 +320,11 @@ impl LayerChoice {
     }
 
     /// Sichert die Wahl samt Ausrichtung der Karte als Text, den
-    /// [`LayerChoice::restored`] wieder liest.
+    /// [`LayerChoice::restored`] wieder liest. `plan_profile` sagt, ob der
+    /// Pilot das Höhenprofil der Seite Planung aus- oder eingeklappt hat;
+    /// ohne Wahl steht davon nichts im Stand.
     #[must_use]
-    pub fn snapshot(&self, orientation: Orientation) -> String {
+    pub fn snapshot(&self, orientation: Orientation, plan_profile: Option<bool>) -> String {
         let snapshot = Snapshot {
             format: SNAPSHOT_FORMAT,
             layers: Layer::ALL
@@ -329,6 +333,7 @@ impl LayerChoice {
                 .collect(),
             theme: self.theme.code().to_owned(),
             north_up: orientation == Orientation::NorthUp,
+            plan_profile,
         };
         // Eine Liste aus Texten und Wahrheitswerten lässt sich immer
         // schreiben; der leere Text wäre beim Lesen ein Fehler und kein
@@ -338,8 +343,9 @@ impl LayerChoice {
 
     /// Liest eine gesicherte Wahl. Eine Ebene, die der Stand nicht nennt,
     /// behält ihren Anfangswert; eine, die es nicht mehr gibt, wird
-    /// übergangen.
-    pub fn restored(snapshot: &str) -> Result<(Self, Orientation), CoreError> {
+    /// übergangen. Das Dritte ist die Wahl zum Höhenprofil der Seite
+    /// Planung; ein Stand, der sie nicht nennt, lässt sie offen.
+    pub fn restored(snapshot: &str) -> Result<(Self, Orientation, Option<bool>), CoreError> {
         let unreadable = |detail: String| CoreError::Snapshot { detail };
         let saved: Snapshot =
             serde_json::from_str(snapshot).map_err(|err| unreadable(err.to_string()))?;
@@ -359,7 +365,7 @@ impl LayerChoice {
         } else {
             Orientation::TrackUp
         };
-        Ok((choice, orientation))
+        Ok((choice, orientation, saved.plan_profile))
     }
 }
 
@@ -372,6 +378,10 @@ struct Snapshot {
     theme: String,
     #[serde(default)]
     north_up: bool,
+    /// Ob das Höhenprofil der Seite Planung ausgeklappt ist; fehlt, solange
+    /// der Pilot nicht gewählt hat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plan_profile: Option<bool>,
 }
 
 /// Wozu es etwas zu zeigen gibt: Ohne Luftfahrtlayer gibt es keine Lufträume
@@ -635,11 +645,21 @@ mod tests {
         choice.set(Layer::Airspaces, false);
         choice.set(Layer::Profile, false);
         choice.theme = ThemeChoice::Night;
-        let saved = choice.snapshot(Orientation::NorthUp);
+        let saved = choice.snapshot(Orientation::NorthUp, None);
         assert_eq!(
             LayerChoice::restored(&saved).unwrap(),
-            (choice, Orientation::NorthUp)
+            (choice, Orientation::NorthUp, None)
         );
+        // Ohne Wahl zum Höhenprofil der Planung steht davon nichts im
+        // Stand; mit Wahl kommt sie wieder (UX-010).
+        assert!(!saved.contains("plan_profile"), "{saved}");
+        for open in [true, false] {
+            let saved = choice.snapshot(Orientation::TrackUp, Some(open));
+            assert_eq!(
+                LayerChoice::restored(&saved).unwrap(),
+                (choice, Orientation::TrackUp, Some(open))
+            );
+        }
         assert_eq!(
             choice.hidden_map_content(),
             [Layer::Airspaces],
@@ -649,7 +669,8 @@ mod tests {
         // Ein Stand, der eine Ebene nicht nennt, lässt sie beim Anfangswert;
         // eine unbekannte Ebene wird übergangen.
         let partial = r#"{"format":1,"layers":[["metar",false],["wolken",true]],"theme":"day"}"#;
-        let (restored, orientation) = LayerChoice::restored(partial).unwrap();
+        let (restored, orientation, plan_profile) = LayerChoice::restored(partial).unwrap();
+        assert_eq!(plan_profile, None);
         assert!(!restored.is_on(Layer::Metar) && restored.is_on(Layer::Traffic));
         assert_eq!(restored.theme, ThemeChoice::Day);
         assert_eq!(orientation, Orientation::TrackUp);

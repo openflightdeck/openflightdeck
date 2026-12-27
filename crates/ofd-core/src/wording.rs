@@ -53,8 +53,13 @@ pub const STEP_ROUTE: &str = "Route";
 pub const STEP_AIRCRAFT: &str = "Flugzeug";
 /// Stand eines Schritts der Planung: Der Reiter zeigt einen Haken.
 pub const STEP_COMPLETE: &str = "vollständig";
-/// Stand eines Schritts der Planung: Der Reiter zeigt ein Warnzeichen.
+/// Stand eines Schritts der Planung: Der Reiter zeigt ein ruhiges Zeichen.
 pub const STEP_OPEN: &str = "offen";
+/// Stand eines Schritts der Planung: Der Reiter zeigt ein Warnzeichen.
+pub const STEP_PROBLEM: &str = "Problem";
+/// Unter „Briefing“ im Ergebnis der Planung, wenn keiner Zeile der Liste
+/// etwas fehlt. Eine Aussage über die Zeilen, kein Urteil über den Flug.
+pub const BRIEFING_ALL_FINE: &str = "alles in Ordnung";
 /// Der Knopf zum nächsten Schritt der Planung.
 pub const NEXT: &str = "Weiter";
 /// Der Knopf im letzten Schritt der Planung: wechselt in den Bereich Flug.
