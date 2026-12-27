@@ -2580,6 +2580,12 @@ fn inbound(goal: LatLon, miles: f64, time: f64) -> PositionFix {
 
 /// Fliegt im Sekundentakt mit 100 kt von `from_nm` bis `to_nm` vor `goal`
 /// und liefert je Sekunde die Entfernung und den Stand.
+///
+/// Die Entfernung ist die gemessene vom Fix zum Platz, so wie der Kern sie
+/// misst, nicht die vorgegebene: Hin- und Rückrechnung über `ofd_geo`
+/// treffen die vorgegebene Zahl nur bis auf die letzte Stelle, und auf
+/// welcher Seite von 10 NM der Fix „genau bei 10 NM“ landet, hängt von der
+/// Mathematikbibliothek der Maschine ab.
 fn fly_inbound(
     core: &mut Core,
     goal: LatLon,
@@ -2592,10 +2598,12 @@ fn fly_inbound(
         .map(|second| {
             let time = start + f64::from(second);
             let miles = from_nm - f64::from(second) / 36.0;
+            let fix = inbound(goal, miles, time);
+            let measured = ofd_geo::distance(fix.position, goal).unwrap().as_nm();
             let _ = core.display(clock(time));
-            done(core, Command::ReportPosition(inbound(goal, miles, time)));
+            done(core, Command::ReportPosition(fix));
             set_phase(core, Phase::Fly, true, time);
-            (miles, core.display(clock(time)))
+            (measured, core.display(clock(time)))
         })
         .collect()
 }
