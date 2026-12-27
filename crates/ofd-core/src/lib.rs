@@ -36,6 +36,8 @@ pub mod plan;
 pub mod plan_page;
 pub mod points;
 pub mod profile;
+pub mod route_changes;
+pub mod sheets;
 pub mod sim;
 pub mod sources;
 pub mod state;
@@ -93,6 +95,8 @@ pub use profile::{
     Profile, ProfileAirspace, ProfileBox, ProfileColumn, ProfileKind, ProfileRequest,
     ProfileWaypoint, TerrainSource,
 };
+pub use route_changes::{RouteChanges, WaypointOffer};
+pub use sheets::{Sheet, SheetFrame, SheetHeight, SheetKind, SheetStack};
 pub use sources::SourceLine;
 pub use state::{Core, DataStatus, NAVDATA_FILE};
 pub use time::Clock;

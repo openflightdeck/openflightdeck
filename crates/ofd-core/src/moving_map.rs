@@ -30,6 +30,8 @@ use crate::phase::PhaseStatus;
 use crate::plan::{PlannedWaypoint, WaypointKind};
 use crate::plan_page::{PlanPlace, PlanView};
 use crate::points::NamedPoint;
+use crate::route_changes::RouteChanges;
+use crate::sheets::SheetFrame;
 use crate::sources::SourceLine;
 use crate::state::DataStatus;
 use crate::time::{Clock, days_between, german_date};
@@ -439,6 +441,13 @@ pub struct DisplayState {
     /// die sichtbare zuletzt. Leer, solange der Bereich selbst zu sehen
     /// ist.
     pub pages: Vec<PageFrame>,
+    /// Das sichtbare Blatt über der Karte (UX-030) mit seiner Höhe;
+    /// `None`, solange keines offen ist oder eine Seite darüber liegt.
+    pub sheet: Option<SheetFrame>,
+    /// Was sich an der Route im Flug ändern lässt (UX-031): je Wegpunkt,
+    /// was seine Zeile im Navlog anbietet, und was „Rückgängig“
+    /// zurücknimmt. `None` außerhalb des Flugs.
+    pub route_changes: Option<RouteChanges>,
     /// In der Nachbereitung: ob die Seite oder die Karte zu sehen ist
     /// (UX-021). Außerhalb ohne Bedeutung.
     pub debrief_view: PlanView,
