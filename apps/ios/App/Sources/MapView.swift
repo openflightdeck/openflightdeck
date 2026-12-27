@@ -412,7 +412,9 @@ struct MapView: UIViewRepresentable {
             // Neben und über einem Blatt (UX-030) und über dem Band mit
             // dem Höhenprofil ist die Mitte der Karte die Mitte dessen, was
             // von ihr zu sehen ist: Das eigene Flugzeug bleibt sichtbar.
-            let sheet = frame.sheet.map { SheetLayout(screen: mapView.bounds.size, fraction: $0.fraction) }
+            let sheet = frame.sheet.map {
+                SheetLayout(model: model, frame: $0, whole: mapView.bounds.size, insets: mapView.safeAreaInsets)
+            }
             // Unter „Was ist hier“ rückt sie nur so weit, wie das Flugzeug
             // es braucht: Der angetippte Ort bleibt möglichst an seiner
             // Stelle.
@@ -425,9 +427,10 @@ struct MapView: UIViewRepresentable {
             // hinter ihm liegt.
             var ahead = frame.trackUp && frame.follow ? (mapView.bounds.height - below) * 0.3 : 0
             // Über einem Blatt in voller Breite steht das Flugzeug im
-            // Streifen direkt darüber: Dort enden die Meldungen.
+            // Streifen direkt darüber, über der Zeile der Quelle: Dort
+            // enden die Meldungen.
             if let sheet, sheet.fullWidth, frame.follow {
-                ahead = max(ahead, mapView.bounds.height - below - SheetLayout.ownshipZone)
+                ahead = max(ahead, mapView.bounds.height - below - 2 * SheetLayout.ownshipRise)
             }
             let inset = mapView.contentInset
             if abs(inset.top - ahead) > 1 || abs(inset.left - beside) > 1 || abs(inset.bottom - below) > 1 {
