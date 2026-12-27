@@ -881,7 +881,7 @@ In der Planung liegt ein Blatt über der Seite und ist höher; hier der Flugplat
 
 ## Stand: Schritt 5 ist gebaut (27.12.2026)
 
-Gebaut ist „Simulation“ (UX-040), im Kern, an der Brücke und in der App. Der Stand liegt im Branch `claude/project-thread-gn1qfr`; er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
+Gebaut ist „Simulation“ (UX-040), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 5 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
