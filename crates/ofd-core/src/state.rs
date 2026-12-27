@@ -65,6 +65,8 @@ use crate::profile::{
     self, DEFAULT_REACH_NM, Profile, ProfileKind, ProfileParts, ProfileRequest, ProfileWaypoint,
     REACH_NM, TerrainSource,
 };
+use crate::route_changes::{self, RouteChanges, UNDO_DEPTH};
+use crate::sheets::{Sheet, SheetFrame, SheetKind, SheetStack, place_text};
 use crate::sim::{PathPoint, SimulatedFlight, pattern_at_schoenhagen, whole_flight};
 use crate::sources::{SourceInputs, source_line};
 use crate::time::{Clock, german_date, unix_seconds, utc_from_unix};
@@ -175,6 +177,27 @@ struct TrackedRoute {
     tracker: RouteTracker,
 }
 
+/// Der Stand der Route vor einer Änderung im Flug (UX-031): was
+/// „Rückgängig“ wiederherstellt.
+#[derive(Debug, Clone)]
+struct RouteUndo {
+    /// Was geändert wurde, z.B. `EDAK entfernt`.
+    label: String,
+    /// Die Route mit dem nächsten Wegpunkt, wie sie vorher war.
+    route: TrackedRoute,
+    /// Die geplante Route hinter einem Direct-To, wie sie vorher war.
+    suspended: Option<TrackedRoute>,
+    /// Wann geändert wurde, auf der monotonen Uhr der App.
+    at: Option<Duration>,
+    /// Ob die Meldung zum Direct-To schon den Weg zurück anbietet: bei
+    /// einem Direct-To aus der geplanten Route heraus.
+    direct_to: bool,
+}
+
+/// Wie lange nach einer Änderung der Route im Flug „Rückgängig“ bei den
+/// Meldungen steht. Im Navlog bleibt es bis zur nächsten Änderung stehen.
+const ROUTE_CHANGE_NOTICE: Duration = Duration::from_secs(120);
+
 /// Geöffnetes Gelände mit dem Ordner seines Pakets.
 #[derive(Debug)]
 struct Terrain {
@@ -229,6 +252,11 @@ pub struct Core {
     plan_profile: Option<bool>,
     /// Die offenen Seiten über dem Bereich (UX-021).
     pages: PageStack,
+    /// Die offenen Blätter über der Karte mit ihrer Höhe (UX-030).
+    sheets: SheetStack,
+    /// Der Stand der Route vor jeder Änderung im Flug, die älteste zuerst
+    /// (UX-031).
+    route_undo: Vec<RouteUndo>,
     /// In der Nachbereitung: Seite oder Karte (UX-021).
     debrief_view: PlanView,
     /// Der Verkehrsempfänger und sein Verkehrsbild.
@@ -352,6 +380,8 @@ impl Core {
             plan_place: PlanPlace::default(),
             plan_profile: None,
             pages: PageStack::default(),
+            sheets: SheetStack::default(),
+            route_undo: Vec::new(),
             debrief_view: PlanView::Page,
             receiver: Receiver::default(),
             qnh_checked_at: None,
@@ -574,6 +604,8 @@ impl Core {
             self.nav = None;
             self.route = TrackedRoute::default();
             self.suspended = None;
+            // Der Stand vor einer Änderung gehörte zu den alten Daten.
+            self.route_undo.clear();
             // Warnungen und Frequenzen gehören zu den alten Daten.
             self.alerts.reset();
             self.alerts_at = None;
@@ -641,6 +673,14 @@ impl Core {
 
     /// Führt einen Command aus.
     pub fn execute(&mut self, command: Command) -> Result<Outcome, CoreError> {
+        let outcome = self.run(command);
+        // Was ein Command gelöscht oder gewechselt hat, nimmt sein Blatt
+        // mit (UX-030).
+        self.settle_sheets();
+        outcome
+    }
+
+    fn run(&mut self, command: Command) -> Result<Outcome, CoreError> {
         match command {
             Command::DescribeData => {
                 let nav = self.nav.as_ref().ok_or(CoreError::NoNavdata)?;
@@ -780,10 +820,14 @@ impl Core {
                 let points = self.points()?;
                 let inspection = self.inspect(&parameters, &points)?;
                 self.inspected = Some(parameters.position);
+                // „Was ist hier“ ist ein Blatt über der Karte (UX-030); es
+                // legt sich über das sichtbare.
+                self.sheets.open(Sheet::Inspection, String::new());
                 Ok(Outcome::Inspected(Box::new(inspection)))
             }
             Command::ClearInspection => {
                 self.inspected = None;
+                self.sheets.close_kind(SheetKind::Inspection);
                 Ok(Outcome::Done)
             }
             Command::FocusMap(target) => {
@@ -944,7 +988,24 @@ impl Core {
                 Ok(Outcome::Route(Box::new(self.route_status())))
             }
             Command::EditRoute(edit) => {
-                self.edit_route(edit)?;
+                if self.session.phase().content().route_changes {
+                    self.change_route_in_flight(edit)?;
+                } else {
+                    self.edit_route(edit)?;
+                    // Zurücknehmen lässt sich nur, was im Flug geändert
+                    // wurde (UX-031).
+                    self.route_undo.clear();
+                }
+                Ok(Outcome::Route(Box::new(self.route_status())))
+            }
+            Command::UndoRouteChange => {
+                let undo = self.route_undo.pop().ok_or(CoreError::NothingToUndo)?;
+                self.route = undo.route;
+                self.suspended = undo.suspended;
+                // Inzwischen können sich Wind, QNH oder Flughöhe geändert
+                // haben. Lässt sich nicht neu rechnen, gilt der Stand von
+                // vorher.
+                let _ = self.replan();
                 Ok(Outcome::Route(Box::new(self.route_status())))
             }
             Command::DescribeRoute => Ok(Outcome::Route(Box::new(self.route_status()))),
@@ -1164,6 +1225,31 @@ impl Core {
             Command::OpenPage(page) => {
                 self.check_page(page)?;
                 self.pages.open(page)?;
+                // Eine Seite, die für sich steht, lässt kein Blatt unter
+                // sich zurück (UX-030). Unter einer Unterseite bleibt es:
+                // Nach „Zurück“ stehen die Checklisten wieder da.
+                if page.kind().stands_alone() {
+                    self.sheets.clear();
+                }
+                Ok(Outcome::Done)
+            }
+            Command::OpenSheet(sheet) => {
+                let name = self.check_sheet(&sheet)?;
+                // Ein Blatt liegt über dem Bereich, nicht über einer Seite.
+                self.pages.clear();
+                self.sheets.open(sheet, name);
+                Ok(Outcome::Done)
+            }
+            Command::SheetBack => {
+                self.sheets.back();
+                Ok(Outcome::Done)
+            }
+            Command::CloseSheets => {
+                self.sheets.clear();
+                Ok(Outcome::Done)
+            }
+            Command::SetSheetHeight(height) => {
+                self.sheets.set_height(height)?;
                 Ok(Outcome::Done)
             }
             Command::PageBack => {
@@ -2053,6 +2139,7 @@ impl Core {
         let stored: Option<StoredFlight> = self.book.current_flight().cloned();
         self.route = TrackedRoute::default();
         self.suspended = None;
+        self.route_undo.clear();
         self.pending_route = None;
         // Was die Karte hervorhebt, gehörte zum Flug von eben.
         self.focus = None;
@@ -2112,6 +2199,7 @@ impl Core {
     /// Planung; im Flug bleibt der Bereich.
     fn flight_opened(&mut self, clock: &Clock) {
         self.pages.clear();
+        self.sheets.clear();
         if self.session.phase() == Phase::Debrief {
             self.session.set_phase(Phase::Plan, false, clock);
             self.plan_place.view = PlanView::Page;
@@ -2124,6 +2212,259 @@ impl Core {
     fn phase_changed(&mut self) {
         self.pages.clear();
         self.debrief_view = PlanView::Page;
+        // Ein Blatt bleibt, wo es den neuen Bereich gibt: Die Checkliste
+        // steht beim Losrollen weiter da. Das Navlog als Blatt und die
+        // nächsten Flugplätze gehören zum Flug (UX-030).
+        let content = self.session.phase().content();
+        self.sheets
+            .keep_while(|sheet| sheet.kind().available(&content));
+        // „Rückgängig“ gilt für Änderungen in diesem Flug (UX-031).
+        self.route_undo.clear();
+    }
+
+    /// Ob sich ein Blatt hier öffnen lässt, und der Name, mit dem es
+    /// dasteht (UX-030).
+    fn check_sheet(&mut self, sheet: &Sheet) -> Result<String, CoreError> {
+        let kind = sheet.kind();
+        let unavailable = || CoreError::SheetUnavailable {
+            title: kind.title(),
+        };
+        if !kind.available(&self.session.phase().content()) {
+            return Err(unavailable());
+        }
+        match sheet {
+            Sheet::Airport { key } => {
+                let waypoint = self.resolve(&WaypointRef::Record(key.clone()))?;
+                let airport = waypoint.airport.ok_or(CoreError::NotAnAirport)?;
+                let mut name = airport.icao.clone().unwrap_or_default();
+                if !airport.name.is_empty() {
+                    if !name.is_empty() {
+                        name.push_str("  ");
+                    }
+                    name.push_str(&airport.name);
+                }
+                Ok(name)
+            }
+            Sheet::Checklist { checklist } => self
+                .checklist_board()
+                .lists
+                .iter()
+                .any(|list| list.id == *checklist)
+                .then(String::new)
+                .ok_or(CoreError::UnknownChecklist { id: *checklist }),
+            // „Was ist hier“ öffnet sich mit dem Ort, den `map.inspect`
+            // nennt.
+            Sheet::Inspection if self.inspected.is_none() => Err(unavailable()),
+            Sheet::Inspection | Sheet::Nearest | Sheet::Navlog | Sheet::Checklists => {
+                Ok(String::new())
+            }
+        }
+    }
+
+    /// Schließt Blätter, die von etwas handeln, das es nicht mehr gibt, und
+    /// nimmt die Marke von der Karte, wenn „Was ist hier“ zu ist (UX-030).
+    fn settle_sheets(&mut self) {
+        if self.sheets.is_open(SheetKind::Checklist) {
+            let board = self.checklist_board();
+            self.sheets.keep_while(|sheet| match sheet {
+                Sheet::Checklist { checklist } => {
+                    board.lists.iter().any(|list| list.id == *checklist)
+                }
+                _ => true,
+            });
+        }
+        if !self.sheets.is_open(SheetKind::Inspection) {
+            self.inspected = None;
+        }
+    }
+
+    /// Die offenen Blätter, das unterste zuerst (UX-030).
+    #[must_use]
+    pub fn sheets(&self) -> &SheetStack {
+        &self.sheets
+    }
+
+    /// Das sichtbare Blatt mit dem, was sein Kopf zeigt (UX-030). Unter
+    /// einer Seite ist keines zu sehen.
+    fn sheet_frame(&self) -> Option<SheetFrame> {
+        if self.pages.top().is_some() {
+            return None;
+        }
+        let sheet = self.sheets.top()?.clone();
+        let kind = sheet.kind();
+        let named = self.sheets.top_name();
+        let (title, subtitle) = match &sheet {
+            Sheet::Airport { .. } | Sheet::Nearest => (named.to_owned(), String::new()),
+            Sheet::Inspection => (
+                String::new(),
+                self.inspected
+                    .map_or_else(String::new, |place| place_text(place.lat(), place.lon())),
+            ),
+            Sheet::Navlog => {
+                let state = &self.route.state;
+                let subtitle = match state.waypoints.get(1) {
+                    Some(target) if state.direct_to => {
+                        format!("{} {}", wording::DIRECT_TO, target.name)
+                    }
+                    _ if state.waypoints.is_empty() => "Keine Route".to_owned(),
+                    _ => crate::plan_page::title_of(&state.waypoints),
+                };
+                (String::new(), subtitle)
+            }
+            Sheet::Checklists => (
+                String::new(),
+                self.checklist_board().aircraft.unwrap_or_default(),
+            ),
+            Sheet::Checklist { checklist } => self
+                .checklist_board()
+                .lists
+                .iter()
+                .find(|list| list.id == *checklist)
+                .map_or_else(
+                    || (String::new(), String::new()),
+                    |list| (list.checklist.name.clone(), list.progress_text()),
+                ),
+        };
+        let height = self.sheets.height(kind);
+        // Über der Seite Planung und der Seite Nachbereitung gibt es keine
+        // Karte, die sichtbar bleiben muss.
+        let over_page = match self.session.phase() {
+            Phase::Plan => self.plan_place.view == PlanView::Page,
+            Phase::Debrief => self.debrief_view == PlanView::Page,
+            Phase::Fly => false,
+        };
+        Some(SheetFrame {
+            sheet,
+            title: if title.is_empty() {
+                kind.title().to_owned()
+            } else {
+                title
+            },
+            subtitle,
+            height,
+            fraction: if over_page {
+                height.fraction_over_page()
+            } else {
+                height.fraction()
+            },
+            fraction_beside_map: if over_page {
+                height.fraction_over_page()
+            } else {
+                height.fraction_beside_map()
+            },
+            has_back: self.sheets.has_back(),
+        })
+    }
+
+    /// Was sich an der Route im Flug ändern lässt (UX-031); `None` in
+    /// einem Bereich, in dem geplant oder nur gelesen wird.
+    #[must_use]
+    pub fn route_changes(&self) -> Option<RouteChanges> {
+        if !self.session.phase().content().route_changes {
+            return None;
+        }
+        let state = &self.route.state;
+        let planned = state.plan.is_some();
+        Some(RouteChanges {
+            waypoints: if planned {
+                route_changes::offers(
+                    &state.waypoints,
+                    self.route.tracker.target(),
+                    state.direct_to,
+                )
+            } else {
+                Vec::new()
+            },
+            insert: planned,
+            undo: self.route_undo.last().map(|undo| undo.label.clone()),
+        })
+    }
+
+    /// Ändert die Route im Flug (UX-031) und merkt sich den Stand davor für
+    /// „Rückgängig“. Entfernen lässt sich nur ein Wegpunkt voraus, und nur
+    /// solange die Route danach noch ein Leg hat.
+    fn change_route_in_flight(&mut self, edit: RouteEdit) -> Result<(), CoreError> {
+        let edit = self.settle_edit(edit)?;
+        if let RouteEdit::Remove { index } = edit {
+            let state = &self.route.state;
+            let count = state.waypoints.len();
+            let target = self.route.tracker.target();
+            let waypoint = state
+                .waypoints
+                .get(index)
+                .ok_or(CoreError::WaypointIndex { index, count })?;
+            if state.plan.is_none() || !route_changes::removable(count, target, index) {
+                return Err(CoreError::WaypointFixedInFlight {
+                    name: waypoint.name.clone(),
+                });
+            }
+        }
+        let at = match &edit {
+            RouteEdit::DirectTo { clock, .. } => Some(clock.monotonic),
+            _ => self.last_clock.get().map(|clock| clock.monotonic),
+        };
+        let direct_to = matches!(edit, RouteEdit::DirectTo { .. }) && !self.route.state.direct_to;
+        let route = self.route.clone();
+        let suspended = self.suspended.clone();
+        self.edit_route(edit.clone())?;
+        let unchanged = route.state.waypoints == self.route.state.waypoints
+            && route.tracker == self.route.tracker
+            && suspended.is_some() == self.suspended.is_some();
+        if !unchanged {
+            let label =
+                route_changes::label(&edit, &route.state.waypoints, &self.route.state.waypoints);
+            if self.route_undo.len() >= UNDO_DEPTH {
+                self.route_undo.remove(0);
+            }
+            self.route_undo.push(RouteUndo {
+                label,
+                route,
+                suspended,
+                at,
+                direct_to,
+            });
+        }
+        Ok(())
+    }
+
+    /// Macht aus „voraus einfügen“ die Stelle in der Route (UX-031): das
+    /// Leg ab dem nächsten Wegpunkt, in dem der Umweg am kleinsten ist.
+    fn settle_edit(&mut self, edit: RouteEdit) -> Result<RouteEdit, CoreError> {
+        let RouteEdit::InsertAhead { waypoint, clock } = edit else {
+            return Ok(edit);
+        };
+        self.last_clock.set(Some(clock));
+        let new = self.resolve(&waypoint)?;
+        let ownship = self.ownship(&clock).map(|ownship| ownship.position);
+        let state = &self.route.state;
+        let index = state
+            .plan
+            .as_ref()
+            .and_then(|_| {
+                route_changes::place_ahead(
+                    &state.waypoints,
+                    self.route.tracker.target(),
+                    ownship,
+                    new.position,
+                )
+            })
+            .ok_or(CoreError::NoRouteAhead)?;
+        Ok(RouteEdit::Insert { index, waypoint })
+    }
+
+    /// Was nach einer Änderung der Route im Flug bei den Meldungen steht
+    /// (UX-031): solange das Navlog nicht offen ist, und nur kurz. Ein
+    /// Direct-To aus der geplanten Route hat seine eigene Meldung mit dem
+    /// Weg zurück.
+    fn route_change_notice(&self, now: Duration) -> Option<&str> {
+        let undo = self.route_undo.last()?;
+        let fresh = undo
+            .at
+            .is_some_and(|at| now.saturating_sub(at) <= ROUTE_CHANGE_NOTICE);
+        let shown_in_navlog =
+            self.pages.top().is_none() && self.sheets.top() == Some(&Sheet::Navlog);
+        let shown_by_direct_to = undo.direct_to && self.route.state.direct_to;
+        (fresh && !shown_in_navlog && !shown_by_direct_to).then_some(undo.label.as_str())
     }
 
     /// Ob es gibt, wovon eine Seite handelt.
@@ -2355,12 +2696,14 @@ impl Core {
             tracker: RouteTracker::new(),
         };
         self.suspended = None;
+        self.route_undo.clear();
         Ok(plan)
     }
 
     /// Führt einen Schritt an der Route aus. Scheitert er, bleibt die Route,
     /// wie sie war.
     fn edit_route(&mut self, edit: RouteEdit) -> Result<(), CoreError> {
+        let edit = self.settle_edit(edit)?;
         match edit {
             RouteEdit::Clear => {
                 self.route = TrackedRoute::default();
@@ -2424,9 +2767,10 @@ impl Core {
                     current.direct_to(ownship.position, context.resolve(target)?)
                 }
                 RouteEdit::Restore { snapshot } => return context.restore(snapshot),
-                RouteEdit::Clear | RouteEdit::Resume | RouteEdit::SetTarget { .. } => {
-                    current.waypoints.clone()
-                }
+                RouteEdit::Clear
+                | RouteEdit::Resume
+                | RouteEdit::SetTarget { .. }
+                | RouteEdit::InsertAhead { .. } => current.waypoints.clone(),
             };
             context.build(waypoints, current.direct_to || direct_to, Vec::new())
         })?;
@@ -3281,6 +3625,7 @@ impl Core {
             data: &data.notices,
             route: route.as_ref(),
             highlight: self.focus.as_ref().map(|focus| focus.title.as_str()),
+            route_change: self.route_change_notice(clock.monotonic),
             offer_end: phase.offer_end,
         });
         let flight_data = layers.flight_data.then(|| {
@@ -3305,6 +3650,8 @@ impl Core {
             plan: self.plan_place,
             plan_profile_open: self.plan_profile,
             pages: self.page_frames(),
+            sheet: self.sheet_frame(),
+            route_changes: self.route_changes(),
             debrief_view: self.debrief_view,
             layers,
             messages,

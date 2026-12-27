@@ -13,8 +13,9 @@
 //! 3. die Hinweise: Position, Simulation, Genauigkeit, Überwachung der
 //!    Lufträume, Verkehrsempfänger, Daten,
 //! 4. ein laufendes Direct-To,
-//! 5. die Hervorhebung auf der Karte,
-//! 6. „Flug beenden“.
+//! 5. eine Änderung der Route im Flug mit „Rückgängig“ (UX-031),
+//! 6. die Hervorhebung auf der Karte,
+//! 7. „Flug beenden“.
 //!
 //! Keine Ebene nimmt eine Meldung weg. Haben nicht alle Platz, bleiben die
 //! wichtigsten stehen ([`fit`]), und eine letzte Zeile nennt die Zahl der
@@ -57,6 +58,8 @@ pub enum MessageKind {
     Data,
     /// Ein laufendes Direct-To.
     DirectTo,
+    /// Eine Änderung der Route im Flug, die sich zurücknehmen lässt.
+    RouteChange,
     /// Was eine angetippte Zeile auf der Karte hervorhebt.
     Highlight,
     /// Das Angebot, den Flug zu beenden.
@@ -113,6 +116,9 @@ pub enum MessageAction {
     ForgetReceiver,
     /// Beendet das Direct-To oder kehrt zur Route zurück.
     EndDirectTo,
+    /// Nimmt die letzte Änderung der Route im Flug zurück
+    /// ([`crate::Command::UndoRouteChange`]).
+    UndoRouteChange,
     /// Nimmt die Hervorhebung von der Karte
     /// ([`crate::Command::ClearFocus`]).
     ClearHighlight,
@@ -157,6 +163,17 @@ pub struct Message {
     pub rank: u8,
 }
 
+impl Message {
+    /// Ob die Meldung von einem Luftraum handelt, vor dem der Kern warnt:
+    /// Warnung, Vorsicht oder Hinweis, bestätigt oder nicht. Über einem
+    /// offenen Blatt wird eine solche Meldung nie zusammengefasst
+    /// ([`fit_over_sheet`]).
+    #[must_use]
+    pub fn is_airspace(&self) -> bool {
+        self.kind == MessageKind::Alert
+    }
+}
+
 /// Der Rang der Meldungen, wenn nicht alle Platz haben. Was ein Handeln
 /// verlangt oder die Anzeige unzuverlässig macht, steht vorn.
 mod rank {
@@ -169,11 +186,12 @@ mod rank {
     pub(super) const NEXT_ZONE: u8 = 6;
     pub(super) const ACCURACY: u8 = 7;
     pub(super) const DIRECT_TO: u8 = 8;
-    pub(super) const END_FLIGHT: u8 = 9;
-    pub(super) const ACKNOWLEDGED: u8 = 10;
-    pub(super) const TRAFFIC: u8 = 11;
-    pub(super) const DATA: u8 = 12;
-    pub(super) const HIGHLIGHT: u8 = 13;
+    pub(super) const ROUTE_CHANGE: u8 = 9;
+    pub(super) const END_FLIGHT: u8 = 10;
+    pub(super) const ACKNOWLEDGED: u8 = 11;
+    pub(super) const TRAFFIC: u8 = 12;
+    pub(super) const DATA: u8 = 13;
+    pub(super) const HIGHLIGHT: u8 = 14;
 }
 
 /// Woraus die Meldungen gebaut werden: der Stand, wie der Kern ihn für
@@ -191,6 +209,9 @@ pub(crate) struct MessageInputs<'a> {
     pub data: &'a [DataNotice],
     pub route: Option<&'a RouteDisplay>,
     pub highlight: Option<&'a str>,
+    /// Was zuletzt an der Route im Flug geändert wurde, solange
+    /// „Rückgängig“ bei den Meldungen stehen soll.
+    pub route_change: Option<&'a str>,
     pub offer_end: bool,
 }
 
@@ -471,6 +492,22 @@ pub(crate) fn messages(inputs: &MessageInputs<'_>) -> Vec<Message> {
             )
         });
     }
+    if content.route_changes
+        && let Some(change) = inputs.route_change
+    {
+        list.push(Message {
+            detail: Some(change.to_owned()),
+            action: MessageAction::UndoRouteChange,
+            action_label: Some(wording::UNDO),
+            ..plain(
+                MessageKind::RouteChange,
+                "route-change",
+                MessageTone::Plain,
+                wording::ROUTE_CHANGED.to_owned(),
+                rank::ROUTE_CHANGE,
+            )
+        });
+    }
     if let Some(title) = inputs.highlight {
         list.push(Message {
             detail: Some("Auf der Karte hervorgehoben".to_owned()),
@@ -549,6 +586,74 @@ pub fn fit(ranks: &[u8], capacity: usize) -> MessageFit {
     }
 }
 
+/// Wie [`fit`], über einem offenen Blatt (UX-030): Die Luftraummeldungen
+/// (`airspace`, je Meldung ob sie eine ist) bleiben vor allen anderen
+/// stehen, gleich welchen Rang sie haben; eine bestätigte Warnung ist dort
+/// so wenig zusammengefasst wie eine offene. Unter den übrigen bleiben die
+/// wichtigsten, und das letzte Feld nennt die Zahl derer ohne Platz.
+///
+/// Mit [`fields_over_sheet`] Feldern steht jede Luftraummeldung da. Reicht
+/// der Platz selbst dafür nicht (mehr Luftraummeldungen, als über dem
+/// niedrigsten Blatt Platz haben), bleiben die wichtigsten unter ihnen, und
+/// die letzte Zeile nimmt die Farbe der wichtigsten ohne Platz an.
+#[must_use]
+pub fn fit_over_sheet(ranks: &[u8], airspace: &[bool], capacity: usize) -> MessageFit {
+    let capacity = capacity.max(MIN_MESSAGE_CAPACITY);
+    if ranks.len() <= capacity {
+        return MessageFit {
+            shown: (0..ranks.len()).collect(),
+            rest: 0,
+            top_hidden: None,
+        };
+    }
+    // Zuerst die Luftraummeldungen, dann die übrigen; darin nach Rang und
+    // nach der Reihenfolge der Anzeige.
+    let mut order: Vec<(bool, u8, usize)> = ranks
+        .iter()
+        .enumerate()
+        .map(|(index, rank)| {
+            let other = !airspace.get(index).copied().unwrap_or(false);
+            (other, *rank, index)
+        })
+        .collect();
+    order.sort_unstable();
+    let keep = capacity - 1;
+    let mut shown: Vec<usize> = order
+        .iter()
+        .take(keep)
+        .map(|(_, _, index)| *index)
+        .collect();
+    shown.sort_unstable();
+    // Die Farbe der letzten Zeile folgt dem Rang, nicht der Art.
+    let top_hidden = order
+        .iter()
+        .skip(keep)
+        .min_by_key(|(_, rank, index)| (*rank, *index))
+        .map(|(_, _, index)| *index);
+    MessageFit {
+        shown,
+        rest: ranks.len() - keep,
+        top_hidden,
+    }
+}
+
+/// Wie viele Felder die Meldungen über einem offenen Blatt mindestens
+/// brauchen, damit [`fit_over_sheet`] keine Luftraummeldung zusammenfasst:
+/// ein Feld je Luftraummeldung und eines für alles Übrige (die eine übrige
+/// Meldung selbst oder die Zeile mit der Zahl). Ohne Luftraummeldung sind
+/// es wie bei [`fit`] höchstens zwei: die wichtigste Meldung und die Zeile
+/// mit der Zahl der übrigen.
+#[must_use]
+pub fn fields_over_sheet(airspace: &[bool]) -> usize {
+    let kept = airspace.iter().filter(|kept| **kept).count();
+    let others = airspace.len() - kept;
+    match (kept, others) {
+        (kept, 0) => kept,
+        (0, others) => others.min(MIN_MESSAGE_CAPACITY),
+        (kept, _) => kept + 1,
+    }
+}
+
 /// Die Zeile, die die Zahl der übrigen Meldungen nennt.
 #[must_use]
 pub fn rest_title(rest: usize) -> String {
@@ -602,7 +707,7 @@ fn data_lines(notices: &[DataNotice]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{data_lines, fit, rank, rest_title};
+    use super::{data_lines, fields_over_sheet, fit, fit_over_sheet, rank, rest_title};
     use crate::library::PackageKind;
     use crate::moving_map::DataNotice;
 
@@ -711,6 +816,77 @@ mod tests {
         let narrow = fit(&[rank::NEXT_ZONE, rank::ALERT_WARNING, rank::DATA], 1);
         assert_eq!(narrow.shown, [1]);
         assert_eq!(narrow.rest, 2);
+    }
+
+    /// UX-030: Über einem offenen Blatt bleibt jede Luftraummeldung stehen,
+    /// auch eine bestätigte und auch ein Hinweis, vor „Simulation“ und den
+    /// Daten. Die letzte Zeile zählt die übrigen und hat die Farbe der
+    /// wichtigsten unter ihnen.
+    #[test]
+    fn ux_030_airspace_messages_stay_over_a_sheet() {
+        // Von oben nach unten: bestätigte Warnung, Hinweis, keine Position,
+        // Simulation, Daten.
+        let ranks = [
+            rank::ACKNOWLEDGED,
+            rank::ALERT_NOTICE,
+            rank::POSITION,
+            rank::SIMULATION,
+            rank::DATA,
+        ];
+        let airspace = [true, true, false, false, false];
+        // Nach dem Rang allein fielen beide Luftraummeldungen weg.
+        assert_eq!(fit(&ranks, 3).shown, [2, 3]);
+        // Über dem Blatt bleiben sie, und drei Felder reichen dafür.
+        assert_eq!(fields_over_sheet(&airspace), 3);
+        let kept = fit_over_sheet(&ranks, &airspace, 3);
+        assert_eq!(kept.shown, [0, 1]);
+        assert_eq!(kept.rest, 3);
+        assert_eq!(kept.top_hidden, Some(2), "die fehlende Position");
+        // Mit einem Feld mehr steht die wichtigste der übrigen dabei.
+        let roomy = fit_over_sheet(&ranks, &airspace, 4);
+        assert_eq!(roomy.shown, [0, 1, 2]);
+        assert_eq!((roomy.rest, roomy.top_hidden), (2, Some(3)));
+        // Passen alle, bleiben alle.
+        assert_eq!(fit_over_sheet(&ranks, &airspace, 5).rest, 0);
+
+        // Wie viele Felder es braucht: eines je Luftraummeldung und eines
+        // für alles Übrige.
+        assert_eq!(fields_over_sheet(&[]), 0);
+        assert_eq!(fields_over_sheet(&[false]), 1);
+        assert_eq!(fields_over_sheet(&[false, false, false]), 2);
+        assert_eq!(fields_over_sheet(&[true]), 1);
+        assert_eq!(fields_over_sheet(&[true, false]), 2);
+        assert_eq!(fields_over_sheet(&[true, false, false]), 2);
+        assert_eq!(fields_over_sheet(&[true, true, true]), 3);
+        // Mit so vielen Feldern steht jede Luftraummeldung da, in jeder
+        // Mischung.
+        for count in 0..6_usize {
+            for mask in 0..(1_u32 << count) {
+                let airspace: Vec<bool> = (0..count).map(|bit| mask >> bit & 1 == 1).collect();
+                let ranks: Vec<u8> = airspace
+                    .iter()
+                    .map(|kept| {
+                        if *kept {
+                            rank::ACKNOWLEDGED
+                        } else {
+                            rank::POSITION
+                        }
+                    })
+                    .collect();
+                let fit = fit_over_sheet(&ranks, &airspace, fields_over_sheet(&airspace));
+                for (index, kept) in airspace.iter().enumerate() {
+                    assert!(!kept || fit.shown.contains(&index), "{airspace:?}");
+                }
+            }
+        }
+
+        // Reicht der Platz nicht einmal für die Luftraummeldungen, bleiben
+        // die wichtigsten, und die letzte Zeile ist rot wie die Warnung
+        // ohne Platz.
+        let many = [rank::ALERT_WARNING, rank::ALERT_WARNING, rank::ALERT_NOTICE];
+        let tight = fit_over_sheet(&many, &[true, true, true], 2);
+        assert_eq!(tight.shown, [0]);
+        assert_eq!((tight.rest, tight.top_hidden), (2, Some(1)));
     }
 
     /// UX-003: Eine offene Warnung geht jeder anderen Meldung vor, und eine

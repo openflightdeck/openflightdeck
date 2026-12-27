@@ -16,6 +16,11 @@ import SwiftUI
 /// Flüge, Flugzeuge, Logbuch, Einstellungen, NOTAM und Flugplan sind Seiten
 /// über dem Bereich (UX-021). Welche offen ist, hält der Kern; rechts oben
 /// steht dann nur „Menü“, links oben „Zurück“.
+///
+/// Flugplatz, nächste Flugplätze, „Was ist hier“, Navlog und Checklisten
+/// sind Blätter (UX-030): Sie kommen von unten und lassen die Karte um das
+/// eigene Flugzeug und die Meldungen darüber frei. Welches offen ist und in
+/// welcher Höhe, hält ebenfalls der Kern.
 struct ContentView: View {
     @Bindable var model: AppModel
     @State private var qnhText = ""
@@ -29,31 +34,30 @@ struct ContentView: View {
     private var phase: PhaseHud { model.hud.phase }
     private var content: PhaseContentView { model.hud.phase.content }
 
-    /// Breite der Knöpfe rechts oben mit ihrem Abstand: „Ebenen“ und
-    /// „Menü“, in Planung und Nachbereitung davor „Plan“ oder „Übersicht“.
-    private var buttonsWidth: CGFloat {
-        let count: CGFloat = content.planPage || content.flightSummary ? 3 : 2
-        return count * Design.touch + (count - 1) * Design.gap
-    }
-    /// Unter dieser Breite haben Meldungen und Knöpfe nicht nebeneinander
-    /// Platz: Dann stehen die Meldungen unter den Knöpfen.
-    private static let narrow: CGFloat = 380
-
     var body: some View {
         GeometryReader { screen in
             // Die Mitte des Bildschirms, gemessen von dort, wo die Felder
             // oben beginnen.
             let insets = screen.safeAreaInsets
+            // Der ganze Bildschirm: Nach ihm richten sich Breite und Höhe
+            // eines Blatts, bei der Karte wie hier.
+            let whole = CGSize(
+                width: screen.size.width + insets.leading + insets.trailing,
+                height: screen.size.height + insets.top + insets.bottom
+            )
+            let edges = UIEdgeInsets(
+                top: insets.top, left: insets.leading, bottom: insets.bottom, right: insets.trailing
+            )
             frame(
-                tall: screen.size.height > screen.size.width,
-                middle: (screen.size.height + insets.top + insets.bottom) / 2 - insets.top - Design.gap
+                sheet: model.sheet.map { SheetLayout(model: model, frame: $0, whole: whole, insets: edges) },
+                middle: SheetLayout.middle(whole: whole, insets: edges)
             )
         }
     }
 
-    /// Der Rahmen; `tall` ist das Hochformat, `middle` der Abstand von der
-    /// Oberkante der Felder bis zur Mitte des Bildschirms.
-    private func frame(tall: Bool, middle: CGFloat) -> some View {
+    /// Der Rahmen; `sheet` sind die Maße des offenen Blatts, `middle` der
+    /// Abstand von der Oberkante der Felder bis zur Mitte des Bildschirms.
+    private func frame(sheet: SheetLayout?, middle: CGFloat) -> some View {
         ZStack {
             MapView(model: model, styleVersion: model.styleVersion)
                 .ignoresSafeArea()
@@ -77,21 +81,15 @@ struct ContentView: View {
             }
             if !model.coversMap {
             VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: Design.gap) {
-                    if model.showsNavlogPanel {
-                        PlanPanel(model: model)
-                            .frame(width: Design.planWidth)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
-                    GeometryReader { area in
-                        onMap(area.size, middle: middle)
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    // Die Spalte mit dem Navlog reicht bis unten; neben ihr
-                    // beginnt die Zeile.
-                    bottomRow
-                        .padding(.leading, model.showsNavlogPanel ? Design.planWidth + Design.gap : 0)
+                GeometryReader { area in
+                    onMap(area.size, middle: middle, sheet: sheet)
+                        .overlay(alignment: .bottom) {
+                            // Über einem Blatt in voller Breite, sonst
+                            // rechts neben ihm.
+                            bottomRow
+                                .padding(.leading, sheet.map { $0.fullWidth ? 0 : $0.width + Design.gap } ?? 0)
+                                .padding(.bottom, sheet?.bottom ?? 0)
+                        }
                 }
                 .padding(Design.gap)
                 if model.showsProfile {
@@ -105,6 +103,31 @@ struct ContentView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            }
+
+            // Ein Blatt über der Karte oder über der Seite des Bereichs:
+            // Welches offen ist und in welcher Höhe, hält der Kern. Es
+            // steht über dem Band mit dem Höhenprofil.
+            if let open = model.sheet, let sheet {
+                GeometryReader { area in
+                    SheetHost(model: model, frame: open)
+                        .frame(
+                            width: min(sheet.width, area.size.width),
+                            height: min(sheet.height, area.size.height)
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                }
+                .padding(Design.gap)
+                // Über dem Band; dessen Abstand zur Karte zählt schon mit.
+                .padding(.bottom, model.coversMap ? 0 : max(0, model.bottomCover - Design.gap))
+                // Unter einem offenen Feld und unter einer Seite ist das
+                // Blatt für VoiceOver nicht da. Über der Seite eines
+                // Bereichs steht es allein: Was dahinter liegt, ist zum
+                // Teil verdeckt. Über der Karte bleiben Meldungen und
+                // Knöpfe erreichbar.
+                .accessibilityHidden(panel != nil || model.page != nil)
+                .accessibilityAddTraits(model.coversMap ? .isModal : [])
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
             // Eine Seite über dem Bereich: Welche offen ist, hält der Kern.
@@ -129,7 +152,8 @@ struct ContentView: View {
             topRight
                 .padding(Design.gap)
         }
-        .animation(.easeOut(duration: 0.2), value: model.showsPlan)
+        .animation(.easeOut(duration: 0.2), value: model.sheet?.sheet)
+        .animation(.easeOut(duration: 0.2), value: model.sheet?.height)
         .animation(.easeOut(duration: 0.2), value: model.showsPlanPage)
         .animation(.easeOut(duration: 0.2), value: model.showsDebriefPage)
         .animation(.easeOut(duration: 0.15), value: model.page?.page.hostKey)
@@ -155,25 +179,6 @@ struct ContentView: View {
             }
         }
         #endif
-        .sheet(isPresented: $model.showsChecklists) {
-            ChecklistsSheet(model: model)
-                .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        }
-        .sheet(item: $model.nearest) { list in
-            NearestSheet(model: model, list: list)
-                .presentationBackground(Color(uiColor: .systemBackground))
-        }
-        .sheet(item: $model.airport) { airport in
-            AirportSheet(model: model, airport: airport)
-                .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        }
-        .sheet(item: inspectionBinding) { inspection in
-            InspectionSheet(model: model, inspection: inspection.view)
-                .presentationDetents([.fraction(0.4), .large])
-                .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.4)))
-                // Deckend, damit die Karte nicht durch den Text scheint.
-                .presentationBackground(Color(uiColor: .systemBackground))
-        }
         .alert("Hinweis", isPresented: messageBinding) {
             Button("OK") { model.message = nil }
         } message: {
@@ -232,24 +237,27 @@ struct ContentView: View {
     /// Was über der Karte liegt: links oben Flugdaten und Meldungen, unten
     /// links die Quellenzeile, unten rechts Zentrieren und Nearest. Rechts
     /// oben bleibt der Platz der beiden Knöpfe frei.
-    private func onMap(_ size: CGSize, middle: CGFloat) -> some View {
-        // Neben der Spalte der Planung ist im Hochformat wenig Platz: Dann
-        // rücken die Meldungen unter die Knöpfe.
-        let beside = size.width - buttonsWidth - Design.gap
-        let below = beside < Self.narrow
+    private func onMap(_ size: CGSize, middle: CGFloat, sheet: SheetLayout?) -> some View {
+        // In einem schmalen Fenster rücken die Meldungen unter die Knöpfe.
+        let top = SheetLayout.messagesTop(areaWidth: size.width, content: content)
+        let below = top > 0
+        let beside = size.width - SheetLayout.buttonsWidth(content) - Design.gap
         let width = max(0, min(Design.columnMax, below ? size.width : beside))
-        let top = below ? Design.touch + Design.gap : 0
         let slot = Design.touch + Design.gap
         // Meldungen reichen höchstens bis zur Mitte des Bildschirms; was
-        // darüber hinausginge, fasst die letzte Zeile zusammen.
+        // darüber hinausginge, fasst die letzte Zeile zusammen. Über einem
+        // Blatt sagt der Kern, wie viele Felder Platz haben: Dort bleibt
+        // jede Luftraummeldung stehen, und das Blatt macht ihr Platz.
         let used = top + (model.hud.flightData == nil ? 0 : slot)
-        let capacity = Int(((middle - used) / slot).rounded(.down))
+        let capacity = sheet?.capacity ?? max(1, Int(((middle - used) / slot).rounded(.down)))
         return ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: Design.gap) {
                 if let data = model.hud.flightData {
                     FlightDataField(data: data) { model.asksQnh = true }
                 }
-                MessageColumn(messages: model.hud.messages, capacity: capacity, narrow: width < 440) {
+                MessageColumn(
+                    messages: model.hud.messages, capacity: capacity, overSheet: sheet != nil, narrow: width < 440
+                ) {
                     model.perform($0)
                 }
             }
@@ -370,15 +378,6 @@ struct ContentView: View {
                 }
             )
         }
-    }
-
-    /// Die Auskunft als Blatt; schließt der Pilot es, verschwindet auch die
-    /// Marke von der Karte.
-    private var inspectionBinding: Binding<IdentifiedInspection?> {
-        Binding(
-            get: { model.inspection.map(IdentifiedInspection.init) },
-            set: { if $0 == nil { model.clearInspection() } }
-        )
     }
 
     private var messageBinding: Binding<Bool> {

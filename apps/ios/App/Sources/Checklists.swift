@@ -1,20 +1,18 @@
 import OFDCore
 import SwiftUI
 
-/// Die Checklisten des offenen Flugs (CHK-002): eine Liste zur Auswahl, und
-/// je Checkliste große Zeilen zum Abhaken. Die Haken gehören zum Flug und
+/// Die Checklisten des offenen Flugs (CHK-002) als Inhalt eines Blatts
+/// (UX-030): eine Liste zur Auswahl. Die Haken gehören zum Flug und
 /// überstehen einen Neustart. Die App liefert keine Checklisten mit; jeder
 /// schreibt seine aus dem Flughandbuch ab (CHK-001).
 ///
 /// Jede Zeile zeigt, was sich mit ihr tun lässt (UX-020): „Öffnen“ als
 /// Knopf, in der Planung dahinter Ändern und Löschen. Was sie anbietet,
-/// sagt der Kern. „Ändern“ und „Neue Checkliste“ führen zur Seite
-/// „Checkliste“ und von dort hierher zurück.
-struct ChecklistsSheet: View {
+/// sagt der Kern. „Öffnen“ legt das Blatt der Checkliste darüber; „Ändern“
+/// und „Neue Checkliste“ führen zur Seite „Checkliste“, und von dort steht
+/// dieses Blatt wieder da.
+struct ChecklistsContent: View {
     let model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    /// Die offene Checkliste; ohne sie steht die Auswahl da.
-    @State private var open: UInt64?
 
     private var board: ChecklistBoardView? { model.checklists }
     private var aircraftId: UInt64? { model.route?.flight.aircraft?.id }
@@ -23,57 +21,44 @@ struct ChecklistsSheet: View {
     private var editing: Bool { board?.editable ?? false }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let board, !board.lists.isEmpty {
-                    lists(board, kind: .emergency, title: "Notfall")
-                    lists(board, kind: .normal, title: "Normal")
-                    Section {
-                        Button(role: .destructive) {
+        List {
+            if let board, !board.lists.isEmpty {
+                lists(board, kind: .emergency, title: "Notfall")
+                lists(board, kind: .normal, title: "Normal")
+                Section {
+                    HStack {
+                        WordButton("Alle Haken zurücknehmen", symbol: "arrow.counterclockwise", destructive: true) {
                             model.resetChecklist(nil)
-                        } label: {
-                            Label("Alle Haken zurücknehmen", systemImage: "arrow.counterclockwise")
-                                .frame(minHeight: 48)
                         }
                         .disabled(board.lists.allSatisfy { $0.checked == 0 })
-                    } footer: {
-                        Text("Die Haken gehören zu diesem Flug. Ein neuer Flug beginnt ohne Haken. Abgeschrieben von dir: Maßgeblich ist das Flughandbuch.")
+                        .opacity(board.lists.allSatisfy { $0.checked == 0 } ? 0.4 : 1)
+                        Spacer(minLength: 0)
                     }
-                } else {
-                    Section {
-                        Text(aircraftId == nil
-                            ? "Kein Flugzeug gewählt. Checklisten gehören zu einem Flugzeug."
-                            : "Dieses Flugzeug hat noch keine Checkliste. Die App bringt keine mit: Du schreibst deine aus dem Flughandbuch ab.")
-                            .foregroundStyle(.secondary)
-                    }
+                } footer: {
+                    Text("Die Haken gehören zu diesem Flug. Ein neuer Flug beginnt ohne Haken. Abgeschrieben von dir: Maßgeblich ist das Flughandbuch.")
                 }
-                if editing, let aircraftId {
-                    Section {
-                        Button {
-                            edit(aircraftId, nil)
-                        } label: {
-                            Label(Design.words.newChecklist, systemImage: "plus.circle.fill")
-                                .font(.headline)
-                                .frame(minHeight: 48)
+            } else {
+                Section {
+                    Text(aircraftId == nil
+                        ? "Kein Flugzeug gewählt. Checklisten gehören zu einem Flugzeug."
+                        : "Dieses Flugzeug hat noch keine Checkliste. Die App bringt keine mit: Du schreibst deine aus dem Flughandbuch ab.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if editing, let aircraftId {
+                Section {
+                    HStack {
+                        WordButton(Design.words.newChecklist, symbol: "plus") {
+                            model.openPage(.checklistEdit(aircraft: aircraftId, checklist: nil))
                         }
-                    } footer: {
-                        Text("Die Reihenfolge der Checklisten änderst du in den Angaben des Flugzeugs.")
+                        Spacer(minLength: 0)
                     }
+                } footer: {
+                    Text("Die Reihenfolge der Checklisten änderst du in den Angaben des Flugzeugs.")
                 }
-            }
-            .navigationTitle(board?.aircraft.map { "Checklisten · \($0)" } ?? "Checklisten")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Schließen") { dismiss() }
-                }
-            }
-            .navigationDestination(item: $open) { id in
-                ChecklistRun(model: model, id: id) { next in open = next }
-                    // Eine andere Checkliste beginnt oben.
-                    .id(id)
             }
         }
+        .sheetList()
     }
 
     @ViewBuilder
@@ -82,7 +67,10 @@ struct ChecklistsSheet: View {
         if !members.isEmpty {
             Section(title) {
                 ForEach(members, id: \.id) { list in
-                    ActionRow(offer: list.offer, name: list.name, perform: { perform($0, list) }) {
+                    ActionRow(
+                        offer: list.offer, name: list.name, highlighted: board.next == list.id,
+                        perform: { perform($0, list) }
+                    ) {
                         HStack(spacing: 14) {
                             Image(systemName: symbol(list, kind: kind))
                                 .font(.system(size: 26, weight: .semibold))
@@ -98,7 +86,6 @@ struct ChecklistsSheet: View {
                             }
                         }
                     }
-                    .listRowBackground(board.next == list.id ? Color.accentColor.opacity(0.15) : nil)
                 }
             }
         }
@@ -106,20 +93,12 @@ struct ChecklistsSheet: View {
 
     private func perform(_ action: RowActionKind, _ list: ChecklistView) {
         switch action {
-        case .open: open = list.id
+        case .open: model.openSheet(.checklist(checklist: list.id))
         case .edit:
-            if let aircraftId { edit(aircraftId, list.id) }
+            if let aircraftId { model.openPage(.checklistEdit(aircraft: aircraftId, checklist: list.id)) }
         case .delete: model.deleteChecklist(list.id)
         case .choose, .duplicate, .returnFlight, .moveUp, .moveDown: break
         }
-    }
-
-    /// Öffnet die Seite „Checkliste“. Das Blatt geht dafür zu und steht
-    /// wieder da, wenn die Seite geschlossen wird.
-    private func edit(_ aircraft: UInt64, _ checklist: UInt64?) {
-        dismiss()
-        model.openPage(.checklistEdit(aircraft: aircraft, checklist: checklist))
-        model.returnsToChecklists = true
     }
 
     private func symbol(_ list: ChecklistView, kind: ChecklistKindView) -> String {
@@ -127,58 +106,75 @@ struct ChecklistsSheet: View {
         return kind == .emergency ? "exclamationmark.triangle.fill" : "list.bullet.circle"
     }
 
+    /// Rot ist hier der Notfall, grün das Erledigte; alles andere steht in
+    /// der Farbe der Schrift.
     private func color(_ list: ChecklistView, kind: ChecklistKindView) -> Color {
         if list.nextItem == nil, !list.items.isEmpty { return .green }
-        return kind == .emergency ? .red : .accentColor
+        return kind == .emergency ? Design.warning : .primary
     }
 }
 
-/// Eine Checkliste zum Abhaken: große Zeilen, der nächste Punkt hervorgehoben
-/// und unten eine große Taste, die ihn bestätigt.
-private struct ChecklistRun: View {
+/// Eine Checkliste zum Abhaken, als Inhalt eines Blatts (UX-030): große
+/// Zeilen, der nächste Punkt hervorgehoben und unten die eine Hauptaktion,
+/// die ihn bestätigt. Name und Stand stehen im Kopf des Blatts; „Zurück“
+/// führt zu den Checklisten.
+struct ChecklistRunContent: View {
     let model: AppModel
     let id: UInt64
-    /// Öffnet die Checkliste, die als nächste dran ist.
-    let openNext: (UInt64) -> Void
 
     private var list: ChecklistView? { model.checklists?.lists.first { $0.id == id } }
 
     var body: some View {
         if let list {
-            ScrollViewReader { proxy in
-                List {
-                    Section {
-                        ForEach(Array(list.items.enumerated()), id: \.offset) { index, item in
-                            Button {
-                                model.checkItem(list.id, item: index, checked: !item.done)
-                            } label: {
-                                row(item, isNext: list.nextItem.map(Int.init) == index)
+            VStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    List {
+                        Section {
+                            ForEach(Array(list.items.enumerated()), id: \.offset) { index, item in
+                                Button {
+                                    model.checkItem(list.id, item: index, checked: !item.done)
+                                } label: {
+                                    row(item, isNext: list.nextItem.map(Int.init) == index)
+                                }
+                                .buttonStyle(.plain)
+                                .listRowBackground(list.nextItem.map(Int.init) == index ? SelectedRowBackground() : nil)
+                                // Die Zeile ist schon hoch genug zum
+                                // Treffen: ohne den Rand der Liste passen
+                                // mehr Punkte ins Blatt.
+                                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+                                .id(index)
                             }
-                            .buttonStyle(.plain)
-                            .listRowBackground(list.nextItem.map(Int.init) == index ? Color.accentColor.opacity(0.18) : nil)
-                            .id(index)
+                        } footer: {
+                            Text("Tippen hakt einen Punkt ab oder nimmt den Haken zurück. Abgeschrieben von dir: Maßgeblich ist das Flughandbuch.")
                         }
-                    } footer: {
-                        Text("Tippen hakt einen Punkt ab oder nimmt den Haken zurück. Abgeschrieben von dir: Maßgeblich ist das Flughandbuch.")
+                        Section {
+                            HStack {
+                                WordButton(
+                                    "Haken zurücknehmen", symbol: "arrow.counterclockwise", destructive: true,
+                                    spoken: "Haken von \(list.name) zurücknehmen"
+                                ) {
+                                    model.resetChecklist(list.id)
+                                }
+                                .disabled(list.checked == 0)
+                                .opacity(list.checked == 0 ? 0.4 : 1)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                    .sheetList()
+                    .onChange(of: list.nextItem) { _, next in
+                        guard let next else { return }
+                        withAnimation { proxy.scrollTo(Int(next), anchor: .center) }
+                    }
+                    .onAppear {
+                        if let next = list.nextItem { proxy.scrollTo(Int(next), anchor: .center) }
                     }
                 }
-                .onChange(of: list.nextItem) { _, next in
-                    guard let next else { return }
-                    withAnimation { proxy.scrollTo(Int(next), anchor: .center) }
-                }
-            }
-            .safeAreaInset(edge: .bottom) { confirmBar(list) }
-            .navigationTitle(list.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Zurücknehmen") { model.resetChecklist(list.id) }
-                        .disabled(list.checked == 0)
-                }
+                Divider()
+                confirmBar(list)
             }
         } else {
-            Text("Diese Checkliste gibt es nicht mehr.")
-                .foregroundStyle(.secondary)
+            SheetNote(text: "Diese Checkliste gibt es nicht mehr.")
         }
     }
 
@@ -203,27 +199,19 @@ private struct ChecklistRun: View {
         .accessibilityAddTraits(item.done ? .isSelected : [])
     }
 
-    /// Die große Taste unten: bestätigt den nächsten offenen Punkt; ist die
-    /// Checkliste fertig, führt sie zur nächsten.
+    /// Die eine Hauptaktion unten: bestätigt den nächsten offenen Punkt; ist
+    /// die Checkliste fertig, führt sie zur nächsten.
     @ViewBuilder
     private func confirmBar(_ list: ChecklistView) -> some View {
         VStack(spacing: 8) {
             if let next = list.nextItem, list.items.indices.contains(Int(next)) {
                 let item = list.items[Int(next)]
-                Button {
+                SheetPrimaryButton(
+                    caption: "Bestätigen",
+                    label: item.response.map { "\(item.text): \($0)" } ?? item.text
+                ) {
                     model.checkNextItem(list.id)
-                } label: {
-                    VStack(spacing: 2) {
-                        Text("Bestätigen")
-                            .font(.subheadline.weight(.semibold))
-                        Text(item.response.map { "\(item.text): \($0)" } ?? item.text)
-                            .font(.title3.weight(.bold))
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.7)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: Design.touch)
                 }
-                .buttonStyle(.borderedProminent)
             } else {
                 Label("\(list.name): fertig", systemImage: "checkmark.circle.fill")
                     .font(.title3.weight(.bold))
@@ -231,20 +219,14 @@ private struct ChecklistRun: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                 if let next = model.checklists?.next, next != list.id,
                    let name = model.checklists?.lists.first(where: { $0.id == next })?.name {
-                    Button {
-                        openNext(next)
-                    } label: {
-                        Text("Weiter: \(name)")
-                            .font(.title3.weight(.bold))
-                            .frame(maxWidth: .infinity, minHeight: Design.touch)
+                    SheetPrimaryButton(label: "Weiter: \(name)") {
+                        model.openSheet(.checklist(checklist: next))
                     }
-                    .buttonStyle(.borderedProminent)
                 }
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.regularMaterial)
     }
 }
 

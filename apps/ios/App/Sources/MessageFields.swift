@@ -9,6 +9,9 @@ struct MessageColumn: View {
     let messages: [MessageView]
     /// Wie viele Felder über der Kartenmitte Platz haben.
     let capacity: Int
+    /// Ob darunter ein Blatt offen ist (UX-030): Dann bleibt jede
+    /// Luftraummeldung stehen, bevor eine andere Platz bekommt.
+    var overSheet = false
     /// Ob die Spalte schmal ist, etwa neben der Spalte der Planung.
     var narrow = false
     let perform: (MessageActionView) -> Void
@@ -17,7 +20,10 @@ struct MessageColumn: View {
 
     var body: some View {
         // Welche stehen bleiben, wenn nicht alle Platz haben, wählt der Kern.
-        let fit = messageFit(ranks: Data(messages.map(\.rank)), capacity: UInt32(max(capacity, 0)))
+        let ranks = Data(messages.map(\.rank))
+        let fit = overSheet
+            ? messageFitOverSheet(ranks: ranks, airspace: messages.map(\.airspace), capacity: UInt32(max(capacity, 0)))
+            : messageFit(ranks: ranks, capacity: UInt32(max(capacity, 0)))
         VStack(alignment: .leading, spacing: Design.gap) {
             if let rest = fit.restTitle, !showsAll {
                 ForEach(fit.shown, id: \.self) { index in
@@ -254,6 +260,7 @@ private struct MessageField: View {
         case .traffic: "antenna.radiowaves.left.and.right.slash"
         case .data: "exclamationmark.triangle.fill"
         case .directTo: "arrow.up.right"
+        case .routeChange: "arrow.uturn.backward"
         case .highlight: "mappin.and.ellipse"
         case .endFlight: "flag.checkered"
         case .more: "ellipsis"

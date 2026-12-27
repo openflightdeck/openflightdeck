@@ -153,6 +153,32 @@ pub const NEAREST: &str = "Nearest";
 /// Die Karte wieder auf das Flugzeug setzen.
 pub const CENTER: &str = "Zentrieren";
 
+/// Blatt über der Karte: die Auskunft zu einem Flugplatz, solange sein Name
+/// fehlt.
+pub const SHEET_AIRPORT: &str = "Flugplatz";
+/// Blatt über der Karte: die nächsten Flugplätze zur eigenen Position.
+pub const SHEET_NEAREST: &str = "Nächste Flugplätze";
+/// Blatt über der Karte: die Auskunft zum angetippten Ort.
+pub const SHEET_INSPECTION: &str = "Was ist hier";
+/// Der Knopf rechts im Kopf eines Blatts.
+pub const CLOSE: &str = "Schließen";
+/// Blatt höher stellen.
+pub const SHEET_HIGHER: &str = "Höher";
+/// Blatt niedriger stellen.
+pub const SHEET_LOWER: &str = "Niedriger";
+/// Geradewegs von der eigenen Position zu einem Ziel.
+pub const DIRECT_TO: &str = "Direct-To";
+/// Einen Wegpunkt aus der Route nehmen.
+pub const REMOVE: &str = "Entfernen";
+/// Einen Wegpunkt in die Route voraus einfügen.
+pub const INSERT: &str = "Einfügen";
+/// Einen Punkt beim Planen an die Route hängen.
+pub const TO_ROUTE: &str = "Zur Route";
+/// Nimmt die letzte Änderung der Route im Flug zurück.
+pub const UNDO: &str = "Rückgängig";
+/// Erste Zeile der Meldung nach einer Änderung der Route im Flug.
+pub const ROUTE_CHANGED: &str = "Route geändert";
+
 /// Ebene: Niederschlagsradar.
 pub const LAYER_RADAR: &str = "Radar";
 /// Ebene: Wetterstationen mit Flugkategorie.

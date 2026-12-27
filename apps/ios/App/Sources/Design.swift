@@ -13,8 +13,6 @@ enum Design {
     /// Tippfläche: 15 mm. So groß ist jeder Knopf auf der Karte und so hoch
     /// jedes Feld.
     static let touch: CGFloat = 15 * pointsPerMillimeter
-    /// Breite der Spalte der Planung neben der Karte.
-    static let planWidth: CGFloat = 410
     /// Abstand der Bedienelemente vom Rand und voneinander.
     static let gap: CGFloat = 12
     /// Größte Breite der Spalte links oben mit Flugdaten und Meldungen.

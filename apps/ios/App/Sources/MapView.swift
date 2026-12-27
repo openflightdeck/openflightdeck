@@ -409,14 +409,29 @@ struct MapView: UIViewRepresentable {
             applyRadar(frame.radar)
             applyLayers(frame.layers.mapStamp)
 
-            // Bei Kurs oben sitzt das Flugzeug im unteren Drittel: Was vor
-            // ihm liegt, ist wichtiger als was hinter ihm liegt.
-            let ahead = frame.trackUp && frame.follow ? mapView.bounds.height * 0.3 : 0
-            // Neben der Spalte der Planung und über dem Band mit dem
-            // Höhenprofil ist die Mitte der Karte die Mitte dessen, was von
-            // ihr zu sehen ist.
-            let beside = model.showsSidePanel ? Design.planWidth + Design.gap : 0
-            let below = model.bottomCover
+            // Neben und über einem Blatt (UX-030) und über dem Band mit
+            // dem Höhenprofil ist die Mitte der Karte die Mitte dessen, was
+            // von ihr zu sehen ist: Das eigene Flugzeug bleibt sichtbar.
+            let sheet = frame.sheet.map {
+                SheetLayout(model: model, frame: $0, whole: mapView.bounds.size, insets: mapView.safeAreaInsets)
+            }
+            // Unter „Was ist hier“ rückt sie nur so weit, wie das Flugzeug
+            // es braucht: Der angetippte Ort bleibt möglichst an seiner
+            // Stelle.
+            let beside = (frame.sheet?.sheet == .inspection
+                ? sheet?.leftAtLeast(screenWidth: mapView.bounds.width)
+                : sheet?.left) ?? 0
+            let below = model.bottomCover + (sheet?.bottom ?? 0)
+            // Bei Kurs oben sitzt das Flugzeug im unteren Drittel dessen,
+            // was zu sehen ist: Was vor ihm liegt, ist wichtiger als was
+            // hinter ihm liegt.
+            var ahead = frame.trackUp && frame.follow ? (mapView.bounds.height - below) * 0.3 : 0
+            // Über einem Blatt in voller Breite steht das Flugzeug im
+            // Streifen direkt darüber, über der Zeile der Quelle: Dort
+            // enden die Meldungen.
+            if let sheet, sheet.fullWidth, frame.follow {
+                ahead = max(ahead, mapView.bounds.height - below - 2 * SheetLayout.ownshipRise)
+            }
             let inset = mapView.contentInset
             if abs(inset.top - ahead) > 1 || abs(inset.left - beside) > 1 || abs(inset.bottom - below) > 1 {
                 mapView.setContentInset(UIEdgeInsets(top: ahead, left: beside, bottom: below, right: 0), animated: false, completionHandler: nil)

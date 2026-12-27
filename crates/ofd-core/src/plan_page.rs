@@ -50,7 +50,7 @@ use ofd_navdata::UtcTime;
 use crate::briefing::{Briefing, BriefingRow, BriefingState, BriefingTarget, BriefingTopic};
 use crate::daylight::clock_text;
 use crate::flights::FlightStatus;
-use crate::plan::{FuelState, NavlogState, RouteStatus};
+use crate::plan::{FuelState, NavlogState, PlannedWaypoint, RouteStatus};
 use crate::time::{german_date, unix_seconds, utc_from_unix};
 use crate::wording;
 
@@ -510,7 +510,11 @@ pub(crate) fn plan_page(inputs: &PlanPageInputs<'_>) -> PlanPage {
 /// Der Flug als Überschrift: Start und Ziel, dazwischen die
 /// Zwischenlandungen, wie in der Liste der Flüge.
 pub(crate) fn title(route: &RouteStatus) -> String {
-    let waypoints = &route.waypoints;
+    title_of(&route.waypoints)
+}
+
+/// Dieselbe Überschrift aus den Wegpunkten allein.
+pub(crate) fn title_of(waypoints: &[PlannedWaypoint]) -> String {
     let (Some(first), Some(last)) = (waypoints.first(), waypoints.last()) else {
         return wording::NEW_FLIGHT.to_owned();
     };

@@ -91,6 +91,7 @@ impl Phase {
                 direct_to: false,
                 position_notice: false,
                 route_editing: true,
+                route_changes: false,
                 planning_inputs: true,
                 navlog: true,
                 data_and_settings: true,
@@ -105,6 +106,7 @@ impl Phase {
                 direct_to: true,
                 position_notice: true,
                 route_editing: false,
+                route_changes: true,
                 planning_inputs: false,
                 navlog: true,
                 data_and_settings: false,
@@ -119,6 +121,7 @@ impl Phase {
                 direct_to: false,
                 position_notice: false,
                 route_editing: false,
+                route_changes: false,
                 planning_inputs: false,
                 navlog: false,
                 data_and_settings: true,
@@ -156,6 +159,9 @@ pub struct PhaseContent {
     pub position_notice: bool,
     /// Die Route bearbeiten: Suche, Wegpunkte, Gummiband auf der Karte.
     pub route_editing: bool,
+    /// Im Navlog im Flug einen Wegpunkt entfernen, voraus einfügen und
+    /// direkt anfliegen, jeder Schritt mit „Rückgängig“ (UX-031).
+    pub route_changes: bool,
     /// Die Eingaben fürs Navlog: Geschwindigkeit, Verbrauch, Wind, Flughöhe.
     pub planning_inputs: bool,
     /// Navlog und Lufträume der Route, zum Lesen.
@@ -634,6 +640,9 @@ mod tests {
         assert!(debrief.flight_summary && debrief.data_and_settings);
         assert!(!debrief.data_bar && !debrief.guidance && !debrief.next_zone);
         assert!(!debrief.direct_to && !debrief.position_notice);
+        // UX-031: Im Flug lässt sich die Route im Navlog ändern, jeder
+        // Schritt mit „Rückgängig“; geplant wird dort nicht.
+        assert!(fly.route_changes && !plan.route_changes && !debrief.route_changes);
         assert!(!debrief.route_editing && !debrief.planning_inputs);
         assert!(!debrief.navlog && !debrief.profile);
     }

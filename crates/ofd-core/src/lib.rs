@@ -36,6 +36,8 @@ pub mod plan;
 pub mod plan_page;
 pub mod points;
 pub mod profile;
+pub mod route_changes;
+pub mod sheets;
 pub mod sim;
 pub mod sources;
 pub mod state;
@@ -65,8 +67,8 @@ pub use library::{InstalledPackage, Library, PackageId, PackageKind};
 pub use loading::{LoadTotal, LoadingGap, LoadingReport, LoadingState};
 pub use menu::{Menu, MenuEntry, MenuItem, MenuPhase};
 pub use messages::{
-    MIN_MESSAGE_CAPACITY, Message, MessageAction, MessageFit, MessageKind, MessageTone, fit,
-    rest_title,
+    MIN_MESSAGE_CAPACITY, Message, MessageAction, MessageFit, MessageKind, MessageTone,
+    fields_over_sheet, fit, fit_over_sheet, rest_title,
 };
 pub use moving_map::{DisplayState, FuelInFlight, InspectMap, Inspection, Orientation, Theme};
 pub use next_zone::NextZone;
@@ -92,6 +94,10 @@ pub use points::{NamedPoint, NearbyAirport, PointIndex, PointKey, PointKind, Sea
 pub use profile::{
     Profile, ProfileAirspace, ProfileBox, ProfileColumn, ProfileKind, ProfileRequest,
     ProfileWaypoint, TerrainSource,
+};
+pub use route_changes::{RouteChanges, WaypointOffer};
+pub use sheets::{
+    Sheet, SheetFrame, SheetHeight, SheetKind, SheetRoom, SheetSpace, SheetStack, room_over_sheet,
 };
 pub use sources::SourceLine;
 pub use state::{Core, DataStatus, NAVDATA_FILE};

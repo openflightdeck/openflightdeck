@@ -47,7 +47,8 @@ use ofd_core::{
 };
 use ofd_core::{
     DataCell, Layer, LayerDisplay, LayerGroup, Menu, MenuEntry, MenuItem, Message, MessageAction,
-    MessageKind, MessageTone, ThemeChoice, fit, rest_title, wording,
+    MessageKind, MessageTone, ThemeChoice, fields_over_sheet, fit, fit_over_sheet, rest_title,
+    wording,
 };
 use ofd_core::{
     DebriefLine, DebriefPage, DebriefPoint, DebriefTarget, Page, PageFrame, RowAction, RowOffer,
@@ -62,6 +63,7 @@ use ofd_core::{
     OpenPoint, PlanPage, PlanPrimary, PlanStep, PlanView, PointLevel, ResultCell, ResultTone,
     StepState, StepStatus,
 };
+use ofd_core::{RouteChanges, Sheet, SheetFrame, SheetHeight, SheetSpace, room_over_sheet};
 use ofd_flight::{
     AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EmergencyRadio,
     EnvelopePoint, FplAircraft, FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, LifeJackets,
@@ -269,6 +271,13 @@ pub struct Frame {
     /// die sichtbare zuletzt. Leer, solange der Bereich selbst zu sehen
     /// ist.
     pub pages: Vec<PageFrameView>,
+    /// Das sichtbare Blatt über der Karte (UX-030) mit seiner Höhe; fehlt,
+    /// solange keines offen ist oder eine Seite darüber liegt.
+    pub sheet: Option<SheetFrameView>,
+    /// Was sich an der Route im Flug ändern lässt (UX-031): je Wegpunkt,
+    /// was seine Zeile im Navlog anbietet, und was „Rückgängig“
+    /// zurücknimmt. Fehlt außerhalb des Flugs.
+    pub route_changes: Option<RouteChangesView>,
     /// In der Nachbereitung: ob die Seite oder die Karte zu sehen ist
     /// (UX-021).
     pub debrief_view: PlanViewKind,
@@ -903,6 +912,174 @@ impl From<&PageFrame> for PageFrameView {
     }
 }
 
+/// Ein Blatt über der Karte (UX-030).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum SheetRef {
+    /// Die Auskunft zu einem Flugplatz.
+    Airport {
+        /// Der Flugplatz in den Daten.
+        key: PointKeyView,
+    },
+    /// Die nächsten Flugplätze zur eigenen Position.
+    Nearest,
+    /// „Was ist hier“ zum angetippten Ort.
+    Inspection,
+    /// Das Navlog im Flug.
+    Navlog,
+    /// Die Checklisten des offenen Flugs.
+    Checklists,
+    /// Eine Checkliste zum Abhaken.
+    Checklist {
+        /// Die Checkliste.
+        checklist: u64,
+    },
+}
+
+impl From<&Sheet> for SheetRef {
+    fn from(sheet: &Sheet) -> Self {
+        match sheet {
+            Sheet::Airport { key } => Self::Airport { key: key.into() },
+            Sheet::Nearest => Self::Nearest,
+            Sheet::Inspection => Self::Inspection,
+            Sheet::Navlog => Self::Navlog,
+            Sheet::Checklists => Self::Checklists,
+            Sheet::Checklist { checklist } => Self::Checklist {
+                checklist: checklist.0,
+            },
+        }
+    }
+}
+
+impl TryFrom<SheetRef> for Sheet {
+    type Error = AppError;
+
+    fn try_from(sheet: SheetRef) -> Result<Self, AppError> {
+        Ok(match sheet {
+            SheetRef::Airport { key } => Self::Airport {
+                key: key.try_into()?,
+            },
+            SheetRef::Nearest => Self::Nearest,
+            SheetRef::Inspection => Self::Inspection,
+            SheetRef::Navlog => Self::Navlog,
+            SheetRef::Checklists => Self::Checklists,
+            SheetRef::Checklist { checklist } => Self::Checklist {
+                checklist: ChecklistId(checklist),
+            },
+        })
+    }
+}
+
+/// Wie hoch ein Blatt steht (UX-030).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum SheetHeightKind {
+    /// Niedrig.
+    Low,
+    /// Die mittlere Höhe.
+    Half,
+    /// Hoch; auch dann bleibt oben Platz für Karte und Meldungen.
+    High,
+}
+
+impl From<SheetHeight> for SheetHeightKind {
+    fn from(height: SheetHeight) -> Self {
+        match height {
+            SheetHeight::Low => Self::Low,
+            SheetHeight::Half => Self::Half,
+            SheetHeight::High => Self::High,
+        }
+    }
+}
+
+impl From<SheetHeightKind> for SheetHeight {
+    fn from(height: SheetHeightKind) -> Self {
+        match height {
+            SheetHeightKind::Low => Self::Low,
+            SheetHeightKind::Half => Self::Half,
+            SheetHeightKind::High => Self::High,
+        }
+    }
+}
+
+/// Das sichtbare Blatt mit dem, was sein Kopf zeigt (UX-030).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SheetFrameView {
+    /// Das Blatt.
+    pub sheet: SheetRef,
+    /// Die Überschrift.
+    pub title: String,
+    /// Klein darunter: wovon das Blatt handelt; leer, wenn es nichts zu
+    /// sagen gibt.
+    pub subtitle: String,
+    /// Wie hoch das Blatt steht.
+    pub height: SheetHeightKind,
+    /// Der Anteil an der Höhe des Bildschirms, den es einnimmt, wenn es
+    /// die ganze Breite hat: im Hochformat.
+    pub fraction: f64,
+    /// Der Anteil, wenn es neben der Karte steht: im Querformat unten
+    /// links.
+    pub fraction_beside_map: f64,
+    /// Die nächste Höhe nach oben; fehlt beim höchsten.
+    pub higher: Option<SheetHeightKind>,
+    /// Die nächste Höhe nach unten; fehlt beim niedrigsten.
+    pub lower: Option<SheetHeightKind>,
+    /// Ob unter ihm noch ein Blatt liegt: Dann steht davor „Zurück“.
+    pub has_back: bool,
+}
+
+impl From<&SheetFrame> for SheetFrameView {
+    fn from(frame: &SheetFrame) -> Self {
+        Self {
+            sheet: (&frame.sheet).into(),
+            title: frame.title.clone(),
+            subtitle: frame.subtitle.clone(),
+            height: frame.height.into(),
+            fraction: frame.fraction,
+            fraction_beside_map: frame.fraction_beside_map,
+            higher: frame.height.higher().map(Into::into),
+            lower: frame.height.lower().map(Into::into),
+            has_back: frame.has_back,
+        }
+    }
+}
+
+/// Was das Navlog im Flug zu einem Wegpunkt anbietet (UX-031).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct WaypointOfferView {
+    /// „Direct-To“: geradewegs von der eigenen Position dorthin.
+    pub direct: bool,
+    /// „Entfernen“: nur voraus, und nur solange ein Leg bleibt.
+    pub remove: bool,
+}
+
+/// Was sich an der Route im Flug ändern lässt (UX-031).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RouteChangesView {
+    /// Je Wegpunkt der Route, was seine Zeile anbietet.
+    pub waypoints: Vec<WaypointOfferView>,
+    /// Ob sich voraus ein Wegpunkt einfügen lässt.
+    pub insert: bool,
+    /// Was „Rückgängig“ zurücknimmt, z.B. `EDAK entfernt`; fehlt, wenn es
+    /// nichts zurückzunehmen gibt.
+    pub undo: Option<String>,
+}
+
+impl From<&RouteChanges> for RouteChangesView {
+    fn from(changes: &RouteChanges) -> Self {
+        Self {
+            waypoints: changes
+                .waypoints
+                .iter()
+                .map(|offer| WaypointOfferView {
+                    direct: offer.direct,
+                    remove: offer.remove,
+                })
+                .collect(),
+            insert: changes.insert,
+            undo: changes.undo.clone(),
+        }
+    }
+}
+
 /// Was sich mit einer Zeile einer Liste tun lässt (UX-020).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum RowActionKind {
@@ -1155,6 +1332,8 @@ pub enum MessageKindView {
     Data,
     /// Ein laufendes Direct-To.
     DirectTo,
+    /// Eine Änderung der Route im Flug, die sich zurücknehmen lässt.
+    RouteChange,
     /// Die Hervorhebung auf der Karte.
     Highlight,
     /// Das Angebot, den Flug zu beenden.
@@ -1175,6 +1354,7 @@ impl From<MessageKind> for MessageKindView {
             MessageKind::Traffic => Self::Traffic,
             MessageKind::Data => Self::Data,
             MessageKind::DirectTo => Self::DirectTo,
+            MessageKind::RouteChange => Self::RouteChange,
             MessageKind::Highlight => Self::Highlight,
             MessageKind::EndFlight => Self::EndFlight,
             MessageKind::More => Self::More,
@@ -1229,6 +1409,8 @@ pub enum MessageActionView {
     ForgetReceiver,
     /// Beendet das Direct-To oder kehrt zur Route zurück.
     EndDirectTo,
+    /// Nimmt die letzte Änderung der Route im Flug zurück.
+    UndoRouteChange,
     /// Nimmt die Hervorhebung von der Karte.
     ClearHighlight,
     /// Beendet den Flug.
@@ -1251,6 +1433,7 @@ impl From<&MessageAction> for MessageActionView {
             },
             MessageAction::ForgetReceiver => Self::ForgetReceiver,
             MessageAction::EndDirectTo => Self::EndDirectTo,
+            MessageAction::UndoRouteChange => Self::UndoRouteChange,
             MessageAction::ClearHighlight => Self::ClearHighlight,
             MessageAction::EndFlight => Self::EndFlight,
             MessageAction::ShowAll => Self::ShowAll,
@@ -1290,6 +1473,10 @@ pub struct MessageView {
     /// Wie wichtig die Meldung ist, wenn nicht alle Platz haben: je kleiner,
     /// desto wichtiger. Für [`message_fit`].
     pub rank: u8,
+    /// Ob die Meldung von einem Luftraum handelt, vor dem der Kern warnt.
+    /// Über einem offenen Blatt wird eine solche nie zusammengefasst; für
+    /// [`sheet_room`] und [`message_fit_over_sheet`].
+    pub airspace: bool,
     /// Die Meldung in einem Stück, wie VoiceOver sie liest.
     pub spoken: String,
 }
@@ -1331,6 +1518,7 @@ impl From<&Message> for MessageView {
             action: (&message.action).into(),
             action_label: message.action_label.map(str::to_owned),
             rank: message.rank,
+            airspace: message.is_airspace(),
             spoken: spoken.join(", "),
         }
     }
@@ -1361,6 +1549,88 @@ pub fn message_fit(ranks: Vec<u8>, capacity: u32) -> MessageFitView {
         shown: fit.shown.into_iter().map(narrow).collect(),
         rest_title: (fit.rest > 0).then(|| rest_title(fit.rest)),
         top_hidden: fit.top_hidden.map(narrow),
+    }
+}
+
+/// Wie [`message_fit`], über einem offenen Blatt (UX-030): Die
+/// Luftraummeldungen (`airspace`, je Meldung ob sie eine ist) bleiben vor
+/// allen anderen stehen.
+#[uniffi::export]
+#[must_use]
+pub fn message_fit_over_sheet(
+    ranks: Vec<u8>,
+    airspace: Vec<bool>,
+    capacity: u32,
+) -> MessageFitView {
+    let narrow = |index: usize| u32::try_from(index).unwrap_or(u32::MAX);
+    let fit = fit_over_sheet(
+        &ranks,
+        &airspace,
+        usize::try_from(capacity).unwrap_or(usize::MAX),
+    );
+    MessageFitView {
+        shown: fit.shown.into_iter().map(narrow).collect(),
+        rest_title: (fit.rest > 0).then(|| rest_title(fit.rest)),
+        top_hidden: fit.top_hidden.map(narrow),
+    }
+}
+
+/// Der Platz, den sich die Meldungen links oben und ein Blatt darunter
+/// teilen, in Punkten des Bildschirms (UX-030). Die App misst ihn aus.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct SheetSpaceView {
+    /// Höhe der Fläche, in der oben die Meldungen und unten das Blatt
+    /// stehen.
+    pub height: f64,
+    /// Was über den Meldungen fest steht: das Feld Flugdaten, in einem
+    /// schmalen Fenster die Reihe der Knöpfe.
+    pub above: f64,
+    /// Was zwischen den Meldungen und dem Blatt frei bleibt.
+    pub between: f64,
+    /// Höhe eines Felds mit seinem Abstand zum nächsten.
+    pub field: f64,
+    /// So hoch soll das Blatt nach seiner Stellung sein.
+    pub wanted: f64,
+    /// Niedriger wird das Blatt nicht.
+    pub least: f64,
+    /// Bis wohin die Meldungen von oben höchstens reichen; fehlt, wenn das
+    /// Blatt neben der Karte steht.
+    pub limit: Option<f64>,
+}
+
+/// Wie hoch ein Blatt wirklich wird und wie viele Felder darüber für
+/// Meldungen bleiben.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct SheetRoomView {
+    /// Höhe des Blatts in Punkten.
+    pub height: f64,
+    /// Zahl der Felder für Meldungen über dem Blatt; für
+    /// [`message_fit_over_sheet`].
+    pub capacity: u32,
+}
+
+/// Teilt den Platz zwischen Meldungen und Blatt (UX-030): Das Blatt wird
+/// so hoch, wie seine Stellung sagt, aber nie so hoch, dass darüber eine
+/// Luftraummeldung zusammengefasst werden müsste. `airspace` nennt je
+/// Meldung des Takts, ob sie eine ist.
+#[uniffi::export]
+#[must_use]
+pub fn sheet_room(space: SheetSpaceView, airspace: Vec<bool>) -> SheetRoomView {
+    let room = room_over_sheet(
+        &SheetSpace {
+            height: space.height,
+            above: space.above,
+            between: space.between,
+            field: space.field,
+            wanted: space.wanted,
+            least: space.least,
+            limit: space.limit,
+        },
+        fields_over_sheet(&airspace),
+    );
+    SheetRoomView {
+        height: room.height,
+        capacity: u32::try_from(room.capacity).unwrap_or(u32::MAX),
     }
 }
 
@@ -1466,6 +1736,24 @@ pub struct WordsView {
     pub copy_message: String,
     /// `Weitergeben`.
     pub share: String,
+    /// `Schließen`: rechts im Kopf eines Blatts.
+    pub close: String,
+    /// `Höher`: stellt ein Blatt höher.
+    pub sheet_higher: String,
+    /// `Niedriger`: stellt ein Blatt niedriger.
+    pub sheet_lower: String,
+    /// `Direct-To`.
+    pub direct_to: String,
+    /// `Entfernen`: nimmt einen Wegpunkt aus der Route.
+    pub remove: String,
+    /// `Einfügen`: fügt im Flug einen Wegpunkt voraus ein.
+    pub insert: String,
+    /// `Zur Route`: hängt beim Planen einen Punkt an die Route.
+    pub to_route: String,
+    /// `Rückgängig`.
+    pub undo: String,
+    /// `Route geändert`: steht über „Rückgängig“.
+    pub route_changed: String,
 }
 
 /// Die Wörter auf den Knöpfen des Rahmens.
@@ -1498,6 +1786,15 @@ pub fn words() -> WordsView {
         save: wording::SAVE.to_owned(),
         copy_message: wording::COPY_MESSAGE.to_owned(),
         share: wording::SHARE.to_owned(),
+        close: wording::CLOSE.to_owned(),
+        sheet_higher: wording::SHEET_HIGHER.to_owned(),
+        sheet_lower: wording::SHEET_LOWER.to_owned(),
+        direct_to: wording::DIRECT_TO.to_owned(),
+        remove: wording::REMOVE.to_owned(),
+        insert: wording::INSERT.to_owned(),
+        to_route: wording::TO_ROUTE.to_owned(),
+        undo: wording::UNDO.to_owned(),
+        route_changed: wording::ROUTE_CHANGED.to_owned(),
     }
 }
 
@@ -1669,6 +1966,9 @@ pub struct PhaseContentView {
     pub position_notice: bool,
     /// Die Route bearbeiten.
     pub route_editing: bool,
+    /// Im Navlog im Flug einen Wegpunkt entfernen, voraus einfügen und
+    /// direkt anfliegen, mit „Rückgängig“ (UX-031).
+    pub route_changes: bool,
     /// Die Eingaben fürs Navlog.
     pub planning_inputs: bool,
     /// Navlog und Lufträume der Route, zum Lesen.
@@ -1692,6 +1992,7 @@ impl From<PhaseContent> for PhaseContentView {
             direct_to: content.direct_to,
             position_notice: content.position_notice,
             route_editing: content.route_editing,
+            route_changes: content.route_changes,
             planning_inputs: content.planning_inputs,
             navlog: content.navlog,
             data_and_settings: content.data_and_settings,
@@ -1975,6 +2276,8 @@ impl From<DisplayState> for Frame {
             plan_step: state.plan.step.into(),
             plan_profile_open: state.plan_profile_open,
             pages: state.pages.iter().map(Into::into).collect(),
+            sheet: state.sheet.as_ref().map(Into::into),
+            route_changes: state.route_changes.as_ref().map(Into::into),
             debrief_view: state.debrief_view.into(),
             messages: state.messages.iter().map(Into::into).collect(),
             flight_data: state.flight_data.as_ref().map(|field| FlightDataView {
@@ -3266,7 +3569,11 @@ fn checklist_view(
         progress: if checked == count {
             "fertig".to_owned()
         } else if checked == 0 {
-            format!("{count} Punkte")
+            if count == 1 {
+                "1 Punkt".to_owned()
+            } else {
+                format!("{count} Punkte")
+            }
         } else {
             format!("{checked} von {count}")
         },
@@ -6443,6 +6750,30 @@ impl FlightDeck {
         self.execute(Command::ClosePages).map(|_| ())
     }
 
+    /// Öffnet ein Blatt über der Karte (UX-030). Welches danach zu sehen
+    /// ist und in welcher Höhe, steht im nächsten [`Frame`].
+    pub fn open_sheet(&self, sheet: SheetRef) -> Result<(), AppError> {
+        self.execute(Command::OpenSheet(sheet.try_into()?))
+            .map(|_| ())
+    }
+
+    /// „Zurück“ im Kopf eines Blatts: schließt das sichtbare, das darunter
+    /// steht wieder da (UX-030).
+    pub fn sheet_back(&self) -> Result<(), AppError> {
+        self.execute(Command::SheetBack).map(|_| ())
+    }
+
+    /// „Schließen“: schließt alle Blätter (UX-030).
+    pub fn close_sheets(&self) -> Result<(), AppError> {
+        self.execute(Command::CloseSheets).map(|_| ())
+    }
+
+    /// Stellt die Höhe des sichtbaren Blatts (UX-030).
+    pub fn set_sheet_height(&self, height: SheetHeightKind) -> Result<(), AppError> {
+        self.execute(Command::SetSheetHeight(height.into()))
+            .map(|_| ())
+    }
+
     /// Wechselt in der Nachbereitung zwischen der Seite und der Karte
     /// (UX-021).
     pub fn set_debrief_view(&self, view: PlanViewKind) -> Result<(), AppError> {
@@ -6597,6 +6928,26 @@ impl FlightDeck {
             index: index(at),
             waypoint: waypoint.try_into()?,
         })
+    }
+
+    /// Fügt im Flug einen Wegpunkt voraus ein (UX-031): in das Leg ab dem
+    /// nächsten Wegpunkt, in dem der Umweg am kleinsten ist.
+    pub fn route_insert_ahead(
+        &self,
+        waypoint: WaypointInput,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<RouteView, AppError> {
+        self.edit(RouteEdit::InsertAhead {
+            waypoint: waypoint.try_into()?,
+            clock: Clock::from_seconds(monotonic_s, unix_s)?,
+        })
+    }
+
+    /// „Rückgängig“ (UX-031): nimmt die letzte Änderung der Route im Flug
+    /// zurück.
+    pub fn route_undo(&self) -> Result<RouteView, AppError> {
+        self.route_command(Command::UndoRouteChange)
     }
 
     /// Ersetzt den Wegpunkt `at`.
@@ -8513,6 +8864,173 @@ mod tests {
             .key
             .clone();
         app.route_append(WaypointInput::Record { key }).unwrap();
+    }
+
+    /// UX-030 und UX-031 durch die Brücke: welches Blatt offen ist und in
+    /// welcher Höhe, steht im Takt der Anzeige; im Flug lässt sich ein
+    /// Wegpunkt entfernen, voraus einfügen und direkt anfliegen, und
+    /// „Rückgängig“ stellt die Route wieder her.
+    #[test]
+    fn ux_030_ux_031_sheets_and_route_changes_through_the_bridge() {
+        let app = app_over_germany();
+        let unix = 1_795_948_432.0;
+        for code in ["EDAZ", "EDAK", "EDDC"] {
+            append_airport(&app, code);
+        }
+        let frame = app.frame(0.0, unix).unwrap();
+        assert_eq!(frame.sheet, None);
+        assert_eq!(frame.route_changes, None);
+        assert!(!frame.phase.content.route_changes);
+        // In der Planung steht das Navlog auf der Seite Planung.
+        assert!(app.open_sheet(SheetRef::Navlog).is_err());
+
+        app.set_phase(PhaseKind::Fly, true, 0.5, unix + 0.5)
+            .unwrap();
+        app.report_position(fix(1.0)).unwrap();
+        app.open_sheet(SheetRef::Navlog).unwrap();
+        let frame = app.frame(1.1, unix + 1.1).unwrap();
+        assert!(frame.phase.content.route_changes);
+        let sheet = frame.sheet.unwrap();
+        assert_eq!(sheet.sheet, SheetRef::Navlog);
+        assert_eq!(
+            (sheet.title.as_str(), sheet.subtitle.as_str()),
+            ("Navlog", "EDAZ → EDDC")
+        );
+        assert_eq!(sheet.height, SheetHeightKind::Half);
+        assert_eq!(
+            (sheet.higher, sheet.lower),
+            (Some(SheetHeightKind::High), Some(SheetHeightKind::Low))
+        );
+        assert!(!sheet.has_back && sheet.fraction < 0.5);
+        // Neben der Karte, im Querformat, steht es höher.
+        assert!(sheet.fraction_beside_map > sheet.fraction);
+        // Über dem Blatt bleibt eine Luftraummeldung stehen, und das Blatt
+        // macht ihr Platz: zwei Felder für eine Warnung und die Zeile mit
+        // den übrigen.
+        let space = SheetSpaceView {
+            height: 796.0,
+            above: 90.0,
+            between: 12.0,
+            field: 90.0,
+            wanted: 574.0,
+            least: 94.0,
+            limit: None,
+        };
+        let room = sheet_room(space, vec![false, true, false]);
+        assert_eq!((room.height, room.capacity), (514.0, 2));
+        let fit = message_fit_over_sheet(vec![2, 11, 13], vec![false, true, false], room.capacity);
+        assert_eq!(fit.shown, [1]);
+        assert_eq!(fit.rest_title.as_deref(), Some("2 weitere Meldungen"));
+        assert_eq!(fit.top_hidden, Some(0));
+        let changes = frame.route_changes.unwrap();
+        assert!(changes.insert && changes.undo.is_none());
+        assert_eq!(
+            changes
+                .waypoints
+                .iter()
+                .map(|offer| (offer.direct, offer.remove))
+                .collect::<Vec<_>>(),
+            [(true, false), (true, true), (true, true)]
+        );
+
+        // Die Höhe hält der Kern; die höchste lässt oben Platz.
+        app.set_sheet_height(SheetHeightKind::High).unwrap();
+        let sheet = app.frame(1.2, unix + 1.2).unwrap().sheet.unwrap();
+        assert_eq!((sheet.height, sheet.higher), (SheetHeightKind::High, None));
+        assert!(sheet.fraction < 0.5);
+
+        // Entfernen und „Rückgängig“.
+        let planned = app.route().unwrap();
+        let shorter = app.route_remove(1).unwrap();
+        assert_eq!(shorter.waypoints.len(), 2);
+        let frame = app.frame(1.3, unix + 1.3).unwrap();
+        assert_eq!(
+            frame.route_changes.as_ref().unwrap().undo.as_deref(),
+            Some("EDAK entfernt")
+        );
+        // Im offenen Navlog steht „Rückgängig“ schon da; die Meldung kommt,
+        // wenn das Blatt zu ist.
+        let change = |frame: &Frame| {
+            frame
+                .messages
+                .iter()
+                .find(|message| message.kind == MessageKindView::RouteChange)
+                .cloned()
+        };
+        assert_eq!(change(&frame), None);
+        app.close_sheets().unwrap();
+        let frame = app.frame(1.4, unix + 1.4).unwrap();
+        assert_eq!(frame.sheet, None);
+        let message = change(&frame).unwrap();
+        assert_eq!(message.action, MessageActionView::UndoRouteChange);
+        assert_eq!(message.action_label.as_deref(), Some("Rückgängig"));
+        assert_eq!(app.route_undo().unwrap(), planned);
+        assert!(app.route_undo().is_err());
+
+        // Voraus einfügen: Lüsse gehört an den Anfang der Route.
+        let key = app
+            .search("EDOJ".to_owned(), None, None, 1.5, unix)
+            .unwrap()[0]
+            .key
+            .clone();
+        let longer = app
+            .route_insert_ahead(WaypointInput::Record { key: key.clone() }, 1.5, unix + 1.5)
+            .unwrap();
+        assert_eq!(
+            longer
+                .waypoints
+                .iter()
+                .map(|waypoint| waypoint.name.as_str())
+                .collect::<Vec<_>>(),
+            ["EDAZ", "EDOJ", "EDAK", "EDDC"]
+        );
+        assert_eq!(app.route_undo().unwrap(), planned);
+
+        // Ein Flugplatz über den nächsten Flugplätzen, „Was ist hier“ über
+        // dem Navlog.
+        app.open_sheet(SheetRef::Nearest).unwrap();
+        app.open_sheet(SheetRef::Airport { key }).unwrap();
+        let sheet = app.frame(1.6, unix + 1.6).unwrap().sheet.unwrap();
+        assert!(sheet.title.starts_with("EDOJ"), "{}", sheet.title);
+        assert!(sheet.has_back);
+        app.sheet_back().unwrap();
+        assert_eq!(
+            app.frame(1.7, unix + 1.7).unwrap().sheet.unwrap().sheet,
+            SheetRef::Nearest
+        );
+        app.open_sheet(SheetRef::Navlog).unwrap();
+        app.inspect(52.2034, 13.1564, 800.0, 1.8, unix + 1.8)
+            .unwrap();
+        let sheet = app.frame(1.9, unix + 1.9).unwrap().sheet.unwrap();
+        assert_eq!(sheet.sheet, SheetRef::Inspection);
+        assert_eq!(sheet.subtitle, "52,2034° N  13,1564° O");
+        assert_eq!(sheet.height, SheetHeightKind::Low);
+        app.clear_inspection().unwrap();
+        assert_eq!(
+            app.frame(2.0, unix + 2.0).unwrap().sheet.unwrap().sheet,
+            SheetRef::Navlog
+        );
+
+        // Die Wörter kommen aus dem Kern.
+        let words = words();
+        assert_eq!(
+            (
+                words.close.as_str(),
+                words.route_changed.as_str(),
+                words.undo.as_str(),
+                words.direct_to.as_str(),
+                words.remove.as_str(),
+                words.insert.as_str()
+            ),
+            (
+                "Schließen",
+                "Route geändert",
+                "Rückgängig",
+                "Direct-To",
+                "Entfernen",
+                "Einfügen"
+            )
+        );
     }
 
     /// UX-020 und UX-021 durch die Brücke: die offenen Seiten mit Kopf und
