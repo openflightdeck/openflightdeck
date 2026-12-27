@@ -332,7 +332,8 @@ pub struct Core {
     plan_place: PlanPlace,
     /// Die Seite, von der eine Lücke den Piloten in die Planung geschickt
     /// hat (FPL-002): Die Planung bietet den Weg zurück an, bis er eine
-    /// Seite öffnet, den Flug wechselt oder die Planung verlässt.
+    /// Seite öffnet, die nicht zum Flugzeug gehört, den Flug wechselt oder
+    /// die Planung verlässt.
     plan_return: Option<Page>,
     /// Ob der Pilot das Höhenprofil der Seite Planung aus- oder eingeklappt
     /// hat (UX-010); `None`, solange er nicht gewählt hat. Gehört zu keinem
@@ -1436,8 +1437,13 @@ impl Core {
                 self.check_page(page)?;
                 self.pages.open(page)?;
                 // Wer eine Seite öffnet, ist nicht mehr auf dem Weg zurück
-                // zu einer anderen (FPL-002).
-                self.plan_return = None;
+                // zu einer anderen (FPL-002). Die Seiten des Flugzeugs
+                // gehören zum Schritt „Flugzeug“ der Planung: Wer dort ein
+                // Flugzeug wählt oder ändert, schließt die Lücke und behält
+                // den Weg zurück.
+                if !page.kind().of_aircraft() {
+                    self.plan_return = None;
+                }
                 // Eine Seite, die für sich steht, lässt kein Blatt unter
                 // sich zurück (UX-030). Unter einer Unterseite bleibt es:
                 // Nach „Zurück“ stehen die Checklisten wieder da.
