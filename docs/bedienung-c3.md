@@ -1222,7 +1222,20 @@ Das ist aus dem Code und aus Renes Beschreibung geschlossen und mit Tests nachge
 1. **Ein Ausreißer im Stand ist keine Bewegung (ALR-011).** Aus dem Stand beginnt die Vorausschau unter 15 kt erst, wenn die Bewegung 3 Sekunden anhält. Ab 15 kt zählt der erste Fix, im Flug ändert sich nichts. Das gilt in jedem Bereich und steht in `ofd-alerts`.
 2. **In Planung und Nachbereitung ruht die Luftraumwarnung, bis das Flugzeug rollt oder fliegt (ALR-012).** Am Boden beim Planen gibt es keine Meldung zu einem Luftraum und keinen Ton. Rollt das Flugzeug los, wechselt die App wie bisher in den Bereich Flug; wer im Flug nach „Planung“ wechselt, behält die Warnungen. Erkennt die App das Rollen nicht, weil die Ortung zu ungenau ist, reicht ein Fix mit Fluggeschwindigkeit.
 3. **Im Bereich Flug bleibt es wie bisher:** Im Stand wartet die Warnung, in Bewegung läuft sie, und der Luftraum, in dem man losrollt, steht als bestätigt da.
-4. **Eine Meldung verschiebt keine Seite (UX-042).** Noch nicht gebaut; das ist Arbeit in der App.
+4. **Eine Meldung verschiebt keine Seite (UX-042).** Der Platz der Meldungen wird festgelegt, wenn die Seite erscheint: im Hochformat zwischen Kopf und Inhalt, so hoch wie die Meldungen, die dann da sind; im Querformat neben der Überschrift. Solange die Seite offen ist, ändert er sich nicht. Kommt eine Meldung dazu, schwebt sie über dem Inhalt, an derselben Stelle und mit kräftigerem Schatten. Geht eine Meldung, bleibt ihr Platz leer. Dasselbe gilt für „2 weitere Meldungen“: Aufklappen schiebt nicht, es schwebt. Das gilt für die Planung und für jede Seite; die Meldungen auf der Karte sind davon unberührt.
+
+### Was an den Seiten noch auffällt
+
+Gesehen im Simulator (iPad Air 11 Zoll), nicht auf dem iPad. Bilder: `docs/img/c3-meldung-seite-*.jpg`.
+
+![Planung im Hochformat: Eine Meldung ist dazugekommen und schwebt über der Ergebniszeile](img/c3-meldung-seite-planung-hoch-meldung.jpg)
+
+- **Eine schwebende Meldung verdeckt Inhalt.** In der Planung im Querformat sind es in der Ergebniszeile „Reserve“ ganz und „Tageslicht“ zum großen Teil, im Hochformat „Strecke“ und „Flugzeit“; in den Einstellungen mit aufgeklappten Meldungen die ersten Zeilen der Listen. Weg ist das erst, wenn die Meldung geht, die Seite neu geöffnet wird (dann bekommt die Meldung ihren Platz) oder man zuklappt. In der Planung am Boden kommt eine Meldung zu einem Luftraum seit ALR-012 nicht mehr; es bleiben Meldungen wie das Alter der Daten, die beim Öffnen meist schon dastehen.
+- **Im Querformat bleibt der Platz neben der Überschrift immer frei** (400 Punkt), auch ohne Meldung. Sonst bräche die Überschrift anders um, wenn eine Meldung kommt.
+- **Stehen beim Öffnen zwei Meldungen da,** ist der Kopf im Querformat zwei Felder hoch und bleibt es. Geht eine, bleiben rund 100 Punkt leer, bis die Seite neu geöffnet wird.
+- **Der kräftigere Schatten liegt auf der ganzen Spalte,** sobald etwas schwebt. Bei Nacht ist er nicht zu sehen; die Felder heben sich dort durch ihre Farbe ab.
+- **Drehen des Geräts legt den Platz neu fest,** ebenso die Rückkehr zur Planung von der Karte oder einer anderen Seite.
+- **Nicht gesehen:** eine schwebende Meldung mit eigener Aktion antippen (geprüft ist der Tipp nur an „Weniger anzeigen“), „Route geändert“ mit „Rückgängig“ auf einer Seite, eine Meldung, die ihre Höhe ändert, Drehen bei offener Seite, andere Seiten als Planung und Einstellungen, und die Planung am Boden zusammen mit der Behebung im Kern.
 
 ### Auslegungen
 
