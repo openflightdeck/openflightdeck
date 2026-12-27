@@ -25,11 +25,12 @@ use std::time::Duration;
 use ofd_alerts::AlertLevel;
 use ofd_navdata::Source;
 
+use crate::alerting::Contact;
 use crate::alerting::{
     AlertDisplay, AlertMonitoring, level_label, minutes_seconds, nautical_miles,
 };
 use crate::moving_map::{DataNotice, Ownship, PositionNotice, RouteDisplay};
-use crate::next_zone::{NextZone, contact_line};
+use crate::next_zone::{NextZone, frequency_text};
 use crate::phase::PhaseContent;
 use crate::traffic::TrafficStatus;
 use crate::wording;
@@ -138,12 +139,13 @@ pub struct Message {
     pub detail: Option<String>,
     /// Eine dritte, kleine Zeile, z.B. Klasse und Grenzen des Luftraums.
     pub note: Option<String>,
-    /// Rechts: Rufname und Frequenz, oder der Satz, dass die Daten keine
+    /// Rechts: der Rufname, oder der Satz, dass die Daten keine Frequenz
     /// nennen.
     pub contact: Option<String>,
-    /// Ob `contact` eine Frequenz nennt; dann steht klein „Frequenz“
-    /// darunter.
-    pub has_frequency: bool,
+    /// Rechts: die Frequenz zum Rufnamen, z.B. `121,105`. Sie steht für
+    /// sich, damit ein langer Rufname sie nie verdrängt; klein darunter
+    /// steht „Frequenz“.
+    pub frequency: Option<String>,
     /// Was ein Tipp tut.
     pub action: MessageAction,
     /// Beschriftung des Knopfs im Feld, wenn der Tipp etwas ändert, das
@@ -210,7 +212,7 @@ fn plain(kind: MessageKind, key: &str, tone: MessageTone, title: String, rank: u
         detail: None,
         note: None,
         contact: None,
-        has_frequency: false,
+        frequency: None,
         action: MessageAction::None,
         action_label: None,
         rank,
@@ -249,8 +251,8 @@ fn alert_message(display: &AlertDisplay) -> Message {
         title,
         detail: Some(detail.join(" · ")),
         note: Some(note.join(" · ")),
-        contact: display.contact.as_ref().map(contact_line),
-        has_frequency: display.contact.is_some(),
+        contact: display.contact.as_ref().and_then(callsign),
+        frequency: display.contact.as_ref().map(frequency_text),
         // Eine bestätigte Warnung bestätigt ein Tipp nicht noch einmal.
         action: if alert.acknowledged {
             MessageAction::None
@@ -270,6 +272,12 @@ fn alert_message(display: &AlertDisplay) -> Message {
     }
 }
 
+/// Der Rufname zu einer Frequenz; manche stehen in der Quelle ohne.
+fn callsign(contact: &Contact) -> Option<String> {
+    let name = contact.callsign.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 /// Die nächste Zone als Meldung.
 fn zone_message(zone: &NextZone) -> Message {
     let detail = match zone {
@@ -285,8 +293,12 @@ fn zone_message(zone: &NextZone) -> Message {
     Message {
         detail,
         note: zone.detail_text(),
-        contact: zone.contact_text(),
-        has_frequency: zone.contact().is_some(),
+        // Nennen die Daten keine Frequenz, steht der Satz dazu da.
+        contact: match zone.contact() {
+            Some(contact) => callsign(contact),
+            None => zone.contact_text(),
+        },
+        frequency: zone.contact().map(frequency_text),
         action: zone.airspace().map_or(MessageAction::None, |airspace| {
             MessageAction::ShowAirspace {
                 source: airspace.origin.source,
@@ -416,14 +428,24 @@ pub(crate) fn messages(inputs: &MessageInputs<'_>) -> Vec<Message> {
             });
         }
     }
-    for (index, notice) in inputs.data.iter().enumerate() {
-        list.push(plain(
-            MessageKind::Data,
-            &format!("data:{index}"),
-            MessageTone::Caution,
-            notice.to_string(),
-            rank::DATA,
-        ));
+    // Die Hinweise zu den Daten stehen zusammen in einem Feld: der erste
+    // als Zeile, die übrigen darunter. So decken fehlende oder veraltete
+    // Pakete die Karte nicht mit einem Feld je Paket zu.
+    let mut notices = inputs.data.iter().map(ToString::to_string);
+    if let Some(first) = notices.next() {
+        let second = notices.next();
+        let rest: Vec<String> = notices.collect();
+        list.push(Message {
+            detail: second,
+            note: (!rest.is_empty()).then(|| rest.join(" · ")),
+            ..plain(
+                MessageKind::Data,
+                "data",
+                MessageTone::Caution,
+                first,
+                rank::DATA,
+            )
+        });
     }
 
     if content.direct_to

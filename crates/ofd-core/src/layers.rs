@@ -374,14 +374,19 @@ struct Snapshot {
     north_up: bool,
 }
 
-/// Was von den Paketen abhängt: Ohne Luftfahrtlayer gibt es keine Lufträume
-/// auf der Karte, ohne Höhenkacheln keine Schummerung.
+/// Wozu es etwas zu zeigen gibt: Ohne Luftfahrtlayer gibt es keine Lufträume
+/// auf der Karte, ohne Höhenkacheln keine Schummerung, ohne geladene NOTAMs
+/// keine NOTAMs und ohne Verkehrsempfänger keinen Verkehr.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LayerAvailability {
     /// Ob das Paket mit den Luftfahrtlayern geladen ist.
     pub airspaces: bool,
     /// Ob das Paket mit der Schummerung geladen ist.
     pub terrain: bool,
+    /// Ob NOTAMs geladen sind.
+    pub notams: bool,
+    /// Ob ein Verkehrsempfänger etwas gemeldet hat.
+    pub traffic: bool,
 }
 
 /// Eine Kachel, wie die Oberfläche sie zeichnet.
@@ -391,6 +396,10 @@ pub struct LayerTile {
     pub layer: Layer,
     /// Ob sie gewählt ist.
     pub on: bool,
+    /// Ob ein Tipp auf sie gerade etwas ändert. „Wegpunkt“ gehört ins Feld
+    /// Flugdaten: Ist das Feld ausgeblendet, ist die Kachel blass und nimmt
+    /// keinen Tipp an, statt ein Schalter ohne Wirkung zu sein.
+    pub enabled: bool,
 }
 
 /// Die Ebenen für die Anzeige.
@@ -412,8 +421,10 @@ pub struct LayerDisplay {
 }
 
 /// Die Kacheln für einen Bereich (UX-004). Eine Kachel, hinter der nichts
-/// liegt, gibt es nicht: Lufträume und Gelände nur mit ihrem Paket, die
-/// Flugdaten nur in dem Bereich, der sie zeigt.
+/// liegt, gibt es nicht: Lufträume, Gelände und NOTAM nur mit ihren Daten,
+/// Verkehr nur, sobald ein Empfänger etwas gemeldet hat, die Flugdaten nur in dem
+/// Bereich, der sie zeigt. Radar und METAR holt die App aus dem Netz; ihre
+/// Kacheln gibt es immer.
 #[must_use]
 pub fn tiles(
     content: PhaseContent,
@@ -423,7 +434,9 @@ pub fn tiles(
     Layer::ALL
         .into_iter()
         .filter(|layer| match layer {
-            Layer::Radar | Layer::Metar | Layer::Traffic | Layer::Notam => true,
+            Layer::Radar | Layer::Metar => true,
+            Layer::Traffic => available.traffic,
+            Layer::Notam => available.notams,
             Layer::Airspaces => available.airspaces,
             Layer::Terrain => available.terrain,
             Layer::FlightData => content.data_bar,
@@ -433,6 +446,7 @@ pub fn tiles(
         .map(|layer| LayerTile {
             layer,
             on: choice.is_on(layer),
+            enabled: layer != Layer::Waypoint || choice.is_on(Layer::FlightData),
         })
         .collect()
 }
@@ -519,6 +533,8 @@ mod tests {
         let all = LayerAvailability {
             airspaces: true,
             terrain: true,
+            notams: true,
+            traffic: true,
         };
         let layers = |phase: Phase, available| -> Vec<Layer> {
             tiles(phase.content(), available, &choice)
@@ -546,10 +562,68 @@ mod tests {
                 .iter()
                 .all(|layer| layer.group() == LayerGroup::MapContent)
         );
-        // Ohne die Pakete gibt es weder Lufträume noch Gelände zu schalten.
-        let none = layers(Phase::Fly, LayerAvailability::default());
-        assert!(!none.contains(&Layer::Airspaces) && !none.contains(&Layer::Terrain));
-        assert!(none.contains(&Layer::Metar));
+        // Jede Kachel nimmt einen Tipp an. Nur „Wegpunkt“ nicht, solange
+        // das Feld Flugdaten ausgeblendet ist, in dem er stünde.
+        assert!(
+            tiles(Phase::Fly.content(), all, &choice)
+                .iter()
+                .all(|tile| tile.enabled)
+        );
+        let mut without_field = LayerChoice::default();
+        without_field.set(Layer::FlightData, false);
+        let disabled: Vec<Layer> = tiles(Phase::Fly.content(), all, &without_field)
+            .into_iter()
+            .filter(|tile| !tile.enabled)
+            .map(|tile| tile.layer)
+            .collect();
+        assert_eq!(disabled, [Layer::Waypoint]);
+        // Ohne Pakete, NOTAMs und Empfänger bleiben Radar und METAR, die
+        // die App aus dem Netz holt, und was der Bereich selbst zeigt.
+        assert_eq!(
+            layers(Phase::Fly, LayerAvailability::default()),
+            [
+                Layer::Radar,
+                Layer::Metar,
+                Layer::FlightData,
+                Layer::Waypoint,
+                Layer::Profile
+            ]
+        );
+        // Jede Kachel kommt mit dem, was sie zeigt, und nur damit.
+        for (available, layer) in [
+            (
+                LayerAvailability {
+                    airspaces: true,
+                    ..LayerAvailability::default()
+                },
+                Layer::Airspaces,
+            ),
+            (
+                LayerAvailability {
+                    terrain: true,
+                    ..LayerAvailability::default()
+                },
+                Layer::Terrain,
+            ),
+            (
+                LayerAvailability {
+                    notams: true,
+                    ..LayerAvailability::default()
+                },
+                Layer::Notam,
+            ),
+            (
+                LayerAvailability {
+                    traffic: true,
+                    ..LayerAvailability::default()
+                },
+                Layer::Traffic,
+            ),
+        ] {
+            let shown = layers(Phase::Fly, available);
+            assert_eq!(shown.len(), 6);
+            assert!(shown.contains(&layer));
+        }
     }
 
     /// UX-004: Die Wahl übersteht einen Neustart, samt Farbschema und

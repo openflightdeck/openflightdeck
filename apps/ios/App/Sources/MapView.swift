@@ -96,7 +96,9 @@ struct MapView: UIViewRepresentable {
         private var radarSource: MLNRasterTileSource?
         private var radarFrame: Double?
         private static let radarLayer = "radar"
-        private var night = false
+        /// Der Stand der Ebenen, den die Schichten der Karte zeigen
+        /// (UX-004).
+        private var layerStamp: UInt64?
         /// Ob die Karte nach dem ersten Fix schon einmal auf einen
         /// Flugmaßstab gezoomt hat.
         private var zoomedToOwnship = false
@@ -104,6 +106,15 @@ struct MapView: UIViewRepresentable {
         /// solange fasst der Anzeigetakt die Kamera nicht an, sonst bliebe
         /// die Fahrt auf halbem Weg stehen.
         private var movingUntil: CFTimeInterval = 0
+
+        /// Der Rand um einen gezeigten Ausschnitt: oben Flugdaten und zwei
+        /// Meldungen, unten Quellenzeile und Nearest.
+        private static let framePadding = UIEdgeInsets(
+            top: 3 * (Design.touch + Design.gap),
+            left: 50,
+            bottom: Design.touch + 2 * Design.gap,
+            right: 50
+        )
 
         init(model: AppModel) { self.model = model }
 
@@ -122,6 +133,7 @@ struct MapView: UIViewRepresentable {
             notamStamp = nil
             radarSource = nil
             radarFrame = nil
+            layerStamp = nil
         }
 
         /// Der Stil wird neu geladen: Was zum alten gehörte, gilt nicht mehr.
@@ -132,6 +144,20 @@ struct MapView: UIViewRepresentable {
             notamStamp = nil
             radarSource = nil
             radarFrame = nil
+            layerStamp = nil
+        }
+
+        /// Blendet die Schichten der Karte ein oder aus, wie es unter
+        /// „Ebenen“ gewählt ist (UX-004). Welche Schicht zu welcher Ebene
+        /// gehört, sagt der Kern; der Stil wird dafür nicht neu geladen. An
+        /// Warnungen ändert das nichts: Die Grenze eines Luftraums, vor dem
+        /// gewarnt wird, gehört zu keiner Ebene.
+        private func applyLayers(_ stamp: UInt64) {
+            guard stamp != layerStamp, let style = mapView?.style else { return }
+            for layer in model.mapLayers() {
+                style.layer(withIdentifier: layer.id)?.isVisible = layer.visible
+            }
+            layerStamp = stamp
         }
 
         /// Die Wetterstationen (WX-007). Der Kern nennt mit einem Zähler,
@@ -314,12 +340,10 @@ struct MapView: UIViewRepresentable {
                 sw: CLLocationCoordinate2D(latitude: south, longitude: west),
                 ne: CLLocationCoordinate2D(latitude: north, longitude: east)
             )
-            // Der Platz der Spalte der Planung steckt schon im Rand der Karte;
-            // hier kommen nur Datenleiste und Schaltflächen dazu.
-            let camera = mapView.cameraThatFitsCoordinateBounds(
-                bounds,
-                edgePadding: UIEdgeInsets(top: 300, left: 50, bottom: 190, right: 130)
-            )
+            // Der Platz der Spalte der Planung und des Bands steckt schon im
+            // Rand der Karte; hier kommen nur die Felder oben und die Knöpfe
+            // dazu.
+            let camera = mapView.cameraThatFitsCoordinateBounds(bounds, edgePadding: Self.framePadding)
             camera.heading = mapView.camera.heading
             move(to: camera)
         }
@@ -348,10 +372,7 @@ struct MapView: UIViewRepresentable {
                 sw: CLLocationCoordinate2D(latitude: focus.south, longitude: focus.west),
                 ne: CLLocationCoordinate2D(latitude: focus.north, longitude: focus.east)
             )
-            let camera = mapView.cameraThatFitsCoordinateBounds(
-                bounds,
-                edgePadding: UIEdgeInsets(top: 300, left: 50, bottom: 190, right: 130)
-            )
+            let camera = mapView.cameraThatFitsCoordinateBounds(bounds, edgePadding: Self.framePadding)
             camera.heading = mapView.camera.heading
             // Mit dem Tipp erscheint die Hervorhebung auf der Karte; die
             // Karte springt deshalb, statt zu gleiten.
@@ -370,15 +391,19 @@ struct MapView: UIViewRepresentable {
             applyWeather(frame.weatherStamp)
             applyNotams(frame.notamStamp)
             applyRadar(frame.radar)
+            applyLayers(frame.layers.mapStamp)
 
             // Bei Kurs oben sitzt das Flugzeug im unteren Drittel: Was vor
             // ihm liegt, ist wichtiger als was hinter ihm liegt.
             let ahead = frame.trackUp && frame.follow ? mapView.bounds.height * 0.3 : 0
-            // Neben der Spalte der Planung ist die Mitte der Karte die Mitte
-            // dessen, was von ihr zu sehen ist.
+            // Neben der Spalte der Planung und über dem Band mit dem
+            // Höhenprofil ist die Mitte der Karte die Mitte dessen, was von
+            // ihr zu sehen ist.
             let beside = model.showsSidePanel ? Design.planWidth + Design.gap : 0
-            if abs(mapView.contentInset.top - ahead) > 1 || abs(mapView.contentInset.left - beside) > 1 {
-                mapView.setContentInset(UIEdgeInsets(top: ahead, left: beside, bottom: 0, right: 0), animated: false, completionHandler: nil)
+            let below = model.bottomCover
+            let inset = mapView.contentInset
+            if abs(inset.top - ahead) > 1 || abs(inset.left - beside) > 1 || abs(inset.bottom - below) > 1 {
+                mapView.setContentInset(UIEdgeInsets(top: ahead, left: beside, bottom: below, right: 0), animated: false, completionHandler: nil)
             }
 
             // Während die Karte zu einem gezeigten Ort fährt, bleibt die

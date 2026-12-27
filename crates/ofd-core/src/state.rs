@@ -2984,7 +2984,12 @@ impl Core {
             .flight_aircraft()
             .map(|aircraft| aircraft.profile.speed_unit)
             .unwrap_or_default();
-        let layers = layers::display(phase.content, self.layer_availability(), &self.layers);
+        let notam_status = self.notams.status(unix_time(&clock));
+        let layers = layers::display(
+            phase.content,
+            self.layer_availability(notam_status.origin.is_some(), traffic.is_some()),
+            &self.layers,
+        );
         let messages = messages(&MessageInputs {
             content: phase.content,
             alerts: &alerts,
@@ -3012,7 +3017,7 @@ impl Core {
             data: &data,
             choice: &self.layers,
             weather: &self.weather.status(&clock),
-            notams: &self.notams.status(unix_time(&clock)),
+            notams: &notam_status,
             radar: radar.as_ref(),
             traffic: traffic.as_ref(),
         });
@@ -3174,8 +3179,10 @@ impl Core {
         self.layers.snapshot(self.orientation)
     }
 
-    /// Wofür die Pakete da sind: ohne sie gibt es die Kachel nicht.
-    fn layer_availability(&self) -> LayerAvailability {
+    /// Wozu es etwas zu zeigen gibt: ohne das gibt es die Kachel nicht.
+    /// `notams` sagt, ob NOTAMs geladen sind, `traffic`, ob ein
+    /// Verkehrsempfänger etwas gemeldet hat.
+    fn layer_availability(&self, notams: bool, traffic: bool) -> LayerAvailability {
         let loaded = |kind: PackageKind| {
             self.library
                 .current(kind)
@@ -3185,6 +3192,8 @@ impl Core {
         LayerAvailability {
             airspaces: loaded(PackageKind::AeroLayer),
             terrain: loaded(PackageKind::Hillshade),
+            notams,
+            traffic,
         }
     }
 

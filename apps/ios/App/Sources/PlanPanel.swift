@@ -35,6 +35,7 @@ struct PlanPanel: View {
                     resultsSection
                 } else {
                     noticesSection
+                    flightTimesSection
                     if content.planningInputs { flightSection }
                     routeSection
                     if content.planningInputs, let flight = route?.flight {
@@ -70,7 +71,7 @@ struct PlanPanel: View {
 
     private var header: some View {
         HStack {
-            Text(editing ? "Flug planen" : "Navlog")
+            Text(editing ? Design.words.phasePlan : Design.words.navlog)
                 .font(.title2.weight(.bold))
             Spacer()
             Button {
@@ -406,6 +407,43 @@ struct PlanPanel: View {
         }
     }
 
+    // MARK: Zeiten des laufenden Flugs
+
+    /// Im Flug: Flugzeit und Blockzeit des laufenden Flugs. Sie standen
+    /// früher im Feld über der Karte.
+    @ViewBuilder
+    private var flightTimesSection: some View {
+        if !editing, let flight = model.hud.phase.flight {
+            Section {
+                if flight.takeoff != nil || flight.airborne {
+                    LabeledContent("Flugzeit") {
+                        Text("\(flight.flightTime) h")
+                            .monospacedDigit()
+                            .fontWeight(.semibold)
+                    }
+                }
+                LabeledContent("Blockzeit") {
+                    Text("\(flight.blockTime) h")
+                        .monospacedDigit()
+                }
+                if let offBlock = flight.offBlock {
+                    LabeledContent("Losrollen") {
+                        Text(offBlock).monospacedDigit()
+                    }
+                }
+                if let takeoff = flight.takeoff {
+                    LabeledContent("Abheben") {
+                        Text(takeoff).monospacedDigit()
+                    }
+                }
+            } header: {
+                Text("Laufender Flug")
+            } footer: {
+                Text("Gerechnet aus den Positionen des Empfängers, nicht gemessen. Für das Bordbuch zählt die Uhr im Cockpit.")
+            }
+        }
+    }
+
     // MARK: Etappen
 
     /// Die Etappen eines Flugs mit Zwischenlandung (FLT-006): je Etappe
@@ -470,12 +508,12 @@ struct PlanPanel: View {
                     }
                 }
                 if let inFlight = model.hud.fuel {
-                    LabeledContent("Reserve wird angegriffen ab") {
+                    LabeledContent("Reserve erreicht um") {
                         Text(inFlight.reserveAt)
                             .monospacedDigit()
                             .fontWeight(.semibold)
                     }
-                    LabeledContent("Kraftstoff reicht bis") {
+                    LabeledContent("Kraftstoff aufgebraucht um") {
                         Text(inFlight.dryAt)
                             .monospacedDigit()
                             .fontWeight(.semibold)
@@ -596,7 +634,7 @@ struct PlanPanel: View {
     private func open(_ target: BriefingTargetView) {
         switch target {
         case .data: model.showsData = true
-        case .profile: model.showsProfile = true
+        case .profile: model.showProfile()
         case .airspace(let source, let recordId): model.focus(.airspace(source: source, recordId: recordId))
         case .aircraft: model.showsAircraft = true
         case .route: model.showRouteOnMap()
@@ -651,9 +689,9 @@ struct PlanPanel: View {
                         .font(.subheadline)
                 }
                 Button {
-                    model.showsProfile = true
+                    model.showProfile()
                 } label: {
-                    Label("Profil zeigen", systemImage: "chart.xyaxis.line")
+                    Label("Höhenprofil ausklappen", systemImage: "chart.xyaxis.line")
                 }
             } header: {
                 Text("Gelände")
@@ -759,7 +797,7 @@ struct PlanPanel: View {
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         } footer: {
-            Text("Wechselt in den Bereich Flug mit Datenleiste, nächstem Wegpunkt und nächster Zone. Sobald das Flugzeug rollt, wechselt die App auch von selbst.")
+            Text("Wechselt in den Bereich Flug mit Flugdaten, nächstem Wegpunkt und nächster Zone. Sobald das Flugzeug rollt, wechselt die App auch von selbst.")
         }
     }
 

@@ -1644,12 +1644,10 @@ fn ux_003_alerts_and_next_zone_are_messages() {
                     .starts_with(&display.detail),
                 "{second} s"
             );
-            // Der Turm steht rechts, und darunter „Frequenz“.
-            assert_eq!(
-                message.contact.as_deref(),
-                Some("LEIPZIG TOWER SOUTH 121,105")
-            );
-            assert!(message.has_frequency);
+            // Der Turm steht rechts, die Frequenz für sich: Ein langer
+            // Rufname verdrängt sie nie.
+            assert_eq!(message.contact.as_deref(), Some("LEIPZIG TOWER SOUTH"));
+            assert_eq!(message.frequency.as_deref(), Some("121,105"));
             // Ein Tipp bestätigt; eine bestätigte Warnung bestätigt er nicht
             // noch einmal.
             let origin = &alert.airspace.origin;
@@ -1703,7 +1701,8 @@ fn ux_003_alerts_and_next_zone_are_messages() {
     assert_eq!(zone.title, "CTR LEIPZIG in 6 min");
     assert_eq!(zone.detail.as_deref(), Some("11 NM voraus"));
     assert_eq!(zone.tone, MessageTone::Plain);
-    assert_eq!(zone.contact.as_deref(), Some("LEIPZIG TOWER SOUTH 121,105"));
+    assert_eq!(zone.contact.as_deref(), Some("LEIPZIG TOWER SOUTH"));
+    assert_eq!(zone.frequency.as_deref(), Some("121,105"));
     assert!(matches!(zone.action, MessageAction::ShowAirspace { .. }));
     // Vor dem Einflug steht die Zeit in der ersten Zeile und die Strecke in
     // der zweiten.
@@ -1735,6 +1734,22 @@ fn ux_003_notices_are_messages() {
     let mut core = core();
     // In der Planung ohne Position: nichts zu melden.
     assert!(kinds(&core.display(clock(0.0))).is_empty());
+    // Die Hinweise zu den Daten stehen zusammen in einem Feld, und keiner
+    // geht dabei verloren.
+    let state = core.display(clock(0.0));
+    assert!(state.data.notices.len() >= 2);
+    let data: Vec<&Message> = state
+        .messages
+        .iter()
+        .filter(|message| message.kind == MessageKind::Data)
+        .collect();
+    assert_eq!(data.len(), 1);
+    let mut lines = vec![data[0].title.clone()];
+    lines.extend(data[0].detail.clone());
+    lines.extend(data[0].note.clone());
+    let wanted: Vec<String> = state.data.notices.iter().map(ToString::to_string).collect();
+    assert_eq!(lines.join(" · "), wanted.join(" · "));
+    assert_eq!(data[0].tone, MessageTone::Caution);
     // Im Flug ohne Position: eine rote Meldung, die auch sagt, dass nicht
     // gewarnt wird.
     set_phase(&mut core, Phase::Fly, false, 0.0);

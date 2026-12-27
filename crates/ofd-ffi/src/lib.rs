@@ -348,6 +348,8 @@ pub struct LayerTileView {
     pub label: String,
     /// Ob sie gewählt ist.
     pub on: bool,
+    /// Ob ein Tipp auf sie gerade etwas ändert; sonst ist sie blass.
+    pub enabled: bool,
 }
 
 /// Eine Gruppe von Kacheln mit ihrer Beschriftung.
@@ -644,12 +646,14 @@ pub struct MessageView {
     pub detail: Option<String>,
     /// Eine dritte, kleine Zeile.
     pub note: Option<String>,
-    /// Rechts: Rufname und Frequenz, oder der Satz, dass die Daten keine
+    /// Rechts: der Rufname, oder der Satz, dass die Daten keine Frequenz
     /// nennen.
     pub contact: Option<String>,
-    /// Was klein unter `contact` steht, wenn es eine Frequenz ist:
-    /// `Frequenz`.
-    pub contact_caption: Option<String>,
+    /// Rechts: die Frequenz zum Rufnamen, z.B. `121,105`. Sie steht für
+    /// sich, damit ein langer Rufname sie nie verdrängt.
+    pub frequency: Option<String>,
+    /// Was klein unter der Frequenz steht: `Frequenz`.
+    pub frequency_caption: Option<String>,
     /// Was ein Tipp tut.
     pub action: MessageActionView,
     /// Beschriftung des Knopfs im Feld, z.B. `Zur Route`.
@@ -666,12 +670,20 @@ impl From<&Message> for MessageView {
         let mut spoken = vec![message.title.clone()];
         spoken.extend(message.detail.clone());
         spoken.extend(message.note.clone());
-        if let Some(contact) = &message.contact {
-            spoken.push(if message.has_frequency {
-                format!("{} {contact}", wording::FREQUENCY)
-            } else {
-                contact.clone()
-            });
+        match (&message.contact, &message.frequency) {
+            (contact, Some(frequency)) => spoken.push(
+                [
+                    Some(wording::FREQUENCY),
+                    contact.as_deref(),
+                    Some(frequency.as_str()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" "),
+            ),
+            (Some(contact), None) => spoken.push(contact.clone()),
+            (None, None) => {}
         }
         Self {
             kind: message.kind.into(),
@@ -682,7 +694,11 @@ impl From<&Message> for MessageView {
             detail: message.detail.clone(),
             note: message.note.clone(),
             contact: message.contact.clone(),
-            contact_caption: message.has_frequency.then(|| wording::FREQUENCY.to_owned()),
+            frequency: message.frequency.clone(),
+            frequency_caption: message
+                .frequency
+                .as_ref()
+                .map(|_| wording::FREQUENCY.to_owned()),
             action: (&message.action).into(),
             action_label: message.action_label.map(str::to_owned),
             rank: message.rank,
@@ -843,6 +859,7 @@ fn layers_view(display: &LayerDisplay, orientation: Orientation) -> LayersView {
                     layer: tile.layer.into(),
                     label: tile.layer.label().to_owned(),
                     on: tile.on,
+                    enabled: tile.enabled,
                 })
                 .collect(),
         })
@@ -6617,6 +6634,46 @@ mod tests {
         assert!(app.installed_packages(unix).unwrap().is_empty());
     }
 
+    /// UX-001: Was an den festen Plätzen steht, kommt in jedem Bereich aus
+    /// dem Kern: das Menü mit den drei Bereichen, die Ebenen mit der
+    /// Darstellung und die Quellenzeile immer, die Flugdaten und Nearest
+    /// nur im Flug. Wie es angeordnet ist, zeigen die Bilder in
+    /// `docs/bedienung-c3.md`.
+    #[test]
+    fn ux_001_fixed_places_have_their_content_in_every_phase() {
+        let app = app("bedienung-c3-rahmen");
+        let unix = 1_795_948_432.0;
+        for (phase, in_flight) in [
+            (PhaseKind::Plan, false),
+            (PhaseKind::Fly, true),
+            (PhaseKind::Debrief, false),
+        ] {
+            app.set_phase(phase, true, 0.0, unix).unwrap();
+            let frame = app.frame(1.0, unix).unwrap();
+            // Rechts oben: Menü und Ebenen.
+            assert_eq!(frame.menu.phases.len(), 3);
+            assert_eq!(
+                frame
+                    .menu
+                    .phases
+                    .iter()
+                    .filter(|entry| entry.current)
+                    .map(|entry| entry.phase)
+                    .collect::<Vec<_>>(),
+                [phase]
+            );
+            assert!(!frame.menu.settings.label.is_empty());
+            assert!(!frame.layers.groups.is_empty());
+            assert_eq!(frame.layers.themes.len(), 3);
+            assert_eq!(frame.layers.orientations.len(), 2);
+            // Links unten: die Quellenzeile.
+            assert!(frame.sources.main.contains("Entwicklungsstand"));
+            // Links oben die Flugdaten und rechts unten Nearest: nur im Flug.
+            assert_eq!(frame.flight_data.is_some(), in_flight);
+            assert_eq!(frame.phase.content.direct_to, in_flight);
+        }
+    }
+
     /// UX-002 bis UX-009 durch die Brücke: Ebenen, Menü, Meldungen,
     /// Flugdaten und Quellenzeile stehen in jedem Takt, die Kacheln sind
     /// Commands, und die Wahl übersteht einen Neustart.
@@ -6668,11 +6725,12 @@ mod tests {
                 )
             })
             .collect();
-        // Ohne Pakete gibt es weder Lufträume noch Gelände zu schalten.
+        // Ohne Pakete, NOTAMs und Empfänger gibt es weder Lufträume noch
+        // Gelände, NOTAM oder Verkehr zu schalten.
         assert_eq!(
             groups,
             [
-                ("Karteninhalt", vec!["Radar", "METAR", "Verkehr", "NOTAM"]),
+                ("Karteninhalt", vec!["Radar", "METAR"]),
                 ("Anzeige", vec!["Flugdaten", "Wegpunkt", "Höhenprofil"]),
             ]
         );
@@ -6726,17 +6784,7 @@ mod tests {
             .filter(|tile| tile.on)
             .map(|tile| tile.label.as_str())
             .collect();
-        assert_eq!(
-            on,
-            [
-                "Radar",
-                "METAR",
-                "Verkehr",
-                "NOTAM",
-                "Wegpunkt",
-                "Höhenprofil"
-            ]
-        );
+        assert_eq!(on, ["Radar", "METAR", "Wegpunkt", "Höhenprofil"]);
         assert_eq!(frame.sources.extras.len(), 1);
         assert!(frame.sources.extras[0].starts_with("Radar "));
         // Die Schichten der Karte, die zu einer Ebene gehören.

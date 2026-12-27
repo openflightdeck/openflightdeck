@@ -1,63 +1,108 @@
 import OFDCore
 import SwiftUI
 
-/// Das Vertikalprofil unter der Karte (PRF-001, PRF-002): Gelände, die
+/// Das Höhenprofil als Band unter der Karte (PRF-001, PRF-002): Gelände, die
 /// Lufträume, vor denen gewarnt werden kann, die eigene oder die geplante
 /// Höhe, mit Steig- und Sinkflug, wenn das Flugzeug sie nennt, und die
 /// Wegpunkte. Gerechnet ist alles im Kern; hier wird gezeichnet.
-struct ProfilePanel: View {
+///
+/// Schmal zeigt das Band nur die Zeichnung, ohne Achsen. Ausgeklappt kommen
+/// Achsen, Beschriftung, der geringste Abstand zum Gelände und die Quelle
+/// des Geländes dazu.
+struct ProfileBand: View {
     let profile: ProfileView?
     /// Warum es gerade kein Profil gibt.
     let problem: String?
-    let close: () -> Void
+    let expanded: Bool
+    let toggle: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .bold))
-                    if let profile {
-                        Text(summary(profile))
-                            .font(.system(size: 14, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(profile.belowMinimum ? Color.red : Color.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                    }
+        HStack(spacing: 0) {
+            Group {
+                if let profile {
+                    if expanded { open(profile) } else { slim(profile) }
+                } else {
+                    Text(problem ?? "Kein Profil.")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 14)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
-                Spacer(minLength: 0)
-                Button(action: close) {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 17, weight: .bold))
-                        .frame(width: 48, height: 36)
+            }
+            Rectangle().fill(Design.outline).frame(width: 1)
+            Button(action: toggle) {
+                Image(systemName: expanded ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 20, weight: .bold))
+                    .frame(width: Design.touch)
+                    .frame(maxHeight: .infinity, alignment: expanded ? .top : .center)
+                    .padding(.top, expanded ? 20 : 0)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(expanded ? "Höhenprofil einklappen" : "Höhenprofil ausklappen")
+        }
+        .frame(height: expanded ? Design.bandOpenHeight : Design.bandHeight)
+        // Das Band schließt mit dem unteren Rand des Bildschirms ab und
+        // reicht über die ganze Breite.
+        .background(Design.surface.ignoresSafeArea(edges: [.bottom, .horizontal]))
+        .overlay(alignment: .top) {
+            Rectangle().fill(Design.outline).frame(height: 1).ignoresSafeArea(edges: .horizontal)
+        }
+    }
+
+    /// Die schmale Form: nur die Zeichnung. Liegt das Gelände über der
+    /// Flughöhe, steht das auch hier da.
+    private func slim(_ profile: ProfileView) -> some View {
+        ProfileChart(profile: profile, slim: true)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .overlay(alignment: .topLeading) {
+                if profile.belowMinimum {
+                    Text(summary(profile))
+                        .font(.system(size: 13, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Design.warning, in: RoundedRectangle(cornerRadius: 6))
+                        .padding(6)
                 }
-                .accessibilityLabel("Profil schließen")
             }
-            if let profile {
-                ProfileChart(profile: profile)
-                Text(footnote(profile))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            } else {
-                Text(problem ?? "Kein Profil.")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title). \(summary(profile))")
+    }
+
+    private func open(_ profile: ProfileView) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(title)
+                    .font(.system(size: 14, weight: .bold))
+                Text(summary(profile))
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(profile.belowMinimum ? Design.warning : Color.primary)
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            ProfileChart(profile: profile, slim: false)
+            Text(footnote(profile))
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(height: 250)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var title: String {
         switch profile?.kind {
-        case .route: "Profil der Route"
-        case .routeAhead: "Profil voraus auf der Route"
-        case .trackAhead: "Profil voraus auf Kurs"
-        case nil: "Profil"
+        case .route: "Höhenprofil der Route"
+        case .routeAhead: "Höhenprofil voraus auf der Route"
+        case .trackAhead: "Höhenprofil voraus auf Kurs"
+        case nil: "Höhenprofil"
         }
     }
 
@@ -84,6 +129,8 @@ struct ProfilePanel: View {
 /// Die Zeichnung: Strecke nach rechts, Höhe nach oben.
 private struct ProfileChart: View {
     let profile: ProfileView
+    /// Die schmale Form des Bands: ohne Achsen und ohne Beschriftung.
+    let slim: Bool
     @Environment(\.colorScheme) private var scheme
 
     /// Platz links für die Höhen und unten für die Strecke.
@@ -93,12 +140,14 @@ private struct ProfileChart: View {
 
     var body: some View {
         Canvas { context, size in
-            let plot = CGRect(
-                x: Self.left,
-                y: Self.top,
-                width: max(1, size.width - Self.left - 6),
-                height: max(1, size.height - Self.top - Self.bottom)
-            )
+            let plot = slim
+                ? CGRect(x: 0, y: 2, width: max(1, size.width), height: max(1, size.height - 4))
+                : CGRect(
+                    x: Self.left,
+                    y: Self.top,
+                    width: max(1, size.width - Self.left - 6),
+                    height: max(1, size.height - Self.top - Self.bottom)
+                )
             let length = max(profile.lengthNm, 0.01)
             let ceiling = max(profile.topFt, 1000)
             let x = { (nm: Double) in plot.minX + plot.width * CGFloat(min(max(nm / length, 0), 1)) }
@@ -113,18 +162,20 @@ private struct ProfileChart: View {
                 line.move(to: CGPoint(x: plot.minX, y: y(level)))
                 line.addLine(to: CGPoint(x: plot.maxX, y: y(level)))
                 context.stroke(line, with: .color(ink.opacity(level == 0 ? 0.5 : 0.12)), lineWidth: 1)
-                context.draw(
+                if !slim { context.draw(
                     Text(verbatim: String(Int(level))).font(.system(size: 11)).foregroundStyle(ink.opacity(0.7)),
                     at: CGPoint(x: plot.minX - 5, y: y(level)),
                     anchor: .trailing
-                )
+                ) }
                 level += step
             }
-            context.draw(
-                Text("ft · NM").font(.system(size: 10)).foregroundStyle(ink.opacity(0.6)),
-                at: CGPoint(x: 2, y: plot.maxY + 4),
-                anchor: .topLeading
-            )
+            if !slim {
+                context.draw(
+                    Text("ft · NM").font(.system(size: 10)).foregroundStyle(ink.opacity(0.6)),
+                    at: CGPoint(x: 2, y: plot.maxY + 4),
+                    anchor: .topLeading
+                )
+            }
 
             // Lufträume: die schwächste Stufe zuerst, damit die stärkste
             // oben liegt.
@@ -147,7 +198,7 @@ private struct ProfileChart: View {
                     )
                     context.fill(Path(rect), with: .color(color.opacity(fill)))
                     context.stroke(Path(rect), with: .color(color.opacity(untouched ? 0.45 : 0.95)), lineWidth: 1.5)
-                    if !labelled, rect.width > 70, rect.height > 14 {
+                    if !slim, !labelled, rect.width > 70, rect.height > 14 {
                         labelled = true
                         context.draw(
                             Text(airspace.title)
@@ -227,19 +278,19 @@ private struct ProfileChart: View {
                 line.addLine(to: CGPoint(x: place, y: plot.maxY))
                 context.stroke(line, with: .color(Design.route.opacity(0.55)), lineWidth: 1)
                 let right = place > plot.maxX - 60
-                context.draw(
+                if !slim { context.draw(
                     Text(waypoint.name)
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Design.route),
                     at: CGPoint(x: place + (right ? -3 : 3), y: plot.minY - 14),
                     anchor: right ? .topTrailing : .topLeading
-                )
+                ) }
             }
 
             // Strecke in Seemeilen.
             let stride = niceStep(length)
             var mark = 0.0
-            while mark <= length + 0.001 {
+            while !slim, mark <= length + 0.001 {
                 context.draw(
                     Text(Format.decimal(mark, stride < 1 ? 1 : 0))
                         .font(.system(size: 11))
@@ -250,7 +301,7 @@ private struct ProfileChart: View {
                 mark += stride
             }
         }
-        .accessibilityLabel("Vertikalprofil")
+        .accessibilityLabel("Höhenprofil")
     }
 
     private func rank(_ level: AlertLevelView) -> Int {

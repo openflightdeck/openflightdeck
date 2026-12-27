@@ -974,9 +974,12 @@ fn ux_004_layers_are_commands_and_survive_a_restart() {
             .collect()
     };
     // Am Anfang ist alles zu sehen außer dem Radar, und mit allen Paketen
-    // gibt es im Flug jede Kachel.
+    // gibt es im Flug jede Kachel, zu der es etwas gibt. NOTAMs sind hier
+    // nicht geladen, und kein Verkehrsempfänger hat sich gemeldet: Ihre
+    // Kacheln kommen erst damit (NTM-001 und TRF-005 prüfen das).
     let expected: Vec<(Layer, bool)> = Layer::ALL
         .into_iter()
+        .filter(|layer| !matches!(layer, Layer::Notam | Layer::Traffic))
         .map(|layer| (layer, layer != Layer::Radar))
         .collect();
     assert_eq!(tiles(&core), expected);

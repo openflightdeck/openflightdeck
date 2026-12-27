@@ -32,7 +32,7 @@ use ofd_core::moving_map::InspectMap;
 use ofd_core::time::unix_seconds;
 use ofd_core::{
     Briefing, BriefingState, BriefingTarget, BriefingTopic, Clock, Command, Core, CoreError,
-    DataStatus, FlightNotams, NO_NOTAM_BRIEFING, NOTAM_FILE, NotamRelevance, NotamStatus,
+    DataStatus, FlightNotams, Layer, NO_NOTAM_BRIEFING, NOTAM_FILE, NotamRelevance, NotamStatus,
     NotamView, Outcome, RouteEdit, RouteStatus, WaypointRef,
 };
 use ofd_flight::{AircraftKind, AircraftProfile, FuelFlow, FuelVolume, SpeedUnit};
@@ -330,6 +330,15 @@ fn ntm_001_signed_package_with_source_and_age() {
     assert_eq!(empty.origin, None);
     assert_eq!((empty.count, empty.stale), (0, false));
     assert_eq!(empty.label(), "Keine NOTAMs geladen");
+    // Unter „Ebenen“ gibt es dann auch keine Kachel „NOTAM“ (UX-004).
+    let has_tile = |core: &Core, at: Clock| {
+        core.display(at)
+            .layers
+            .tiles
+            .iter()
+            .any(|tile| tile.layer == Layer::Notam)
+    };
+    assert!(!has_tile(&core, clock(0.0)));
 
     // Ein Paket in der Ablage gilt ab dem Start.
     let first = package(
@@ -339,6 +348,7 @@ fn ntm_001_signed_package_with_source_and_age() {
         &TEST_KEY,
     );
     let mut core = Core::start_trusting(&root, &trusted).unwrap();
+    assert!(has_tile(&core, clock(30.0)));
     let status = core.notam_status(clock(30.0));
     let origin = status.origin.clone().unwrap();
     assert_eq!(origin.source, "Nachgestellt");
