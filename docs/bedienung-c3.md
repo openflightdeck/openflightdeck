@@ -248,26 +248,31 @@ Jede ist hier genannt, damit Rene sie ändern lassen kann.
 
 ## Stand: Schritt 2 ist gebaut (27.12.2026)
 
-Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 2 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (679 Tests, davon 11 neue). An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
+Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 2 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (682 Tests). Nachgebessert am selben Tag: der Stand der Schritte in drei Stufen, die kleine Zeile unter „Briefing“ und was sich die Seite merkt; die Bilder sind danach neu aufgenommen. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
 
 ### Was jetzt wo steht
 
 - **Die Seite** (`ofd_core::plan_page`, Command `plan.page`): Überschrift („EDAZ → EDAK → EDDC“, ohne Route „Neuer Flug“), darunter Datum, Abflugzeit mit UTC und Flugzeug. Das Ergebnis in einem Feld, die vier Reiter, der Knopf unten rechts („Weiter“, im letzten Schritt „Flug starten“). Was auf der Seite steht, liefert der Kern; die App ordnet es an.
 - **Wo der Pilot ist,** hält der Kern: Seite oder Karte (`plan.view`) und welcher Schritt (`plan.step`). Ein Tipp auf eine Zeile mit Ort (`map.focus`) wechselt in der Planung zur Karte; „Plan“ führt in denselben Schritt zurück und nimmt die Hervorhebung zurück. Ein Wechsel in die Planung beginnt auf der Seite. Den Ort merkt sich die App nicht über einen Neustart: Sie beginnt auf der Seite im Schritt Route.
-- **Stand der Schritte** (UX-011): Der Kern nennt je Schritt, was offen ist, ein Satz je Punkt. Leer heißt vollständig. Der Reiter zeigt Haken oder Warnzeichen, für VoiceOver gesprochen („Schritt 2 von 4, Flugzeug, offen, 1 Punkt“). Im Schritt selbst stehen die offenen Punkte oben unter „Offen“.
+- **Stand der Schritte** (UX-011), in drei Stufen: Der Kern nennt je Schritt, was offen ist, ein Satz je Punkt, und zu jedem Punkt, ob er ein Problem ist. „Vollständig“ (Haken) heißt: nichts offen. „Offen“ (leerer Kreis, ohne Warnfarbe) heißt: Es fehlt eine Angabe, oder eine Zeile ist nur ein Hinweis zum Durchsehen. „Problem“ (Warnzeichen) heißt: Etwas steht dem Flug entgegen. Für VoiceOver gesprochen: „Schritt 2 von 4, Flugzeug, 1 Problem, 1 Punkt offen“. Im Schritt selbst stehen die Punkte oben in einer eigenen Liste, Probleme mit Warnzeichen zuerst, alles andere ruhig darunter; die Überschrift der Liste nennt den Stand („1 Problem, 2 Punkte offen“).
+- **Die Stufe kommt aus der Liste „Briefing“.** Eine Zeile mit dem Stand „Problem“ ist ein Problem; „Hinweis“ und „nicht geprüft“ sind offen. Eine fehlende Angabe ist immer offen. So sagen Reiter und Liste dasselbe.
+- **Unter „Briefing 4 von 9“** steht klein, was fehlt, in denselben Stufen: „1 Problem, 3 Hinweise, 1 nicht geprüft“, ohne die Teile mit null; sind alle Zeilen in Ordnung, steht dort „alles in Ordnung“. Das Zeichen daneben ist nur bei einem Problem rot.
+- **Was sich die Seite merkt:** je Schritt die Stelle, bis zu der gerollt wurde, auch über „Karte“ und „Plan“ und über den Wechsel des Schritts hinweg. Ob das Höhenprofil aus- oder eingeklappt ist, ist Zustand im Kern (Command `plan.profile`) und übersteht einen Neustart; es wird mit der Wahl der Ebenen gesichert. Ohne eigene Wahl gilt wie bisher: im Hochformat ausgeklappt, im Querformat schmal.
 - **Knöpfe rechts oben:** auf der Seite „Karte“ und „Menü“; auf der Karte in der Planung „Plan“, „Ebenen“ und „Menü“. „Karte“ zeigt die ganze Route.
 - **Höhenprofil und „Weiter“** stehen fest am unteren Rand, dazwischen links die Zeile mit Quelle und Stand. Der Inhalt des Schritts füllt die Fläche darüber und rollt. Bei eingeblendeter Tastatur weichen Profil und Knopf, damit das Eingabefeld Platz hat.
 - **Das Menü in der Planung** zeigt Flüge, Flugzeuge, Checklisten und Einstellungen. „Route und Navlog“ ist entfallen.
 - **Im Flug** gibt es die Spalte „Navlog“ weiter, nur zum Lesen, mit dem QNH unter „Laufender Flug“.
 
-Welche Zeile des Briefings zu welchem Schritt gehört und wann sie ihn offen hält:
+Welche Zeile des Briefings zu welchem Schritt gehört, wann sie ihn offen hält und wann er ein Problem zeigt:
 
-| Schritt | Offen, wenn | Zeilen des Briefings, die ihn offen halten |
+| Schritt | Offen (leerer Kreis), wenn | Problem (Warnzeichen), wenn |
 | --- | --- | --- |
-| Route | Start oder Ziel fehlt, Flughöhe fehlt, Abflugzeit fehlt, ein Hinweis zur Route (etwa ein Punkt, der nicht mehr in den Daten steht) | Abstand zum Gelände, nur als Problem |
-| Flugzeug | kein Flugzeug gewählt, Reisegeschwindigkeit fehlt | Kraftstoff und Masse und Schwerpunkt, alles außer „in Ordnung“ |
-| Navlog | kein Navlog (mit dem Grund) | Tageslicht als Hinweis oder Problem |
-| Briefing | eine Zeile der Liste ist nicht „in Ordnung“ | die ganze Liste |
+| Route | Start oder Ziel fehlt, Flughöhe fehlt, Abflugzeit fehlt, ein Hinweis zur Route (etwa ein Punkt, der nicht mehr in den Daten steht) | Gelände über der Flughöhe (Zeile „Abstand zum Gelände“ als Problem) |
+| Flugzeug | kein Flugzeug gewählt, Reisegeschwindigkeit fehlt; Kraftstoff oder Masse und Schwerpunkt als Hinweis oder nicht geprüft (etwa „Reserve unterschritten“, Beladung fehlt) | Kraftstoff nicht ausreichend; Masse über der Höchstmasse oder Schwerpunkt außerhalb der Grenzen |
+| Navlog | kein Navlog, weil eine Angabe fehlt; Tageslicht als Hinweis (Ankunft bei Nacht) | das Navlog lässt sich nicht rechnen (etwa Wind stärker als die Reisegeschwindigkeit); Tageslicht als Problem |
+| Briefing | eine Zeile der Liste ist „Hinweis“ oder „nicht geprüft“ | eine Zeile der Liste ist „Problem“ |
+
+Ein neuer, leerer Flug zeigt vier Reiter „offen“ und kein Warnzeichen.
 
 ### Bilder neben dem Entwurf
 
@@ -281,11 +286,13 @@ Die drei anderen Schritte:
 | --- | --- | --- |
 | ![Schritt Flugzeug](img/c3-planung-flugzeug.jpg) | ![Schritt Navlog](img/c3-planung-navlog.jpg) | ![Schritt Briefing](img/c3-planung-briefing.jpg) |
 
-Ein leerer Flug und ein Schritt mit offenem Punkt (10 l an Bord):
+Die drei Stufen am Schritt Flugzeug: ein leerer Flug (vier Reiter offen), 30 l an Bord (die Reserve ist unterschritten, ein Hinweis, der Reiter bleibt ruhig) und 10 l an Bord (der Kraftstoff reicht nicht bis zum Ziel, ein Problem):
 
-| Leerer Flug | Offener Punkt |
-| --- | --- |
-| ![Leerer Flug](img/c3-planung-leer.jpg) | ![Schritt Flugzeug mit offenem Punkt](img/c3-planung-offen.jpg) |
+| Leerer Flug | Offen: Hinweis | Problem |
+| --- | --- | --- |
+| ![Leerer Flug](img/c3-planung-leer.jpg) | ![Schritt Flugzeug, Reserve unterschritten](img/c3-planung-hinweis.jpg) | ![Schritt Flugzeug, Kraftstoff nicht ausreichend](img/c3-planung-offen.jpg) |
+
+In den Bildern des gespeicherten Flugs zeigt der Reiter „Briefing“ ein Warnzeichen: Für diesen Flug ist im Simulator ein Flugplan aufgegeben, der nicht mehr zum Flug passt, und die Liste führt das als Problem.
 
 Die Karte in der Planung, der Nachtstil und das Menü:
 
@@ -310,10 +317,10 @@ Durchgezählt an der Spalte, wie sie nach Schritt 1 war. Jede Funktion steht in 
 | Nr. | In der Spalte | Jetzt |
 | --- | --- | --- |
 | 1 | Suche nach Flugplatz, Funkfeuer, Meldepunkt; Tipp hängt den Treffer an, daneben Flugplatzinfos | Route, oben |
-| 2 | Hinweise zur Route (ein Punkt steht nicht mehr in den Daten oder liegt woanders) | Route, unter „Offen“; der Reiter zeigt das Warnzeichen |
+| 2 | Hinweise zur Route (ein Punkt steht nicht mehr in den Daten oder liegt woanders) | Route, oben in der Liste der offenen Punkte; der Reiter zeigt „offen“ |
 | 3 | Flugzeug wählen | Flugzeug, Knopf „Wechseln“ |
 | 4 | Flugzeug ändern (bisher nur über die Liste der Flugzeuge) | Flugzeug, Knopf „Ändern“; die Liste bleibt im Menü |
-| 5 | Lücken des Flugzeugs („Reisegeschwindigkeit fehlt“ und ähnliche) | Flugzeug, unter dem Namen und unter „Offen“ |
+| 5 | Lücken des Flugzeugs („Reisegeschwindigkeit fehlt“ und ähnliche) | Flugzeug, unter dem Namen und oben in der Liste der offenen Punkte |
 | 6 | Checklisten | Flugzeug, Zeile „Checklisten“; außerdem im Menü |
 | 7 | Flüge | Menü, „Flüge“ |
 | 8 | Flugplan | Briefing, rechts unter „Zum Flug“; außerdem über die Zeile „Flugplan“ der Liste |
@@ -350,8 +357,10 @@ Durchgezählt an der Spalte, wie sie nach Schritt 1 war. Jede Funktion steht in 
 - **Sechs Angaben im Ergebnis statt fünf.** Dazugekommen ist das Tageslicht („bei Tag“, darunter die Ankunft). Im Hochformat stehen die sechs in zwei Reihen, im Querformat in einer.
 - **Das Urteil zum Kraftstoff steht klein unter der Reserve,** mit Zeichen und Wort („45 min“, darunter „eingehalten“), nicht groß und grün an ihrer Stelle. So bleibt die Zahl der Minuten sichtbar, und das Urteil hängt nicht an der Farbe.
 - **Briefing zählt „4 von 9“.** Der Entwurf nennt sieben Zeilen; die Liste des Kerns hat neun.
-- **Jeder Reiter hat ein Zeichen.** Im Entwurf steht unter „Navlog“ keines. Gebaut ist: Haken oder Warnzeichen, nichts Drittes. Die Reiter sind einzelne Kacheln mit der Nummer im Kreis; der gewählte ist dunkel.
-- **„Offen“ im Schritt.** Hat ein Schritt offene Punkte, stehen sie oben im Schritt als eigene Liste. Der Entwurf zeigt nur das Zeichen am Reiter.
+- **Jeder Reiter hat ein Zeichen.** Im Entwurf steht unter „Navlog“ keines. Gebaut ist: Haken, leerer Kreis oder Warnzeichen. Die Reiter sind einzelne Kacheln mit der Nummer im Kreis; der gewählte ist dunkel.
+- **Offene Punkte im Schritt.** Hat ein Schritt offene Punkte, stehen sie oben im Schritt als eigene Liste, Probleme zuerst. Der Entwurf zeigt nur das Zeichen am Reiter.
+- **„Reserve unterschritten“ und „Ankunft bei Nacht“ sind offen, kein Problem.** Die Vorgabe zu den drei Stufen nennt beide als Beispiele für ein Problem. In der Liste „Briefing“ sind sie mit Absicht ein Hinweis: Die Reserve ist der eigene Wert des Piloten, solange der Kraftstoff bis zum Ziel reicht, und ein Flug bei Nacht ist erlaubt. Die Reiter folgen der Liste, damit beide dasselbe sagen. Sollen sie ein Problem sein, ist das eine Änderung an der Liste „Briefing“ (BRF-001) und eine Frage an Rene.
+- **Die Angabe „Tageslicht“ im Ergebnis** ist bei einer Ankunft bei Nacht weiter rot gezeichnet, wie seit Schritt 2; der Reiter „Navlog“ zeigt dazu „offen“. Das passt noch nicht zusammen und hängt an derselben Frage.
 - **Wegpunkte.** Jede Zeile hat vier Knöpfe: Flugplatzinfos, nach vorn, nach hinten, entfernen; ein Flugplatz mitten in der Route dazu die Zwischenlandung. Der Entwurf zeigt ein Minus und einen Griff zum Ziehen. Die Zwischenlandung ist kein eigenes Feld unter der Route („keine“), sondern gehört zu ihrem Flugplatz.
 - **Suche über der Liste.** Das Suchfeld steht als eigenes Feld über der Route. Solange Treffer dastehen, stehen sie an der Stelle der Route.
 - **Rechte Spalte im Schritt Route.** Gelände und Lufträume stehen wie bisher da: erst das Gelände, dann die Lufträume in den Gruppen, in die der Kern sie nach der Flughöhe ordnet. Der Entwurf zeigt eine Liste mit einem Satz je Luftraum. Das Tageslicht steht im Schritt Navlog und im Ergebnis.
@@ -364,14 +373,14 @@ Durchgezählt an der Spalte, wie sie nach Schritt 1 war. Jede Funktion steht in 
 
 ### Was beim Ansehen auffiel
 
-- **Der Reiter „Briefing“ bekommt mit der heutigen Liste kaum je einen Haken.** Die Zeile zu den NOTAMs ist nie „in Ordnung“ (die App ersetzt keine Flugberatung), und im Simulator sind die Daten 29 Tage alt. Das Warnzeichen heißt dort: Es gibt Zeilen zum Durchsehen. Ob der Reiter stattdessen einen dritten Zustand braucht, ist eine Frage an Rene.
+- **Der Reiter „Briefing“ bekommt mit der heutigen Liste kaum je einen Haken.** Die Zeile zu den NOTAMs ist nie „in Ordnung“ (die App ersetzt keine Flugberatung), und im Simulator sind die Daten 29 Tage alt. Seit den drei Stufen zeigt er dafür den leeren Kreis und kein Warnzeichen mehr; das Warnzeichen steht nur noch bei einem Problem.
 - **Im Hochformat mit ausgeklapptem Profil** sind vom Schritt etwa drei Zeilen zu sehen; der Rest rollt. Wer mehr sehen will, klappt das Profil ein.
 - **„Karte“ zeigte die Route zuerst zu klein,** weil die Karte noch den Rand für „Kurs oben“ hielt. Behoben: Die Karte folgt dem Flugzeug nicht mehr, sobald sie die Route zeigt, und rechnet den Ausschnitt ohne diesen Rand.
 - **Die Hervorhebung blieb nach „Plan“ als Meldung auf der Seite stehen.** Behoben im Kern: Der Wechsel zurück auf die Seite nimmt sie zurück (Test `ux_010_place_is_state_in_the_core`).
 - **Ein offener Punkt nannte die Sache doppelt** („Kraftstoff: Kraftstoff nicht ausreichend: …“). Behoben im Kern: Nennt der Grund die Sache schon, steht sie nicht noch einmal davor.
 - **Die Fußzeile der Spalte** stand auf der Seite ein zweites Mal neben der Zeile mit Quelle und Stand. Sie steht auf der Seite jetzt einmal, unten.
 - **Suche, Verschieben, Entfernen, „Wechseln“, „Ändern“, „Weiter“ bis „Flug starten“ und der Weg zurück** sind im Simulator durchprobiert, ebenso der Tipp auf einen Wegpunkt und auf eine Frequenzzeile mit „Plan“ zurück. Das Navlog im Flug zeigt die Wegpunkte ohne die Knöpfe zum Ändern.
-- **Nach „Plan“ steht der Schritt wieder am Anfang.** Der Schritt ist derselbe; wie weit er gerollt war und ob das Profil eingeklappt war, merkt sich die Seite nicht.
+- **Nach „Plan“ stand der Schritt wieder am Anfang.** Behoben: Die Seite bleibt stehen, solange der Bereich Planung offen ist, und jeder Schritt behält die Stelle, bis zu der gerollt wurde. Grenzen: Nach einem Wechsel in den Flug oder die Nachbereitung und zurück, nach dem Drehen zwischen Hoch- und Querformat und bei einem anderen Flug beginnen die Schritte wieder oben. Über einen Neustart merkt sich die App die Stelle nicht, wohl aber das Aus- oder Einklappen des Profils.
 - **Das Logbuch ist aus der Planung nicht mehr direkt zu erreichen.** Es steht nach der Vorgabe im Menü der Nachbereitung, also zwei Tipps weiter.
 - **Mit eingeblendeter Bildschirmtastatur** hat die Seite noch niemand gesehen: Der Simulator hatte eine Tastatur des Mac. Dass Profil und Knopf dann weichen, ist gebaut, aber nicht angesehen.
 
@@ -382,4 +391,5 @@ Durchgezählt an der Spalte, wie sie nach Schritt 1 war. Jede Funktion steht in 
 - **Die Anordnung misst kein automatischer Test.** Was auf der Seite steht und was offen ist, prüfen die Tests `ux_010_…` und `ux_011_…` im Kern und an der Brücke; dass es richtig sitzt, zeigen die Bilder.
 - **Echte NOTAMs** gab es im Simulator nicht; das Blatt „NOTAMs zum Flug“ ist nicht geöffnet worden.
 - **Listen und Blätter** (Flüge, Flugzeuge, Flugzeug ändern, Flugplan, NOTAM) sehen aus wie bisher; sie kommen mit Schritt 3.
-- **Die Wortwahl** hat Rene noch nicht eigens bestätigt, auch nicht die neuen Wörter „Weiter“, „Karte“, „Plan“, „Neuer Flug“, „vollständig“ und „offen“.
+- **Die Wortwahl** hat Rene noch nicht eigens bestätigt, auch nicht die neuen Wörter „Weiter“, „Karte“, „Plan“, „Neuer Flug“, „vollständig“, „offen“, „Problem“ und „alles in Ordnung“.
+- **Die Rollstelle misst kein Test.** Dass ein Schritt seine Stelle über „Karte“ und „Plan“ und über einen anderen Schritt hinweg behält, ist im Simulator am Schritt Navlog geprüft; das Profil über einen Neustart prüfen `ux_010_place_is_state_in_the_core` und der Test an der Brücke.

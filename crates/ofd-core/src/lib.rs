@@ -80,8 +80,8 @@ pub use plan::{
     calculation_basis, climb_assumption, plan_vertical_lines, vertical_lines,
 };
 pub use plan_page::{
-    PlanPage, PlanPlace, PlanPrimary, PlanStep, PlanView, ResultCell, ResultTone, StepState,
-    StepStatus,
+    OpenPoint, PlanPage, PlanPlace, PlanPrimary, PlanStep, PlanView, PointLevel, ResultCell,
+    ResultTone, StepState, StepStatus,
 };
 pub use points::{NamedPoint, NearbyAirport, PointIndex, PointKey, PointKind, SearchHit};
 pub use profile::{

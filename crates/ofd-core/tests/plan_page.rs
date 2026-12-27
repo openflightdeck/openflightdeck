@@ -25,8 +25,8 @@ use ofd_core::phase::Phase;
 use ofd_core::time::unix_seconds;
 use ofd_core::{
     Briefing, BriefingState, BriefingTopic, Clock, Command, Core, DataStatus, FocusTarget, Outcome,
-    PlanPage, PlanPlace, PlanPrimary, PlanStep, PlanView, ResultCell, ResultTone, RouteEdit,
-    RouteStatus, StepState, WaypointRef,
+    PlanPage, PlanPlace, PlanPrimary, PlanStep, PlanView, PointLevel, ResultCell, ResultTone,
+    RouteEdit, RouteStatus, StepState, WaypointRef,
 };
 use ofd_flight::{
     AircraftKind, AircraftProfile, EnvelopePoint, FuelFlow, FuelVolume, LoadSheet, LoadStation,
@@ -302,7 +302,17 @@ fn open(page: &PlanPage, step: PlanStep) -> Vec<&str> {
         .unwrap()
         .open
         .iter()
-        .map(String::as_str)
+        .map(|point| point.text.as_str())
+        .collect()
+}
+
+/// Die Stufen der Punkte eines Schritts, in der Reihenfolge der Punkte.
+fn levels(page: &PlanPage, step: PlanStep) -> Vec<PointLevel> {
+    page.step(step)
+        .unwrap()
+        .open
+        .iter()
+        .map(|point| point.level)
         .collect()
 }
 
@@ -355,7 +365,8 @@ fn ux_010_empty_flight_is_a_new_flight() {
         "Strecke kein Wert, ohne Route"
     );
 
-    // Vier Reiter in fester Reihenfolge, jeder offen.
+    // Vier Reiter in fester Reihenfolge, jeder offen und keiner mit einem
+    // Problem: Was fehlt, steht dem Flug nicht entgegen.
     assert_eq!(
         page.steps.iter().map(|step| step.step).collect::<Vec<_>>(),
         PlanStep::ALL
@@ -372,7 +383,17 @@ fn ux_010_empty_flight_is_a_new_flight() {
     assert_eq!(open(&page, PlanStep::Navlog), ["Ohne Route kein Navlog"]);
     for step in PlanStep::ALL {
         assert_eq!(state(&page, step), StepState::Open, "{step:?}");
+        assert!(
+            levels(&page, step)
+                .iter()
+                .all(|level| *level == PointLevel::Open),
+            "{step:?}"
+        );
     }
+    assert_eq!(
+        page.step(PlanStep::Route).unwrap().spoken(),
+        "Schritt 1 von 4, Route, 3 Punkte offen"
+    );
 
     // Mit einem Wegpunkt steht er als Überschrift da, und nur das Ziel
     // fehlt noch.
@@ -418,8 +439,10 @@ fn ux_010_page_names_the_flight_and_its_result() {
         "Reserve 45 min, eingehalten"
     );
 
-    // „Briefing“ zählt die Zeilen der Liste, die in Ordnung sind. Ein
-    // Urteil über den Flug ist das nicht.
+    // „Briefing“ zählt die Zeilen der Liste, die in Ordnung sind, und sagt
+    // klein darunter, was den übrigen fehlt: ein Hinweis (Lufträume mit
+    // Freigabe) und vier Zeilen, die sich nicht prüfen ließen (Gelände,
+    // Wetter, NOTAMs, Flugplan). Ein Urteil über den Flug ist das nicht.
     let rows = briefing(&mut core).rows;
     let fine = rows
         .iter()
@@ -431,9 +454,14 @@ fn ux_010_page_names_the_flight_and_its_result() {
         (
             format!("{fine} von 9").as_str(),
             "",
-            "in Ordnung",
+            "1 Hinweis, 4 nicht geprüft",
             ResultTone::Plain
         )
+    );
+    assert_eq!(fine, 4);
+    assert_eq!(
+        cell(&page, "Briefing").spoken(),
+        "Briefing 4 von 9, 1 Hinweis, 4 nicht geprüft"
     );
     assert!(fine >= 4, "{rows:?}");
 
@@ -502,6 +530,9 @@ fn ux_011_fuel_verdict_in_the_result_and_in_the_step() {
         points[0].starts_with("Kraftstoff: Reserve unterschritten"),
         "{points:?}"
     );
+    // In der Liste „Briefing“ ist das ein Hinweis: Der Schritt ist offen
+    // und zeigt kein Warnzeichen.
+    assert_eq!(state(&page, PlanStep::Aircraft), StepState::Open);
 
     // 10 l an Bord genügen nicht bis zum Ziel.
     set_fuel(&mut core, Some(10.0));
@@ -523,6 +554,8 @@ fn ux_011_fuel_verdict_in_the_result_and_in_the_step() {
         "{:?}",
         open(&page, PlanStep::Aircraft)
     );
+    // Das steht dem Flug entgegen: Der Schritt zeigt das Warnzeichen.
+    assert_eq!(state(&page, PlanStep::Aircraft), StepState::Problem);
 
     // Ohne Angabe rechnet der Kern mit dem vollen Tank und sagt das: Der
     // Wert ist kein grünes Urteil über das, was an Bord ist.
@@ -532,7 +565,19 @@ fn ux_011_fuel_verdict_in_the_result_and_in_the_step() {
         shown(&page, "Kraftstoff bei Landung"),
         ("83", "l", "mit vollem Tank gerechnet", ResultTone::Caution)
     );
-    assert_eq!(state(&page, PlanStep::Aircraft), StepState::Open);
+    // Mit dem vollen Tank ist das Flugzeug 2 kg zu schwer: Das ist das
+    // Problem des Schritts. Der angenommene Tank selbst ist ein Hinweis
+    // und steht dahinter.
+    assert_eq!(state(&page, PlanStep::Aircraft), StepState::Problem);
+    assert_eq!(
+        levels(&page, PlanStep::Aircraft),
+        [PointLevel::Problem, PointLevel::Open]
+    );
+    assert!(
+        open(&page, PlanStep::Aircraft)[0].starts_with("Masse und Schwerpunkt: Abflugmasse"),
+        "{:?}",
+        open(&page, PlanStep::Aircraft)
+    );
     assert!(
         open(&page, PlanStep::Aircraft)
             .iter()
@@ -547,7 +592,7 @@ fn ux_011_fuel_verdict_in_the_result_and_in_the_step() {
 /// vom leeren Blatt bis zum Briefing.
 #[test]
 fn ux_011_steps_say_what_is_open() {
-    use StepState::{Complete, Open};
+    use StepState::{Complete, Open, Problem};
     let mut core = core();
 
     // Schritt Route: Wegpunkte, Flughöhe, Abflugzeit.
@@ -618,10 +663,11 @@ fn ux_011_steps_say_what_is_open() {
     assert_eq!(state(&page, PlanStep::Route), Complete);
     assert_eq!(state(&page, PlanStep::Navlog), Complete);
 
-    // Zu schwer beladen: Der Schritt Flugzeug ist wieder offen, mit dem
+    // Zu schwer beladen: Der Schritt Flugzeug hat ein Problem, mit dem
     // Grund aus der Liste.
     set_load(&mut core, 1, Some(250.0));
     let page = self::page(&mut core);
+    assert_eq!(state(&page, PlanStep::Aircraft), Problem);
     let points = open(&page, PlanStep::Aircraft);
     assert_eq!(points.len(), 1, "{points:?}");
     assert!(
@@ -643,7 +689,8 @@ fn ux_011_steps_say_what_is_open() {
     // und eine Ankunft bei Nacht.
     set_wind(&mut core, Some((240.0, 150.0)));
     let page = self::page(&mut core);
-    assert_eq!(state(&page, PlanStep::Navlog), Open);
+    // Mit diesem Wind lässt sich die Route nicht fliegen: ein Problem.
+    assert_eq!(state(&page, PlanStep::Navlog), Problem);
     assert_eq!(open(&page, PlanStep::Navlog).len(), 1);
     assert!(
         open(&page, PlanStep::Navlog)[0].starts_with("Leg 1: "),
@@ -714,15 +761,121 @@ fn ux_011_briefing_step_follows_the_list() {
     assert_eq!(cell(&page, "Briefing").value, format!("{fine} von 9"));
     assert_eq!(
         page.step(PlanStep::Briefing).unwrap().spoken(),
-        format!(
-            "Schritt 4 von 4, Briefing, offen, {} Punkte",
-            expected.len()
-        )
+        format!("Schritt 4 von 4, Briefing, {} Punkte offen", expected.len())
     );
     assert_eq!(
         page.step(PlanStep::Route).unwrap().spoken(),
         "Schritt 1 von 4, Route, vollständig"
     );
+}
+
+/// UX-011: Der Stand eines Schritts hat drei Stufen. „Problem“ ist er nur,
+/// wenn etwas dem Flug entgegensteht; die Stufe kommt von der Liste
+/// „Briefing“. Die Probleme stehen in der Liste der Punkte zuerst, und die
+/// kleine Zeile unter „Briefing“ im Ergebnis sagt in denselben Stufen, was
+/// der Liste fehlt.
+#[test]
+fn ux_011_three_levels_follow_the_briefing() {
+    use BriefingState::{NotChecked, Notice, Ok, Problem};
+    let mut core = core();
+
+    // Ein neuer, leerer Flug: vier Reiter „offen“, nirgends ein Problem.
+    let empty = page(&mut core);
+    assert_eq!(
+        PlanStep::ALL.map(|step| state(&empty, step)),
+        [StepState::Open; 4]
+    );
+    let rows = briefing(&mut core).rows;
+    assert!(rows.iter().all(|row| row.state != Problem), "{rows:?}");
+    let count = |rows: &[ofd_core::BriefingRow], state: BriefingState| {
+        rows.iter().filter(|row| row.state == state).count()
+    };
+    // Ohne Route lässt sich außer den Daten nichts prüfen.
+    assert_eq!(
+        [Ok, Notice, NotChecked].map(|state| count(&rows, state)),
+        [1, 0, 8]
+    );
+    assert_eq!(
+        shown(&empty, "Briefing"),
+        ("1 von 9", "", "8 nicht geprüft", ResultTone::Plain)
+    );
+
+    // Der geplante Flug: Das Briefing hat nur Hinweise und Zeilen, die sich
+    // nicht prüfen ließen. Der Reiter ist offen, ohne Warnzeichen.
+    planned(&mut core);
+    let fine = page(&mut core);
+    let rows = briefing(&mut core).rows;
+    assert_eq!(count(&rows, Problem), 0, "{rows:?}");
+    assert_eq!(state(&fine, PlanStep::Briefing), StepState::Open);
+    assert!(
+        levels(&fine, PlanStep::Briefing)
+            .iter()
+            .all(|level| *level == PointLevel::Open)
+    );
+    let note = cell(&fine, "Briefing").note.clone();
+    assert!(!note.contains("Problem"), "{note}");
+    assert_eq!(note, "1 Hinweis, 4 nicht geprüft");
+    assert_eq!(cell(&fine, "Briefing").tone, ResultTone::Plain);
+    // Die kleine Zeile nennt genau die Zeilen, die nicht in Ordnung sind.
+    assert_eq!(
+        count(&rows, Notice) + count(&rows, NotChecked),
+        fine.step(PlanStep::Briefing).unwrap().open.len()
+    );
+
+    // Kraftstoff nicht ausreichend und keine Beladung: ein Problem und ein
+    // offener Punkt im Schritt Flugzeug. Das Problem steht zuerst, obwohl
+    // die Reihenfolge der Liste dieselbe ist.
+    set_fuel(&mut core, Some(10.0));
+    set_load(&mut core, 1, None);
+    let page = self::page(&mut core);
+    assert_eq!(state(&page, PlanStep::Aircraft), StepState::Problem);
+    assert_eq!(
+        levels(&page, PlanStep::Aircraft),
+        [PointLevel::Problem, PointLevel::Open]
+    );
+    let points = open(&page, PlanStep::Aircraft);
+    assert!(
+        points[0].starts_with("Kraftstoff nicht ausreichend: "),
+        "{points:?}"
+    );
+    assert!(
+        points[1].starts_with("Masse und Schwerpunkt: "),
+        "{points:?}"
+    );
+    let aircraft = page.step(PlanStep::Aircraft).unwrap();
+    assert_eq!(aircraft.problems(), 1);
+    assert_eq!(aircraft.summary(), "1 Problem, 1 Punkt offen");
+    assert_eq!(
+        aircraft.spoken(),
+        "Schritt 2 von 4, Flugzeug, 1 Problem, 1 Punkt offen"
+    );
+    // Dasselbe Problem zählt im Schritt Briefing und in der kleinen Zeile
+    // im Ergebnis, dort mit der Farbe des Problems.
+    assert_eq!(state(&page, PlanStep::Briefing), StepState::Problem);
+    let briefing_points = open(&page, PlanStep::Briefing);
+    assert_eq!(briefing_points[0], "Kraftstoff: Problem");
+    assert_eq!(
+        levels(&page, PlanStep::Briefing)
+            .iter()
+            .filter(|level| **level == PointLevel::Problem)
+            .count(),
+        1
+    );
+    let note = &cell(&page, "Briefing").note;
+    assert!(note.starts_with("1 Problem, "), "{note}");
+    assert_eq!(cell(&page, "Briefing").tone, ResultTone::Problem);
+    // Route und Navlog sind davon nicht berührt.
+    assert_eq!(state(&page, PlanStep::Route), StepState::Complete);
+    assert_eq!(state(&page, PlanStep::Navlog), StepState::Complete);
+
+    // Eine Ankunft bei Nacht ist in der Liste ein Hinweis: Der Schritt
+    // Navlog ist offen und zeigt kein Warnzeichen.
+    set_fuel(&mut core, Some(60.0));
+    set_load(&mut core, 1, Some(150.0));
+    set_departure(&mut core, Some("2026-12-03T17:00:00Z"));
+    let page = self::page(&mut core);
+    assert_eq!(state(&page, PlanStep::Navlog), StepState::Open);
+    assert_eq!(levels(&page, PlanStep::Navlog), [PointLevel::Open]);
 }
 
 /// UX-010: Seite oder Karte und der offene Schritt sind Zustand im Kern und
@@ -790,6 +943,39 @@ fn ux_010_place_is_state_in_the_core() {
     core.execute(Command::SetPlanView(Page)).unwrap();
     assert_eq!(place(&core), at(Page, Navlog));
     assert_eq!(core.display(clock(1.0)).focus, None);
+
+    // Das Höhenprofil der Seite: Ohne Wahl richtet sich die Seite nach dem
+    // Format. Die Wahl ist ein Command, bleibt über „Karte“, „Plan“, jeden
+    // Schritt und einen anderen Flug hinweg, und übersteht mit den Ebenen
+    // einen Neustart.
+    let profile = |core: &Core| core.display(clock(1.0)).plan_profile_open;
+    assert_eq!(Command::SetPlanProfile { open: true }.id(), "plan.profile");
+    assert_eq!(profile(&core), None);
+    assert!(!core.layers_snapshot().contains("plan_profile"));
+    core.execute(Command::SetPlanProfile { open: false })
+        .unwrap();
+    assert_eq!(profile(&core), Some(false));
+    core.execute(Command::SetPlanView(Map)).unwrap();
+    core.execute(Command::SetPlanStep(Aircraft)).unwrap();
+    assert_eq!(profile(&core), Some(false));
+    let saved = core.layers_snapshot();
+    let mut again = self::core();
+    assert_eq!(profile(&again), None);
+    again
+        .execute(Command::RestoreLayers { snapshot: saved })
+        .unwrap();
+    assert_eq!(profile(&again), Some(false));
+    again
+        .execute(Command::SetPlanProfile { open: true })
+        .unwrap();
+    assert_eq!(profile(&again), Some(true));
+    // Ein Stand aus der Zeit vor dieser Wahl lässt sie offen.
+    again
+        .execute(Command::RestoreLayers {
+            snapshot: r#"{"format":1,"layers":[],"theme":"day"}"#.to_owned(),
+        })
+        .unwrap();
+    assert_eq!(profile(&again), None);
     // Auch ein Schritt, von der Karte aus geöffnet, nimmt sie zurück.
     core.execute(Command::FocusMap(FocusTarget::Waypoint(0)))
         .unwrap();

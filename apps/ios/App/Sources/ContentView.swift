@@ -55,10 +55,17 @@ struct ContentView: View {
                 // Unter der Seite Planung ist die Karte nicht zu bedienen.
                 .accessibilityHidden(model.showsPlanPage)
 
-            if model.showsPlanPage {
+            // Die Seite bleibt bestehen, solange der Bereich Planung offen
+            // ist, auch unter der Karte: So steht sie nach „Karte“ und
+            // „Plan“ an derselben Stelle.
+            if content.planPage {
                 PlanningPage(model: model)
+                    .opacity(model.showsPlanPage ? 1 : 0)
+                    .allowsHitTesting(model.showsPlanPage)
+                    .accessibilityHidden(!model.showsPlanPage)
                     .transition(.opacity)
-            } else {
+            }
+            if !model.showsPlanPage {
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: Design.gap) {
                     if model.showsNavlogPanel {
