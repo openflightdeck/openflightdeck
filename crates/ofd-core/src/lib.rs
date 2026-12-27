@@ -30,6 +30,7 @@ pub mod moving_map;
 pub mod next_zone;
 pub mod notams;
 pub mod packages;
+pub mod pages;
 pub mod phase;
 pub mod plan;
 pub mod plan_page;
@@ -72,6 +73,10 @@ pub use next_zone::NextZone;
 pub use notams::{
     FlightNotams, NO_NOTAM_BRIEFING, NOTAM_CAVEAT, NOTAM_FILE, NOTAM_MINOR_LABEL, NotamBook,
     NotamGroup, NotamOrigin, NotamRelevance, NotamStatus, NotamView,
+};
+pub use pages::{
+    DebriefLine, DebriefPage, DebriefPoint, DebriefPrimary, DebriefTarget, DeleteQuestion,
+    ListKind, Page, PageFrame, PageKind, PageStack, RowAction, RowOffer, SettingsSection,
 };
 pub use phase::{FlightReport, Phase, PhaseChange, PhaseContent, PhaseStatus};
 pub use plan::{

@@ -28,8 +28,6 @@ struct PlanningPage: View {
     @FocusState private var searching: Bool
     /// Die Zwischenlandung, die gerade eingetragen wird.
     @State private var stopDraft: StopDraft?
-    /// Das Flugzeug, das gerade geändert wird.
-    @State private var aircraftDraft: AircraftDraft?
     /// Ob die Tastatur zu sehen ist: Dann gehört die Höhe dem Schritt.
     @State private var keyboardUp = false
 
@@ -116,11 +114,6 @@ struct PlanningPage: View {
         }
         .sheet(item: $stopDraft) { draft in
             StopEditor(model: model, draft: draft)
-        }
-        .sheet(item: $aircraftDraft) { draft in
-            AircraftEditor(model: model, draft: draft) { _ in }
-                .pageSized()
-                .presentationBackground(Color(uiColor: .systemGroupedBackground))
         }
     }
 
@@ -431,18 +424,16 @@ struct PlanningPage: View {
                         .foregroundStyle(.secondary)
                 }
                 HStack(spacing: 10) {
-                    Button("Wechseln") {
+                    WordButton("Wechseln", spoken: "Flugzeug wechseln") {
                         searching = false
-                        model.showsAircraft = true
+                        model.open(.aircraft)
                     }
-                    Button("Ändern") {
+                    WordButton("Ändern", spoken: "Flugzeug ändern") {
                         searching = false
-                        aircraftDraft = AircraftDraft(aircraft)
+                        model.openPage(.aircraftEdit(aircraft: aircraft.id))
                     }
                     Spacer(minLength: 0)
                 }
-                .buttonStyle(.bordered)
-                .font(.subheadline.weight(.semibold))
                 Button {
                     model.showsChecklists = true
                 } label: {
@@ -468,14 +459,10 @@ struct PlanningPage: View {
             } else {
                 Text("Noch kein Flugzeug gewählt. Ohne Flugzeug gibt es Route und Lufträume, aber kein Navlog.")
                     .foregroundStyle(.secondary)
-                Button {
-                    model.showsAircraft = true
-                } label: {
-                    Label("Flugzeug wählen", systemImage: "airplane")
-                        .font(.headline)
-                        .frame(minHeight: 44)
+                HStack {
+                    WordButton("Flugzeug wählen", symbol: "airplane") { model.open(.aircraft) }
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.bordered)
             }
         } header: {
             Text("Flugzeug")
@@ -499,8 +486,8 @@ struct PlanningPage: View {
     /// „Flug starten“ tut.
     private var documentsSection: some View {
         Section {
-            documentRow("Flugplan", symbol: "doc.text") { model.showsFlightPlan = true }
-            documentRow("NOTAMs zum Flug", symbol: "exclamationmark.bubble") { model.showsNotams = true }
+            documentRow("Flugplan", symbol: "doc.text") { model.openPage(.flightPlan) }
+            documentRow("NOTAM zum Flug", symbol: "exclamationmark.bubble") { model.openPage(.notams) }
         } header: {
             Text("Zum Flug")
         } footer: {
@@ -508,7 +495,7 @@ struct PlanningPage: View {
         }
     }
 
-    /// Eine Zeile, die ein Blatt öffnet.
+    /// Eine Zeile, die eine Seite öffnet.
     private func documentRow(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
@@ -536,10 +523,10 @@ struct PlanningPage: View {
             return
         }
         switch row.target {
-        case .data: model.showsData = true
+        case .data: model.openPage(.settings(section: .data))
         case .airspace(let source, let recordId): model.focus(.airspace(source: source, recordId: recordId))
-        case .notams: model.showsNotams = true
-        case .flightPlan: model.showsFlightPlan = true
+        case .notams: model.openPage(.notams)
+        case .flightPlan: model.openPage(.flightPlan)
         case .weather:
             // METAR und TAF stehen im Blatt des Flugplatzes: Es öffnet sich
             // das zum Ziel, sonst das zum Start.
@@ -547,7 +534,7 @@ struct PlanningPage: View {
             if let key = airports.last?.key {
                 model.showAirport(key)
             } else {
-                model.showsData = true
+                model.openPage(.settings(section: .weather))
             }
         // Diese Ziele nennt der Kern mit ihrem Schritt.
         case .profile, .aircraft, .route, .altitude, .fuel, .loading, .departure: break
@@ -588,121 +575,16 @@ struct PlanningPage: View {
                         model.setPhase(.fly)
                     }
                 } label: {
-                    HStack(spacing: 10) {
-                        Text(page.primaryLabel)
-                            .font(.system(size: 19, weight: .bold))
-                        Image(systemName: page.nextStep == nil ? "airplane.departure" : "chevron.right")
-                            .font(.system(size: 17, weight: .bold))
-                    }
-                    .padding(.horizontal, 24)
-                    .frame(minWidth: 2 * Design.touch + Design.gap, minHeight: 56)
-                    .foregroundStyle(Design.onSelected)
-                    .background(Design.selected, in: RoundedRectangle(cornerRadius: Design.corner))
-                    .contentShape(Rectangle())
+                    PrimaryLabel(
+                        label: page.primaryLabel,
+                        symbol: page.nextStep == nil ? "airplane.departure" : "chevron.right"
+                    )
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(page.nextStep == nil
                     ? page.primaryLabel
                     : "\(page.primaryLabel) zum nächsten Schritt")
             }
-        }
-    }
-}
-
-/// Das Ergebnis des Plans in einem Feld (UX-010): Strecke, Flugzeit,
-/// Kraftstoff bei Landung, Reserve mit dem Urteil, Tageslicht, Briefing.
-/// Was in jeder Zelle steht, sagt der Kern.
-private struct ResultField: View {
-    let cells: [ResultCellView]
-    /// Wie viele Zellen in einer Zeile stehen.
-    let columns: Int
-
-    var body: some View {
-        let width = max(columns, 1)
-        let rows = stride(from: 0, to: cells.count, by: width).map {
-            Array(cells[$0..<min($0 + width, cells.count)])
-        }
-        VStack(spacing: 0) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                if index > 0 {
-                    Rectangle().fill(Design.outline).frame(height: 1)
-                }
-                HStack(spacing: 0) {
-                    ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
-                        if column > 0 {
-                            Rectangle().fill(Design.outline).frame(width: 1)
-                        }
-                        ResultCell(cell: cell)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .field()
-    }
-}
-
-/// Eine Zelle des Ergebnisfelds: klein die Bezeichnung, groß der Wert,
-/// darunter das Urteil oder der Grund, warum es keinen Wert gibt.
-private struct ResultCell: View {
-    let cell: ResultCellView
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(cell.label)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(cell.value)
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                if !cell.unit.isEmpty {
-                    Text(cell.unit)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            HStack(spacing: 4) {
-                // Das Urteil steht als Zeichen und als Wort da, nicht nur
-                // als Farbe.
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(color)
-                }
-                Text(cell.note.isEmpty ? " " : cell.note)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(cell.tone == .plain ? Color.secondary : Color.primary)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(cell.spoken)
-    }
-
-    private var symbol: String? {
-        switch cell.tone {
-        case .plain: nil
-        case .good: "checkmark.circle.fill"
-        case .caution: "exclamationmark.triangle.fill"
-        case .problem: "xmark.octagon.fill"
-        }
-    }
-
-    private var color: Color {
-        switch cell.tone {
-        case .plain: .secondary
-        case .good: .green
-        case .caution: Design.caution
-        case .problem: Design.warning
         }
     }
 }

@@ -373,6 +373,11 @@ impl Session {
         PhaseChange::Set(wanted)
     }
 
+    /// Der zuletzt beendete Flug.
+    pub(crate) fn last_flight(&self) -> Option<FlightReport> {
+        self.last_flight
+    }
+
     /// Bereich und Flug zum Zeitpunkt `now`.
     pub(crate) fn status(&self, now: Duration) -> PhaseStatus {
         let flight = self.report(now);

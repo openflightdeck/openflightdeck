@@ -56,6 +56,19 @@ enum Design {
         traits.userInterfaceStyle == .dark ? .black : .white
     })
 
+    /// Fläche hinter der gewählten Zeile einer Liste. Im Nachtstil deutlich
+    /// heller als das Feld, im Tagstil deutlich dunkler.
+    static let selectedRow = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.24) : UIColor(white: 0, alpha: 0.10)
+    })
+    /// Schrift eines Knopfs, der etwas löscht oder verwirft. Im Nachtstil
+    /// heller, damit sie auf Grau lesbar bleibt.
+    static let destructive = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1.0, green: 0.42, blue: 0.40, alpha: 1)
+            : UIColor(red: 0.78, green: 0.0, blue: 0.09, alpha: 1)
+    })
+
     /// Die Wörter der Bedienung, wie der Kern sie nennt (UX-008).
     static let words = OFDCore.words()
 }

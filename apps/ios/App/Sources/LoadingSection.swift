@@ -44,11 +44,16 @@ struct LoadingSection: View {
                     .listRowBackground(Design.caution.opacity(0.35))
             }
             if !loading.hasSheet {
-                Button {
-                    model.showsAircraft = true
-                } label: {
-                    Label("Beladeblatt im Flugzeug anlegen", systemImage: "scalemass")
-                        .frame(minHeight: 44)
+                HStack {
+                    WordButton("Beladeblatt im Flugzeug anlegen", symbol: "scalemass") {
+                        // Das Beladeblatt gehört zu den Angaben des Flugzeugs.
+                        if let id = model.route?.flight.aircraft?.id {
+                            model.openPage(.aircraftEdit(aircraft: id))
+                        } else {
+                            model.open(.aircraft)
+                        }
+                    }
+                    Spacer(minLength: 0)
                 }
             }
             if editing {

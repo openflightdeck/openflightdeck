@@ -51,10 +51,17 @@ pub struct ChecklistBoard {
     /// Die erste Checkliste für den normalen Ablauf, die noch nicht fertig
     /// ist: Sie ist als nächste dran.
     pub next: Option<ChecklistId>,
+    /// Ob sich die Checklisten gerade ändern lassen: in der Planung. Im
+    /// Flug und danach bietet eine Zeile nur das Öffnen an (UX-020).
+    pub editable: bool,
 }
 
 /// Die Tafel für das Flugzeug `aircraft` mit den Haken aus `extras`.
-pub(crate) fn board(aircraft: Option<&StoredAircraft>, extras: &FlightExtras) -> ChecklistBoard {
+pub(crate) fn board(
+    aircraft: Option<&StoredAircraft>,
+    extras: &FlightExtras,
+    editable: bool,
+) -> ChecklistBoard {
     let lists: Vec<ChecklistProgress> = aircraft
         .map(|aircraft| {
             aircraft
@@ -83,5 +90,6 @@ pub(crate) fn board(aircraft: Option<&StoredAircraft>, extras: &FlightExtras) ->
             .find(|list| list.checklist.kind == ChecklistKind::Normal && !list.complete())
             .map(|list| list.id),
         lists,
+        editable,
     }
 }

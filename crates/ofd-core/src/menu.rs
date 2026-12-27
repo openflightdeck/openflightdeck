@@ -173,6 +173,7 @@ mod tests {
             aircraft: None,
             lists: Vec::new(),
             next: None,
+            editable: false,
         }
     }
 
@@ -248,6 +249,7 @@ mod tests {
             aircraft: Some("D-EABC".to_owned()),
             lists: vec![list(1, "Vor dem Start", 6), list(2, "Reiseflug", 2)],
             next: Some(ChecklistId(2)),
+            editable: false,
         };
         assert_eq!(detail(&board), "Reiseflug, 2 von 6");
         board.next = None;
