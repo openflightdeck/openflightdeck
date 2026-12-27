@@ -45,8 +45,6 @@ struct PlanningPage: View {
 
     /// Ab dieser Breite stehen zwei Spalten nebeneinander.
     private static let wide: CGFloat = 1000
-    /// Breite der Meldungen neben der Überschrift.
-    private static let messagesWidth: CGFloat = 400
 
     /// Die Schritte in der Reihenfolge der Reiter.
     private static let steps: [PlanStepKind] = [.route, .aircraft, .navlog, .briefing]
@@ -75,12 +73,13 @@ struct PlanningPage: View {
         GeometryReader { area in
             let wide = area.size.width >= Self.wide
             VStack(spacing: Design.gap) {
-                header(wide: wide)
-                if !wide, !model.hud.messages.isEmpty {
-                    messages(narrow: false)
-                        .frame(maxWidth: Design.columnMax, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                // Der Kopf liegt über dem Inhalt: Eine Meldung, die in
+                // ihrem Platz keinen Raum hat, schwebt über ihn (UX-042).
+                VStack(spacing: 0) {
+                    header(wide: wide)
+                    if !wide { messages(beside: false) }
                 }
+                .zIndex(1)
                 if let page {
                     ResultField(cells: page.result, columns: wide ? page.result.count : 3)
                     tabs(page.steps)
@@ -185,23 +184,27 @@ struct PlanningPage: View {
 
     /// Der Flug als Überschrift, klein darunter Datum, Abflugzeit und
     /// Flugzeug. Rechts bleibt der Platz der Knöpfe „Karte“ und „Menü“ frei.
-    /// Bei genug Breite stehen die Meldungen neben der Überschrift, sonst
-    /// darunter.
+    /// Bei genug Breite haben die Meldungen ihren Platz neben der
+    /// Überschrift, sonst darunter.
     private func header(wide: Bool) -> some View {
         HStack(alignment: .top, spacing: Design.gap) {
             title
-            if wide, !model.hud.messages.isEmpty {
-                messages(narrow: true)
-                    .frame(width: Self.messagesWidth)
-            }
+            if wide { messages(beside: true) }
         }
         .padding(.trailing, 2 * Design.touch + 2 * Design.gap)
     }
 
     /// Was die App meldet, steht auch auf der Seite: höchstens zwei Felder,
-    /// der Rest hinter „weitere“.
-    private func messages(narrow: Bool) -> some View {
-        MessageColumn(messages: model.hud.messages, capacity: 2, narrow: narrow) { model.perform($0) }
+    /// der Rest hinter „weitere“. Ihr Platz steht fest, solange die Seite
+    /// zu sehen ist: Sie liegt auch unter der Karte und unter anderen
+    /// Seiten und legt ihn neu fest, wenn sie wieder erscheint.
+    private func messages(beside: Bool) -> some View {
+        PageMessageSlot(
+            messages: model.hud.messages,
+            beside: beside,
+            visible: model.showsPlanPage && model.page == nil,
+            ready: model.started
+        ) { model.perform($0) }
     }
 
     private var title: some View {
