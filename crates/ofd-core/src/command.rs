@@ -28,6 +28,7 @@ use crate::loading::LoadingState;
 use crate::logbook::{LogEdit, LogEntryId, LogbookView};
 use crate::moving_map::{InspectMap, Inspection, Orientation};
 use crate::notams::{FlightNotams, NotamStatus, NotamView};
+use crate::pages::{DebriefPage, Page};
 use crate::phase::{Phase, PhaseChange};
 use crate::plan::{PlannedStop, RouteHit, RoutePlan, RouteStatus};
 use crate::plan_page::{PlanPage, PlanStep, PlanView};
@@ -608,6 +609,28 @@ pub enum Command {
         /// sollen; sonst stehen sie in UTC da.
         local_offset_s: Option<i32>,
     },
+    /// Öffnet eine Seite über dem Bereich (UX-021): Flüge, Flugzeuge,
+    /// Logbuch, Einstellungen, NOTAM und Flugplan stehen für sich und
+    /// ersetzen, was offen ist; die Angaben eines Flugzeugs, sein
+    /// Beladeblatt, eine Checkliste und ein Eintrag des Logbuchs legen sich
+    /// über die sichtbare Seite.
+    OpenPage(Page),
+    /// „Zurück“ (UX-021): schließt die sichtbare Seite. Ohne offene Seite
+    /// ändert sich nichts.
+    PageBack,
+    /// Schließt alle Seiten (UX-021): Der Bereich ist zu sehen.
+    ClosePages,
+    /// Wechselt in der Nachbereitung zwischen der Seite und der Karte
+    /// (UX-021); „Übersicht“ führt von der Karte zurück.
+    SetDebriefView(PlanView),
+    /// Die Seite Nachbereitung (UX-021): die Zahlen des letzten Flugs in
+    /// einem Feld, die Uhrzeiten, der Eintrag im Logbuch und was daran
+    /// offen ist.
+    DescribeDebrief {
+        /// Sekunden östlich von UTC, wenn Uhrzeiten als Ortszeit dastehen
+        /// sollen; sonst stehen sie in UTC da.
+        local_offset_s: Option<i32>,
+    },
 }
 
 /// Ein Schritt beim Bearbeiten der Route.
@@ -703,7 +726,7 @@ impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] und die Ebenen von
     /// [`Command::SetLayer`] stehen an deren Stelle.
-    pub const IDS: [&'static str; 107] = [
+    pub const IDS: [&'static str; 112] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -811,6 +834,11 @@ impl Command {
         "plan.step",
         "plan.profile",
         "plan.page",
+        "page.open",
+        "page.back",
+        "page.close",
+        "debrief.view",
+        "debrief.page",
     ];
 
     /// Feste Kennung des Commands, z.B. für Protokolle und den MCP-Kanal.
@@ -905,6 +933,11 @@ impl Command {
             Self::SetPlanStep(_) => "plan.step",
             Self::SetPlanProfile { .. } => "plan.profile",
             Self::DescribePlanPage { .. } => "plan.page",
+            Self::OpenPage(_) => "page.open",
+            Self::PageBack => "page.back",
+            Self::ClosePages => "page.close",
+            Self::SetDebriefView(_) => "debrief.view",
+            Self::DescribeDebrief { .. } => "debrief.page",
         }
     }
 }
@@ -1052,6 +1085,8 @@ pub enum Outcome {
     Export(String),
     /// Antwort auf [`Command::DescribePlanPage`].
     PlanPage(Box<PlanPage>),
+    /// Antwort auf [`Command::DescribeDebrief`].
+    DebriefPage(Box<DebriefPage>),
 }
 
 /// Fehler des Kerns.
@@ -1210,6 +1245,12 @@ pub enum CoreError {
     },
     /// Ein Text im Logbuch ist zu lang.
     LogTextTooLong,
+    /// Die Seite lässt sich von hier aus nicht öffnen: Das Beladeblatt
+    /// gehört zu den Angaben eines Flugzeugs und öffnet sich nur von dort.
+    PageUnavailable {
+        /// Die Überschrift der Seite.
+        title: &'static str,
+    },
     /// Die Checkliste hat keinen Punkt mit dieser Nummer.
     ChecklistItem {
         /// Die Nummer, ab 0.
@@ -1330,6 +1371,12 @@ impl fmt::Display for CoreError {
                 "einen Eintrag mit der Kennung {} gibt es im Logbuch nicht",
                 id.0
             ),
+            Self::PageUnavailable { title } => {
+                write!(
+                    f,
+                    "die Seite „{title}“ lässt sich von hier aus nicht öffnen"
+                )
+            }
             Self::LogTextTooLong => write!(
                 f,
                 "ein Text im Logbuch hat höchstens {} Zeichen",
@@ -1738,6 +1785,13 @@ mod tests {
             Command::SetPlanProfile { open: true },
             Command::DescribePlanPage {
                 clock,
+                local_offset_s: None,
+            },
+            Command::OpenPage(crate::Page::Flights),
+            Command::PageBack,
+            Command::ClosePages,
+            Command::SetDebriefView(crate::PlanView::Map),
+            Command::DescribeDebrief {
                 local_offset_s: None,
             },
         ];

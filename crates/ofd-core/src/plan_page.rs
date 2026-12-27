@@ -509,7 +509,7 @@ pub(crate) fn plan_page(inputs: &PlanPageInputs<'_>) -> PlanPage {
 
 /// Der Flug als Überschrift: Start und Ziel, dazwischen die
 /// Zwischenlandungen, wie in der Liste der Flüge.
-fn title(route: &RouteStatus) -> String {
+pub(crate) fn title(route: &RouteStatus) -> String {
     let waypoints = &route.waypoints;
     let (Some(first), Some(last)) = (waypoints.first(), waypoints.last()) else {
         return wording::NEW_FLIGHT.to_owned();
@@ -554,7 +554,7 @@ fn subtitle(flight: &FlightStatus, local_offset_s: Option<i32>) -> String {
 }
 
 /// Strecke mit einer Nachkommastelle unter 100 NM, wie im Feld Flugdaten.
-fn distance_value(miles: f64) -> String {
+pub(crate) fn distance_value(miles: f64) -> String {
     if miles < 100.0 {
         format!("{miles:.1}").replace('.', ",")
     } else {
@@ -563,12 +563,12 @@ fn distance_value(miles: f64) -> String {
 }
 
 /// Flugzeit in Stunden und Minuten, auf ganze Minuten gerundet.
-fn hours_minutes(time: Duration) -> String {
+pub(crate) fn hours_minutes(time: Duration) -> String {
     let minutes = (time.as_secs_f64() / 60.0).round() as u64;
     format!("{}:{:02}", minutes / 60, minutes % 60)
 }
 
-fn missing(label: &'static str, note: impl Into<String>) -> ResultCell {
+pub(crate) fn missing(label: &'static str, note: impl Into<String>) -> ResultCell {
     ResultCell {
         label,
         value: NO_VALUE.to_owned(),

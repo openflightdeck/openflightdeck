@@ -27,6 +27,7 @@ use ofd_core::install::{self, InstallStep, Release};
 use ofd_core::library::compare_versions;
 use ofd_core::moving_map::{DataLine, InspectedAirspace};
 use ofd_core::next_zone::contact_line;
+use ofd_core::pages::{aircraft_row, checklist_edit_row, checklist_run_row, flight_row, log_row};
 use ofd_core::time::{german_date, german_moment, unix_seconds, utc_from_unix};
 use ofd_core::weather::category_code;
 use ofd_core::{
@@ -36,8 +37,8 @@ use ofd_core::{
     Inspection, LegacyPlanning, Library, MapFocus, NamedPoint, NavlogState, NearbyAirport,
     NextZone, Orientation, Outcome, PackageId, Phase, PhaseChange, PhaseContent, PhaseStatus,
     PlannedWaypoint, PointKey, PointKind, Profile, ProfileKind, ProfileRequest, RouteEdit,
-    RouteHit, RoutePlan, RouteStatus, SearchHit, StoredAircraft, StoredChecklist, Theme,
-    WaypointKind, WaypointRef, calculation_basis, labels, plan_vertical_lines, vertical_lines,
+    RouteHit, RoutePlan, RouteStatus, SearchHit, StoredAircraft, Theme, WaypointKind, WaypointRef,
+    calculation_basis, labels, plan_vertical_lines, vertical_lines,
 };
 use ofd_core::{
     AirportWeather, FetchStatus, MetarView, ReadLine, TafView, TrafficPicture, TrafficStatus,
@@ -47,6 +48,9 @@ use ofd_core::{
 use ofd_core::{
     DataCell, Layer, LayerDisplay, LayerGroup, Menu, MenuEntry, MenuItem, Message, MessageAction,
     MessageKind, MessageTone, ThemeChoice, fit, rest_title, wording,
+};
+use ofd_core::{
+    DebriefLine, DebriefPage, DebriefTarget, Page, PageFrame, RowAction, RowOffer, SettingsSection,
 };
 use ofd_core::{
     FilingMark, FlightPlanView, LogEdit, LogEntry, LogEntryId, LogbookView, PilotInfo, PlannedStop,
@@ -260,6 +264,13 @@ pub struct Frame {
     /// hat (UX-010); fehlt, solange er nicht gewählt hat: Dann richtet sich
     /// die Seite nach dem Format.
     pub plan_profile_open: Option<bool>,
+    /// Die offenen Seiten über dem Bereich (UX-021), die unterste zuerst,
+    /// die sichtbare zuletzt. Leer, solange der Bereich selbst zu sehen
+    /// ist.
+    pub pages: Vec<PageFrameView>,
+    /// In der Nachbereitung: ob die Seite oder die Karte zu sehen ist
+    /// (UX-021).
+    pub debrief_view: PlanViewKind,
     /// Die Meldungen links oben, von oben nach unten (UX-003).
     pub messages: Vec<MessageView>,
     /// Das Feld Flugdaten (UX-002); fehlt in Bereichen ohne es und wenn die
@@ -701,6 +712,344 @@ impl From<&PlanPage> for PlanPageView {
     }
 }
 
+/// Ein Abschnitt der Einstellungen (UX-021).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum SettingsSectionKind {
+    /// Pakete auf dem Gerät und auf der Ablage.
+    Data,
+    /// Wetter, Höhenwind und NOTAM.
+    Weather,
+    /// Der Empfänger für den Verkehr.
+    Traffic,
+    /// Schwellen und Ton der Luftraumwarnungen.
+    Alerts,
+    /// Die simulierte Position.
+    Simulation,
+    /// Die Namensnennungen im Wortlaut.
+    Sources,
+    /// Version und Stand der App.
+    About,
+}
+
+impl From<SettingsSection> for SettingsSectionKind {
+    fn from(section: SettingsSection) -> Self {
+        match section {
+            SettingsSection::Data => Self::Data,
+            SettingsSection::Weather => Self::Weather,
+            SettingsSection::Traffic => Self::Traffic,
+            SettingsSection::Alerts => Self::Alerts,
+            SettingsSection::Simulation => Self::Simulation,
+            SettingsSection::Sources => Self::Sources,
+            SettingsSection::About => Self::About,
+        }
+    }
+}
+
+impl From<SettingsSectionKind> for SettingsSection {
+    fn from(section: SettingsSectionKind) -> Self {
+        match section {
+            SettingsSectionKind::Data => Self::Data,
+            SettingsSectionKind::Weather => Self::Weather,
+            SettingsSectionKind::Traffic => Self::Traffic,
+            SettingsSectionKind::Alerts => Self::Alerts,
+            SettingsSectionKind::Simulation => Self::Simulation,
+            SettingsSectionKind::Sources => Self::Sources,
+            SettingsSectionKind::About => Self::About,
+        }
+    }
+}
+
+/// Ein Abschnitt der Einstellungen mit seiner Überschrift.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SettingsSectionView {
+    /// Der Abschnitt.
+    pub section: SettingsSectionKind,
+    /// Seine Überschrift, z.B. `Wetter und NOTAM`.
+    pub title: String,
+}
+
+/// Die Abschnitte der Einstellungen in ihrer festen Reihenfolge (UX-021).
+#[uniffi::export]
+#[must_use]
+pub fn settings_sections() -> Vec<SettingsSectionView> {
+    SettingsSection::ALL
+        .into_iter()
+        .map(|section| SettingsSectionView {
+            section: section.into(),
+            title: section.title().to_owned(),
+        })
+        .collect()
+}
+
+/// Eine Seite über dem Bereich (UX-021).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum PageRef {
+    /// Die Liste der Flüge.
+    Flights,
+    /// Die Liste der Flugzeuge.
+    Aircraft,
+    /// Die Angaben eines Flugzeugs; ohne Kennung ein neues.
+    AircraftEdit {
+        /// Das Flugzeug.
+        aircraft: Option<u64>,
+    },
+    /// Das Beladeblatt des Flugzeugs der Seite darunter.
+    LoadSheet,
+    /// Eine Checkliste eines Flugzeugs; ohne Kennung eine neue.
+    ChecklistEdit {
+        /// Das Flugzeug.
+        aircraft: u64,
+        /// Die Checkliste.
+        checklist: Option<u64>,
+    },
+    /// Das Logbuch.
+    Logbook,
+    /// Ein Flug des Logbuchs.
+    LogEntry {
+        /// Der Eintrag.
+        entry: u64,
+    },
+    /// Die Einstellungen, auf Wunsch bei einem Abschnitt.
+    Settings {
+        /// Der Abschnitt, bei dem die Seite beginnt.
+        section: Option<SettingsSectionKind>,
+    },
+    /// Die NOTAM zum offenen Flug.
+    Notams,
+    /// Der Flugplan zum offenen Flug.
+    FlightPlan,
+}
+
+impl From<Page> for PageRef {
+    fn from(page: Page) -> Self {
+        match page {
+            Page::Flights => Self::Flights,
+            Page::Aircraft => Self::Aircraft,
+            Page::AircraftEdit { aircraft } => Self::AircraftEdit {
+                aircraft: aircraft.map(|id| id.0),
+            },
+            Page::LoadSheet => Self::LoadSheet,
+            Page::ChecklistEdit {
+                aircraft,
+                checklist,
+            } => Self::ChecklistEdit {
+                aircraft: aircraft.0,
+                checklist: checklist.map(|id| id.0),
+            },
+            Page::Logbook => Self::Logbook,
+            Page::LogEntry { entry } => Self::LogEntry { entry: entry.0 },
+            Page::Settings { section } => Self::Settings {
+                section: section.map(Into::into),
+            },
+            Page::Notams => Self::Notams,
+            Page::FlightPlan => Self::FlightPlan,
+        }
+    }
+}
+
+impl From<PageRef> for Page {
+    fn from(page: PageRef) -> Self {
+        match page {
+            PageRef::Flights => Self::Flights,
+            PageRef::Aircraft => Self::Aircraft,
+            PageRef::AircraftEdit { aircraft } => Self::AircraftEdit {
+                aircraft: aircraft.map(AircraftId),
+            },
+            PageRef::LoadSheet => Self::LoadSheet,
+            PageRef::ChecklistEdit {
+                aircraft,
+                checklist,
+            } => Self::ChecklistEdit {
+                aircraft: AircraftId(aircraft),
+                checklist: checklist.map(ChecklistId),
+            },
+            PageRef::Logbook => Self::Logbook,
+            PageRef::LogEntry { entry } => Self::LogEntry {
+                entry: LogEntryId(entry),
+            },
+            PageRef::Settings { section } => Self::Settings {
+                section: section.map(Into::into),
+            },
+            PageRef::Notams => Self::Notams,
+            PageRef::FlightPlan => Self::FlightPlan,
+        }
+    }
+}
+
+/// Eine offene Seite mit dem, was ihr Kopf zeigt (UX-021).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PageFrameView {
+    /// Die Seite.
+    pub page: PageRef,
+    /// Die Überschrift: ein Substantiv.
+    pub title: String,
+    /// Klein darunter: wovon die Seite handelt; leer, wenn es nichts zu
+    /// sagen gibt.
+    pub subtitle: String,
+    /// Die Beschriftung des Knopfs unten rechts; fehlt, wenn die Seite
+    /// keinen hat.
+    pub primary: Option<String>,
+}
+
+impl From<&PageFrame> for PageFrameView {
+    fn from(frame: &PageFrame) -> Self {
+        Self {
+            page: frame.page.into(),
+            title: frame.title.to_owned(),
+            subtitle: frame.subtitle.clone(),
+            primary: frame.primary.map(str::to_owned),
+        }
+    }
+}
+
+/// Was sich mit einer Zeile einer Liste tun lässt (UX-020).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum RowActionKind {
+    /// Den Flug öffnen oder die Checkliste zum Abhaken.
+    Open,
+    /// Die Angaben ändern.
+    Edit,
+    /// Das Flugzeug für den offenen Flug wählen.
+    Choose,
+    /// Eine Kopie anlegen.
+    Duplicate,
+    /// Denselben Flug in Gegenrichtung anlegen.
+    ReturnFlight,
+    /// Eine Stelle nach oben.
+    MoveUp,
+    /// Eine Stelle nach unten.
+    MoveDown,
+    /// Löschen, nach einer Rückfrage.
+    Delete,
+}
+
+/// Eine Aktion einer Zeile mit ihrem Wort.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RowActionView {
+    /// Die Aktion.
+    pub action: RowActionKind,
+    /// Das Wort auf dem Knopf, z.B. `Ändern`.
+    pub label: String,
+    /// Ob sie etwas wegnimmt, das sich nicht zurückholen lässt.
+    pub destructive: bool,
+}
+
+impl From<RowAction> for RowActionView {
+    fn from(action: RowAction) -> Self {
+        Self {
+            action: match action {
+                RowAction::Open => RowActionKind::Open,
+                RowAction::Edit => RowActionKind::Edit,
+                RowAction::Choose => RowActionKind::Choose,
+                RowAction::Duplicate => RowActionKind::Duplicate,
+                RowAction::ReturnFlight => RowActionKind::ReturnFlight,
+                RowAction::MoveUp => RowActionKind::MoveUp,
+                RowAction::MoveDown => RowActionKind::MoveDown,
+                RowAction::Delete => RowActionKind::Delete,
+            },
+            label: action.label().to_owned(),
+            destructive: action.destructive(),
+        }
+    }
+}
+
+/// Was eine Zeile einer Liste anbietet (UX-020): die Hauptaktion als Knopf
+/// mit Wort, der Rest hinter dem Knopf mit den drei Punkten.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RowOfferView {
+    /// Die Hauptaktion.
+    pub main: RowActionView,
+    /// Eine zweite Aktion, die ebenfalls als Knopf mit Wort in der Zeile
+    /// steht.
+    pub also: Option<RowActionView>,
+    /// Was hinter dem Knopf mit den drei Punkten steht; Löschen zuletzt.
+    pub more: Vec<RowActionView>,
+    /// Woran die gewählte Zeile zu erkennen ist: `geöffnet` oder `gewählt`.
+    pub mark: Option<String>,
+    /// Die Rückfrage vor dem Löschen, z.B. `Flug EDAZ → EDDC löschen?`.
+    pub delete_question: Option<String>,
+    /// Was beim Löschen verloren geht und was bleibt.
+    pub delete_consequence: Option<String>,
+}
+
+impl From<RowOffer> for RowOfferView {
+    fn from(offer: RowOffer) -> Self {
+        Self {
+            main: offer.main.into(),
+            also: offer.also.map(Into::into),
+            more: offer.more.iter().copied().map(Into::into).collect(),
+            mark: offer.mark.map(str::to_owned),
+            delete_question: offer.delete.as_ref().map(|ask| ask.question.clone()),
+            delete_consequence: offer.delete.map(|ask| ask.consequence),
+        }
+    }
+}
+
+/// Eine Zeile aus Beschriftung und Wert in der Nachbereitung.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DebriefLineView {
+    /// Was der Wert ist, z.B. `Abheben`.
+    pub label: String,
+    /// Der Wert; `–`, wenn es keinen gibt.
+    pub value: String,
+}
+
+impl From<&DebriefLine> for DebriefLineView {
+    fn from(line: &DebriefLine) -> Self {
+        Self {
+            label: line.label.to_owned(),
+            value: line.value.clone(),
+        }
+    }
+}
+
+/// Die Seite Nachbereitung (UX-021).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DebriefPageView {
+    /// Seite oder Karte.
+    pub view: PlanViewKind,
+    /// Die Überschrift.
+    pub title: String,
+    /// Klein darunter: Strecke, Flugzeug und wann der Flug beendet wurde.
+    pub subtitle: String,
+    /// Die Zahlen des letzten Flugs in einem Feld: Flugzeit, Strecke,
+    /// Blockzeit, Landungen.
+    pub result: Vec<ResultCellView>,
+    /// Die Uhrzeiten des Flugs; leer ohne Flug.
+    pub times: Vec<DebriefLineView>,
+    /// Der Eintrag des Flugs im Logbuch; leer, wenn es keinen gibt.
+    pub entry: Vec<DebriefLineView>,
+    /// Was am Eintrag offen ist.
+    pub open: Vec<OpenPointView>,
+    /// Was der Pilot zu den Zahlen wissen muss, in ganzen Sätzen.
+    pub notes: Vec<String>,
+    /// Die Beschriftung des Knopfs unten rechts: `Ins Logbuch` oder
+    /// `Logbuch`.
+    pub primary_label: String,
+    /// Die Seite, die er öffnet: der Eintrag des Flugs oder das Logbuch.
+    pub primary_page: PageRef,
+}
+
+impl From<&DebriefPage> for DebriefPageView {
+    fn from(page: &DebriefPage) -> Self {
+        Self {
+            view: page.view.into(),
+            title: page.title.to_owned(),
+            subtitle: page.subtitle.clone(),
+            result: page.result.iter().map(Into::into).collect(),
+            times: page.times.iter().map(Into::into).collect(),
+            entry: page.entry.iter().map(Into::into).collect(),
+            open: page.open.iter().map(Into::into).collect(),
+            notes: page.notes.clone(),
+            primary_label: page.primary.label.to_owned(),
+            primary_page: match page.primary.target {
+                DebriefTarget::Entry(entry) => PageRef::LogEntry { entry: entry.0 },
+                DebriefTarget::Logbook => PageRef::Logbook,
+            },
+        }
+    }
+}
+
 /// Ein Bereich im Menü.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct MenuPhaseView {
@@ -1079,6 +1428,17 @@ pub struct WordsView {
     pub map: String,
     /// `Plan`: führt in der Planung von der Karte zur Seite zurück.
     pub plan: String,
+    /// `Übersicht`: führt in der Nachbereitung von der Karte zur Seite
+    /// zurück.
+    pub overview: String,
+    /// `Zurück`: links neben der Überschrift einer Seite.
+    pub back: String,
+    /// `Neue Checkliste`.
+    pub new_checklist: String,
+    /// `Beladeblatt`.
+    pub load_sheet: String,
+    /// `Sichern`.
+    pub save: String,
 }
 
 /// Die Wörter auf den Knöpfen des Rahmens.
@@ -1104,6 +1464,11 @@ pub fn words() -> WordsView {
         phase_debrief: wording::PHASE_DEBRIEF.to_owned(),
         map: wording::MAP.to_owned(),
         plan: wording::PLAN.to_owned(),
+        overview: wording::OVERVIEW.to_owned(),
+        back: wording::BACK.to_owned(),
+        new_checklist: wording::NEW_CHECKLIST.to_owned(),
+        load_sheet: wording::PAGE_LOAD_SHEET.to_owned(),
+        save: wording::SAVE.to_owned(),
     }
 }
 
@@ -1580,6 +1945,8 @@ impl From<DisplayState> for Frame {
             plan_view: state.plan.view.into(),
             plan_step: state.plan.step.into(),
             plan_profile_open: state.plan_profile_open,
+            pages: state.pages.iter().map(Into::into).collect(),
+            debrief_view: state.debrief_view.into(),
             messages: state.messages.iter().map(Into::into).collect(),
             flight_data: state.flight_data.as_ref().map(|field| FlightDataView {
                 flight: field.flight.iter().map(Into::into).collect(),
@@ -2832,9 +3199,18 @@ pub struct ChecklistView {
     pub next_item: Option<u32>,
     /// Der Stand in Worten, z.B. `2 von 7` oder `fertig`.
     pub progress: String,
+    /// Was die Zeile anbietet (UX-020): unter „Checklisten“ das Öffnen und
+    /// in der Planung dahinter das Ändern, in den Angaben des Flugzeugs das
+    /// Ändern.
+    pub offer: RowOfferView,
 }
 
-fn checklist_view(id: ChecklistId, checklist: &Checklist, done: &[bool]) -> ChecklistView {
+fn checklist_view(
+    id: ChecklistId,
+    checklist: &Checklist,
+    done: &[bool],
+    offer: RowOffer,
+) -> ChecklistView {
     let checked = done.iter().filter(|done| **done).count();
     let count = checklist.items.len();
     ChecklistView {
@@ -2865,13 +3241,26 @@ fn checklist_view(id: ChecklistId, checklist: &Checklist, done: &[bool]) -> Chec
         } else {
             format!("{checked} von {count}")
         },
+        offer: offer.into(),
     }
 }
 
-impl From<&StoredChecklist> for ChecklistView {
-    fn from(stored: &StoredChecklist) -> Self {
-        checklist_view(stored.id, &stored.checklist, &[])
-    }
+/// Die Checklisten eines Flugzeugs, wie sie in seinen Angaben stehen.
+fn aircraft_checklists(aircraft: &StoredAircraft) -> Vec<ChecklistView> {
+    let count = aircraft.checklists.len();
+    aircraft
+        .checklists
+        .iter()
+        .enumerate()
+        .map(|(position, stored)| {
+            checklist_view(
+                stored.id,
+                &stored.checklist,
+                &[],
+                checklist_edit_row(&stored.checklist.name, position, count),
+            )
+        })
+        .collect()
 }
 
 /// Die Checklisten des offenen Flugs (CHK-002).
@@ -2884,18 +3273,30 @@ pub struct ChecklistBoardView {
     /// Die erste Checkliste für den normalen Ablauf, die noch nicht fertig
     /// ist.
     pub next: Option<u64>,
+    /// Ob sich die Checklisten gerade ändern lassen: in der Planung.
+    pub editable: bool,
 }
 
 impl From<&ChecklistBoard> for ChecklistBoardView {
     fn from(board: &ChecklistBoard) -> Self {
+        let count = board.lists.len();
         Self {
             aircraft: board.aircraft.clone(),
             lists: board
                 .lists
                 .iter()
-                .map(|list| checklist_view(list.id, &list.checklist, &list.done))
+                .enumerate()
+                .map(|(position, list)| {
+                    checklist_view(
+                        list.id,
+                        &list.checklist,
+                        &list.done,
+                        checklist_run_row(&list.checklist.name, position, count, board.editable),
+                    )
+                })
                 .collect(),
             next: board.next.map(|id| id.0),
+            editable: board.editable,
         }
     }
 }
@@ -3096,6 +3497,10 @@ pub struct AircraftView {
     pub speed_unit_label: String,
     /// Die Checklisten des Flugzeugs (CHK-001).
     pub checklists: Vec<ChecklistView>,
+    /// Was die Zeile in der Liste der Flugzeuge anbietet (UX-020). Ob der
+    /// offene Flug das Flugzeug hat, weiß nur [`FlightDeck::aircraft`];
+    /// überall sonst steht hier, was ein nicht gewähltes anbietet.
+    pub offer: RowOfferView,
     /// Wann die Angaben zuletzt geändert wurden, in Sekunden seit 1970.
     pub modified_unix_s: f64,
     /// Was das Flugzeug für den Flugplan nennt (FPL-001), wenn es etwas
@@ -3274,7 +3679,8 @@ impl From<&StoredAircraft> for AircraftView {
             summary: summary.join(" · "),
             gaps,
             speed_unit_label: unit.label().to_owned(),
-            checklists: aircraft.checklists.iter().map(Into::into).collect(),
+            checklists: aircraft_checklists(aircraft),
+            offer: aircraft_row(aircraft, false).into(),
             modified_unix_s: unix_seconds(aircraft.modified),
             flight_plan: aircraft.flight_plan.as_ref().map(Into::into),
         }
@@ -3502,6 +3908,8 @@ pub struct FlightEntryView {
     pub ended_unix_s: Option<f64>,
     /// Ob das der offene Flug ist.
     pub current: bool,
+    /// Was die Zeile anbietet (UX-020).
+    pub offer: RowOfferView,
 }
 
 impl From<&FlightEntry> for FlightEntryView {
@@ -3518,6 +3926,7 @@ impl From<&FlightEntry> for FlightEntryView {
             landings: entry.flown.map(|flown| flown.landings),
             ended_unix_s: entry.flown.and_then(|flown| flown.ended).map(unix_seconds),
             current: entry.current,
+            offer: flight_row(entry).into(),
         }
     }
 }
@@ -5137,6 +5546,8 @@ pub struct LogEntryView {
     pub simulated: bool,
     /// Was der Pilot zu diesem Eintrag wissen muss, in Sätzen.
     pub notes: Vec<String>,
+    /// Was die Zeile anbietet (UX-020).
+    pub offer: RowOfferView,
 }
 
 fn clock_text(time: Option<UtcTime>) -> String {
@@ -5193,6 +5604,7 @@ impl From<&LogEntry> for LogEntryView {
             remarks: entry.remarks.clone(),
             simulated: entry.simulated,
             notes,
+            offer: log_row(entry).into(),
         }
     }
 }
@@ -5571,7 +5983,16 @@ impl FlightDeck {
     /// wurden.
     pub fn aircraft(&self) -> Result<Vec<AircraftView>, AppError> {
         match self.execute(Command::ListAircraft)? {
-            Outcome::Hangar(hangar) => Ok(hangar.aircraft.iter().map(Into::into).collect()),
+            Outcome::Hangar(hangar) => Ok(hangar
+                .aircraft
+                .iter()
+                .map(|aircraft| {
+                    let mut view = AircraftView::from(aircraft);
+                    view.offer =
+                        aircraft_row(aircraft, hangar.selected == Some(aircraft.id)).into();
+                    view
+                })
+                .collect()),
             other => Err(unexpected(&other)),
         }
     }
@@ -5971,6 +6392,40 @@ impl FlightDeck {
     /// Der Schritt bleibt.
     pub fn set_plan_view(&self, view: PlanViewKind) -> Result<(), AppError> {
         self.execute(Command::SetPlanView(view.into())).map(|_| ())
+    }
+
+    /// Öffnet eine Seite über dem Bereich (UX-021). Welche Seiten danach
+    /// offen sind, steht im nächsten [`Frame`].
+    pub fn open_page(&self, page: PageRef) -> Result<(), AppError> {
+        self.execute(Command::OpenPage(page.into())).map(|_| ())
+    }
+
+    /// „Zurück“: schließt die sichtbare Seite (UX-021).
+    pub fn page_back(&self) -> Result<(), AppError> {
+        self.execute(Command::PageBack).map(|_| ())
+    }
+
+    /// Schließt alle Seiten: Der Bereich ist zu sehen (UX-021).
+    pub fn close_pages(&self) -> Result<(), AppError> {
+        self.execute(Command::ClosePages).map(|_| ())
+    }
+
+    /// Wechselt in der Nachbereitung zwischen der Seite und der Karte
+    /// (UX-021).
+    pub fn set_debrief_view(&self, view: PlanViewKind) -> Result<(), AppError> {
+        self.execute(Command::SetDebriefView(view.into()))
+            .map(|_| ())
+    }
+
+    /// Die Seite Nachbereitung (UX-021): die Zahlen des letzten Flugs, die
+    /// Uhrzeiten, der Eintrag im Logbuch und was daran offen ist.
+    pub fn debrief_page(&self) -> Result<DebriefPageView, AppError> {
+        match self.execute(Command::DescribeDebrief {
+            local_offset_s: self.local_offset(),
+        })? {
+            Outcome::DebriefPage(page) => Ok(page.as_ref().into()),
+            other => Err(unexpected(&other)),
+        }
     }
 
     /// Öffnet einen Schritt der Planung und zeigt die Seite (UX-010).
@@ -8025,6 +8480,239 @@ mod tests {
             .key
             .clone();
         app.route_append(WaypointInput::Record { key }).unwrap();
+    }
+
+    /// UX-020 und UX-021 durch die Brücke: die offenen Seiten mit Kopf und
+    /// Hauptaktion im Takt der Anzeige, was die Zeilen der Listen anbieten,
+    /// die Abschnitte der Einstellungen und die Seite Nachbereitung.
+    #[test]
+    fn ux_021_pages_through_the_bridge() {
+        let app = app_over_germany();
+        let unix = 1_795_948_432.0;
+        let frame = app.frame(0.0, unix).unwrap();
+        assert!(frame.pages.is_empty());
+        assert_eq!(frame.debrief_view, PlanViewKind::Page);
+
+        // Die Flüge: eine Seite, die für sich steht.
+        app.open_page(PageRef::Flights).unwrap();
+        let frame = app.frame(0.1, unix).unwrap();
+        assert_eq!(frame.pages.len(), 1);
+        let page = &frame.pages[0];
+        assert_eq!(page.page, PageRef::Flights);
+        assert_eq!(
+            (
+                page.title.as_str(),
+                page.subtitle.as_str(),
+                page.primary.as_deref()
+            ),
+            ("Flüge", "1 Flug", Some("Neuer Flug"))
+        );
+        // Die Zeile des offenen Flugs: „Öffnen“, dahinter Duplizieren und
+        // Löschen mit Rückfrage; markiert als geöffnet.
+        for code in ["EDAZ", "EDDC"] {
+            append_airport(&app, code);
+        }
+        let flights = app.flights().unwrap();
+        let offer = &flights[0].offer;
+        assert_eq!(offer.main.action, RowActionKind::Open);
+        assert_eq!(offer.main.label, "Öffnen");
+        assert_eq!(
+            offer
+                .more
+                .iter()
+                .map(|action| (action.label.as_str(), action.destructive))
+                .collect::<Vec<_>>(),
+            [
+                ("Duplizieren", false),
+                ("Rückflug", false),
+                ("Löschen", true)
+            ]
+        );
+        assert_eq!(offer.mark.as_deref(), Some("geöffnet"));
+        assert_eq!(
+            offer.delete_question.as_deref(),
+            Some("Flug EDAZ → EDDC löschen?")
+        );
+        assert!(offer.delete_consequence.is_some());
+
+        // Flugzeuge: Das gewählte ist markiert, das andere lässt sich
+        // wählen.
+        let input = |name: &str| AircraftInput {
+            name: name.to_owned(),
+            ..AircraftView::from(&StoredAircraft {
+                id: AircraftId(0),
+                profile: ofd_flight::AircraftProfile::named(name),
+                checklists: Vec::new(),
+                flight_plan: None,
+                modified: utc_from_unix(unix).unwrap(),
+            })
+            .input
+        };
+        let first = app.aircraft_create(input("Zweisitzer"), unix).unwrap();
+        let second = app.aircraft_create(input("Reiseflugzeug"), unix).unwrap();
+        app.flight_set_aircraft(Some(second.id), unix).unwrap();
+        let list = app.aircraft().unwrap();
+        let offers: Vec<_> = list
+            .iter()
+            .map(|aircraft| {
+                (
+                    aircraft.id,
+                    aircraft.offer.main.label.as_str(),
+                    aircraft.offer.also.as_ref().map(|also| also.label.as_str()),
+                    aircraft.offer.mark.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            offers,
+            [
+                (first.id, "Ändern", Some("Wählen"), None),
+                (second.id, "Ändern", None, Some("gewählt")),
+            ]
+        );
+
+        // Die Angaben des Flugzeugs, seine Checkliste und „Zurück“.
+        app.open_page(PageRef::Aircraft).unwrap();
+        app.open_page(PageRef::AircraftEdit {
+            aircraft: Some(first.id),
+        })
+        .unwrap();
+        let with_list = app
+            .checklist_create(
+                first.id,
+                "Vor dem Start".to_owned(),
+                ChecklistKindView::Normal,
+                "Bremsen: fest".to_owned(),
+                unix,
+            )
+            .unwrap();
+        let checklist = &with_list.checklists[0];
+        assert_eq!(checklist.offer.main.label, "Ändern");
+        assert_eq!(
+            checklist
+                .offer
+                .more
+                .iter()
+                .map(|action| action.action)
+                .collect::<Vec<_>>(),
+            [RowActionKind::Delete]
+        );
+        app.open_page(PageRef::ChecklistEdit {
+            aircraft: first.id,
+            checklist: Some(checklist.id),
+        })
+        .unwrap();
+        let frame = app.frame(0.2, unix).unwrap();
+        assert_eq!(
+            frame
+                .pages
+                .iter()
+                .map(|page| (page.title.as_str(), page.subtitle.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("Flugzeuge", "2 Flugzeuge"),
+                ("Flugzeug", "Zweisitzer"),
+                ("Checkliste", "Vor dem Start · Zweisitzer"),
+            ]
+        );
+        app.page_back().unwrap();
+        assert_eq!(app.frame(0.3, unix).unwrap().pages.len(), 2);
+        // Was es nicht gibt, hat keine Seite.
+        assert!(
+            app.open_page(PageRef::AircraftEdit { aircraft: Some(99) })
+                .is_err()
+        );
+        assert!(app.open_page(PageRef::LoadSheet).is_ok());
+        app.close_pages().unwrap();
+        assert!(app.open_page(PageRef::LoadSheet).is_err());
+        assert!(app.frame(0.4, unix).unwrap().pages.is_empty());
+
+        // Die Checklisten des offenen Flugs: in der Planung mit „Ändern“
+        // hinter den drei Punkten.
+        app.flight_set_aircraft(Some(first.id), unix).unwrap();
+        let board = app.checklists().unwrap();
+        assert!(board.editable);
+        assert_eq!(board.lists[0].offer.main.label, "Öffnen");
+        assert_eq!(
+            board.lists[0]
+                .offer
+                .more
+                .iter()
+                .map(|action| action.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Ändern", "Löschen"]
+        );
+
+        // Die Abschnitte der Einstellungen in fester Reihenfolge.
+        assert_eq!(
+            settings_sections()
+                .iter()
+                .map(|section| section.title.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Daten",
+                "Wetter und NOTAM",
+                "Verkehrsempfänger",
+                "Luftraumwarnungen",
+                "Simulation",
+                "Quellen und Lizenzen",
+                "Über die App",
+            ]
+        );
+        app.open_page(PageRef::Settings {
+            section: Some(SettingsSectionKind::Sources),
+        })
+        .unwrap();
+        let frame = app.frame(0.5, unix).unwrap();
+        assert_eq!(
+            frame.pages[0].page,
+            PageRef::Settings {
+                section: Some(SettingsSectionKind::Sources)
+            }
+        );
+        assert_eq!(frame.pages[0].primary, None);
+
+        // Die Nachbereitung ohne Flug: vier Werte ohne Zahl, „Logbuch“
+        // unten rechts. Der Wechsel des Bereichs schließt die Seiten.
+        assert!(
+            app.set_phase(PhaseKind::Debrief, true, 1.0, unix + 1.0)
+                .unwrap()
+        );
+        let frame = app.frame(1.0, unix + 1.0).unwrap();
+        assert!(frame.pages.is_empty());
+        let debrief = app.debrief_page().unwrap();
+        assert_eq!(debrief.title, "Nachbereitung");
+        assert_eq!(debrief.subtitle, "Noch kein Flug beendet");
+        assert_eq!(
+            debrief
+                .result
+                .iter()
+                .map(|cell| cell.spoken.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Flugzeit kein Wert, kein Flug",
+                "Strecke kein Wert, kein Flug",
+                "Blockzeit kein Wert, kein Flug",
+                "Landungen kein Wert, kein Flug",
+            ]
+        );
+        assert_eq!(debrief.primary_label, "Logbuch");
+        assert_eq!(debrief.primary_page, PageRef::Logbook);
+        app.set_debrief_view(PlanViewKind::Map).unwrap();
+        assert_eq!(
+            app.frame(1.1, unix + 1.0).unwrap().debrief_view,
+            PlanViewKind::Map
+        );
+        assert_eq!(app.debrief_page().unwrap().view, PlanViewKind::Map);
+        let words = words();
+        assert_eq!(
+            (
+                words.overview.as_str(),
+                words.back.as_str(),
+                words.save.as_str()
+            ),
+            ("Übersicht", "Zurück", "Sichern")
+        );
     }
 
     /// UX-010 und UX-011 durch die Brücke: die Seite Planung mit

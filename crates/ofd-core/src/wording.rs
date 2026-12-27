@@ -71,6 +71,79 @@ pub const MAP: &str = "Karte";
 /// Der Knopf, der in der Planung von der Karte zur Seite zurückführt.
 pub const PLAN: &str = "Plan";
 
+/// Der Knopf, der in der Nachbereitung von der Karte zur Seite zurückführt.
+pub const OVERVIEW: &str = "Übersicht";
+
+/// Der Knopf links neben der Überschrift einer Seite: führt dorthin zurück,
+/// von wo sie geöffnet wurde.
+pub const BACK: &str = "Zurück";
+/// Die Seite mit den Angaben eines Flugzeugs.
+pub const PAGE_AIRCRAFT: &str = "Flugzeug";
+/// Die Seite mit Massen, Stationen und Hüllkurve eines Flugzeugs.
+pub const PAGE_LOAD_SHEET: &str = "Beladeblatt";
+/// Die Seite mit Name, Art und Punkten einer Checkliste.
+pub const PAGE_CHECKLIST: &str = "Checkliste";
+/// Die Seite mit einem Flug des Logbuchs.
+pub const PAGE_LOG_ENTRY: &str = "Eintrag";
+/// Die Seite mit den NOTAM zum Flug.
+pub const PAGE_NOTAMS: &str = "NOTAM";
+/// Die Seite mit dem Flugplan zum Flug.
+pub const PAGE_FLIGHT_PLAN: &str = "Flugplan";
+
+/// Knopf unten rechts in der Liste der Flugzeuge.
+pub const NEW_AIRCRAFT: &str = "Neues Flugzeug";
+/// Legt eine Checkliste für ein Flugzeug an.
+pub const NEW_CHECKLIST: &str = "Neue Checkliste";
+/// Knopf unten rechts auf jeder Seite, die Angaben ändert.
+pub const SAVE: &str = "Sichern";
+/// Knopf unten rechts im Beladeblatt: Die Angaben gelten für das Flugzeug,
+/// gesichert wird dort.
+pub const APPLY: &str = "Übernehmen";
+/// Knopf unten rechts auf der Seite Flugplan.
+pub const COPY_FLIGHT_PLAN: &str = "Flugplan kopieren";
+/// Knopf unten rechts in der Nachbereitung, wenn der Flug im Logbuch steht.
+pub const TO_LOGBOOK: &str = "Ins Logbuch";
+/// Knopf unten rechts im Logbuch: gibt es als Tabelle weiter.
+pub const SHARE: &str = "Weitergeben";
+/// Knopf unten rechts auf der Seite NOTAM: liest das Paket neu ein.
+pub const RELOAD: &str = "Neu einlesen";
+
+/// Was eine Zeile anbietet: den Flug oder die Checkliste öffnen.
+pub const ROW_OPEN: &str = "Öffnen";
+/// Was eine Zeile anbietet: die Angaben ändern.
+pub const ROW_EDIT: &str = "Ändern";
+/// Was eine Zeile anbietet: das Flugzeug für den offenen Flug wählen.
+pub const ROW_CHOOSE: &str = "Wählen";
+/// Was eine Zeile anbietet: eine Kopie anlegen.
+pub const ROW_DUPLICATE: &str = "Duplizieren";
+/// Was eine Zeile anbietet: denselben Flug in Gegenrichtung anlegen.
+pub const ROW_RETURN: &str = "Rückflug";
+/// Was eine Zeile anbietet: eine Stelle nach oben.
+pub const ROW_UP: &str = "Nach oben";
+/// Was eine Zeile anbietet: eine Stelle nach unten.
+pub const ROW_DOWN: &str = "Nach unten";
+/// Was eine Zeile anbietet: löschen, nach einer Rückfrage.
+pub const ROW_DELETE: &str = "Löschen";
+/// Woran der offene Flug in der Liste zu erkennen ist.
+pub const MARK_OPEN_FLIGHT: &str = "geöffnet";
+/// Woran das Flugzeug des offenen Flugs in der Liste zu erkennen ist.
+pub const MARK_CHOSEN: &str = "gewählt";
+
+/// Abschnitt der Einstellungen: Pakete mit Stand, Alter und Aktualisieren.
+pub const SETTINGS_DATA: &str = "Daten";
+/// Abschnitt der Einstellungen: Quellen und Abruf von Wetter und NOTAM.
+pub const SETTINGS_WEATHER: &str = "Wetter und NOTAM";
+/// Abschnitt der Einstellungen: der Empfänger für den Verkehr.
+pub const SETTINGS_TRAFFIC: &str = "Verkehrsempfänger";
+/// Abschnitt der Einstellungen: Schwellen und Ton der Luftraumwarnungen.
+pub const SETTINGS_ALERTS: &str = "Luftraumwarnungen";
+/// Abschnitt der Einstellungen: die simulierte Position.
+pub const SETTINGS_SIMULATION: &str = "Simulation";
+/// Abschnitt der Einstellungen: Namensnennungen im Wortlaut.
+pub const SETTINGS_SOURCES: &str = "Quellen und Lizenzen";
+/// Abschnitt der Einstellungen: Version und Stand der App.
+pub const SETTINGS_ABOUT: &str = "Über die App";
+
 /// Der Knopf, der bestimmt, was zu sehen ist.
 pub const LAYERS: &str = "Ebenen";
 /// Der Knopf, der zu allem anderen führt.
