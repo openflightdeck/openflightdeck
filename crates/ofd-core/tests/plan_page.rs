@@ -716,9 +716,11 @@ fn ux_011_steps_say_what_is_open() {
     assert_eq!(points.len(), 1, "{points:?}");
     assert!(points[0].starts_with("Tageslicht: "), "{points:?}");
     assert!(points[0].contains("Nacht"), "{points:?}");
+    // Im Ergebnis hat die Angabe dieselbe Stufe wie in der Liste
+    // „Briefing“ und am Reiter: ein Hinweis, kein Problem.
     assert_eq!(
         shown(&page, "Tageslicht"),
-        ("Nacht", "", "Ankunft 17:37 UTC", ResultTone::Problem)
+        ("Nacht", "", "Ankunft 17:37 UTC", ResultTone::Caution)
     );
     // Die Abflugzeit ist angegeben: Die Route bleibt vollständig.
     assert_eq!(state(&page, PlanStep::Route), Complete);
