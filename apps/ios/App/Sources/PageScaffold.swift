@@ -10,7 +10,8 @@ import UIKit
 ///
 /// Überschrift, Zeile darunter und das Wort auf dem Knopf kommen aus dem
 /// Kern. Was die App meldet, steht auch auf einer Seite: Eine Warnung darf
-/// nicht hinter ihr verschwinden.
+/// nicht hinter ihr verschwinden. Kommt oder geht eine Meldung, bleibt der
+/// Inhalt der Seite, wo er ist (`PageMessageSlot`).
 struct PageScaffold<Content: View, Primary: View>: View {
     let model: AppModel
     let title: String
@@ -26,19 +27,18 @@ struct PageScaffold<Content: View, Primary: View>: View {
 
     /// Ab dieser Breite stehen zwei Spalten nebeneinander.
     static var wide: CGFloat { 1000 }
-    /// Breite der Meldungen neben der Überschrift.
-    private static var messagesWidth: CGFloat { 400 }
 
     var body: some View {
         GeometryReader { area in
             let wide = area.size.width >= Self.wide
             VStack(spacing: Design.gap) {
-                header(wide: wide)
-                if !wide, !model.hud.messages.isEmpty {
-                    messages(narrow: false)
-                        .frame(maxWidth: Design.columnMax, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                // Der Kopf liegt über dem Inhalt: Eine Meldung, die in
+                // ihrem Platz keinen Raum hat, schwebt über ihn.
+                VStack(spacing: 0) {
+                    header(wide: wide)
+                    if !wide { messages(beside: false) }
                 }
+                .zIndex(1)
                 content(wide)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if !keyboardUp { bottomRow }
@@ -55,7 +55,8 @@ struct PageScaffold<Content: View, Primary: View>: View {
     }
 
     /// „Zurück“ und die Überschrift. Rechts bleibt der Platz der Knöpfe
-    /// frei; bei genug Breite stehen die Meldungen neben der Überschrift.
+    /// frei; bei genug Breite haben die Meldungen ihren Platz neben der
+    /// Überschrift.
     private func header(wide: Bool) -> some View {
         HStack(alignment: .top, spacing: Design.gap) {
             if let back {
@@ -79,10 +80,7 @@ struct PageScaffold<Content: View, Primary: View>: View {
             .padding(.leading, 4)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            if wide, !model.hud.messages.isEmpty {
-                messages(narrow: true)
-                    .frame(width: Self.messagesWidth)
-            }
+            if wide { messages(beside: true) }
         }
         .padding(.trailing, CGFloat(buttons) * (Design.touch + Design.gap))
     }
@@ -90,8 +88,8 @@ struct PageScaffold<Content: View, Primary: View>: View {
     /// Höchstens zwei Felder, der Rest hinter „weitere“. Führt ein Tipp von
     /// der Seite weg, fragt sie vorher nach Eingaben, die nicht gesichert
     /// sind.
-    private func messages(narrow: Bool) -> some View {
-        MessageColumn(messages: model.hud.messages, capacity: 2, narrow: narrow) { action in
+    private func messages(beside: Bool) -> some View {
+        PageMessageSlot(messages: model.hud.messages, beside: beside, ready: model.started) { action in
             switch action {
             case .showAirspace, .endFlight: model.leave { model.perform(action) }
             default: model.perform(action)
@@ -126,6 +124,76 @@ extension PageScaffold where Primary == EmptyView {
             model: model, title: title, subtitle: subtitle, back: back, buttons: buttons,
             content: content, primary: { EmptyView() }
         )
+    }
+}
+
+/// Der Platz der Meldungen auf einer Seite (UX-042): im Hochformat zwischen
+/// Kopf und Inhalt, im Querformat neben der Überschrift.
+///
+/// Der Platz wird festgelegt, wenn die Seite erscheint, und ändert sich
+/// nicht, solange sie offen ist: Kommt oder geht eine Meldung, bleibt der
+/// Inhalt der Seite, wo er ist. Was in dem Platz keinen Raum hat, schwebt
+/// nach unten über den Inhalt und ist ganz zu sehen. Welche Meldungen es
+/// gibt und in welcher Reihenfolge, sagt der Kern; hier steht nur, wo sie
+/// stehen.
+struct PageMessageSlot: View {
+    let messages: [MessageView]
+    /// Ob der Platz neben der Überschrift steht und die Felder schmal sind.
+    let beside: Bool
+    /// Ob die Seite zu sehen ist. Wird sie es wieder, legt sie den Platz
+    /// neu fest.
+    var visible = true
+    /// Ob der Kern seinen ersten Stand geliefert hat: Vorher steht nicht
+    /// fest, mit welchen Meldungen die Seite erscheint.
+    let ready: Bool
+    let perform: (MessageActionView) -> Void
+    /// Die Höhe des Platzes; fehlt, bis die Seite ihre Meldungen einmal
+    /// gemessen hat.
+    @State private var reserved: CGFloat?
+    /// Wie hoch die Meldungen gerade sind.
+    @State private var height: CGFloat = 0
+
+    /// Breite der Meldungen neben der Überschrift.
+    static var width: CGFloat { 400 }
+
+    var body: some View {
+        let slot = reserved ?? height
+        // Neben der Überschrift ist der Kopf mindestens ein Feld hoch: Eine
+        // Meldung hat dort immer Raum.
+        let room = beside ? max(slot, Design.touch) : slot
+        let floats = height > room + 0.5
+        Color.clear
+            .frame(width: beside ? Self.width : nil, height: slot)
+            .frame(maxWidth: beside ? nil : .infinity)
+            .padding(.top, !beside && slot > 0 ? Design.gap : 0)
+            .overlay(alignment: .topLeading) {
+                MessageColumn(messages: messages, capacity: 2, narrow: beside, perform: perform)
+                    .frame(maxWidth: beside ? Self.width : Design.columnMax, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
+                        height = new
+                        // Der Platz steht fest, sobald die Meldungen, mit
+                        // denen die Seite erscheint, gemessen sind.
+                        if reserved == nil, ready, new > 0 || messages.isEmpty { reserved = new }
+                    }
+                    // Was über dem Inhalt schwebt, hebt sich von ihm ab.
+                    .shadow(color: .black.opacity(floats ? 0.28 : 0), radius: 9, y: 3)
+                    .padding(.top, beside ? 0 : Design.gap)
+            }
+            .onAppear {
+                if reserved == nil, ready, messages.isEmpty { reserved = 0 }
+            }
+            .onChange(of: ready) { _, ready in
+                guard ready, reserved == nil else { return }
+                if messages.isEmpty {
+                    reserved = 0
+                } else if height > 0 {
+                    reserved = height
+                }
+            }
+            .onChange(of: visible) { _, shown in
+                if shown { reserved = messages.isEmpty ? 0 : height }
+            }
     }
 }
 

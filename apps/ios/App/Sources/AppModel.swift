@@ -161,6 +161,10 @@ struct EntryJump<Entry: Equatable>: Equatable {
 @MainActor
 final class AppModel {
     private(set) var hud = Hud()
+    /// Ob der erste Stand des Kerns da ist. Vorher weiß eine Seite nicht,
+    /// welche Meldungen es gibt, und legt ihren Platz noch nicht fest
+    /// (UX-042).
+    private(set) var started = false
     /// Zählt hoch, wenn die Karte ihren Stil neu laden muss: nach einem
     /// Wechsel des Farbschemas oder der Pakete.
     private(set) var styleVersion = 0
@@ -372,6 +376,7 @@ final class AppModel {
         if let frame = try? core.frame(monotonicS: CACurrentMediaTime(), unixS: Date().timeIntervalSince1970) {
             hud = Self.hud(from: frame)
         }
+        started = true
         // Nach der Route, damit die Simulation sie abfliegt.
         if arguments.bool(forKey: "ofdSimulation") { setSimulation(true) }
         if arguments.bool(forKey: "ofdSimFlight") { simulateFlight() }
