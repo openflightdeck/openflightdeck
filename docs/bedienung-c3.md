@@ -75,7 +75,7 @@ Drei Gruppen ohne Überschriften, getrennt durch eine schmale Fläche:
 
 Was davon der Bereich zeigt, steht wie bisher als Tabelle im Kern (`Phase::content`), nicht in der Oberfläche.
 
-Der Umschalter oben links mit den drei Bereichen entfällt, ebenso die Knopfreihe am rechten Rand. Wohin ihre Knöpfe gehen: Daten nach Menü › Einstellungen; Route und Navlog nach Menü; Profil ist das Band; Checkliste nach Menü; Radar, Tag und Nacht und die Ausrichtung nach Ebenen; Zentrieren erscheint nur bei Bedarf über Nearest.
+Der Umschalter oben links mit den drei Bereichen entfällt, ebenso die Knopfreihe am rechten Rand. Wohin ihre Knöpfe gehen: Daten nach Menü › Einstellungen; Route und Navlog nach Menü (in der Planung seit Schritt 2 auf die Seite Planung, im Flug bleibt „Navlog“ im Menü); Profil ist das Band; Checkliste nach Menü; Radar, Tag und Nacht und die Ausrichtung nach Ebenen; Zentrieren erscheint nur bei Bedarf über Nearest.
 
 ### Höhenprofil ausgeklappt
 
@@ -170,7 +170,7 @@ Das Navlog im Flug mit dem QNH unter „Laufender Flug“ (nachgebessert nach de
 
 ![Navlog im Flug mit QNH](img/c3-navlog-flug.jpg)
 
-Das Menü in den beiden anderen Bereichen:
+Das Menü in den beiden anderen Bereichen (das Bild der Planung zeigt den Stand nach Schritt 2, ohne „Route und Navlog“ und über der Seite Planung):
 
 | Planung | Nachbereitung |
 | --- | --- |
@@ -214,7 +214,7 @@ Jede ist hier genannt, damit Rene sie ändern lassen kann.
 - **Simulation als Meldung.** Solange die Simulation läuft, steht unter den Flugdaten die Meldung „Simulation · Die Position ist nicht echt“. Der gelbe Rahmen kommt mit Schritt 5.
 - **Kacheln nur, wenn es etwas zu zeigen gibt.** „Lufträume“ und „Gelände“ stehen nur mit ihrem Paket da, „NOTAM“ nur mit geladenen NOTAMs, „Verkehr“ erst, wenn sich ein Empfänger gemeldet hat; „Flugdaten“ und „Wegpunkt“ gibt es nur im Flug. „Wegpunkt“ ist blass, solange das Feld Flugdaten ausgeblendet ist. So gibt es keinen Schalter ohne Wirkung; dafür zeigt das Feld „Ebenen“ nicht immer dieselben sechs Kacheln wie der Entwurf.
 - **„Automatisch“ bei verlorener Position.** Die Vorgabe sagt: ohne Position Tagstil. Gebaut ist: Solange es noch keinen Fix gab, gilt der Tagstil; fällt die Position später aus, zählt der letzte bekannte Ort weiter. Sonst würde die Karte nachts hell, wenn der Empfänger ausfällt.
-- **Menü in der Planung** hat bis zum zweiten Schritt den zusätzlichen Punkt „Route und Navlog“, der die heutige Spalte öffnet. Beim Wechsel in die Planung öffnet sie sich wie bisher von selbst.
+- **Menü in der Planung** hat bis zum zweiten Schritt den zusätzlichen Punkt „Route und Navlog“, der die heutige Spalte öffnet. Beim Wechsel in die Planung öffnet sie sich wie bisher von selbst. Mit Schritt 2 sind der Punkt und die Spalte in der Planung entfallen, siehe unten.
 - **Meldungen neben der Spalte.** Ist neben der Spalte der Planung oder des Navlogs wenig Platz (Hochformat), stehen Flugdaten und Meldungen unter den beiden Knöpfen statt links daneben, und die Werte im Feld sind kleiner geschrieben.
 - **Quellenzeile mit mehreren Zeilen.** Mit METAR, Radar, NOTAM oder Verkehr auf der Karte braucht die Zeile zwei Zeilen, neben der Spalte mehr. Sie wird nie abgekürzt.
 - **Zentrieren** erscheint in allen drei Bereichen, sobald die Karte dem Flugzeug nicht mehr folgt, nicht nur im Flug.
@@ -244,4 +244,142 @@ Jede ist hier genannt, damit Rene sie ändern lassen kann.
 - **VoiceOver:** Jeder Knopf und jedes Feld hat eine gesprochene Beschriftung; geprüft ist das über die Liste der Elemente im Simulator, nicht mit eingeschaltetem VoiceOver.
 - **Die Wortwahl** hat Rene noch nicht eigens bestätigt.
 - **Der gelbe Rahmen für die Simulation** kommt mit Schritt 5; bis dahin steht die Meldung „Simulation“ da.
-- Die Schritte 2 bis 6 aus „Reihenfolge“ sind nicht gebaut.
+- Die Schritte 3 bis 6 aus „Reihenfolge“ sind nicht gebaut. Schritt 2 steht im nächsten Abschnitt.
+
+## Stand: Schritt 2 ist gebaut (27.12.2026)
+
+Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand liegt im Branch `claude/project-thread-gn1qfr` über Schritt 1, in eigenen Commits mit „Schritt 2“ im Betreff; er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (679 Tests, davon 11 neue). An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
+
+### Was jetzt wo steht
+
+- **Die Seite** (`ofd_core::plan_page`, Command `plan.page`): Überschrift („EDAZ → EDAK → EDDC“, ohne Route „Neuer Flug“), darunter Datum, Abflugzeit mit UTC und Flugzeug. Das Ergebnis in einem Feld, die vier Reiter, der Knopf unten rechts („Weiter“, im letzten Schritt „Flug starten“). Was auf der Seite steht, liefert der Kern; die App ordnet es an.
+- **Wo der Pilot ist,** hält der Kern: Seite oder Karte (`plan.view`) und welcher Schritt (`plan.step`). Ein Tipp auf eine Zeile mit Ort (`map.focus`) wechselt in der Planung zur Karte; „Plan“ führt in denselben Schritt zurück und nimmt die Hervorhebung zurück. Ein Wechsel in die Planung beginnt auf der Seite. Den Ort merkt sich die App nicht über einen Neustart: Sie beginnt auf der Seite im Schritt Route.
+- **Stand der Schritte** (UX-011): Der Kern nennt je Schritt, was offen ist, ein Satz je Punkt. Leer heißt vollständig. Der Reiter zeigt Haken oder Warnzeichen, für VoiceOver gesprochen („Schritt 2 von 4, Flugzeug, offen, 1 Punkt“). Im Schritt selbst stehen die offenen Punkte oben unter „Offen“.
+- **Knöpfe rechts oben:** auf der Seite „Karte“ und „Menü“; auf der Karte in der Planung „Plan“, „Ebenen“ und „Menü“. „Karte“ zeigt die ganze Route.
+- **Höhenprofil und „Weiter“** stehen fest am unteren Rand, dazwischen links die Zeile mit Quelle und Stand. Der Inhalt des Schritts füllt die Fläche darüber und rollt. Bei eingeblendeter Tastatur weichen Profil und Knopf, damit das Eingabefeld Platz hat.
+- **Das Menü in der Planung** zeigt Flüge, Flugzeuge, Checklisten und Einstellungen. „Route und Navlog“ ist entfallen.
+- **Im Flug** gibt es die Spalte „Navlog“ weiter, nur zum Lesen, mit dem QNH unter „Laufender Flug“.
+
+Welche Zeile des Briefings zu welchem Schritt gehört und wann sie ihn offen hält:
+
+| Schritt | Offen, wenn | Zeilen des Briefings, die ihn offen halten |
+| --- | --- | --- |
+| Route | Start oder Ziel fehlt, Flughöhe fehlt, Abflugzeit fehlt, ein Hinweis zur Route (etwa ein Punkt, der nicht mehr in den Daten steht) | Abstand zum Gelände, nur als Problem |
+| Flugzeug | kein Flugzeug gewählt, Reisegeschwindigkeit fehlt | Kraftstoff und Masse und Schwerpunkt, alles außer „in Ordnung“ |
+| Navlog | kein Navlog (mit dem Grund) | Tageslicht als Hinweis oder Problem |
+| Briefing | eine Zeile der Liste ist nicht „in Ordnung“ | die ganze Liste |
+
+### Bilder neben dem Entwurf
+
+| Entwurf | Gebaut: Schritt Route |
+| --- | --- |
+| ![Entwurf Planung](img/entwurf-c3-planung.jpg) | ![Gebaut: Planung, Schritt Route](img/c3-planung-route.jpg) |
+
+Die drei anderen Schritte:
+
+| Flugzeug | Navlog | Briefing |
+| --- | --- | --- |
+| ![Schritt Flugzeug](img/c3-planung-flugzeug.jpg) | ![Schritt Navlog](img/c3-planung-navlog.jpg) | ![Schritt Briefing](img/c3-planung-briefing.jpg) |
+
+Ein leerer Flug und ein Schritt mit offenem Punkt (10 l an Bord):
+
+| Leerer Flug | Offener Punkt |
+| --- | --- |
+| ![Leerer Flug](img/c3-planung-leer.jpg) | ![Schritt Flugzeug mit offenem Punkt](img/c3-planung-offen.jpg) |
+
+Die Karte in der Planung, der Nachtstil und das Menü:
+
+| Karte in der Planung | Nachtstil | Menü in der Planung |
+| --- | --- | --- |
+| ![Karte in der Planung mit „Plan“](img/c3-planung-karte.jpg) | ![Planung im Nachtstil](img/c3-planung-nacht.jpg) | ![Menü in der Planung](img/c3-menue-planung.jpg) |
+
+Ein Tipp auf eine Zeile mit Ort, hier die Frequenzzeile der Kontrollzone Dresden im Schritt Navlog, wechselt zur Karte; „Plan“ führt in den Schritt zurück:
+
+![Ort einer Zeile auf der Karte](img/c3-planung-ort.jpg)
+
+Im Querformat stehen die beiden Spalten des Schritts nebeneinander:
+
+![Planung quer, Schritt Route](img/c3-planung-quer.jpg)
+
+![Planung quer, Schritt Navlog](img/c3-planung-quer-navlog.jpg)
+
+### Verzeichnis: Was in der Spalte „Flug planen“ stand und wo es jetzt steht
+
+Durchgezählt an der Spalte, wie sie nach Schritt 1 war. Jede Funktion steht in genau einem Schritt, im Rahmen der Seite oder im Menü.
+
+| Nr. | In der Spalte | Jetzt |
+| --- | --- | --- |
+| 1 | Suche nach Flugplatz, Funkfeuer, Meldepunkt; Tipp hängt den Treffer an, daneben Flugplatzinfos | Route, oben |
+| 2 | Hinweise zur Route (ein Punkt steht nicht mehr in den Daten oder liegt woanders) | Route, unter „Offen“; der Reiter zeigt das Warnzeichen |
+| 3 | Flugzeug wählen | Flugzeug, Knopf „Wechseln“ |
+| 4 | Flugzeug ändern (bisher nur über die Liste der Flugzeuge) | Flugzeug, Knopf „Ändern“; die Liste bleibt im Menü |
+| 5 | Lücken des Flugzeugs („Reisegeschwindigkeit fehlt“ und ähnliche) | Flugzeug, unter dem Namen und unter „Offen“ |
+| 6 | Checklisten | Flugzeug, Zeile „Checklisten“; außerdem im Menü |
+| 7 | Flüge | Menü, „Flüge“ |
+| 8 | Flugplan | Briefing, rechts unter „Zum Flug“; außerdem über die Zeile „Flugplan“ der Liste |
+| 9 | Logbuch | Menü der Nachbereitung (so sieht es die Vorgabe zum Menü vor); in der Planung nicht mehr |
+| 10 | Wegpunkte der Route; Tipp zeigt den Wegpunkt auf der Karte, daneben Flugplatzinfos | Route |
+| 11 | Reihenfolge ändern (Zeile halten und ziehen) | Route, Knöpfe „nach vorn“ und „nach hinten“ je Zeile |
+| 12 | Wegpunkt entfernen (nach links wischen) | Route, Knopf mit dem Kreuz je Zeile |
+| 13 | Zwischenlandung an einem Flugplatz mitten in der Route (Zeit am Boden, Tanken) | Route, Knopf mit dem Flugzeug je Zeile |
+| 14 | „Zeigen“, „Umkehren“, „Leeren“ | Route, unter den Wegpunkten |
+| 15 | Flughöhe und QNH | Route, „Flughöhe“ |
+| 16 | Abflugzeit | Route, „Abflug“ |
+| 17 | Gelände: höchstes Gelände, geringster Abstand | Route, rechts |
+| 18 | Lufträume entlang der Route, geordnet nach der Flughöhe; Tipp lässt den Luftraum auf der Karte aufleuchten | Route, rechts |
+| 19 | Kraftstoff an Bord und Reserve | Flugzeug, „Kraftstoff an Bord“ |
+| 20 | Kraftstoff: Rollen, Rest bei der Landung, Urteil | Flugzeug, „Kraftstoff“; das Urteil steht außerdem im Ergebnis |
+| 21 | Masse und Schwerpunkt: Beladung, Beladeplan, Urteil, Hüllkurve | Flugzeug, rechts |
+| 22 | Navlog: Legs mit Kurs, Steuerkurs, GS, Zeit, Kraftstoff; Gesamt; Steig- und Sinkflug | Navlog |
+| 23 | Höhenwind: laden, Quelle und Alter | Navlog, im Abschnitt „Navlog“ |
+| 24 | Wind von Hand | Navlog, „Wind von Hand“ |
+| 25 | Etappen | Navlog |
+| 26 | Tageslicht: Ankunft, Sonnenuntergang, Ende der Dämmerung | Navlog, rechts; kurz auch im Ergebnis |
+| 27 | Frequenzen in Flugreihenfolge; Tipp zeigt den Ort auf der Karte | Navlog, rechts |
+| 28 | Briefing: die Liste; ein Tipp führt zur Sache (Wetter, NOTAM, Daten, Flugplan) | Briefing; ein Tipp auf Kraftstoff, Beladung, Flughöhe oder Abflug führt in den Schritt, in dem sich das ändern lässt |
+| 29 | NOTAMs zum Flug | Briefing, rechts unter „Zum Flug“; außerdem über die Zeile der Liste |
+| 30 | „Flug starten“ | Briefing, Knopf unten rechts |
+| 31 | Höhenprofil ausklappen (Zeile unter „Gelände“) | fest am unteren Rand jeder Seite; die Zeile unter „Gelände“ gibt es weiter |
+| 32 | Fußzeile mit Quelle, Stand und „Entwicklungsstand“ | Zeile mit Quelle und Stand, fest am unteren Rand |
+| 33 | „Spalte schließen“ | entfällt; zur Karte führt „Karte“ |
+
+„Laufender Flug“ mit QNH, Flugzeit und Blockzeit stand in der Spalte nur im Flug und steht dort weiter. Die Simulation bleibt vorerst in den Einstellungen (Schritt 5).
+
+### Abweichungen vom Entwurf
+
+- **Sechs Angaben im Ergebnis statt fünf.** Dazugekommen ist das Tageslicht („bei Tag“, darunter die Ankunft). Im Hochformat stehen die sechs in zwei Reihen, im Querformat in einer.
+- **Das Urteil zum Kraftstoff steht klein unter der Reserve,** mit Zeichen und Wort („45 min“, darunter „eingehalten“), nicht groß und grün an ihrer Stelle. So bleibt die Zahl der Minuten sichtbar, und das Urteil hängt nicht an der Farbe.
+- **Briefing zählt „4 von 9“.** Der Entwurf nennt sieben Zeilen; die Liste des Kerns hat neun.
+- **Jeder Reiter hat ein Zeichen.** Im Entwurf steht unter „Navlog“ keines. Gebaut ist: Haken oder Warnzeichen, nichts Drittes. Die Reiter sind einzelne Kacheln mit der Nummer im Kreis; der gewählte ist dunkel.
+- **„Offen“ im Schritt.** Hat ein Schritt offene Punkte, stehen sie oben im Schritt als eigene Liste. Der Entwurf zeigt nur das Zeichen am Reiter.
+- **Wegpunkte.** Jede Zeile hat vier Knöpfe: Flugplatzinfos, nach vorn, nach hinten, entfernen; ein Flugplatz mitten in der Route dazu die Zwischenlandung. Der Entwurf zeigt ein Minus und einen Griff zum Ziehen. Die Zwischenlandung ist kein eigenes Feld unter der Route („keine“), sondern gehört zu ihrem Flugplatz.
+- **Suche über der Liste.** Das Suchfeld steht als eigenes Feld über der Route. Solange Treffer dastehen, stehen sie an der Stelle der Route.
+- **Rechte Spalte im Schritt Route.** Gelände und Lufträume stehen wie bisher da: erst das Gelände, dann die Lufträume in den Gruppen, in die der Kern sie nach der Flughöhe ordnet. Der Entwurf zeigt eine Liste mit einem Satz je Luftraum. Das Tageslicht steht im Schritt Navlog und im Ergebnis.
+- **Höhenprofil.** Es steht in jedem Schritt am unteren Rand. Im Hochformat ist es ausgeklappt, im Querformat schmal, damit der Schritt Platz hat; der Knopf rechts klappt es um. Ohne Route bleibt es schmal und sagt, was fehlt. Gezeichnet ist es wie im Flug.
+- **Keine leere Fläche.** Der Entwurf lässt zwischen Profil und „Weiter“ Platz frei. Gebaut ist: Der Schritt füllt die Fläche und rollt.
+- **Meldungen auf der Seite.** Hinweise zu den Daten („Luftfahrtdaten sind 29 Tage alt“) stehen im Hochformat unter der Überschrift, im Querformat rechts neben ihr. Der Entwurf zeigt keine.
+- **Drei Knöpfe auf der Karte.** In der Planung stehen auf der Karte „Plan“, „Ebenen“ und „Menü“ nebeneinander; der Entwurf nennt nur „Plan“ an der Stelle von „Karte“.
+- **Datum und Zeit in der Unterzeile.** „03.12.2026 · Abflug 11:00 (10:00 UTC) · Zweisitzer (D-ETWO)“, also mit der Weltzeit und ohne Wochentag.
+- **Zwei Knöpfe am Flugzeug.** „Wechseln“ öffnet die Liste der Flugzeuge, „Ändern“ das gewählte Flugzeug. Das entspricht der Vorgabe; die Listen selbst sehen noch aus wie bisher (Schritt 3).
+
+### Was beim Ansehen auffiel
+
+- **Der Reiter „Briefing“ bekommt mit der heutigen Liste kaum je einen Haken.** Die Zeile zu den NOTAMs ist nie „in Ordnung“ (die App ersetzt keine Flugberatung), und im Simulator sind die Daten 29 Tage alt. Das Warnzeichen heißt dort: Es gibt Zeilen zum Durchsehen. Ob der Reiter stattdessen einen dritten Zustand braucht, ist eine Frage an Rene.
+- **Im Hochformat mit ausgeklapptem Profil** sind vom Schritt etwa drei Zeilen zu sehen; der Rest rollt. Wer mehr sehen will, klappt das Profil ein.
+- **„Karte“ zeigte die Route zuerst zu klein,** weil die Karte noch den Rand für „Kurs oben“ hielt. Behoben: Die Karte folgt dem Flugzeug nicht mehr, sobald sie die Route zeigt, und rechnet den Ausschnitt ohne diesen Rand.
+- **Die Hervorhebung blieb nach „Plan“ als Meldung auf der Seite stehen.** Behoben im Kern: Der Wechsel zurück auf die Seite nimmt sie zurück (Test `ux_010_place_is_state_in_the_core`).
+- **Ein offener Punkt nannte die Sache doppelt** („Kraftstoff: Kraftstoff nicht ausreichend: …“). Behoben im Kern: Nennt der Grund die Sache schon, steht sie nicht noch einmal davor.
+- **Die Fußzeile der Spalte** stand auf der Seite ein zweites Mal neben der Zeile mit Quelle und Stand. Sie steht auf der Seite jetzt einmal, unten.
+- **Suche, Verschieben, Entfernen, „Wechseln“, „Ändern“, „Weiter“ bis „Flug starten“ und der Weg zurück** sind im Simulator durchprobiert, ebenso der Tipp auf einen Wegpunkt und auf eine Frequenzzeile mit „Plan“ zurück. Das Navlog im Flug zeigt die Wegpunkte ohne die Knöpfe zum Ändern.
+- **Nach „Plan“ steht der Schritt wieder am Anfang.** Der Schritt ist derselbe; wie weit er gerollt war und ob das Profil eingeklappt war, merkt sich die Seite nicht.
+- **Das Logbuch ist aus der Planung nicht mehr direkt zu erreichen.** Es steht nach der Vorgabe im Menü der Nachbereitung, also zwei Tipps weiter.
+- **Mit eingeblendeter Bildschirmtastatur** hat die Seite noch niemand gesehen: Der Simulator hatte eine Tastatur des Mac. Dass Profil und Knopf dann weichen, ist gebaut, aber nicht angesehen.
+
+### Was fehlt oder offen ist
+
+- **Auf dem iPad** hat den Stand noch niemand gesehen.
+- **VoiceOver:** Reiter, Angaben im Ergebnis und alle Knöpfe haben gesprochene Beschriftungen; geprüft über die Liste der Elemente im Simulator, nicht mit eingeschaltetem VoiceOver. Die Liste nennt auch Zeilen des Schritts, die gerade weggerollt oder vom Profil verdeckt sind; wie sich das mit VoiceOver anfühlt, ist nicht geprüft.
+- **Die Anordnung misst kein automatischer Test.** Was auf der Seite steht und was offen ist, prüfen die Tests `ux_010_…` und `ux_011_…` im Kern und an der Brücke; dass es richtig sitzt, zeigen die Bilder.
+- **Echte NOTAMs** gab es im Simulator nicht; das Blatt „NOTAMs zum Flug“ ist nicht geöffnet worden.
+- **Listen und Blätter** (Flüge, Flugzeuge, Flugzeug ändern, Flugplan, NOTAM) sehen aus wie bisher; sie kommen mit Schritt 3.
+- **Die Wortwahl** hat Rene noch nicht eigens bestätigt, auch nicht die neuen Wörter „Weiter“, „Karte“, „Plan“, „Neuer Flug“, „vollständig“ und „offen“.
