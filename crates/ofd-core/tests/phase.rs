@@ -26,10 +26,11 @@ use ofd_alerts::AlertLevel;
 use ofd_core::phase::STANDSTILL_BEFORE_OFFER;
 use ofd_core::sim::{SimulatedFlight, Stage, pattern_at_schoenhagen, whole_flight};
 use ofd_core::{
-    Clock, Command, Core, CoreError, DataCell, DataStatus, DisplayState, FlightReport, Layer,
-    LogbookView, MenuEntry, Message, MessageAction, MessageKind, MessageTone, NextZone, Outcome,
-    PackageKind, Page, Phase, PhaseChange, PlanPage, PlanPrimary, PlanRoute, PlanStep, PlanView,
-    PlannedStop, RouteEdit, Sheet, SheetHeight, WaypointRef, fields_over_sheet, fit_over_sheet,
+    AlertMonitoring, Clock, Command, Core, CoreError, DataCell, DataStatus, DisplayState,
+    FlightReport, Layer, LogbookView, MenuEntry, Message, MessageAction, MessageKind, MessageTone,
+    NextZone, Outcome, PackageKind, Page, Phase, PhaseChange, PlanPage, PlanPrimary, PlanRoute,
+    PlanStep, PlanView, PlannedStop, RouteEdit, Sheet, SheetHeight, WaypointRef, fields_over_sheet,
+    fit_over_sheet,
 };
 use ofd_flight::PositionFix;
 use ofd_geo::LatLon;
@@ -812,6 +813,104 @@ fn towards_leipzig(before_m: f64, time: f64, altitude_ft: Option<f64>) -> Positi
         ground_speed: Some(Speed::from_kt(100.0).unwrap()),
         horizontal_accuracy: Distance::from_m(5.0).unwrap(),
         time: at(time),
+    }
+}
+
+/// Ein Fix zwei Kilometer hinter der Westgrenze der Kontrollzone Leipzig,
+/// am Boden, immer am selben Ort: wie die Ortung im Haus, die im Stand eine
+/// Geschwindigkeit nennt.
+fn resting_in_leipzig(time: f64, speed_kt: f64, accuracy_m: f64) -> PositionFix {
+    PositionFix {
+        ground_speed: Some(Speed::from_kt(speed_kt).unwrap()),
+        horizontal_accuracy: Distance::from_m(accuracy_m).unwrap(),
+        ..towards_leipzig(-2000.0, time, Some(450.0))
+    }
+}
+
+/// ALR-012: In Planung und Nachbereitung ruht die Luftraumwarnung, solange
+/// das Flugzeug nicht rollt oder fliegt. Vor dieser Regel stand auf dem
+/// iPad am Schreibtisch, mitten in einem Beschränkungsgebiet, in der
+/// Planung immer wieder für eine Sekunde „Warnung · Im Luftraum ·
+/// bestätigt“ und schob die Seite hin und her (Rückmeldung vom iPad,
+/// 27.12.2026). Im Bereich Flug gilt dieselbe Folge von Fixen wie bisher.
+#[test]
+fn alr_012_airspace_alerts_rest_while_planning_on_the_ground() {
+    // Eine halbe Minute lang nennt die Ortung 12 kt ohne Weg. Das ist kein
+    // Rollen (PHASE-002), für die Vorausschau aber schnell genug.
+    let run = |phase: Phase| {
+        let mut core = core();
+        (0..=30)
+            .map(|second| {
+                let time = f64::from(second);
+                done(
+                    &mut core,
+                    Command::ReportPosition(resting_in_leipzig(time, 12.0, 5.0)),
+                );
+                assert_eq!(
+                    set_phase(&mut core, phase, false, time),
+                    PhaseChange::Set(phase)
+                );
+                core.display(clock(time))
+            })
+            .collect::<Vec<DisplayState>>()
+    };
+    for phase in [Phase::Plan, Phase::Debrief] {
+        for (second, state) in run(phase).iter().enumerate() {
+            assert_eq!(state.phase.phase, phase, "{phase:?} {second}");
+            assert!(!state.phase.moving, "{phase:?} {second}");
+            assert!(state.alerts.is_empty(), "{phase:?} {second}");
+            assert!(
+                state.messages.iter().all(|message| !message.is_airspace()),
+                "{phase:?} {second}"
+            );
+            assert_eq!(state.alert_sounds, 0, "{phase:?} {second}");
+            // Kein Hinweis, dass nicht überwacht wird: Im Stand ist das
+            // der gewöhnliche Zustand.
+            assert!(!state.alert_monitoring.needs_notice());
+        }
+    }
+    // Im Bereich Flug steht die Zone da, sobald die Bewegung anhält
+    // (ALR-011), und als bekannt: Das Flugzeug ist in ihr losgerollt.
+    let flying = run(Phase::Fly);
+    let last = flying.last().unwrap();
+    assert_eq!(last.alert_monitoring, AlertMonitoring::Active);
+    let alert = &last.alerts.first().unwrap().alert;
+    assert!(alert.inside && alert.acknowledged);
+    assert!(last.messages.iter().any(Message::is_airspace));
+
+    // Rollt oder fliegt das Flugzeug, warnt die App in jedem Bereich. Das
+    // prüft PHASE-005 mit einem ganzen Flug in die Zone. Hier der Fall, in
+    // dem die App das Rollen nicht erkennen kann, weil die Ortung zu
+    // ungenau ist (PHASE-002): Ein Fix mit Fluggeschwindigkeit reicht.
+    for phase in [Phase::Plan, Phase::Debrief] {
+        let mut core = core();
+        let mut warned = false;
+        for second in 0..=120 {
+            let time = f64::from(second);
+            let before = 6000.0 - time * 100.0 * 1852.0 / 3600.0;
+            let fix = PositionFix {
+                horizontal_accuracy: Distance::from_m(250.0).unwrap(),
+                ..towards_leipzig(before, time, Some(2000.0))
+            };
+            done(&mut core, Command::ReportPosition(fix));
+            assert_eq!(
+                set_phase(&mut core, phase, false, time),
+                PhaseChange::Set(phase)
+            );
+            let state = core.display(clock(time));
+            // Die App hält das Flugzeug für stehend und warnt trotzdem.
+            assert!(!state.phase.moving, "{phase:?} {second}");
+            assert_eq!(
+                state.alert_monitoring,
+                AlertMonitoring::Active,
+                "{phase:?} {second}"
+            );
+            warned |= state
+                .alerts
+                .iter()
+                .any(|display| display.alert.level == AlertLevel::Warning);
+        }
+        assert!(warned, "{phase:?}");
     }
 }
 

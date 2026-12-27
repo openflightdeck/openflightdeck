@@ -32,6 +32,17 @@ pub const STALE: Duration = Duration::from_secs(3);
 /// Vorausschau: Der Kurs über Grund ist dann nicht verlässlich.
 pub const MIN_SPEED_KT: f64 = 5.0;
 
+/// Ab dieser Geschwindigkeit über Grund in Knoten gilt schon ein einzelner
+/// Fix als Bewegung. Darunter muss die Bewegung [`START_HOLD`] lang
+/// anhalten, bevor die Vorausschau beginnt (ALR-011).
+pub const SURE_SPEED_KT: f64 = 15.0;
+
+/// So lange muss das Flugzeug aus dem Stand mindestens [`MIN_SPEED_KT`]
+/// schnell sein, bevor die Vorausschau beginnt, solange es langsamer als
+/// [`SURE_SPEED_KT`] ist. Ein Ausreißer der Ortung im Stand dauert einen
+/// oder zwei Fixe; Rollen dauert länger.
+pub const START_HOLD: Duration = Duration::from_secs(3);
+
 /// Zeitraum, über den die Steig- oder Sinkrate bestimmt wird.
 const RATE_WINDOW: Duration = Duration::from_secs(10);
 /// Kürzester Zeitraum, aus dem eine Rate bestimmt wird.
@@ -173,6 +184,11 @@ pub struct AlertMonitor {
     last_update: Option<Duration>,
     /// Ob der letzte Fix für eine Vorausschau taugte.
     moving: bool,
+    /// Seit wann jeder Fix einen Kurs und mindestens [`MIN_SPEED_KT`]
+    /// nennt.
+    fast_since: Option<Duration>,
+    /// Wann zuletzt ein Fix für eine Vorausschau taugte.
+    last_moving: Option<Duration>,
     /// Ob beim nächsten Takt mit Vorausschau die Lufträume, in denen das
     /// Flugzeug steht, als bekannt gelten.
     known_on_start: bool,
@@ -195,6 +211,8 @@ impl AlertMonitor {
             altitudes: VecDeque::new(),
             last_update: None,
             moving: false,
+            fast_since: None,
+            last_moving: None,
             known_on_start: true,
             sounds: 0,
         }
@@ -252,14 +270,17 @@ impl AlertMonitor {
             .ground_speed
             .filter(|speed| speed.as_kt() >= MIN_SPEED_KT);
         let (Some(speed), Some(_)) = (speed, observation.track) else {
-            self.moving = false;
-            self.known_on_start = true;
-            self.interrupt();
-            self.forget(now);
+            self.fast_since = None;
+            self.stand(now);
             return;
         };
+        if !self.under_way(now, speed) {
+            self.stand(now);
+            return;
+        }
         let starting = std::mem::take(&mut self.known_on_start);
         self.moving = true;
+        self.last_moving = Some(now);
 
         for entry in &mut self.entries {
             entry.raw = None;
@@ -342,6 +363,29 @@ impl AlertMonitor {
                 }
             }
         }
+        self.forget(now);
+    }
+
+    /// Ob ein Fix mit Kurs und mindestens [`MIN_SPEED_KT`] als Bewegung
+    /// gilt (ALR-011). Im Stand nennt der Empfänger für einzelne Fixe ein
+    /// paar Knoten; das ist kein Rollen. Ab [`SURE_SPEED_KT`] zählt jeder
+    /// Fix sofort, ebenso, wenn die Vorausschau eben noch lief. Sonst muss
+    /// die Bewegung [`START_HOLD`] lang anhalten.
+    fn under_way(&mut self, now: Duration, speed: Speed) -> bool {
+        let since = *self.fast_since.get_or_insert(now);
+        speed.as_kt() >= SURE_SPEED_KT
+            || self
+                .last_moving
+                .is_some_and(|last| now.saturating_sub(last) <= STALE)
+            || now.saturating_sub(since) >= START_HOLD
+    }
+
+    /// Der Fix taugt nicht für eine Vorausschau: Das Flugzeug steht, oder
+    /// der Empfänger nennt keinen Kurs.
+    fn stand(&mut self, now: Duration) {
+        self.moving = false;
+        self.known_on_start = true;
+        self.interrupt();
         self.forget(now);
     }
 

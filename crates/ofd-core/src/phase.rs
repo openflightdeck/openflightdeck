@@ -24,7 +24,7 @@ use ofd_flight::{
 };
 use ofd_geo::LatLon;
 use ofd_navdata::UtcTime;
-use ofd_units::{AltitudeAmsl, Distance};
+use ofd_units::{AltitudeAmsl, Distance, Speed};
 use serde::{Deserialize, Serialize};
 
 use crate::command::CoreError;
@@ -78,9 +78,12 @@ impl Phase {
     /// Was dieser Bereich zeigt (PHASE-006). Die Oberfläche richtet sich
     /// danach und entscheidet nichts selbst.
     ///
-    /// Warnungen, „Was ist hier“, Flugplatzinfos, Tag oder Nacht und die
-    /// Checklisten gibt es in jedem Bereich; sie stehen deshalb nicht in der
-    /// Tabelle. Bearbeitet werden Checklisten und Beladung beim Planen.
+    /// „Was ist hier“, Flugplatzinfos, Tag oder Nacht und die Checklisten
+    /// gibt es in jedem Bereich; sie stehen deshalb nicht in der Tabelle.
+    /// Bearbeitet werden Checklisten und Beladung beim Planen. Warnungen
+    /// vor Lufträumen gibt es in jedem Bereich, sobald das Flugzeug rollt
+    /// oder fliegt; im Stand nur im Bereich Flug (`airspace_alerts`,
+    /// ALR-012).
     #[must_use]
     pub fn content(self) -> PhaseContent {
         match self {
@@ -88,6 +91,7 @@ impl Phase {
                 data_bar: false,
                 guidance: false,
                 next_zone: false,
+                airspace_alerts: false,
                 direct_to: false,
                 position_notice: false,
                 route_editing: true,
@@ -103,6 +107,7 @@ impl Phase {
                 data_bar: true,
                 guidance: true,
                 next_zone: true,
+                airspace_alerts: true,
                 direct_to: true,
                 position_notice: true,
                 route_editing: false,
@@ -118,6 +123,7 @@ impl Phase {
                 data_bar: false,
                 guidance: false,
                 next_zone: false,
+                airspace_alerts: false,
                 direct_to: false,
                 position_notice: false,
                 route_editing: false,
@@ -152,6 +158,9 @@ pub struct PhaseContent {
     pub guidance: bool,
     /// Die Zeile „Nächste Zone“ (PHASE-008).
     pub next_zone: bool,
+    /// Warnungen vor Lufträumen auch im Stand (ALR-012). Wo das nicht
+    /// gilt, ruht die Luftraumwarnung, bis das Flugzeug rollt oder fliegt.
+    pub airspace_alerts: bool,
     /// Direct-To und die nächsten Flugplätze.
     pub direct_to: bool,
     /// Die rote Meldung zur fehlenden Position. Am Boden beim Planen ist
@@ -390,6 +399,22 @@ impl Session {
     /// Der zuletzt beendete Flug.
     pub(crate) fn last_flight(&self) -> Option<FlightReport> {
         self.last_flight
+    }
+
+    /// Ob die Luftraumwarnung mit einem Fix dieser Geschwindigkeit läuft
+    /// (ALR-012): im Bereich Flug immer, in den anderen Bereichen, sobald
+    /// das Flugzeug rollt oder fliegt.
+    ///
+    /// Rollen und Fliegen erkennt die App nur aus Fixen, die genau genug
+    /// sind (PHASE-002). Damit eine ungenaue Ortung im Flug keine Warnung
+    /// kostet, gilt auch ein einzelner Fix als Flug, der schneller ist, als
+    /// ohne Höhe über Grund als Flug gilt (PHASE-011).
+    pub(crate) fn watches_airspace(&self, ground_speed: Option<Speed>) -> bool {
+        self.phase.content().airspace_alerts
+            || self.detector.is_moving()
+            || ground_speed.is_some_and(|speed| {
+                speed.as_kt() > self.detector.thresholds().fallback_takeoff_speed_kt
+            })
     }
 
     /// Bereich und Flug zum Zeitpunkt `now`.
