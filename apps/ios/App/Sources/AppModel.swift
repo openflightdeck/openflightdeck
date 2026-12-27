@@ -43,6 +43,10 @@ struct Hud: Equatable {
     )
     /// Die Quellenzeile unten links (UX-009).
     var sources = SourceLineView(main: "", extras: [], spoken: "")
+    /// In der Planung: ob die Seite oder die Karte zu sehen ist (UX-010).
+    var planView: PlanViewKind = .page
+    /// Der Schritt der Planung, der offen ist.
+    var planStep: PlanStepKind = .route
 }
 
 /// Kraftstoff im Flug: gerechnet, nicht gemessen.
@@ -62,7 +66,7 @@ struct PhaseHud: Equatable {
     var content = PhaseContentView(
         dataBar: false, guidance: false, nextZone: false, directTo: false,
         positionNotice: false, routeEditing: true, planningInputs: true, navlog: true,
-        dataAndSettings: true, profile: true, flightSummary: false
+        dataAndSettings: true, profile: true, flightSummary: false, planPage: true
     )
     /// Ob sich das Flugzeug bewegt.
     var moving = false
@@ -169,12 +173,25 @@ final class AppModel {
     var showsLogbook = false
     /// Das Logbuch, wie der Kern es zuletzt genannt hat.
     private(set) var logbook: LogbookScreenView?
-    /// Ob die Spalte mit Route und Navlog neben der Karte steht.
+    /// Die Route, wie „Karte“ sie zuletzt auf der Karte gezeigt hat.
+    @ObservationIgnored private var routeOnMap: [RouteWaypointView] = []
+    /// Die Seite Planung, wie der Kern sie zuletzt genannt hat (UX-010):
+    /// Überschrift, Ergebnis, Stand der vier Schritte.
+    private(set) var planPage: PlanPageView?
+    /// Ob die Seite Planung über der Karte liegt: im Bereich Planung,
+    /// solange nicht die Karte gewählt ist.
+    var showsPlanPage: Bool { hud.phase.content.planPage && hud.planView == .page }
+    /// Ob im Flug die Spalte mit dem Navlog neben der Karte stehen soll.
     var showsPlan = false
-    /// Ob links neben der Karte eine Spalte steht: Route und Navlog oder die
+    /// Ob die Spalte mit dem Navlog dasteht: nur in einem Bereich, der sie
+    /// vorsieht und keine Seite Planung hat.
+    var showsNavlogPanel: Bool {
+        showsPlan && hud.phase.content.navlog && !hud.phase.content.planPage
+    }
+    /// Ob links neben der Karte eine Spalte steht: das Navlog oder die
     /// Zusammenfassung nach dem Flug. Die Karte rückt ihre Mitte danach.
     var showsSidePanel: Bool {
-        (showsPlan && hud.phase.content.navlog) || hud.phase.content.flightSummary
+        showsNavlogPanel || hud.phase.content.flightSummary
     }
     /// Die Liste der nächsten Flugplätze, solange sie offen ist.
     var nearest: NearestList?
@@ -219,8 +236,9 @@ final class AppModel {
     @ObservationIgnored var onFrame: ((Frame) -> Void)?
     /// Nennt die Mitte der Karte, als Bezugsort für die Suche.
     @ObservationIgnored var mapCenter: (() -> (latitude: Double, longitude: Double))?
-    /// Bringt die ganze Route in den sichtbaren Teil der Karte.
-    @ObservationIgnored var onShowRoute: (([RouteWaypointView]) -> Void)?
+    /// Bringt die ganze Route in den sichtbaren Teil der Karte: gleitend
+    /// (`true`) oder mit einem Sprung.
+    @ObservationIgnored var onShowRoute: (([RouteWaypointView], Bool) -> Void)?
     /// Bringt den Ort einer angetippten Zeile in den sichtbaren Teil der
     /// Karte.
     @ObservationIgnored var onFocus: ((FocusView) -> Void)?
@@ -322,10 +340,10 @@ final class AppModel {
         winds?.onChanged = { [weak self] in self?.reloadRoute() }
         winds?.start()
         traffic?.restore()
-        // Beim Planen steht die Spalte mit Route und Navlog neben der Karte.
+        // Der erste Stand steht da, bevor der Takt beginnt: In der Planung
+        // liegt gleich die Seite über der Karte.
         if let frame = try? core.frame(monotonicS: CACurrentMediaTime(), unixS: Date().timeIntervalSince1970) {
             hud = Self.hud(from: frame)
-            showsPlan = frame.phase.phase == .plan
         }
         // Nach der Route, damit die Simulation sie abfliegt.
         if arguments.bool(forKey: "ofdSimulation") { setSimulation(true) }
@@ -338,6 +356,15 @@ final class AppModel {
             let phase: PhaseKind? = ["plan": .plan, "fly": .fly, "debrief": .debrief][wanted]
             if let phase { confirmPhase(phase) }
         }
+        // Nur für Bildschirmfotos: die Planung in einem Schritt oder auf der
+        // Karte beginnen lassen.
+        if let wanted = arguments.string(forKey: "ofdPlanStep") {
+            let step: PlanStepKind? = [
+                "route": .route, "aircraft": .aircraft, "navlog": .navlog, "briefing": .briefing,
+            ][wanted]
+            if let step { setPlanStep(step) }
+        }
+        if arguments.string(forKey: "ofdPlanView") == "map" { setPlanView(.map) }
         // Nur für Bildschirmfotos: den Bildschirm „Einstellungen“ oder das Blatt
         // eines Flugplatzes öffnen, dieses erst, wenn das Wetter da ist.
         if arguments.bool(forKey: "ofdData") { showsData = true }
@@ -405,6 +432,9 @@ final class AppModel {
             ticks += 1
             // Das Profil einmal je Sekunde: Im Flug wandert es mit.
             if showsProfile, ticks % Self.ticksPerSecond == 0 { refreshProfile() }
+            // Die Seite Planung alle zehn Sekunden: Das Alter der Daten und
+            // die Zeit bis zum Abflug ändern sich auch ohne Eingabe.
+            if showsPlanPage, ticks % (10 * Self.ticksPerSecond) == 0 { refreshBriefing() }
         } catch {
             message = Format.reason(error)
         }
@@ -469,6 +499,8 @@ final class AppModel {
         hud.layers = frame.layers
         hud.menu = frame.menu
         hud.sources = frame.sources
+        hud.planView = frame.planView
+        hud.planStep = frame.planStep
         return hud
     }
 
@@ -572,7 +604,7 @@ final class AppModel {
             showsAircraft = true
         case .checklists:
             showsChecklists = true
-        case .routeAndNavlog, .navlog:
+        case .navlog:
             showsPlan.toggle()
         case .logbook:
             refreshLogbook()
@@ -639,7 +671,10 @@ final class AppModel {
     private func phaseChanged(to phase: PhaseKind) {
         switch phase {
         case .plan:
-            showsPlan = true
+            // Die Planung beginnt mit ihrer Seite; die Spalte gehört zum
+            // Flug.
+            showsPlan = false
+            refreshBriefing()
         case .fly:
             showsPlan = false
             showsData = false
@@ -832,7 +867,9 @@ final class AppModel {
     /// Holt das Profil neu: entlang der ganzen Route, solange geplant wird
     /// oder das Flugzeug steht, im Flug voraus.
     func refreshProfile(force: Bool = false) {
-        guard force || showsProfile, let core else { return }
+        // Die Seite Planung zeigt das Profil der Route immer, auch wenn
+        // die Ebene „Höhenprofil“ für die Karte aus ist.
+        guard force || showsProfile || showsPlanPage, let core else { return }
         do {
             profile = try core.profile(
                 monotonicS: CACurrentMediaTime(),
@@ -958,6 +995,59 @@ final class AppModel {
     func refreshBriefing() {
         guard let core else { return }
         briefing = (try? core.briefing(unixS: unixNow)) ?? []
+        refreshPlanPage()
+    }
+
+    // MARK: Seite Planung
+
+    /// Holt die Seite Planung neu vom Kern: Überschrift, Ergebnis und Stand
+    /// der Schritte (UX-010, UX-011).
+    private func refreshPlanPage() {
+        guard let core else { return }
+        let next = try? core.planPage(unixS: unixNow)
+        if next != planPage { planPage = next }
+    }
+
+    /// Öffnet einen Schritt der Planung. Von der Karte aus führt das auf
+    /// die Seite zurück.
+    func setPlanStep(_ step: PlanStepKind) {
+        run { try $0.setPlanStep(step: step) }
+        // Der nächste Takt nennt denselben Stand; so wartet der Tipp nicht
+        // auf ihn.
+        hud.planStep = step
+        hud.planView = .page
+        lastFocus = nil
+        refreshPlanPage()
+    }
+
+    /// Wechselt in der Planung zwischen Seite und Karte. Der Schritt
+    /// bleibt, wie er ist.
+    func setPlanView(_ view: PlanViewKind) {
+        run { try $0.setPlanView(view: view) }
+        hud.planView = view
+        if view == .page {
+            // Der Kern nimmt dabei zurück, was die Karte hervorhebt.
+            lastFocus = nil
+            planPageAppeared()
+        }
+    }
+
+    /// „Karte“ auf der Seite Planung: wechselt zur Karte. Sie zeigt die
+    /// Route, wenn sie sie so noch nicht gezeigt hat; sonst bleibt der
+    /// Ausschnitt, wie der Pilot ihn verlassen hat.
+    func showPlanMap() {
+        setPlanView(.map)
+        guard let waypoints = route?.waypoints, !waypoints.isEmpty, waypoints != routeOnMap else { return }
+        routeOnMap = waypoints
+        // Die Karte kommt im selben Augenblick hervor: Sie springt.
+        onShowRoute?(waypoints, false)
+    }
+
+    /// Die Seite Planung ist zu sehen: Ihr Stand und das Profil der Route
+    /// werden neu geholt.
+    func planPageAppeared() {
+        refreshBriefing()
+        refreshProfile(force: true)
     }
 
     /// Führt eine Aktion am offenen Flug aus, übernimmt die neu gerechnete
@@ -1324,7 +1414,13 @@ final class AppModel {
         guard let core else { return }
         do {
             let focus = try core.focus(target: target)
-            if lastFocus == target, hud.focus != nil {
+            // In der Planung wechselt der Kern damit zur Karte. Von der
+            // Seite aus zeigt jeder Tipp den Ort; ein zweiter Tipp nimmt
+            // die Hervorhebung nur zurück, wo die Zeile neben der Karte
+            // steht.
+            let fromPage = showsPlanPage
+            if hud.phase.content.planPage { hud.planView = .map }
+            if !fromPage, lastFocus == target, hud.focus != nil {
                 clearFocus()
             } else {
                 lastFocus = target
@@ -1476,7 +1572,12 @@ final class AppModel {
 
     func showRouteOnMap() {
         guard let waypoints = route?.waypoints, !waypoints.isEmpty else { return }
-        onShowRoute?(waypoints)
+        // Von der Seite Planung aus wechselt das zur Karte; sie springt
+        // dann, statt zu gleiten.
+        let fromPage = showsPlanPage
+        if fromPage { setPlanView(.map) }
+        routeOnMap = waypoints
+        onShowRoute?(waypoints, !fromPage)
     }
 
     /// Der Kartenstil als Datei, wie MapLibre ihn laden kann.

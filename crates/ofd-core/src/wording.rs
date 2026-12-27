@@ -38,10 +38,33 @@ pub const AIRCRAFT: &str = "Flugzeuge";
 pub const CHECKLISTS: &str = "Checklisten";
 /// Legs, Zeiten und Kraftstoff der Route.
 pub const NAVLOG: &str = "Navlog";
-/// Die Spalte mit Route und Navlog in der Planung.
-pub const ROUTE_AND_NAVLOG: &str = "Route und Navlog";
 /// Das Logbuch.
 pub const LOGBOOK: &str = "Logbuch";
+
+/// Urteil zur Reserve in einem Wort, unter „Reserve“ im Ergebnis der
+/// Planung: wie [`FUEL_RESERVE_KEPT`].
+pub const RESERVE_KEPT: &str = "eingehalten";
+/// Urteil zur Reserve in einem Wort: wie [`FUEL_RESERVE_USED`].
+pub const RESERVE_USED: &str = "unterschritten";
+
+/// Schritt der Planung: Wegpunkte, Flughöhe und Abflugzeit.
+pub const STEP_ROUTE: &str = "Route";
+/// Schritt der Planung: Flugzeug, Beladung und Kraftstoff.
+pub const STEP_AIRCRAFT: &str = "Flugzeug";
+/// Stand eines Schritts der Planung: Der Reiter zeigt einen Haken.
+pub const STEP_COMPLETE: &str = "vollständig";
+/// Stand eines Schritts der Planung: Der Reiter zeigt ein Warnzeichen.
+pub const STEP_OPEN: &str = "offen";
+/// Der Knopf zum nächsten Schritt der Planung.
+pub const NEXT: &str = "Weiter";
+/// Der Knopf im letzten Schritt der Planung: wechselt in den Bereich Flug.
+pub const START_FLIGHT: &str = "Flug starten";
+/// Die Überschrift der Planung, solange der Flug keine Route hat.
+pub const NEW_FLIGHT: &str = "Neuer Flug";
+/// Der Knopf, der in der Planung von der Seite zur Karte führt.
+pub const MAP: &str = "Karte";
+/// Der Knopf, der in der Planung von der Karte zur Seite zurückführt.
+pub const PLAN: &str = "Plan";
 
 /// Der Knopf, der bestimmt, was zu sehen ist.
 pub const LAYERS: &str = "Ebenen";
@@ -124,6 +147,15 @@ mod tests {
         assert_eq!(super::LAYER_RADAR, "Radar");
         assert_eq!(super::SETTINGS, "Einstellungen");
         assert_eq!(super::FLIGHTS, "Flüge");
+        // Das Urteil zur Reserve in einem Wort ist dasselbe wie im Satz.
+        assert_eq!(
+            super::FUEL_RESERVE_KEPT,
+            format!("Reserve {}", super::RESERVE_KEPT)
+        );
+        assert_eq!(
+            super::FUEL_RESERVE_USED,
+            format!("Reserve {}", super::RESERVE_USED)
+        );
         // Die Stufen einer Meldung heißen in Warnung, CLI und App gleich.
         assert_eq!(
             [AlertLevel::Notice, AlertLevel::Caution, AlertLevel::Warning].map(level_label),

@@ -53,6 +53,9 @@ use ofd_core::{
     WindsStatus, log_time,
 };
 use ofd_core::{FlightNotams, NOTAM_CAVEAT, NotamStatus, NotamView};
+use ofd_core::{
+    PlanPage, PlanPrimary, PlanStep, PlanView, ResultCell, ResultTone, StepState, StepStatus,
+};
 use ofd_flight::{
     AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EmergencyRadio,
     EnvelopePoint, FplAircraft, FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, LifeJackets,
@@ -247,6 +250,11 @@ pub struct Frame {
     pub layers: LayersView,
     /// Das Menü dieses Bereichs (UX-007).
     pub menu: MenuView,
+    /// In der Planung: ob die Seite oder die Karte zu sehen ist (UX-010).
+    pub plan_view: PlanViewKind,
+    /// In der Planung: der offene Schritt; von der Karte führt „Plan“ in
+    /// ihn zurück.
+    pub plan_step: PlanStepKind,
     /// Die Meldungen links oben, von oben nach unten (UX-003).
     pub messages: Vec<MessageView>,
     /// Das Feld Flugdaten (UX-002); fehlt in Bereichen ohne es und wenn die
@@ -437,8 +445,6 @@ pub enum MenuEntryKind {
     Aircraft,
     /// Die Checklisten.
     Checklists,
-    /// Die Spalte mit Route und Navlog in der Planung.
-    RouteAndNavlog,
     /// Das Navlog im Flug.
     Navlog,
     /// Das Logbuch.
@@ -453,10 +459,195 @@ impl From<MenuEntry> for MenuEntryKind {
             MenuEntry::Flights => Self::Flights,
             MenuEntry::Aircraft => Self::Aircraft,
             MenuEntry::Checklists => Self::Checklists,
-            MenuEntry::RouteAndNavlog => Self::RouteAndNavlog,
             MenuEntry::Navlog => Self::Navlog,
             MenuEntry::Logbook => Self::Logbook,
             MenuEntry::Settings => Self::Settings,
+        }
+    }
+}
+
+/// Ein Schritt der Planung (UX-010).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PlanStepKind {
+    /// Wegpunkte, Flughöhe, Abflugzeit, Lufträume und Gelände.
+    Route,
+    /// Flugzeug, Beladung, Masse und Schwerpunkt, Kraftstoff.
+    Aircraft,
+    /// Legs, Etappen, Wind, Zeiten, Tageslicht und Frequenzen.
+    Navlog,
+    /// Die Liste „Briefing“ und „Flug starten“.
+    Briefing,
+}
+
+impl From<PlanStep> for PlanStepKind {
+    fn from(step: PlanStep) -> Self {
+        match step {
+            PlanStep::Route => Self::Route,
+            PlanStep::Aircraft => Self::Aircraft,
+            PlanStep::Navlog => Self::Navlog,
+            PlanStep::Briefing => Self::Briefing,
+        }
+    }
+}
+
+impl From<PlanStepKind> for PlanStep {
+    fn from(step: PlanStepKind) -> Self {
+        match step {
+            PlanStepKind::Route => Self::Route,
+            PlanStepKind::Aircraft => Self::Aircraft,
+            PlanStepKind::Navlog => Self::Navlog,
+            PlanStepKind::Briefing => Self::Briefing,
+        }
+    }
+}
+
+/// Was in der Planung zu sehen ist (UX-010).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PlanViewKind {
+    /// Die Seite mit den vier Schritten.
+    Page,
+    /// Die Karte; „Plan“ führt zurück.
+    Map,
+}
+
+impl From<PlanView> for PlanViewKind {
+    fn from(view: PlanView) -> Self {
+        match view {
+            PlanView::Page => Self::Page,
+            PlanView::Map => Self::Map,
+        }
+    }
+}
+
+impl From<PlanViewKind> for PlanView {
+    fn from(view: PlanViewKind) -> Self {
+        match view {
+            PlanViewKind::Page => Self::Page,
+            PlanViewKind::Map => Self::Map,
+        }
+    }
+}
+
+/// Wie ein Wert im Ergebnis der Planung zu lesen ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ResultToneKind {
+    /// Ein Wert ohne Urteil.
+    Plain,
+    /// Geprüft und in Ordnung.
+    Good,
+    /// Der Pilot muss etwas wissen.
+    Caution,
+    /// So geht es nicht.
+    Problem,
+}
+
+/// Ein Wert im Feld mit dem Ergebnis der Planung.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ResultCellView {
+    /// Was der Wert ist, z.B. `Strecke`.
+    pub label: String,
+    /// Der Wert, z.B. `68,2`; `–`, wenn es keinen gibt.
+    pub value: String,
+    /// Die Einheit, z.B. `NM`; leer, wenn der Wert keine hat.
+    pub unit: String,
+    /// Was klein darunter steht: das Urteil in einem Wort oder der Grund,
+    /// warum der Wert fehlt. Leer, wenn es nichts zu sagen gibt.
+    pub note: String,
+    /// Wie die Notiz zu lesen ist.
+    pub tone: ResultToneKind,
+    /// Der Wert in Worten, für VoiceOver.
+    pub spoken: String,
+}
+
+impl From<&ResultCell> for ResultCellView {
+    fn from(cell: &ResultCell) -> Self {
+        Self {
+            label: cell.label.to_owned(),
+            value: cell.value.clone(),
+            unit: cell.unit.to_owned(),
+            note: cell.note.clone(),
+            tone: match cell.tone {
+                ResultTone::Plain => ResultToneKind::Plain,
+                ResultTone::Good => ResultToneKind::Good,
+                ResultTone::Caution => ResultToneKind::Caution,
+                ResultTone::Problem => ResultToneKind::Problem,
+            },
+            spoken: cell.spoken(),
+        }
+    }
+}
+
+/// Ein Reiter der Planung mit seinem Stand (UX-011).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanStepView {
+    /// Der Schritt.
+    pub step: PlanStepKind,
+    /// Die Nummer auf dem Reiter, ab 1.
+    pub number: u32,
+    /// Die Beschriftung.
+    pub label: String,
+    /// Ob der Schritt vollständig ist: Dann zeigt der Reiter einen Haken,
+    /// sonst ein Warnzeichen.
+    pub complete: bool,
+    /// Das Wort zum Zeichen: `vollständig` oder `offen`.
+    pub state_label: String,
+    /// Was offen ist, ein Satz je Punkt.
+    pub open: Vec<String>,
+    /// Der Reiter in Worten, für VoiceOver.
+    pub spoken: String,
+}
+
+impl From<&StepStatus> for PlanStepView {
+    fn from(status: &StepStatus) -> Self {
+        Self {
+            step: status.step.into(),
+            number: u32::try_from(status.step.number()).unwrap_or(u32::MAX),
+            label: status.step.label().to_owned(),
+            complete: status.state == StepState::Complete,
+            state_label: status.state.label().to_owned(),
+            open: status.open.clone(),
+            spoken: status.spoken(),
+        }
+    }
+}
+
+/// Die Seite Planung (UX-010, UX-011).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanPageView {
+    /// Seite oder Karte.
+    pub view: PlanViewKind,
+    /// Der offene Schritt.
+    pub step: PlanStepKind,
+    /// Der Flug als Überschrift: `EDAZ → EDDC`, ohne Route `Neuer Flug`.
+    pub title: String,
+    /// Klein darunter: Datum, Abflugzeit und Flugzeug.
+    pub subtitle: String,
+    /// Das Ergebnis in einem Feld, von links nach rechts.
+    pub result: Vec<ResultCellView>,
+    /// Die vier Reiter mit ihrem Stand.
+    pub steps: Vec<PlanStepView>,
+    /// Die Beschriftung des Knopfs unten rechts: `Weiter` oder `Flug
+    /// starten`.
+    pub primary_label: String,
+    /// Wohin „Weiter“ führt; fehlt im letzten Schritt: Dann startet der
+    /// Knopf den Flug.
+    pub next_step: Option<PlanStepKind>,
+}
+
+impl From<&PlanPage> for PlanPageView {
+    fn from(page: &PlanPage) -> Self {
+        Self {
+            view: page.place.view.into(),
+            step: page.place.step.into(),
+            title: page.title.clone(),
+            subtitle: page.subtitle.clone(),
+            result: page.result.iter().map(Into::into).collect(),
+            steps: page.steps.iter().map(Into::into).collect(),
+            primary_label: page.primary.label().to_owned(),
+            next_step: match page.primary {
+                PlanPrimary::Next(step) => Some(step.into()),
+                PlanPrimary::StartFlight => None,
+            },
         }
     }
 }
@@ -835,6 +1026,10 @@ pub struct WordsView {
     pub phase_fly: String,
     /// `Nachbereitung`.
     pub phase_debrief: String,
+    /// `Karte`: führt in der Planung von der Seite zur Karte.
+    pub map: String,
+    /// `Plan`: führt in der Planung von der Karte zur Seite zurück.
+    pub plan: String,
 }
 
 /// Die Wörter auf den Knöpfen des Rahmens.
@@ -858,6 +1053,8 @@ pub fn words() -> WordsView {
         phase_plan: wording::PHASE_PLAN.to_owned(),
         phase_fly: wording::PHASE_FLY.to_owned(),
         phase_debrief: wording::PHASE_DEBRIEF.to_owned(),
+        map: wording::MAP.to_owned(),
+        plan: wording::PLAN.to_owned(),
     }
 }
 
@@ -1039,6 +1236,8 @@ pub struct PhaseContentView {
     pub profile: bool,
     /// Zeiten und Strecke des beendeten Flugs.
     pub flight_summary: bool,
+    /// Die Seite Planung mit ihren vier Schritten (UX-010).
+    pub plan_page: bool,
 }
 
 impl From<PhaseContent> for PhaseContentView {
@@ -1055,6 +1254,7 @@ impl From<PhaseContent> for PhaseContentView {
             data_and_settings: content.data_and_settings,
             profile: content.profile,
             flight_summary: content.flight_summary,
+            plan_page: content.plan_page,
         }
     }
 }
@@ -1328,6 +1528,8 @@ impl From<DisplayState> for Frame {
         Self {
             layers: layers_view(&state.layers, state.orientation),
             menu: (&state.menu).into(),
+            plan_view: state.plan.view.into(),
+            plan_step: state.plan.step.into(),
             messages: state.messages.iter().map(Into::into).collect(),
             flight_data: state.flight_data.as_ref().map(|field| FlightDataView {
                 flight: field.flight.iter().map(Into::into).collect(),
@@ -3330,6 +3532,10 @@ pub struct BriefingRowView {
     pub reason: String,
     /// Wohin ein Tipp führt.
     pub target: BriefingTargetView,
+    /// Der Schritt der Planung, in den der Tipp führt, wenn die Angabe dort
+    /// gemacht wird (UX-010); sonst führt er auf die Karte, in ein Blatt
+    /// oder in die Einstellungen.
+    pub step: Option<PlanStepKind>,
 }
 
 impl From<&BriefingRow> for BriefingRowView {
@@ -3361,6 +3567,7 @@ impl From<&BriefingRow> for BriefingRowView {
                 BriefingTarget::Notams => BriefingTargetView::Notams,
                 BriefingTarget::FlightPlan => BriefingTargetView::FlightPlan,
             },
+            step: row.target.step().map(Into::into),
         }
     }
 }
@@ -5696,6 +5903,31 @@ impl FlightDeck {
         }
     }
 
+    /// Die Seite Planung für den offenen Flug (UX-010, UX-011): der Flug
+    /// als Überschrift, das Ergebnis in einem Feld und die vier Schritte
+    /// mit ihrem Stand.
+    pub fn plan_page(&self, unix_s: f64) -> Result<PlanPageView, AppError> {
+        let command = Command::DescribePlanPage {
+            clock: Clock::from_seconds(0.0, unix_s)?,
+            local_offset_s: self.local_offset(),
+        };
+        match self.execute(command)? {
+            Outcome::PlanPage(page) => Ok(page.as_ref().into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Wechselt in der Planung zwischen der Seite und der Karte (UX-010).
+    /// Der Schritt bleibt.
+    pub fn set_plan_view(&self, view: PlanViewKind) -> Result<(), AppError> {
+        self.execute(Command::SetPlanView(view.into())).map(|_| ())
+    }
+
+    /// Öffnet einen Schritt der Planung und zeigt die Seite (UX-010).
+    pub fn set_plan_step(&self, step: PlanStepKind) -> Result<(), AppError> {
+        self.execute(Command::SetPlanStep(step.into())).map(|_| ())
+    }
+
     /// Zeigt den Ort einer Zeile auf der Karte: liefert den Kartenausschnitt
     /// und hebt den Luftraum, Wegpunkt, das Leg oder den Flugplatz im
     /// Overlay hervor.
@@ -6722,10 +6954,9 @@ mod tests {
             .iter()
             .map(|item| item.label.as_str())
             .collect();
-        assert_eq!(
-            items,
-            ["Route und Navlog", "Flüge", "Flugzeuge", "Checklisten"]
-        );
+        // Route und Navlog stehen auf der Seite Planung (UX-010) und haben
+        // keine Zeile im Menü.
+        assert_eq!(items, ["Flüge", "Flugzeuge", "Checklisten"]);
         assert_eq!(frame.menu.settings.label, "Einstellungen");
         assert!(frame.flight_data.is_none());
         assert_eq!(
@@ -7737,6 +7968,173 @@ mod tests {
             .key
             .clone();
         app.route_append(WaypointInput::Record { key }).unwrap();
+    }
+
+    /// UX-010 und UX-011 durch die Brücke: die Seite Planung mit
+    /// Überschrift, Ergebnis und vier Reitern, der Wechsel zwischen Seite
+    /// und Karte und der Schritt, in den eine Zeile der Liste „Briefing“
+    /// führt.
+    #[test]
+    fn ux_010_plan_page_through_the_bridge() {
+        let app = app_over_germany();
+        let unix = 1_795_948_432.0;
+
+        // Ohne Route: „Neuer Flug“, alle vier Reiter offen, die Seite im
+        // Schritt Route.
+        let frame = app.frame(0.0, unix).unwrap();
+        assert!(frame.phase.content.plan_page);
+        assert_eq!(frame.plan_view, PlanViewKind::Page);
+        assert_eq!(frame.plan_step, PlanStepKind::Route);
+        let empty = app.plan_page(unix).unwrap();
+        assert_eq!(empty.title, "Neuer Flug");
+        assert_eq!(empty.subtitle, "Abflugzeit offen · kein Flugzeug gewählt");
+        assert_eq!(
+            empty
+                .steps
+                .iter()
+                .map(|step| (step.number, step.label.as_str(), step.complete))
+                .collect::<Vec<_>>(),
+            [
+                (1, "Route", false),
+                (2, "Flugzeug", false),
+                (3, "Navlog", false),
+                (4, "Briefing", false)
+            ]
+        );
+        assert_eq!(empty.steps[0].state_label, "offen");
+        assert_eq!(
+            empty.steps[0].open,
+            [
+                "Start und Ziel fehlen",
+                "Flughöhe fehlt",
+                "Abflugzeit fehlt"
+            ]
+        );
+        assert_eq!(
+            empty.steps[0].spoken,
+            "Schritt 1 von 4, Route, offen, 3 Punkte"
+        );
+        assert_eq!(empty.primary_label, "Weiter");
+        assert_eq!(empty.next_step, Some(PlanStepKind::Aircraft));
+        assert_eq!(
+            (words().map.as_str(), words().plan.as_str()),
+            ("Karte", "Plan")
+        );
+
+        // Schönhagen – Dresden mit Flugzeug, Flughöhe, Abflugzeit und
+        // Kraftstoff: 68,2 NM, bei 200 km/h (108 kt) 38 min, 20 l/h.
+        for code in ["EDAZ", "EDDC"] {
+            append_airport(&app, code);
+        }
+        let aircraft = app
+            .aircraft_create(
+                AircraftInput {
+                    name: "Testflugzeug".to_owned(),
+                    registration: Some("D-MTST".to_owned()),
+                    kind: Some(AircraftKindView::Microlight),
+                    cruise_speed: Some(200.0),
+                    fuel_flow_lph: Some(20.0),
+                    usable_fuel_l: Some(100.0),
+                    reserve_min: 30.0,
+                    speed_unit: SpeedUnitView::KilometersPerHour,
+                    ..plain_aircraft()
+                },
+                unix,
+            )
+            .unwrap();
+        app.flight_set_aircraft(Some(aircraft.id), unix).unwrap();
+        app.set_planned_altitude(Some(3500.0)).unwrap();
+        app.set_local_offset(3600);
+        // 5.12.2026, 13:30 UTC.
+        app.flight_set_departure(Some(1_796_477_400.0), unix)
+            .unwrap();
+        app.flight_set_fuel(Some(40.0), unix).unwrap();
+        let page = app.plan_page(unix).unwrap();
+        assert_eq!(page.title, "EDAZ → EDDC");
+        assert_eq!(
+            page.subtitle,
+            "05.12.2026 · Abflug 14:30 (13:30 UTC) · Testflugzeug (D-MTST)"
+        );
+        let cells: Vec<(&str, &str, &str, &str)> = page
+            .result
+            .iter()
+            .map(|cell| {
+                (
+                    cell.label.as_str(),
+                    cell.value.as_str(),
+                    cell.unit.as_str(),
+                    cell.note.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(cells[0], ("Strecke", "68,2", "NM", ""));
+        assert_eq!(cells[1], ("Flugzeit", "0:38", "h", ""));
+        // 40 l an Bord, 12,6 l für die Route.
+        assert_eq!(cells[2], ("Kraftstoff bei Landung", "27", "l", ""));
+        assert_eq!(cells[3], ("Reserve", "30", "min", "eingehalten"));
+        assert_eq!(
+            cells[4],
+            ("Tageslicht", "bei Tag", "", "Ankunft 15:07 (14:07 UTC)")
+        );
+        assert_eq!(cells[5].0, "Briefing");
+        assert!(cells[5].1.ends_with(" von 9"), "{:?}", cells[5]);
+        assert_eq!(page.result[3].tone, ResultToneKind::Good);
+        assert_eq!(page.result[3].spoken, "Reserve 30 min, eingehalten");
+        // Route und Navlog sind vollständig; dem Flugzeug fehlt das
+        // Beladeblatt, und das Briefing bekommt nie einen Haken.
+        assert_eq!(
+            page.steps
+                .iter()
+                .map(|step| step.complete)
+                .collect::<Vec<_>>(),
+            [true, false, true, false]
+        );
+        assert_eq!(
+            page.steps[1].open,
+            ["Masse und Schwerpunkt: Das Flugzeug hat kein Beladeblatt"]
+        );
+        assert_eq!(page.steps[0].state_label, "vollständig");
+
+        // Eine Zeile der Liste „Briefing“ nennt den Schritt, in dem die
+        // Angabe gemacht wird.
+        let rows = app.briefing(unix).unwrap();
+        let step_of = |topic: &str| rows.iter().find(|row| row.topic == topic).unwrap().step;
+        assert_eq!(step_of("Kraftstoff"), Some(PlanStepKind::Aircraft));
+        assert_eq!(
+            step_of("Masse und Schwerpunkt"),
+            Some(PlanStepKind::Aircraft)
+        );
+        assert_eq!(step_of("Tageslicht"), Some(PlanStepKind::Route));
+        assert_eq!(step_of("Lufträume mit Freigabe"), None);
+        assert_eq!(step_of("NOTAMs"), None);
+
+        // Schritt und Ansicht sind Commands; der Takt nennt den Stand.
+        app.set_plan_step(PlanStepKind::Briefing).unwrap();
+        let last = app.plan_page(unix).unwrap();
+        assert_eq!(last.step, PlanStepKind::Briefing);
+        assert_eq!(last.primary_label, "Flug starten");
+        assert_eq!(last.next_step, None);
+        app.set_plan_view(PlanViewKind::Map).unwrap();
+        let frame = app.frame(1.0, unix).unwrap();
+        assert_eq!(
+            (frame.plan_view, frame.plan_step),
+            (PlanViewKind::Map, PlanStepKind::Briefing)
+        );
+        app.set_plan_view(PlanViewKind::Page).unwrap();
+        // Ein Ort auf der Karte wechselt zur Karte (PLN-009); „Plan“ führt
+        // in denselben Schritt zurück.
+        app.focus(FocusInput::Waypoint { index: 1 }).unwrap();
+        let frame = app.frame(2.0, unix).unwrap();
+        assert_eq!(
+            (frame.plan_view, frame.plan_step),
+            (PlanViewKind::Map, PlanStepKind::Briefing)
+        );
+        app.set_plan_view(PlanViewKind::Page).unwrap();
+        assert_eq!(app.plan_page(unix).unwrap().view, PlanViewKind::Page);
+
+        // Im Flug gibt es die Seite nicht.
+        app.set_phase(PhaseKind::Fly, false, 3.0, unix).unwrap();
+        assert!(!app.frame(3.0, unix).unwrap().phase.content.plan_page);
     }
 
     /// ACFT-001, ACFT-003, ACFT-005, PLN-006 bis PLN-009, FUEL-001 und

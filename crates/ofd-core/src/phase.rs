@@ -96,6 +96,7 @@ impl Phase {
                 data_and_settings: true,
                 profile: true,
                 flight_summary: false,
+                plan_page: true,
             },
             Self::Fly => PhaseContent {
                 data_bar: true,
@@ -109,6 +110,7 @@ impl Phase {
                 data_and_settings: false,
                 profile: true,
                 flight_summary: false,
+                plan_page: false,
             },
             Self::Debrief => PhaseContent {
                 data_bar: false,
@@ -122,6 +124,7 @@ impl Phase {
                 data_and_settings: true,
                 profile: false,
                 flight_summary: true,
+                plan_page: false,
             },
         }
     }
@@ -163,6 +166,10 @@ pub struct PhaseContent {
     pub profile: bool,
     /// Zeiten und Strecke des beendeten Flugs.
     pub flight_summary: bool,
+    /// Die Seite Planung mit ihren vier Schritten (UX-010). Wo es sie gibt,
+    /// steht alles zur Route auf ihr und nicht in einer Spalte neben der
+    /// Karte.
+    pub plan_page: bool,
 }
 
 /// Antwort auf [`crate::Command::SetPhase`].
@@ -604,6 +611,9 @@ mod tests {
         assert!(!plan.direct_to && !plan.position_notice);
         assert!(plan.route_editing && plan.planning_inputs && plan.navlog);
         assert!(plan.data_and_settings && plan.profile && !plan.flight_summary);
+        // Die Seite Planung gibt es nur in der Planung (UX-010).
+        assert!(plan.plan_page);
+        assert!(!Phase::Fly.content().plan_page && !Phase::Debrief.content().plan_page);
 
         let fly = Phase::Fly.content();
         // Fliegen zeigt weder Routeneingabe noch Eingaben fürs Navlog,

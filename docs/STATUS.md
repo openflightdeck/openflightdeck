@@ -16,6 +16,15 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Nachgebessert nach der Durchsicht vom 27.12.2026:** Das QNH, mit dem die App rechnet, steht im Flug im Navlog unter „Laufender Flug“ mit Wert, Herkunft und „Ändern“ (`flight_data::qnh_line`), auch bei ausgeblendeten Flugdaten. Sind Navigationsdaten und Luftfahrtlayer gleich alt, steht auf der Karte ein Satz („Luftfahrtdaten sind 29 Tage alt“, darunter „Aktualisieren unter Einstellungen“) statt zweier. Im schmalen Feld neben der Spalte bricht die Zeile mit Stufe und „bestätigt“ um, statt abgeschnitten zu werden. Alle Bilder sind neu aufgenommen, dazu `c3-navlog-flug.jpg`.
 
+**Schritt 2 „Planung als Seite“ ist gebaut (27.12.2026), UX-010 und UX-011:** im Kern (`ofd_core::plan_page`, Commands `plan.page`, `plan.view`, `plan.step`), an der Brücke und in der App (`PlanningPage.swift`). Der Stand liegt im Branch `claude/project-thread-gn1qfr` über Schritt 1, in eigenen Commits mit „Schritt 2“ im Betreff; für ihn gibt es noch keinen Pull Request, er ist **nicht in `main` und nicht auf dem iPad**. `cargo xtask ci` ist lokal grün (27.12.2026, 679 Tests, davon 11 neue). Planung ist eine Seite ohne Karte: Überschrift mit dem Flug, das Ergebnis in einem Feld, vier Schritte (Route, Flugzeug, Navlog, Briefing) mit Haken oder Warnzeichen, unten fest das Höhenprofil, die Zeile mit Quelle und Stand und „Weiter“ oder „Flug starten“. „Karte“ und „Plan“ wechseln hin und her; ein Tipp auf eine Zeile mit Ort zeigt ihn auf der Karte. Die Spalte „Flug planen“ und der Menüpunkt „Route und Navlog“ sind entfallen; wo jede ihrer 33 Funktionen jetzt steht, zählt das Verzeichnis in [bedienung-c3.md](bedienung-c3.md) auf, dort stehen auch die Bilder (`docs/img/c3-planung-*.jpg`) und jede Abweichung vom Entwurf. Im Flug gibt es die Spalte „Navlog“ weiter. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Gesehen im Simulator (iPad Air 11 Zoll), hoch und quer, Tag und Nacht.
+
+Offen aus Schritt 2, für Rene:
+
+- **Reiter „Briefing“:** Mit der heutigen Liste hat er fast immer ein Warnzeichen, weil die Zeile zu den NOTAMs nie „in Ordnung“ ist. Soll er einen dritten Zustand bekommen („durchsehen“)?
+- **Höhenprofil im Hochformat:** Es ist ausgeklappt und lässt dem Schritt etwa drei Zeilen; eingeklappt ist mehr zu sehen. Was soll die Vorgabe sein?
+- **Logbuch** ist aus der Planung nur noch über das Menü der Nachbereitung zu erreichen.
+- **Ansehen auf dem iPad,** auch mit der Bildschirmtastatur; im Simulator gab es nur die Tastatur des Mac.
+
 Offen aus Schritt 1, für Rene:
 
 - **Ansehen auf dem iPad** und sagen, ob Maße und Schrift im Cockpit reichen (15 mm für Knöpfe und Felder, kleine Schrift bei langen Rufnamen).
@@ -23,7 +32,7 @@ Offen aus Schritt 1, für Rene:
 - **Abweichungen vom Entwurf durchsehen**, vor allem: Kacheln „NOTAM“ und „Verkehr“ gibt es nur mit Daten; „Automatisch“ behält bei verlorener Position den letzten Ort; lange Rufnamen stehen klein über der Frequenz.
 - „NOTAM“ und „Verkehr“ hat am Bildschirm noch niemand geschaltet (im Simulator gab es dazu keine Daten).
 
-Nächster Schritt: Schritt 2 „Planung als Seite“ (UX-010 und UX-011), danach die Schritte 3 bis 6 in der Reihenfolge aus bedienung-c3.md.
+Nächster Schritt: Pull Request für Schritt 2, sobald Schritt 1 in `main` ist; danach Schritt 3 „Listen und Seiten“ (UX-020 und UX-021) und die Schritte 4 bis 6 in der Reihenfolge aus bedienung-c3.md.
 
 ## M11 Höhenwind, Etappen, Flugplan, Logbuch (in `main` seit dem 2.12.2026, Pull Request 30; Aufgeben des Flugplans nicht möglich)
 
@@ -54,7 +63,7 @@ Offen für Rene:
 - **Open-Meteo:** Die kostenlose Schnittstelle ist nur für nicht kommerzielle Nutzung, und die Abfrage nennt die Route. Vor einer Veröffentlichung zu entscheiden: dabei bleiben, bezahlter Zugang, oder ein eigener Dienst aus den offenen Daten des DWD.
 - **Schwellen bestätigen:** 30 NM zwischen den Stützstellen, drei Stunden bis zum Erneuern, sechs Stunden bis „veraltet“, 3 km um einen Flugplatz für den Ort im Logbuch.
 
-Nächster Schritt nach M11: der Umbau der Bedienung nach Entwurf C3 (siehe oben; Schritt 1 ist gebaut, Schritt 2 ist der nächste), danach M12 Beta auf Renes Wort.
+Nächster Schritt nach M11: der Umbau der Bedienung nach Entwurf C3 (siehe oben; die Schritte 1 und 2 sind gebaut, Schritt 3 ist der nächste), danach M12 Beta auf Renes Wort.
 
 ## M10 NOTAMs und aktive Sperrgebiete (in `main` seit dem 2.12.2026, Pull Request 28; Vollständigkeit, Lizenz und TRA offen)
 
