@@ -34,6 +34,7 @@ use crate::library::PackageKind;
 use crate::moving_map::{DataNotice, Ownship, PositionNotice, RouteDisplay};
 use crate::next_zone::{NextZone, frequency_text};
 use crate::phase::PhaseContent;
+use crate::sim::SimulationDisplay;
 use crate::traffic::TrafficStatus;
 use crate::wording;
 
@@ -48,6 +49,9 @@ pub enum MessageKind {
     Position,
     /// Die Position stammt aus der Simulation.
     Simulation,
+    /// Die Simulation hat von selbst geendet, weil sich das Flugzeug
+    /// wirklich bewegt (UX-040).
+    SimulationEnded,
     /// Die Position ist ungenau.
     Accuracy,
     /// Die Lufträume werden nicht überwacht.
@@ -126,6 +130,21 @@ pub enum MessageAction {
     EndFlight,
     /// Zeigt alle Meldungen.
     ShowAll,
+    /// Hält die Simulation an ([`crate::Command::PauseSimulation`]).
+    PauseSimulation,
+    /// Setzt die Simulation fort ([`crate::Command::ResumeSimulation`]).
+    ResumeSimulation,
+    /// Beendet die Simulation ([`crate::Command::EndSimulation`]).
+    EndSimulation,
+}
+
+/// Ein zweiter Knopf im Feld einer Meldung, rechts neben dem ersten.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageButton {
+    /// Die Beschriftung.
+    pub label: &'static str,
+    /// Was ein Tipp tut.
+    pub action: MessageAction,
 }
 
 /// Eine Meldung, wie das Feld sie zeigt.
@@ -158,6 +177,9 @@ pub struct Message {
     /// Beschriftung des Knopfs im Feld, wenn der Tipp etwas ändert, das
     /// nicht selbstverständlich ist, z.B. `Zur Route`.
     pub action_label: Option<&'static str>,
+    /// Ein zweiter Knopf im Feld, z.B. `Beenden` neben `Anhalten` in der
+    /// Meldung zur Simulation.
+    pub second: Option<MessageButton>,
     /// Wie wichtig die Meldung ist, wenn nicht alle Platz haben: je kleiner,
     /// desto wichtiger.
     pub rank: u8,
@@ -204,7 +226,11 @@ pub(crate) struct MessageInputs<'a> {
     pub last_fix_age: Option<Duration>,
     pub ownship: Option<&'a Ownship>,
     pub monitoring: AlertMonitoring,
-    pub simulating: bool,
+    /// Die Simulation, solange sie läuft oder angehalten ist.
+    pub simulation: Option<SimulationDisplay>,
+    /// Ob die Simulation eben von selbst geendet hat, weil sich das
+    /// Flugzeug wirklich bewegt.
+    pub simulation_ended: bool,
     pub traffic: Option<&'a TrafficStatus>,
     pub data: &'a [DataNotice],
     pub route: Option<&'a RouteDisplay>,
@@ -237,6 +263,7 @@ fn plain(kind: MessageKind, key: &str, tone: MessageTone, title: String, rank: u
         frequency: None,
         action: MessageAction::None,
         action_label: None,
+        second: None,
         rank,
     }
 }
@@ -285,6 +312,7 @@ fn alert_message(display: &AlertDisplay) -> Message {
             }
         },
         action_label: None,
+        second: None,
         rank: match (alert.acknowledged, alert.level) {
             (true, _) => rank::ACKNOWLEDGED,
             (false, AlertLevel::Warning) => rank::ALERT_WARNING,
@@ -389,15 +417,40 @@ pub(crate) fn messages(inputs: &MessageInputs<'_>) -> Vec<Message> {
         });
     }
     // Eine simulierte Position darf in keinem Bereich für eine echte
-    // gehalten werden.
-    if inputs.simulating {
+    // gehalten werden. Die Meldung hält die Simulation auch an, setzt sie
+    // fort und beendet sie (UX-040).
+    if let Some(simulation) = inputs.simulation {
+        let (action, label) = if simulation.paused {
+            (MessageAction::ResumeSimulation, wording::SIMULATION_RESUME)
+        } else {
+            (MessageAction::PauseSimulation, wording::SIMULATION_PAUSE)
+        };
         list.push(Message {
-            detail: Some("Die Position ist nicht echt".to_owned()),
+            detail: Some(simulation.detail.to_owned()),
+            action,
+            action_label: Some(label),
+            second: Some(MessageButton {
+                label: wording::SIMULATION_END,
+                action: MessageAction::EndSimulation,
+            }),
             ..plain(
                 MessageKind::Simulation,
                 "simulation",
                 MessageTone::Caution,
-                "Simulation".to_owned(),
+                simulation.title.to_owned(),
+                rank::SIMULATION,
+            )
+        });
+    } else if inputs.simulation_ended {
+        // Echte Bewegung hat die Simulation beendet: Was jetzt dasteht,
+        // ist die echte Position.
+        list.push(Message {
+            detail: Some(wording::SIMULATION_ENDED_REAL.to_owned()),
+            ..plain(
+                MessageKind::SimulationEnded,
+                "simulation-ended",
+                MessageTone::Notice,
+                wording::SIMULATION_ENDED.to_owned(),
                 rank::SIMULATION,
             )
         });

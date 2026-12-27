@@ -651,6 +651,38 @@ pub enum Command {
         /// sollen; sonst stehen sie in UTC da.
         local_offset_s: Option<i32>,
     },
+    /// „Simulieren“ im Briefing (UX-040): schaltet die Simulation des
+    /// ganzen Flugs ein, wie [`Command::SimulateFlight`], und wechselt in
+    /// den Bereich Flug. Rollt das Flugzeug nach seiner echten Position
+    /// ([`CoreError::SimulationWhileMoving`]) oder ist ein echter Flug in
+    /// der Luft ([`CoreError::SimulationDuringFlight`]), gibt es keine
+    /// Simulation: Eine echte Position darf nie hinter einer simulierten
+    /// verschwinden. Läuft die
+    /// Simulation schon, bleibt sie.
+    StartSimulation {
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// „Anhalten“: Das simulierte Flugzeug bleibt stehen, wo es ist, auch
+    /// in der Luft. Die Simulation liefert weiter Fixe mit diesem Ort,
+    /// damit die Anzeige stehen bleibt.
+    PauseSimulation {
+        /// Zeitpunkt auf der monotonen Uhr der App.
+        time: Duration,
+    },
+    /// „Fortsetzen“: Die Simulation läuft dort weiter, wo sie angehalten
+    /// wurde.
+    ResumeSimulation {
+        /// Zeitpunkt auf der monotonen Uhr der App.
+        time: Duration,
+    },
+    /// „Beenden“: schaltet die Simulation aus und führt in die Planung auf
+    /// das Briefing. Der simulierte Flug endet damit; ist er abgehoben,
+    /// steht er als simuliert im Logbuch.
+    EndSimulation {
+        /// Jetzt.
+        clock: Clock,
+    },
 }
 
 /// Ein Schritt beim Bearbeiten der Route.
@@ -757,7 +789,7 @@ impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] und die Ebenen von
     /// [`Command::SetLayer`] stehen an deren Stelle.
-    pub const IDS: [&'static str; 118] = [
+    pub const IDS: [&'static str; 122] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -876,6 +908,10 @@ impl Command {
         "route.undo",
         "debrief.view",
         "debrief.page",
+        "simulation.start",
+        "simulation.pause",
+        "simulation.resume",
+        "simulation.end",
     ];
 
     /// Feste Kennung des Commands, z.B. für Protokolle und den MCP-Kanal.
@@ -980,6 +1016,10 @@ impl Command {
             Self::UndoRouteChange => "route.undo",
             Self::SetDebriefView(_) => "debrief.view",
             Self::DescribeDebrief { .. } => "debrief.page",
+            Self::StartSimulation { .. } => "simulation.start",
+            Self::PauseSimulation { .. } => "simulation.pause",
+            Self::ResumeSimulation { .. } => "simulation.resume",
+            Self::EndSimulation { .. } => "simulation.end",
         }
     }
 }
@@ -1172,6 +1212,12 @@ pub enum CoreError {
         /// Was nicht ging.
         detail: String,
     },
+    /// Das Flugzeug rollt nach seiner echten Position: Die Simulation
+    /// startet nur im Stand (UX-040).
+    SimulationWhileMoving,
+    /// Ein echter Flug ist in der Luft und nicht beendet, auch wenn gerade
+    /// keine Position da ist: Solange gibt es keine Simulation (UX-040).
+    SimulationDuringFlight,
     /// Die Liste der Releases auf der Ablage ist nicht lesbar.
     Catalog {
         /// Was nicht stimmt.
@@ -1356,6 +1402,14 @@ impl fmt::Display for CoreError {
             Self::Position(err) => write!(f, "{err}"),
             Self::InvalidTime => write!(f, "Zeitangabe der App ist unbrauchbar"),
             Self::Simulation { detail } => write!(f, "Simulation nicht möglich: {detail}"),
+            Self::SimulationWhileMoving => write!(
+                f,
+                "Simulation nicht möglich: Das Flugzeug rollt. Sie startet nur im Stand"
+            ),
+            Self::SimulationDuringFlight => write!(
+                f,
+                "Simulation nicht möglich: Ein Flug läuft noch. Zuerst den Flug beenden"
+            ),
             Self::Catalog { detail } => {
                 write!(f, "Liste der Pakete auf der Ablage nicht lesbar: {detail}")
             }
@@ -1881,6 +1935,14 @@ mod tests {
             Command::DescribeDebrief {
                 local_offset_s: None,
             },
+            Command::StartSimulation { clock },
+            Command::PauseSimulation {
+                time: Duration::ZERO,
+            },
+            Command::ResumeSimulation {
+                time: Duration::ZERO,
+            },
+            Command::EndSimulation { clock },
         ];
         let ids: Vec<&str> = commands.iter().map(Command::id).collect();
         assert_eq!(ids, Command::IDS);

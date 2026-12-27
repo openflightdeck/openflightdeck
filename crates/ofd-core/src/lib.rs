@@ -67,8 +67,8 @@ pub use library::{InstalledPackage, Library, PackageId, PackageKind};
 pub use loading::{LoadTotal, LoadingGap, LoadingReport, LoadingState};
 pub use menu::{Menu, MenuEntry, MenuItem, MenuPhase};
 pub use messages::{
-    MIN_MESSAGE_CAPACITY, Message, MessageAction, MessageFit, MessageKind, MessageTone,
-    fields_over_sheet, fit, fit_over_sheet, rest_title,
+    MIN_MESSAGE_CAPACITY, Message, MessageAction, MessageButton, MessageFit, MessageKind,
+    MessageTone, fields_over_sheet, fit, fit_over_sheet, rest_title,
 };
 pub use moving_map::{DisplayState, FuelInFlight, InspectMap, Inspection, Orientation, Theme};
 pub use next_zone::NextZone;
@@ -99,6 +99,7 @@ pub use route_changes::{RouteChanges, WaypointOffer};
 pub use sheets::{
     Sheet, SheetFrame, SheetHeight, SheetKind, SheetRoom, SheetSpace, SheetStack, room_over_sheet,
 };
+pub use sim::SimulationDisplay;
 pub use sources::SourceLine;
 pub use state::{Core, DataStatus, NAVDATA_FILE};
 pub use time::Clock;

@@ -32,6 +32,7 @@ use crate::plan_page::{PlanPlace, PlanView};
 use crate::points::NamedPoint;
 use crate::route_changes::RouteChanges;
 use crate::sheets::SheetFrame;
+use crate::sim::SimulationDisplay;
 use crate::sources::SourceLine;
 use crate::state::DataStatus;
 use crate::time::{Clock, days_between, german_date};
@@ -367,6 +368,10 @@ pub struct DisplayState {
     pub theme: Theme,
     /// Ob die Simulation läuft.
     pub simulating: bool,
+    /// Die Simulation, solange sie läuft oder angehalten ist (UX-040): Die
+    /// Oberfläche zieht dann einen Rahmen um den ganzen Bildschirm, mit
+    /// diesem Wort, über allem anderen.
+    pub simulation: Option<SimulationDisplay>,
     /// Datenstand und Hinweise zu den Daten.
     pub data: DataSummary,
     /// Der Ort der letzten Auskunft „Was ist hier“, solange sie offen ist.

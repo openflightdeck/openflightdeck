@@ -41,8 +41,6 @@ pub enum SettingsSection {
     Traffic,
     /// Schwellen und Ton der Luftraumwarnungen.
     Alerts,
-    /// Die simulierte Position.
-    Simulation,
     /// Die Namensnennungen im Wortlaut.
     Sources,
     /// Version und Stand der App.
@@ -51,12 +49,14 @@ pub enum SettingsSection {
 
 impl SettingsSection {
     /// Die Abschnitte in der Reihenfolge, in der sie auf der Seite stehen.
-    pub const ALL: [Self; 7] = [
+    ///
+    /// Einen Abschnitt „Simulation“ gibt es seit UX-040 nicht mehr: Sie
+    /// startet im Briefing, und die Meldung hält sie an und beendet sie.
+    pub const ALL: [Self; 6] = [
         Self::Data,
         Self::Weather,
         Self::Traffic,
         Self::Alerts,
-        Self::Simulation,
         Self::Sources,
         Self::About,
     ];
@@ -69,7 +69,6 @@ impl SettingsSection {
             Self::Weather => "weather",
             Self::Traffic => "traffic",
             Self::Alerts => "alerts",
-            Self::Simulation => "simulation",
             Self::Sources => "sources",
             Self::About => "about",
         }
@@ -89,7 +88,6 @@ impl SettingsSection {
             Self::Weather => wording::SETTINGS_WEATHER,
             Self::Traffic => wording::SETTINGS_TRAFFIC,
             Self::Alerts => wording::SETTINGS_ALERTS,
-            Self::Simulation => wording::SETTINGS_SIMULATION,
             Self::Sources => wording::SETTINGS_SOURCES,
             Self::About => wording::SETTINGS_ABOUT,
         }
@@ -1001,7 +999,6 @@ mod tests {
                 "Wetter und NOTAM",
                 "Verkehrsempfänger",
                 "Luftraumwarnungen",
-                "Simulation",
                 "Quellen und Lizenzen",
                 "Über die App",
             ]
@@ -1010,6 +1007,9 @@ mod tests {
             assert_eq!(SettingsSection::from_code(section.code()), Some(section));
         }
         assert_eq!(SettingsSection::from_code("x"), None);
+        // UX-040: Die Simulation startet im Briefing; in den Einstellungen
+        // gibt es sie nicht mehr.
+        assert_eq!(SettingsSection::from_code("simulation"), None);
     }
 
     /// UX-021: Der Stapel der Seiten. Eine Seite, die für sich steht,

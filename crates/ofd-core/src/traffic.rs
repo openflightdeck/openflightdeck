@@ -161,13 +161,21 @@ impl Receiver {
     /// Ohne sie könnte die Anzeige nicht sagen, wie gut die Position ist.
     /// Nennt er seine Höhe nicht über dem Meer, gilt die Höhe vom Gerät.
     pub fn next_fix(&mut self, now: Duration) -> Option<PositionFix> {
+        let fix = self.newest_fix(now)?;
+        if self.last_fix.is_some_and(|last| fix.time <= last) {
+            return None;
+        }
+        self.last_fix = Some(fix.time);
+        Some(fix)
+    }
+
+    /// Die Position, die der Empfänger zum Zeitpunkt `now` nennt, ohne
+    /// dass sie zur eigenen Position wird. So sieht der Kern, während die
+    /// Simulation läuft, ob sich das Flugzeug wirklich bewegt (UX-040).
+    pub fn newest_fix(&self, now: Duration) -> Option<PositionFix> {
         let fix = self.picture.receiver_fix(now)?;
         let horizontal_accuracy = fix.horizontal_accuracy?;
         let time = now.saturating_sub(fix.age);
-        if self.last_fix.is_some_and(|last| time <= last) {
-            return None;
-        }
-        self.last_fix = Some(time);
         let device_altitude = self
             .device_altitude
             .filter(|(_, seen)| now.saturating_sub(*seen) < OWN_POSITION_LIFETIME)
