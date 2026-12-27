@@ -148,6 +148,13 @@ struct AlertPreferences: Equatable, Codable {
     var sound = true
 }
 
+/// Der Wunsch, zu einer Eingabe zu rollen (FPL-002). Die Kennung
+/// unterscheidet zwei Tipps auf dieselbe Lücke.
+struct EntryJump<Entry: Equatable>: Equatable {
+    let entry: Entry
+    let id = UUID()
+}
+
 /// Verbindet Oberfläche und Kern: reicht Aktionen als Commands weiter und
 /// holt in festem Takt den Stand ab.
 @Observable
@@ -188,6 +195,12 @@ final class AppModel {
     /// Die Seite, die über dem Bereich liegt (UX-021); `nil`, solange der
     /// Bereich selbst zu sehen ist. Welche Seiten offen sind, hält der Kern.
     var page: PageFrameView? { hud.pages.last }
+    /// Die Eingabe in der Planung, zu der eine Lücke im Flugplan geführt
+    /// hat (FPL-002). Die Seite Planung rollt hin und nimmt den Wunsch
+    /// dabei weg.
+    var planJump: EntryJump<PlanEntryKind>?
+    /// Dasselbe für die Seite „Flugzeug ändern“.
+    var aircraftJump: EntryJump<AircraftEntryKind>?
     /// Die Seite Nachbereitung, wie der Kern sie zuletzt genannt hat.
     private(set) var debriefPage: DebriefPageView?
     /// Ob die Seite Nachbereitung über der Karte liegt.
@@ -1585,6 +1598,40 @@ final class AppModel {
     @discardableResult
     func setStop(at index: Int, _ stop: StopView?) -> Bool {
         edit { try $0.routeSetStop(at: UInt32(max(0, index)), stop: stop) }
+    }
+
+    /// Führt von einer Lücke im Flugplan dorthin, wo die Angabe
+    /// eingetragen wird (FPL-002). Wohin, entscheidet der Kern: Er lässt
+    /// die Seite stehen, schließt sie und wählt den Schritt der Planung,
+    /// oder legt die Angaben des Flugzeugs darüber. Die App merkt sich nur,
+    /// zu welcher Eingabe die Ansicht rollen soll.
+    func resolveFlightPlanGap(stage: UInt32, gap: String) -> Result<FplTargetView, AircraftProblem> {
+        guard let core else { return .failure(.init(reason: "Der Kern läuft nicht.")) }
+        do {
+            let target = try core.flightPlanResolve(stage: stage, gap: gap)
+            switch target {
+            case .field: break
+            case .plan(_, let entry):
+                planJump = EntryJump(entry: entry)
+            case .aircraft(let aircraft, let entry):
+                beginAircraftEdit(aircraft)
+                aircraftJump = EntryJump(entry: entry)
+            }
+            tick()
+            refreshPlanPage()
+            return .success(target)
+        } catch {
+            return .failure(.init(reason: Format.reason(error)))
+        }
+    }
+
+    /// „Voll getankt“ (FUEL-004): Der Kern macht den ausfliegbaren
+    /// Tankinhalt des gewählten Flugzeugs zur Angabe für diesen Flug.
+    @discardableResult
+    func fillTank() -> Bool {
+        let done = changeFlight { try $0.flightFillTank(unixS: unixNow) }
+        if done { refreshPlanPage() }
+        return done
     }
 
     /// Der Flugplan zum offenen Flug, wie der Kern ihn zusammenstellt

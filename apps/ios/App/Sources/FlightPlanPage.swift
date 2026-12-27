@@ -7,6 +7,12 @@ import UIKit
 /// hat ihn der Kern. Aufgeben kann die App ihn nicht; der Pilot hält hier
 /// fest, ob er aufgegeben und bestätigt ist.
 ///
+/// Was fehlt, steht zweimal da (FPL-002): als Satz über den Feldern und an
+/// jedem Feld, dem es fehlt, mit dem Namen der Angabe. Ein Tipp auf eines
+/// von beiden führt dorthin, wo sie eingetragen wird. Wohin, sagt der Kern:
+/// zu einer Eingabe auf dieser Seite, in einen Schritt der Planung oder zu
+/// den Angaben des Flugzeugs.
+///
 /// Unten rechts kopiert „Meldung kopieren“ die Meldung der ersten Etappe,
 /// die noch nicht aufgegeben ist. Bei einem Flug mit einer Etappe steht der
 /// Knopf nur dort; bei mehreren hat ihn auch jede Etappe. Wer die Seite verlässt, gibt dem Kern, was
@@ -26,6 +32,12 @@ struct FlightPlanPage: View {
     @State private var problem: String?
     /// Die Etappe, deren Meldung zuletzt kopiert wurde.
     @State private var copied: UInt32?
+    /// Die Eingabe, in der die Schreibmarke steht.
+    @FocusState private var focus: FplFieldKind?
+    /// Die Eingabe, zu der ein Tipp auf eine Lücke geführt hat.
+    @State private var jump: EntryJump<FplFieldKind>?
+    /// Die Eingabe, die danach kurz hervorgehoben ist.
+    @State private var arrived: FplFieldKind?
 
     private static let noAircraftData = FplAircraftInput(
         typeDesignator: "", typeName: "", wake: "L", equipment: "", surveillance: "", colour: "",
@@ -36,6 +48,7 @@ struct FlightPlanPage: View {
 
     var body: some View {
         PageScaffold(model: model, title: frame.title, subtitle: frame.subtitle, back: { model.pageBack() }) { wide in
+            ScrollViewReader { proxy in
             PageColumns(wide: wide) {
                 if let plan {
                     if let problem {
@@ -67,9 +80,35 @@ struct FlightPlanPage: View {
                             Spacer(minLength: 0)
                         }
                     } footer: {
-                        Text("Die Meldung links rechnet der Kern mit den Angaben neu. Auch „Zurück“ übernimmt sie.")
+                        Text("Die Meldung links rechnet der Kern mit den Angaben neu. Auch die Eingabetaste und „Zurück“ übernehmen sie.")
                     }
                 }
+            }
+            // Eine fertige Eingabe geht gleich an den Kern, damit die Lücke
+            // links verschwindet: mit der Eingabetaste, und wenn die
+            // Schreibmarke das Feld verlässt und in kein anderes geht.
+            .onSubmit { apply() }
+            .onChange(of: focus) { old, new in
+                if old != nil, new == nil { apply() }
+            }
+            // Ein Tipp auf eine Lücke: zur Eingabe rollen, sie kurz
+            // hervorheben und die Schreibmarke hineinsetzen. Im Hochformat
+            // stehen die Eingaben unter den Feldern des Formulars.
+            .onChange(of: jump) { _, wanted in
+                guard let wanted else { return }
+                arrived = wanted.entry
+                withAnimation(.easeOut(duration: 0.25)) {
+                    proxy.scrollTo(wanted.entry, anchor: .center)
+                }
+                Task {
+                    // Erst rollen, dann die Tastatur: Eine Zeile, die noch
+                    // nicht zu sehen ist, nimmt die Schreibmarke nicht an.
+                    try? await Task.sleep(for: .milliseconds(350))
+                    focus = wanted.entry
+                    try? await Task.sleep(for: .seconds(3))
+                    if jump == wanted { arrived = nil }
+                }
+            }
             }
         } primary: {
             if let label = frame.primary {
@@ -114,12 +153,39 @@ struct FlightPlanPage: View {
 
     private func stageSection(_ stage: StageFlightPlanView, alone: Bool) -> some View {
         Section {
-            ForEach(stage.gaps, id: \.self) { gap in
-                Label(gap, systemImage: "exclamationmark.triangle.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .listRowBackground(Design.caution.opacity(0.35))
+            // Was fehlt, als Satz mit dem wirklichen Grund; darunter klein,
+            // wohin der Tipp führt.
+            ForEach(stage.notes, id: \.code) { note in
+                Button {
+                    resolve(stage, note)
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 28, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(note.text)
+                                .font(.subheadline.weight(.semibold))
+                            Text(note.place)
+                                .font(.caption)
+                        }
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.weight(.bold))
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(Design.caution.opacity(0.35))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(note.text). \(Self.spoken(note.place))")
+                .accessibilityAddTraits(.isButton)
             }
             ForEach(stage.items, id: \.number) { item in
+                // Die Lücken dieses Felds, wie die Etappe sie nennt.
+                let gaps = item.missing.compactMap { code in stage.notes.first { $0.code == code } }
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(item.number)
                         .font(.subheadline.weight(.bold))
@@ -128,15 +194,29 @@ struct FlightPlanPage: View {
                     Text(item.label)
                         .font(.subheadline)
                     Spacer(minLength: 8)
-                    Text(item.value ?? "fehlt")
-                        .font(.subheadline.monospaced())
-                        .fontWeight(item.value == nil ? .bold : .regular)
-                        .foregroundStyle(item.value == nil ? Color.red : Color.primary)
-                        .multilineTextAlignment(.trailing)
-                        // Feld 19 ist lang: Es bricht um, statt abzuschneiden.
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    VStack(alignment: .trailing, spacing: 0) {
+                        if let value = item.value {
+                            Text(value)
+                                .font(.subheadline.monospaced())
+                                .multilineTextAlignment(.trailing)
+                                // Feld 19 ist lang: Es bricht um, statt abzuschneiden.
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        } else if gaps.isEmpty {
+                            // Ein Feld ohne Inhalt, zu dem der Kern keine
+                            // Lücke nennt: Dann steht wenigstens das Wort da.
+                            Text("fehlt")
+                                .font(.subheadline.monospaced().weight(.bold))
+                                .foregroundStyle(Color.red)
+                        }
+                        // Ein Feld kann einen Inhalt und trotzdem eine Lücke
+                        // haben (Feld 18 ohne Datum des Flugs), und in Feld
+                        // 19 fehlen oft mehrere Angaben.
+                        ForEach(gaps, id: \.code) { gap in
+                            gapLine(stage, gap)
+                        }
+                    }
                 }
             }
             if let message = stage.message {
@@ -175,6 +255,68 @@ struct FlightPlanPage: View {
             if let time = stage.offBlockUnixS {
                 Text("Abflugzeit im Flugplan: \(Format.utcDayAndClock(time)). Das ist die geplante Abflugzeit dieser Etappe.")
             }
+        }
+    }
+
+    /// Eine Angabe, die einem Feld fehlt: „fehlt“ in Rot, daneben der Name
+    /// der Angabe, darunter klein, wo sie eingetragen wird, rechts der
+    /// Pfeil. Die ganze Zeile nimmt den Tipp an.
+    private func gapLine(_ stage: StageFlightPlanView, _ gap: FplGapView) -> some View {
+        Button {
+            resolve(stage, gap)
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .trailing, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text("fehlt:")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(Color.red)
+                        Text(gap.subject)
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    Text(gap.place)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.trailing)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(gap.subject) fehlt. \(Self.spoken(gap.place))")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// Der Ort einer Eingabe, wie VoiceOver ihn sagt: ohne die
+    /// Anführungszeichen um den Namen des Schritts.
+    private static func spoken(_ place: String) -> String {
+        place.filter { !"„“\"".contains($0) }
+    }
+
+    /// Führt von einer Lücke zu ihrer Eingabe. Vorher bekommt der Kern, was
+    /// in den Feldern steht; lehnt er etwas ab, bleibt alles, wie es ist.
+    /// Wohin es geht, entscheidet der Kern.
+    private func resolve(_ stage: StageFlightPlanView, _ gap: FplGapView) {
+        focus = nil
+        guard apply() else { return }
+        // Was eben übernommen wurde, kann die Lücke schon geschlossen haben.
+        guard plan?.stages.first(where: { $0.stage == stage.stage })?.notes.contains(where: { $0.code == gap.code }) == true else {
+            return
+        }
+        switch model.resolveFlightPlanGap(stage: stage.stage, gap: gap.code) {
+        case .success(.field(let field)):
+            jump = EntryJump(entry: field)
+        case .success:
+            // Planung oder Angaben des Flugzeugs: Der Kern hat die Seite
+            // geschlossen oder eine andere darübergelegt.
+            break
+        case .failure(let rejected):
+            problem = rejected.reason
         }
     }
 
@@ -232,13 +374,17 @@ struct FlightPlanPage: View {
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
+                    .focused($focus, equals: .persons)
             }
+            .entry(.persons, arrived)
             LabeledContent("Ausweichplätze") {
                 TextField("z.B. EDDC", text: $alternates)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .multilineTextAlignment(.trailing)
+                    .focused($focus, equals: .alternates)
             }
+            .entry(.alternates, arrived)
             LabeledContent("Bemerkungen") {
                 TextField("Feld 18, RMK", text: $remarks)
                     .autocorrectionDisabled()
@@ -257,7 +403,9 @@ struct FlightPlanPage: View {
                 TextField("Verantwortlicher Pilot", text: $pilotName)
                     .autocorrectionDisabled()
                     .multilineTextAlignment(.trailing)
+                    .focused($focus, equals: .pilotName)
             }
+            .entry(.pilotName, arrived)
             LabeledContent("Telefon") {
                 TextField("Erreichbar am Flugtag", text: $pilotPhone)
                     .keyboardType(.phonePad)
@@ -284,12 +432,16 @@ struct FlightPlanPage: View {
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .multilineTextAlignment(.trailing)
+                        .focused($focus, equals: .typeDesignator)
                 }
+                .entry(.typeDesignator, arrived)
                 LabeledContent("Muster in Worten, nur zu ZZZZ") {
                     TextField("Muster", text: $aircraft.typeName)
                         .autocorrectionDisabled()
                         .multilineTextAlignment(.trailing)
+                        .focused($focus, equals: .typeName)
                 }
+                .entry(.typeName, arrived)
                 Picker("Wirbelschleppenkategorie", selection: $aircraft.wake) {
                     Text("L (bis 7 t)").tag("L")
                     Text("M").tag("M")
@@ -301,17 +453,23 @@ struct FlightPlanPage: View {
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .multilineTextAlignment(.trailing)
+                        .focused($focus, equals: .equipment)
                 }
+                .entry(.equipment, arrived)
                 LabeledContent("Feld 10b: Transponder") {
                     TextField("z.B. S", text: $aircraft.surveillance)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .multilineTextAlignment(.trailing)
+                        .focused($focus, equals: .surveillance)
                 }
+                .entry(.surveillance, arrived)
                 LabeledContent("Farbe und Markierungen") {
                     TextField("z.B. Weiß mit rotem Streifen", text: $aircraft.colour)
                         .multilineTextAlignment(.trailing)
+                        .focused($focus, equals: .colour)
                 }
+                .entry(.colour, arrived)
             } header: {
                 Text("Flugzeug: \(plan.aircraftTitle ?? "")")
             } footer: {
@@ -422,5 +580,15 @@ struct FlightPlanPage: View {
         case .success: load()
         case .failure(let rejected): problem = rejected.reason
         }
+    }
+}
+
+private extension View {
+    /// Eine Eingabe, zu der eine Lücke führen kann (FPL-002): Die Seite
+    /// findet die Zeile unter ihrer Kennung, und kurz nach der Ankunft ist
+    /// sie hervorgehoben.
+    func entry(_ kind: FplFieldKind, _ arrived: FplFieldKind?) -> some View {
+        id(kind)
+            .listRowBackground(arrived == kind ? Design.selectedRow : nil)
     }
 }
