@@ -881,7 +881,7 @@ In der Planung liegt ein Blatt über der Seite und ist höher; hier der Flugplat
 
 ## Stand: Schritt 5 ist gebaut (27.12.2026)
 
-Gebaut ist „Simulation“ (UX-040), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 5 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
+Gebaut ist „Simulation“ (UX-040), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 36) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
@@ -991,7 +991,7 @@ Echte Bewegung während der Simulation: Der Simulator bekam eine echte Position,
 
 ## Stand: Schritt 6 ist gebaut (27.12.2026)
 
-Gebaut ist „Zielplatz“ (UX-041), im Kern, an der Brücke und in der App. Der Stand liegt im Branch `claude/project-thread-gn1qfr`; er ist nicht in `main`, in keinem Pull Request und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDOJ und mit dem Wetter aus dem Netz, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Neue Daten oder Quellen gibt es nicht. Was die App ablegt, hat dasselbe Format wie vorher; neu ist ein Schalter in ihren Einstellungen (`ofdArrivalSheet`).
+Gebaut ist „Zielplatz“ (UX-041), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 6 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDOJ und mit dem Wetter aus dem Netz, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Neue Daten oder Quellen gibt es nicht. Was die App ablegt, hat dasselbe Format wie vorher; neu ist ein Schalter in ihren Einstellungen (`ofdArrivalSheet`).
 
 ### Was jetzt wo steht
 
@@ -1026,7 +1026,7 @@ Die Annahme ist: Die Richtung in den Daten stimmt und ist rechtweisend. Der Kern
 
 Im Export vom 28.11.2026 trifft das drei Plätze mit Ortskennung: EDRC, EDTO (Offenburg, Piste 02/20 mit 016° und 185°) und EDVD (Uslar, Piste 07/25 mit 056° und 236°). Der Test `ux_041_sketch_flags_runways_whose_name_and_direction_disagree` sieht alle Plätze durch und hält diese Liste fest.
 
-Was diese Prüfung nicht findet: Daten, die in sich stimmig, aber falsch sind. **EDDB steht im Export mit den Pisten 06R/24L und 06L/24R und 064° rechtweisend;** bekannt sind die Pisten dort als 07L/25R und 07R/25L (aus dem Gedächtnis des Agenten, nicht im Luftfahrthandbuch nachgeschlagen). Bezeichnung und Richtung passen in den Daten zusammen (060° gegen 064° abzüglich der Missweisung), deshalb gibt es keinen Hinweis, und die Skizze zeigt, was die Daten sagen. Das ist der offene Punkt aus M8 und gehört vor der Beta gegen das Luftfahrthandbuch geprüft. Ein paar Grad Abweichung der Richtung ändern die Anteile um wenig, die Bezeichnung auf dem Bildschirm wäre aber die falsche.
+Was diese Prüfung nicht findet: Daten, die in sich stimmig, aber falsch sind. **EDDB steht im Export mit den Pisten 06R/24L und 06L/24R und 064° rechtweisend;** bis 2024 hießen die Pisten dort 07L/25R und 07R/25L, der Flughafen hat sie zum 3.10.2024 in 06L/24R (Nord) und 06R/24L (Süd) umbenannt (Mitteilung des Flughafens vom 1.10.2024: https://corporate.berlin-airport.de/en/company-media/media-portal/pressemitteilungen/2024-10-01-slb-umbenennung.html, gelesen am 27.12.2026; das Luftfahrthandbuch ist nicht nachgeschlagen). Die Bezeichnungen im Export passen also zur Umbenennung. Bezeichnung und Richtung passen in den Daten zusammen (060° gegen 064° abzüglich der Missweisung), deshalb gibt es keinen Hinweis, und die Skizze zeigt, was die Daten sagen. Das ist der offene Punkt aus M8 und gehört vor der Beta gegen das Luftfahrthandbuch geprüft. Ein paar Grad Abweichung der Richtung ändern die Anteile um wenig, die Bezeichnung auf dem Bildschirm wäre aber die falsche.
 
 Weitere Annahmen der Skizze:
 
