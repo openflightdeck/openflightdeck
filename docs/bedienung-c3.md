@@ -32,7 +32,7 @@ Am Verhalten des Kerns ändert der Umbau nichts: Warnungen, nächste Zone, Flugz
 - was eine angetippte Zeile auf der Karte hervorhebt, mit der Möglichkeit, das zurückzunehmen,
 - „Flug beenden“, sobald der Kern es anbietet.
 
-Eine bestätigte Meldung bleibt an ihrem Platz und gleich groß; sie wird hell mit blauem Rand und trägt das Wort „bestätigt“. Ein Tipp auf eine Meldung zu einem Luftraum bestätigt sie, wie bisher. Sind es mehr Felder, als über der Kartenmitte Platz haben, bleiben die wichtigsten stehen und eine letzte Zeile nennt die Zahl der übrigen.
+Eine bestätigte Meldung bleibt an ihrem Platz und gleich groß; sie wird hell mit blauem Rand und zeigt das Wort „bestätigt“. Ein Tipp auf eine Meldung zu einem Luftraum bestätigt sie, wie bisher. Sind es mehr Felder, als über der Kartenmitte Platz haben, bleiben die wichtigsten stehen und eine letzte Zeile nennt die Zahl der übrigen.
 
 **Rechts oben, Ebenen und Menü.** Zwei gleich große Knöpfe mit Zeichen und Wort. Geöffnet ist der Knopf dunkel, und sein Feld klappt darunter auf, 280 Punkte breit, rechtsbündig.
 
@@ -66,7 +66,7 @@ Jede Kachel ist ein Command im Kern mit Test. Eine ausgeblendete Ebene ändert n
 
 Drei Gruppen ohne Überschriften, getrennt durch eine schmale Fläche:
 
-1. **Die Bereiche:** Planung, Flug, Nachbereitung. Der Bereich, in dem die App ist, trägt einen Haken. Der Wechsel folgt den Regeln aus M7b (von selbst nach Flug beim Losrollen, in Bewegung mit Rückfrage).
+1. **Die Bereiche:** Planung, Flug, Nachbereitung. Der Bereich, in dem die App ist, hat einen Haken. Der Wechsel folgt den Regeln aus M7b (von selbst nach Flug beim Losrollen, in Bewegung mit Rückfrage).
 2. **Was zum Bereich gehört:**
    - Planung: Flüge, Flugzeuge, Checklisten.
    - Flug: Navlog (darunter klein „Route und Zeiten“), Checklisten (darunter klein die laufende Liste mit ihrem Stand).
@@ -89,7 +89,7 @@ Planung ist eine Seite ohne Karte. Oben links stehen der Flug als Überschrift (
 
 Darunter ein Feld mit dem Ergebnis in einer Zeile: Strecke, Flugzeit, Kraftstoff bei Landung, Reserve mit dem Urteil in einem Wort, Briefing mit dem Stand („5 von 7“).
 
-Darunter vier Schritte als Reiter: 1 Route, 2 Flugzeug, 3 Navlog, 4 Briefing. Ein Schritt trägt einen grünen Haken, wenn er vollständig ist, und ein Warnzeichen, wenn etwas offen ist. Unten rechts führt „Weiter“ zum nächsten Schritt; im letzten heißt der Knopf „Flug starten“.
+Darunter vier Schritte als Reiter: 1 Route, 2 Flugzeug, 3 Navlog, 4 Briefing. Ein Schritt hat einen grünen Haken, wenn er vollständig ist, und ein Warnzeichen, wenn etwas offen ist. Unten rechts führt „Weiter“ zum nächsten Schritt; im letzten heißt der Knopf „Flug starten“.
 
 - **Route:** Suche, Wegpunkte mit Entfernen und Verschieben als sichtbare Knöpfe, darunter Flughöhe, Abflug, Zwischenlandung. Rechts daneben „Lufträume und Gelände“ entlang der Route. Darunter das Höhenprofil der Route. Ein Tipp auf einen Wegpunkt oder Luftraum zeigt ihn auf der Karte (PLN-009).
 - **Flugzeug:** das gewählte Flugzeug mit „Wechseln“ und „Ändern“ als sichtbare Knöpfe, Beladung, Masse und Schwerpunkt mit Hüllkurve, Kraftstoff.
@@ -141,4 +141,102 @@ Gebaut wird in kleinen Pull Requests, jeder für sich lauffähig. Nach jedem ist
 
 Jeder Schritt wird im Simulator auf Renes Mac gebaut und angesehen, mit einem simulierten Flug von Schönhagen aus, im Tag- und im Nachtstil. Die Bilder kommen als `docs/img/c3-*.jpg` in dieselbe Pull Request und stehen hier neben dem Entwurf.
 
-Noch nichts gebaut.
+## Stand: Schritt 1 ist gebaut (27.12.2026)
+
+Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand liegt im Branch `claude/project-thread-gn1qfr`, nicht in `main`, und ist nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (664 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
+
+### Was jetzt wo steht
+
+- **Der Rahmen** gilt in allen drei Bereichen: rechts oben „Ebenen“ und „Menü“, links unten die Quellenzeile. Der Umschalter der Bereiche oben links und die Knopfreihe am rechten Rand sind weg. Ein Maß (`Design.touch`, 15 mm) gilt für jeden Knopf auf der Karte und für die Höhe jedes Felds.
+- **Feld Flugdaten** (`ofd_core::flight_data`): GS, TRK, ALT GPS, nach dem Trennstrich der nächste Wegpunkt mit Dist und Zeit. Ein Tipp öffnet das QNH. Flugzeit, Blockzeit und die Uhrzeiten zum Kraftstoff stehen im Navlog unter „Laufender Flug“.
+- **Meldungen** (`ofd_core::messages`): Warnungen in drei Stufen mit Farbe, Zeichen und Wort, die nächste Zone, die Hinweise, Direct-To mit „Zur Route“ oder „Beenden“, die Hervorhebung mit „Zurücknehmen“, „Flug beenden“. Ein Tipp bestätigt wie bisher; der Warnton ist unverändert.
+- **Ebenen** (`ofd_core::layers`): jede Kachel ein Command (`layer.set`, `theme.set`), die Wahl übersteht den Neustart (`layers.restore`).
+- **Menü** (`ofd_core::menu`): die drei Bereiche mit Haken, darunter was zum Bereich gehört, darunter „Einstellungen“.
+- **Höhenprofil** als Band am unteren Rand, schmal oder ausgeklappt.
+- **Quellenzeile** (`ofd_core::sources`): ein Tipp öffnet in den Einstellungen den Abschnitt „Quellen“ mit Lizenz und Namensnennung je Quelle.
+- **Wortwahl** (`ofd_core::wording`): die Tabelle oben, in App, Kern und `ofd`.
+
+### Bilder neben dem Entwurf
+
+| Entwurf | Gebaut |
+| --- | --- |
+| ![Entwurf Grundzustand](img/entwurf-c3-grundzustand.jpg) | ![Gebaut: Grundzustand im Flug](img/c3-grundzustand.jpg) |
+| ![Entwurf Ebenen](img/entwurf-c3-ebenen.jpg) | ![Gebaut: Ebenen geöffnet](img/c3-ebenen.jpg) |
+| ![Entwurf Menü](img/entwurf-c3-menue.jpg) | ![Gebaut: Menü im Flug](img/c3-menue-flug.jpg) |
+| ![Entwurf alles ausgeblendet](img/entwurf-c3-ausgeblendet.jpg) | ![Gebaut: alles ausgeblendet](img/c3-ausgeblendet.jpg) |
+| ![Entwurf Höhenprofil ausgeklappt](img/entwurf-c3-profil-offen.jpg) | ![Gebaut: Höhenprofil ausgeklappt](img/c3-profil-offen.jpg) |
+
+Das Menü in den beiden anderen Bereichen:
+
+| Planung | Nachbereitung |
+| --- | --- |
+| ![Menü in der Planung](img/c3-menue-planung.jpg) | ![Menü in der Nachbereitung](img/c3-menue-nachbereitung.jpg) |
+
+Die Meldungen zu einem Luftraum in ihren drei Stufen und bestätigt (Anflug auf die Kontrollzone Leipzig in 2000 ft):
+
+| Hinweis | Vorsicht |
+| --- | --- |
+| ![Meldung in der Stufe Hinweis](img/c3-meldung-hinweis.jpg) | ![Meldung in der Stufe Vorsicht](img/c3-meldung-vorsicht.jpg) |
+
+| Warnung | bestätigt |
+| --- | --- |
+| ![Meldung in der Stufe Warnung](img/c3-meldung-warnung.jpg) | ![Bestätigte Meldung](img/c3-meldung-bestaetigt.jpg) |
+
+Ohne Position und im Nachtstil:
+
+| Ohne Position | Nachtstil |
+| --- | --- |
+| ![Ohne Position](img/c3-keine-position.jpg) | ![Nachtstil](img/c3-nacht.jpg) |
+
+Das Feld „Ebenen“ im Nachtstil und mit allem ausgeblendet („Wegpunkt“ ist blass, weil das Feld Flugdaten fehlt):
+
+| Ebenen im Nachtstil | Ebenen, alles ausgeblendet |
+| --- | --- |
+| ![Ebenen im Nachtstil](img/c3-nacht-ebenen.jpg) | ![Ebenen mit allem ausgeblendet](img/c3-ausgeblendet-ebenen.jpg) |
+
+Im Querformat:
+
+![Querformat](img/c3-quer.jpg)
+
+### Abweichungen vom Entwurf
+
+Jede ist hier genannt, damit Rene sie ändern lassen kann.
+
+- **Kurs mit Bezug.** Im Feld Flugdaten steht hinter dem Kurs „mw“ (missweisend). Der Entwurf zeigt nur die Gradzahl. Ein Kurs ohne Bezug steht in dieser App nirgends.
+- **Dritte Zeile in den Meldungen zu Lufträumen.** Unter der Stufe und der Lage steht klein, was der Luftraum ist: Klasse und Grenzen, etwa „GND bis 1000 ft AGL (≈ 1130 ft AMSL)“. Das stand schon in den bisherigen Warnungen und ist geblieben. Das Feld ist trotzdem so hoch wie jedes andere.
+- **Zeit und Namen wie in den Daten.** Die Zeit bis zum Eintritt steht in Minuten und Sekunden da („in 2:11“), wie bisher, nicht gerundet („in 2 min“). Lufträume und Rufnamen stehen so da, wie die Daten sie schreiben, also in Großbuchstaben („CTR LEIPZIG“, „LEIPZIG TOWER SOUTH“).
+- **Langer Rufname.** Passen Rufname und Frequenz nicht groß in eine Zeile (mehr als rund 20 Zeichen, etwa „SCHOENHAGEN INFORMATION 131,155“), steht der Rufname klein in bis zu zwei Zeilen über der Frequenz. Die Frequenz steht immer ganz und groß da.
+- **Hinweise zu den Daten in einem Feld.** Fehlen Pakete oder sind sie alt, steht das zusammen in einem Feld, der erste Hinweis groß, die übrigen klein darunter. Sonst hätte jedes Paket ein eigenes Feld bekommen.
+- **Simulation als Meldung.** Solange die Simulation läuft, steht unter den Flugdaten die Meldung „Simulation · Die Position ist nicht echt“. Der gelbe Rahmen kommt mit Schritt 5.
+- **Kacheln nur, wenn es etwas zu zeigen gibt.** „Lufträume“ und „Gelände“ stehen nur mit ihrem Paket da, „NOTAM“ nur mit geladenen NOTAMs, „Verkehr“ erst, wenn sich ein Empfänger gemeldet hat; „Flugdaten“ und „Wegpunkt“ gibt es nur im Flug. „Wegpunkt“ ist blass, solange das Feld Flugdaten ausgeblendet ist. So gibt es keinen Schalter ohne Wirkung; dafür zeigt das Feld „Ebenen“ nicht immer dieselben sechs Kacheln wie der Entwurf.
+- **„Automatisch“ bei verlorener Position.** Die Vorgabe sagt: ohne Position Tagstil. Gebaut ist: Solange es noch keinen Fix gab, gilt der Tagstil; fällt die Position später aus, zählt der letzte bekannte Ort weiter. Sonst würde die Karte nachts hell, wenn der Empfänger ausfällt.
+- **Menü in der Planung** hat bis zum zweiten Schritt den zusätzlichen Punkt „Route und Navlog“, der die heutige Spalte öffnet. Beim Wechsel in die Planung öffnet sie sich wie bisher von selbst.
+- **Meldungen neben der Spalte.** Ist neben der Spalte der Planung oder des Navlogs wenig Platz (Hochformat), stehen Flugdaten und Meldungen unter den beiden Knöpfen statt links daneben, und die Werte im Feld sind kleiner geschrieben.
+- **Quellenzeile mit mehreren Zeilen.** Mit METAR, Radar, NOTAM oder Verkehr auf der Karte braucht die Zeile zwei Zeilen, neben der Spalte mehr. Sie wird nie abgekürzt.
+- **Zentrieren** erscheint in allen drei Bereichen, sobald die Karte dem Flugzeug nicht mehr folgt, nicht nur im Flug.
+- **Zahl der Meldungen.** Stehen bleiben so viele Felder, wie bis zur Mitte des Bildschirms Platz haben (im Hochformat fünf, im Querformat drei unter den Flugdaten). Die letzte Zeile nennt die übrigen und klappt sie auf einen Tipp auf.
+- **Höhenprofil.** Das Band hat Platz und Maße des Entwurfs; gezeichnet ist es wie bisher (Lufträume rot, Gelände grün, die Zeile mit dem geringsten Abstand zum Gelände nur ausgeklappt oder bei einer Gefahr).
+- **Flugzeug auf der Karte.** Der Entwurf zeichnet das Flugzeug in einem weißen Kreis; die App zeichnet weiter die Pfeilspitze.
+- **Nachbereitung und Planung** sehen bis auf den Rahmen aus wie bisher (Schritte 2 und 3).
+
+### Was beim Ansehen auffiel
+
+- **Der simulierte Flug steigt in den Luftraum C.** Der Flug im Simulator ist mit 3500 ft geplant; über Schönhagen beginnt der Luftraum C Berlin in 3500 ft. Die App meldet im Steigflug erst Vorsicht („Untergrenze 330 ft über dir“) und dann Warnung („Im Luftraum“). Das ist richtig so und zeigt, dass die Meldungen dieselben sind wie vor dem Umbau.
+- **Im Luftraum des Startplatzes** steht die Meldung von Anfang an als bestätigt da (RMZ Schönhagen). Das ist die bisherige Regel: Wer in einem Luftraum losrollt, kennt ihn.
+- **Die Pakete im Simulator sind 29 Tage alt.** Deshalb steht in jedem Bild das Feld „Navigationsdaten sind 29 Tage alt“. Mit frischen Paketen fehlt es.
+- **Ohne Flugdaten kein Weg zum QNH.** Das QNH öffnet sich über einen Tipp auf das Feld Flugdaten. Wer das Feld ausblendet, kommt im Flug nicht mehr an die Eingabe. Der Wert selbst steht nach dem Entwurf nicht mehr im Feld, nur noch in der Eingabe.
+- **Eine bestätigte Meldung nimmt keinen Tipp mehr an.** Sie bleibt hell stehen, solange die Warnung gilt.
+- **Mit drei Zeilen und langem Rufnamen ist ein Feld voll.** Der Text wird dann kleiner geschrieben, bleibt aber ganz; bei sehr langen Namen von Lufträumen kann die zweite Zeile am Ende abgeschnitten sein. Im Simulator war das nicht zu sehen, ausschließen lässt es sich nicht.
+- **Ohne Position** steht rot „Warte auf Position · keine Luftraumwarnung“ da, und das Feld Flugdaten zeigt Striche. Das Bild dazu ist im Simulator aufgenommen, bevor er eine Position lieferte.
+- **In der Planung dreht sich die Karte mit dem Kurs**, wenn eine Position da ist und „Kurs oben“ gilt. Das war schon vor dem Umbau so; es fällt jetzt eher auf und gehört zum zweiten Schritt.
+- **Übersicht über Deutschland neben der Spalte.** Solange in Planung und Nachbereitung keine Route gezeigt wird, liegt ein Teil der Karte unter der Spalte. Auch das ist wie bisher.
+
+### Was fehlt oder offen ist
+
+- **„NOTAM“ und „Verkehr“ sind im Simulator nicht geschaltet worden.** Dort gab es kein NOTAM-Paket und keinen Empfänger, also auch die beiden Kacheln nicht. Dass sie mit ihren Daten erscheinen, prüfen die Tests NTM-001 und TRF-005; welche Schichten der Karte sie schalten, steht im Kern. Am Bildschirm hat das noch niemand gesehen.
+- **Die Anordnung misst kein automatischer Test.** Was an den festen Plätzen steht, prüfen Tests im Kern und an der Brücke zur App; dass es am Bildschirm richtig sitzt, zeigen nur die Bilder oben.
+- **Auf dem iPad und im Flug** hat den Stand noch niemand gesehen. Ob 15 mm im Cockpit reichen und ob die kleine Schrift für lange Rufnamen lesbar ist, zeigt sich erst dort.
+- **VoiceOver:** Jeder Knopf und jedes Feld hat eine gesprochene Beschriftung; geprüft ist das über die Liste der Elemente im Simulator, nicht mit eingeschaltetem VoiceOver.
+- **Die Wortwahl** hat Rene noch nicht eigens bestätigt.
+- **Der gelbe Rahmen für die Simulation** kommt mit Schritt 5; bis dahin steht die Meldung „Simulation“ da.
+- Die Schritte 2 bis 6 aus „Reihenfolge“ sind nicht gebaut.
