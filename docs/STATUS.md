@@ -1,6 +1,6 @@
 # Status
 
-Stand: 2.12.2026
+Stand: 27.12.2026
 
 Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisieren: erledigt, in Arbeit, nächster Schritt.
 
@@ -9,6 +9,8 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 **Bereiche nach Flugphase (29.11.2026):** Rene hat entschieden, die App in drei Bereiche zu gliedern: Planen, Fliegen, Nach dem Flug. Jeder zeigt nur, was in dieser Phase gebraucht wird; nach Fliegen wechselt die App beim Losrollen von selbst, heraus nur per Tipp. Gebaut wird das als neuer Meilenstein M7b direkt nach M7 und vor M8. Die Regeln stehen im Implementierungsplan unter „iPad-App“, die Zeilen PHASE-001 bis PHASE-009 in `parity.md`. Der Vorschlag mit Skizzen: <https://claude.ai/artifact/1pVei4y6XVEHLYPnPhc7ni>. Gebaut am 30.11.2026, siehe unten.
 
 **Flug und Flugzeug (30.11.2026):** Rene will Reisegeschwindigkeit und Verbrauch nicht mehr je Flug eintippen, sondern ein benanntes Flugzeug auswählen. Er hat entschieden, das als neuen Meilenstein M7c direkt nach M7b und vor M8 zu bauen. M7c bringt das Flugzeugprofil in seiner ersten Stufe, den Flug als eigenes Ding im Kern (Flugzeug, Route, Höhe, Abflugzeit, Kraftstoff an Bord), ein Urteil zum Kraftstoff, Abflugzeit mit Tageslicht, die Liste „Bereit zum Flug“, die Frequenzen in Flugreihenfolge und den Tipp auf eine Zeile, der den Ort auf der Karte zeigt. Steigleistung, Masse und Schwerpunkt und Checklisten bleiben in M9. Die Regeln stehen im Implementierungsplan unter „Flug und Flugzeug“, die Zeilen in `parity.md` unter M7c (ACFT-001, ACFT-003 bis 005, PLN-006 bis 009, FUEL-001 und 002, BRF-001). Der Vorschlag mit allen Ideen: <https://claude.ai/artifact/TnbRdvkGF6hKTBd1FeEM1o>. Gebaut am 1.12.2026, siehe unten.
+
+**Bedienung nach Entwurf C3 (27.12.2026):** Rene hat am 5.12.2026 entschieden, die Bedienung vor der Beta aufzuräumen, und zuerst Entwürfe verlangt. Am 27.12.2026 hat er die dritte Runde freigegeben („Das kannst du gern erst mal alles so umbauen“) und darum gebeten, die ganze App deutlich nutzerfreundlicher zu machen. Was gilt und in welcher Reihenfolge gebaut wird, steht in [bedienung-c3.md](bedienung-c3.md), die Zeilen UX-001 bis UX-041 in `parity.md`. Die Wortwahl hat er noch nicht eigens bestätigt. Gebaut ist noch nichts; der erste Schritt ist „Rahmen und Flugansicht“ (UX-001 bis UX-009).
 
 ## M11 Höhenwind, Etappen, Flugplan, Logbuch (in `main` seit dem 2.12.2026, Pull Request 30; Aufgeben des Flugplans nicht möglich)
 
@@ -39,7 +41,7 @@ Offen für Rene:
 - **Open-Meteo:** Die kostenlose Schnittstelle ist nur für nicht kommerzielle Nutzung, und die Abfrage nennt die Route. Vor einer Veröffentlichung zu entscheiden: dabei bleiben, bezahlter Zugang, oder ein eigener Dienst aus den offenen Daten des DWD.
 - **Schwellen bestätigen:** 30 NM zwischen den Stützstellen, drei Stunden bis zum Erneuern, sechs Stunden bis „veraltet“, 3 km um einen Flugplatz für den Ort im Logbuch.
 
-Nächster Schritt nach M11: M12 Beta, auf Renes Wort.
+Nächster Schritt nach M11: der Umbau der Bedienung nach Entwurf C3 (siehe oben), danach M12 Beta auf Renes Wort.
 
 ## M10 NOTAMs und aktive Sperrgebiete (in `main` seit dem 2.12.2026, Pull Request 28; Vollständigkeit, Lizenz und TRA offen)
 
