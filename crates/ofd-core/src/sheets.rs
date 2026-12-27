@@ -233,6 +233,25 @@ impl SheetHeight {
     /// mit der Überschrift und den Knöpfen bleibt frei.
     pub const LIMIT_OVER_PAGE: f64 = 0.80;
 
+    /// Der Anteil, wenn das Blatt neben der Karte steht: im Querformat
+    /// unten links. Rechts daneben bleibt die Karte in voller Höhe mit dem
+    /// eigenen Flugzeug frei; das Blatt teilt sich die Höhe nur mit den
+    /// Meldungen darüber und darf deshalb höher sein. Wie hoch es dann
+    /// wirklich steht, sagt [`room_over_sheet`]: Für eine Luftraummeldung
+    /// macht es Platz. Nie mehr als [`SheetHeight::LIMIT_BESIDE_MAP`].
+    #[must_use]
+    pub fn fraction_beside_map(self) -> f64 {
+        match self {
+            Self::Low => 0.34,
+            Self::Half => 0.48,
+            Self::High => Self::LIMIT_BESIDE_MAP,
+        }
+    }
+
+    /// Der größte Anteil neben der Karte: Das Feld Flugdaten und eine
+    /// Meldung bleiben darüber frei.
+    pub const LIMIT_BESIDE_MAP: f64 = 0.70;
+
     /// Die nächste Höhe nach oben; `None` beim höchsten.
     #[must_use]
     pub fn higher(self) -> Option<Self> {
@@ -391,10 +410,79 @@ pub struct SheetFrame {
     pub subtitle: String,
     /// Wie hoch das Blatt steht.
     pub height: SheetHeight,
-    /// Der Anteil an der Höhe des Bildschirms, den es einnimmt.
+    /// Der Anteil an der Höhe des Bildschirms, den es einnimmt, wenn es
+    /// die ganze Breite hat: im Hochformat.
     pub fraction: f64,
+    /// Der Anteil, wenn es neben der Karte steht: im Querformat unten
+    /// links. Über einer Seite ohne Karte derselbe wie `fraction`.
+    pub fraction_beside_map: f64,
     /// Ob unter ihm noch ein Blatt liegt: Dann steht davor „Zurück“.
     pub has_back: bool,
+}
+
+/// Der Platz, den sich die Meldungen links oben und ein Blatt darunter
+/// teilen, in Punkten des Bildschirms. Die Oberfläche misst ihn aus; was
+/// daraus folgt, rechnet [`room_over_sheet`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SheetSpace {
+    /// Höhe der Fläche, in der oben die Meldungen und unten das Blatt
+    /// stehen.
+    pub height: f64,
+    /// Was über den Meldungen fest steht: das Feld Flugdaten, in einem
+    /// schmalen Fenster die Reihe der Knöpfe.
+    pub above: f64,
+    /// Was zwischen den Meldungen und dem Blatt frei bleibt: der Abstand
+    /// der Felder, über einem Blatt in voller Breite dazu der Streifen mit
+    /// dem eigenen Flugzeug.
+    pub between: f64,
+    /// Höhe eines Felds mit seinem Abstand zum nächsten.
+    pub field: f64,
+    /// So hoch soll das Blatt nach seiner Stellung sein.
+    pub wanted: f64,
+    /// Niedriger wird das Blatt nicht: sein Kopf mit „Schließen“.
+    pub least: f64,
+    /// Bis wohin die Meldungen von oben höchstens reichen, auch wenn das
+    /// Blatt mehr frei ließe: über der Karte bis zu ihrer Mitte, damit das
+    /// eigene Flugzeug frei bleibt. `None`, wenn das Blatt neben der Karte
+    /// steht und die Meldungen bis zu ihm reichen dürfen.
+    pub limit: Option<f64>,
+}
+
+/// Wie hoch ein Blatt wirklich wird und wie viele Felder darüber für
+/// Meldungen bleiben.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SheetRoom {
+    /// Höhe des Blatts in Punkten.
+    pub height: f64,
+    /// Zahl der Felder für Meldungen über dem Blatt; für
+    /// [`crate::messages::fit_over_sheet`].
+    pub capacity: usize,
+}
+
+/// Teilt den Platz zwischen Meldungen und Blatt (UX-030). Das Blatt wird so
+/// hoch, wie seine Stellung sagt, aber nie so hoch, dass darüber weniger
+/// als `fields` Felder für Meldungen blieben: Reicht der Platz nicht, wird
+/// das Blatt niedriger, nicht die Meldung kleiner. `fields` nennt
+/// [`crate::messages::fields_over_sheet`]: so viele, dass keine
+/// Luftraummeldung zusammengefasst wird.
+///
+/// Niedriger als `least` wird das Blatt nicht. Haben selbst darüber nicht
+/// alle `fields` Felder Platz, nennt `capacity`, wie viele es sind; die
+/// Meldungen wählt dann [`crate::messages::fit_over_sheet`] aus.
+#[must_use]
+pub fn room_over_sheet(space: &SheetSpace, fields: usize) -> SheetRoom {
+    let field = space.field.max(1.0);
+    let wanted = space.wanted.max(0.0);
+    // So hoch darf das Blatt höchstens sein, damit die Felder Platz haben.
+    // Die Zahl der Felder ist klein; als Fließkommazahl ist sie genau.
+    let most = space.height - space.above - space.between - fields as f64 * field;
+    let height = wanted.min(most).max(space.least.min(wanted));
+    let free = space.height - height - space.between;
+    let free = space.limit.map_or(free, |limit| free.min(limit)) - space.above;
+    // Ein halber Punkt Spiel fängt Rundungen der Oberfläche ab. Der Wert
+    // ist nicht negativ und klein.
+    let capacity = ((free + 0.5) / field).floor().clamp(0.0, 1000.0) as usize;
+    SheetRoom { height, capacity }
 }
 
 /// Ein Ort als Text für die Überschrift von „Was ist hier“, z.B.
@@ -414,7 +502,9 @@ pub fn place_text(latitude: f64, longitude: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Sheet, SheetHeight, SheetKind, SheetStack, place_text};
+    use super::{
+        Sheet, SheetHeight, SheetKind, SheetSpace, SheetStack, place_text, room_over_sheet,
+    };
     use crate::command::CoreError;
     use crate::flights::ChecklistId;
     use crate::phase::Phase;
@@ -498,6 +588,93 @@ mod tests {
         assert_eq!(SheetHeight::High.higher(), None);
         assert_eq!(SheetHeight::Low.lower(), None);
         assert_eq!(SheetHeight::High.lower(), Some(SheetHeight::Half));
+    }
+
+    /// Neben der Karte, im Querformat, ist jede Stellung höher als über
+    /// ihr, und über dem höchsten Blatt bleibt Platz für die Flugdaten und
+    /// eine Meldung.
+    #[test]
+    fn beside_the_map_a_sheet_is_higher() {
+        let mut last = 0.0;
+        for height in SheetHeight::ALL {
+            let fraction = height.fraction_beside_map();
+            assert!(fraction > height.fraction());
+            assert!(fraction > last && fraction <= SheetHeight::LIMIT_BESIDE_MAP);
+            last = fraction;
+        }
+        const { assert!(SheetHeight::LIMIT_BESIDE_MAP < 0.75) };
+    }
+
+    /// Ein iPad mit 11 Zoll im Querformat: 820 Punkte hoch, davon oben und
+    /// unten 12 Punkte Rand; ein Feld ist 78 Punkte hoch, der Abstand 12.
+    fn landscape(fraction: f64) -> SheetSpace {
+        SheetSpace {
+            height: 796.0,
+            above: 90.0,
+            between: 12.0,
+            field: 90.0,
+            wanted: (820.0 * fraction).round(),
+            least: 94.0,
+            limit: None,
+        }
+    }
+
+    #[test]
+    fn a_sheet_gives_way_to_the_fields_above_it() {
+        // Niedrig: Das Blatt steht, wie es soll, und darüber bleibt Platz
+        // für vier Felder.
+        let low = room_over_sheet(&landscape(0.40), 2);
+        assert_eq!(low.height, 328.0);
+        assert_eq!(low.capacity, 4);
+        // Hoch: Für zwei Felder muss das Blatt niedriger werden; mit Blatt,
+        // Abstand, Flugdaten und den zwei Feldern ist die Höhe genau voll.
+        let wanted = landscape(SheetHeight::LIMIT_BESIDE_MAP);
+        let high = room_over_sheet(&wanted, 2);
+        assert!(high.height < wanted.wanted);
+        assert_eq!(high.capacity, 2);
+        assert_eq!(high.height + 12.0 + 90.0 + 2.0 * 90.0, 796.0);
+        // Je mehr Felder nötig sind, desto niedriger das Blatt; nie
+        // umgekehrt.
+        let mut before = f64::MAX;
+        for fields in 0..8 {
+            let room = room_over_sheet(&wanted, fields);
+            assert!(room.height <= before);
+            assert!(room.capacity >= fields.min(6), "{fields}: {room:?}");
+            before = room.height;
+        }
+        // Niedriger als sein Kopf wird das Blatt nicht; dann nennt die
+        // Zahl der Felder, was wirklich Platz hat.
+        let crowded = room_over_sheet(&wanted, 12);
+        assert_eq!(crowded.height, 94.0);
+        assert_eq!(crowded.capacity, 6);
+        // Ohne Meldungen steht das Blatt in seiner Höhe.
+        assert_eq!(room_over_sheet(&wanted, 0).height, wanted.wanted);
+    }
+
+    #[test]
+    fn over_the_map_messages_end_at_its_middle() {
+        // Hochformat: 1180 Punkte hoch; die Meldungen reichen bis zur
+        // Mitte der Karte, auch wenn über dem niedrigen Blatt mehr frei
+        // wäre.
+        let portrait = |fraction: f64| SheetSpace {
+            height: 1156.0,
+            above: 90.0,
+            between: 12.0 + 220.0,
+            field: 90.0,
+            wanted: (1180.0 * fraction).round(),
+            least: 94.0,
+            limit: Some(566.0),
+        };
+        let low = room_over_sheet(&portrait(SheetHeight::Low.fraction()), 2);
+        assert_eq!(low.height, 307.0);
+        assert_eq!(low.capacity, 5);
+        let high = room_over_sheet(&portrait(SheetHeight::LIMIT), 2);
+        assert_eq!(high.height, 543.0);
+        assert_eq!(high.capacity, 3);
+        // Vier Felder: Das Blatt macht Platz.
+        let crowded = room_over_sheet(&portrait(SheetHeight::LIMIT), 4);
+        assert_eq!(crowded.capacity, 4);
+        assert_eq!(crowded.height, 1156.0 - 90.0 - 232.0 - 360.0);
     }
 
     #[test]

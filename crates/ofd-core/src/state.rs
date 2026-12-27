@@ -2347,6 +2347,11 @@ impl Core {
             } else {
                 height.fraction()
             },
+            fraction_beside_map: if over_page {
+                height.fraction_over_page()
+            } else {
+                height.fraction_beside_map()
+            },
             has_back: self.sheets.has_back(),
         })
     }

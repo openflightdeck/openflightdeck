@@ -34,16 +34,6 @@ struct ContentView: View {
     private var phase: PhaseHud { model.hud.phase }
     private var content: PhaseContentView { model.hud.phase.content }
 
-    /// Breite der Knöpfe rechts oben mit ihrem Abstand: „Ebenen“ und
-    /// „Menü“, in Planung und Nachbereitung davor „Plan“ oder „Übersicht“.
-    private var buttonsWidth: CGFloat {
-        let count: CGFloat = content.planPage || content.flightSummary ? 3 : 2
-        return count * Design.touch + (count - 1) * Design.gap
-    }
-    /// Unter dieser Breite haben Meldungen und Knöpfe nicht nebeneinander
-    /// Platz: Dann stehen die Meldungen unter den Knöpfen.
-    private static let narrow: CGFloat = 380
-
     var body: some View {
         GeometryReader { screen in
             // Die Mitte des Bildschirms, gemessen von dort, wo die Felder
@@ -55,9 +45,12 @@ struct ContentView: View {
                 width: screen.size.width + insets.leading + insets.trailing,
                 height: screen.size.height + insets.top + insets.bottom
             )
+            let edges = UIEdgeInsets(
+                top: insets.top, left: insets.leading, bottom: insets.bottom, right: insets.trailing
+            )
             frame(
-                sheet: model.sheet.map { SheetLayout(screen: whole, fraction: $0.fraction) },
-                middle: whole.height / 2 - insets.top - Design.gap
+                sheet: model.sheet.map { SheetLayout(model: model, frame: $0, whole: whole, insets: edges) },
+                middle: SheetLayout.middle(whole: whole, insets: edges)
             )
         }
     }
@@ -95,9 +88,7 @@ struct ContentView: View {
                             // rechts neben ihm.
                             bottomRow
                                 .padding(.leading, sheet.map { $0.fullWidth ? 0 : $0.width + Design.gap } ?? 0)
-                                .padding(.bottom, sheet.map {
-                                    $0.fullWidth ? sheetHeight($0, in: area.size.height) + Design.gap : 0
-                                } ?? 0)
+                                .padding(.bottom, sheet?.bottom ?? 0)
                         }
                 }
                 .padding(Design.gap)
@@ -122,7 +113,7 @@ struct ContentView: View {
                     SheetHost(model: model, frame: open)
                         .frame(
                             width: min(sheet.width, area.size.width),
-                            height: sheetHeight(sheet, in: area.size.height)
+                            height: min(sheet.height, area.size.height)
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 }
@@ -229,24 +220,6 @@ struct ContentView: View {
         }
     }
 
-    /// Wie hoch ein Blatt hier wird, wenn `height` Punkte zur Verfügung
-    /// stehen: so hoch, wie der Kern sagt, aber nie so hoch, dass darüber
-    /// kein Platz mehr für das wäre, was die App meldet. Über der Karte
-    /// bleiben die Flugdaten, eine Meldung und die Zeile mit der Zahl der
-    /// übrigen frei, über einem Blatt in voller Breite dazu der Streifen
-    /// mit dem eigenen Flugzeug; über einer Seite die Reihe der Knöpfe.
-    /// Eng wird es in einem schmalen Fenster, mit ausgeklapptem
-    /// Höhenprofil und über der Tastatur.
-    private func sheetHeight(_ sheet: SheetLayout, in height: CGFloat) -> CGFloat {
-        let slot = Design.touch + Design.gap
-        let fields: CGFloat = model.hud.flightData == nil ? 2 : 3
-        let reserve = model.coversMap
-            ? slot
-            : fields * slot + (sheet.fullWidth ? SheetLayout.ownshipZone : 0)
-        // Der Kopf und eine Zeile bleiben in jedem Fall.
-        return max(min(sheet.height, height - reserve), min(sheet.height, 2 * Design.touch))
-    }
-
     /// Was die Eingabe des QNH erklärt, und woher das jetzige stammt, wenn
     /// es nicht eingegeben ist (WX-008).
     private var qnhMessage: String {
@@ -266,27 +239,25 @@ struct ContentView: View {
     /// oben bleibt der Platz der beiden Knöpfe frei.
     private func onMap(_ size: CGSize, middle: CGFloat, sheet: SheetLayout?) -> some View {
         // In einem schmalen Fenster rücken die Meldungen unter die Knöpfe.
-        let beside = size.width - buttonsWidth - Design.gap
-        let below = beside < Self.narrow
+        let top = SheetLayout.messagesTop(areaWidth: size.width, content: content)
+        let below = top > 0
+        let beside = size.width - SheetLayout.buttonsWidth(content) - Design.gap
         let width = max(0, min(Design.columnMax, below ? size.width : beside))
-        let top = below ? Design.touch + Design.gap : 0
         let slot = Design.touch + Design.gap
-        // Meldungen reichen höchstens bis zur Mitte des Bildschirms und
-        // nie unter ein Blatt; was darüber hinausginge, fasst die letzte
-        // Zeile zusammen. Über einem Blatt in voller Breite bleibt dazu
-        // der Streifen frei, in dem das eigene Flugzeug steht.
-        let free = sheet.map {
-            size.height - sheetHeight($0, in: size.height) - Design.gap - ($0.fullWidth ? SheetLayout.ownshipZone : 0)
-        }
-        let limit = min(middle, free ?? middle)
+        // Meldungen reichen höchstens bis zur Mitte des Bildschirms; was
+        // darüber hinausginge, fasst die letzte Zeile zusammen. Über einem
+        // Blatt sagt der Kern, wie viele Felder Platz haben: Dort bleibt
+        // jede Luftraummeldung stehen, und das Blatt macht ihr Platz.
         let used = top + (model.hud.flightData == nil ? 0 : slot)
-        let capacity = max(1, Int(((limit - used) / slot).rounded(.down)))
+        let capacity = sheet?.capacity ?? max(1, Int(((middle - used) / slot).rounded(.down)))
         return ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: Design.gap) {
                 if let data = model.hud.flightData {
                     FlightDataField(data: data) { model.asksQnh = true }
                 }
-                MessageColumn(messages: model.hud.messages, capacity: capacity, narrow: width < 440) {
+                MessageColumn(
+                    messages: model.hud.messages, capacity: capacity, overSheet: sheet != nil, narrow: width < 440
+                ) {
                     model.perform($0)
                 }
             }

@@ -26,8 +26,10 @@ use std::time::Duration;
 use flate2::read::GzDecoder;
 use ofd_core::moving_map::{DataNotice, PositionNotice};
 use ofd_core::{
-    Clock, Command, Core, CoreError, DisplayState, InspectMap, Inspection, Layer, MessageKind,
-    Orientation, Outcome, PackageKind, Phase, Theme, ThemeChoice, labels,
+    Clock, Command, Core, CoreError, DisplayState, InspectMap, Inspection, Layer, Message,
+    MessageKind, MessageTone, Orientation, Outcome, PackageKind, Phase, PlanRoute, Sheet,
+    SheetHeight, SheetSpace, Theme, ThemeChoice, WaypointRef, fields_over_sheet, fit,
+    fit_over_sheet, labels, room_over_sheet,
 };
 use ofd_flight::{PositionError, PositionFix};
 use ofd_geo::LatLon;
@@ -1221,4 +1223,140 @@ fn ux_009_source_line_is_always_there() {
         bare.display(clock(0.0)).sources.spoken(),
         format!("Keine Luftfahrtdaten geladen · {NOTE}")
     );
+}
+
+/// UX-030: Über einem offenen Blatt wird keine Luftraummeldung
+/// zusammengefasst oder verdeckt. Der Fall aus der Durchsicht von Schritt 4:
+/// das Navlog im Querformat in der höchsten Stellung, dazu gleichzeitig eine
+/// Luftraumwarnung, „Simulation“ und „Luftfahrtdaten sind 29 Tage alt“. Das
+/// Blatt wird niedriger, die Warnung bleibt ganz stehen, und was sonst
+/// keinen Platz hat, nennt die letzte Zeile.
+#[test]
+fn ux_030_an_airspace_message_is_never_folded_over_a_sheet() {
+    let mut core = start(&full_library("ux-030-meldung-ueber-blatt"));
+    // Am 29. Tag nach dem Stand der Daten.
+    let clock = |seconds: f64| {
+        Clock::from_seconds(seconds, UNIX_2026_11_29 + 28.0 * DAY_S + seconds).unwrap()
+    };
+    // Von Westen in die Kontrollzone Leipzig, in 2000 ft; die Simulation
+    // fliegt diese Route mit 100 kt.
+    core.execute(Command::SetPlannedAltitude(Some(
+        AltitudeAmsl::from_ft(2000.0).unwrap(),
+    )))
+    .unwrap();
+    let route = Command::PlanRoute(PlanRoute {
+        waypoints: ["51.42,11.70", "51.42,12.20"]
+            .iter()
+            .map(|text| WaypointRef::parse(text).unwrap())
+            .collect(),
+    });
+    assert!(matches!(
+        core.execute(route).unwrap(),
+        Outcome::RoutePlanned(_)
+    ));
+    done(
+        &mut core,
+        Command::SetSimulation {
+            on: true,
+            time: at(0.0),
+        },
+    );
+    let fly = Command::SetPhase {
+        phase: Phase::Fly,
+        confirmed: true,
+        clock: clock(0.0),
+    };
+    assert!(matches!(core.execute(fly), Ok(Outcome::Phase(_))));
+    done(&mut core, Command::OpenSheet(Sheet::Navlog));
+    done(&mut core, Command::SetSheetHeight(SheetHeight::High));
+
+    // Bis vor der Kontrollzone gewarnt wird.
+    let warned = |state: &DisplayState| {
+        state
+            .messages
+            .iter()
+            .any(|message| message.is_airspace() && message.tone == MessageTone::Warning)
+    };
+    let (time, state) = (1..500)
+        .map(|second| {
+            let time = f64::from(second);
+            done(&mut core, Command::AdvanceSimulation { time: at(time) });
+            (time, core.display(clock(time)))
+        })
+        .find(|(_, state)| warned(state))
+        .expect("keine Warnung vor der Kontrollzone Leipzig");
+
+    // Alle drei stehen gleichzeitig an.
+    let messages: &[Message] = &state.messages;
+    let of = |kind: MessageKind| messages.iter().filter(move |message| message.kind == kind);
+    assert_eq!(of(MessageKind::Simulation).count(), 1);
+    let data: Vec<&Message> = of(MessageKind::Data).collect();
+    assert_eq!(data.len(), 1);
+    assert_eq!(data[0].title, "Luftfahrtdaten sind 29 Tage alt");
+    assert!(messages.len() >= 3);
+
+    // Das Blatt: im Hochformat wie bisher, neben der Karte höher.
+    let frame = state.sheet.as_ref().unwrap();
+    assert_eq!(frame.sheet, Sheet::Navlog);
+    assert_eq!(frame.height, SheetHeight::High);
+    assert_eq!(frame.fraction, SheetHeight::LIMIT);
+    assert_eq!(frame.fraction_beside_map, SheetHeight::LIMIT_BESIDE_MAP);
+
+    // Ein iPad mit 11 Zoll im Querformat: 820 Punkte hoch, oben und unten
+    // 12 Punkte Rand; ein Feld ist 78 Punkte hoch, der Abstand 12. Über den
+    // Meldungen steht das Feld Flugdaten.
+    let space = SheetSpace {
+        height: 796.0,
+        above: 90.0,
+        between: 12.0,
+        field: 90.0,
+        wanted: (820.0 * frame.fraction_beside_map).round(),
+        least: 94.0,
+        limit: None,
+    };
+    let ranks: Vec<u8> = messages.iter().map(|message| message.rank).collect();
+    let airspace: Vec<bool> = messages.iter().map(Message::is_airspace).collect();
+    let fields = fields_over_sheet(&airspace);
+    let room = room_over_sheet(&space, fields);
+    // In voller Höhe wäre über dem Blatt nur ein Feld frei: Das Blatt wird
+    // niedriger.
+    assert_eq!(room_over_sheet(&space, 0).capacity, 1);
+    assert!(room.height < space.wanted, "{room:?}");
+    assert!(room.height >= 0.5 * 820.0, "{room:?}");
+    assert_eq!(room.capacity, fields);
+
+    // Jede Luftraummeldung steht selbst da; „Simulation“ und die Daten
+    // nennt die letzte Zeile, wenn sie keinen Platz haben.
+    let fit_over = fit_over_sheet(&ranks, &airspace, room.capacity);
+    for (index, message) in messages.iter().enumerate() {
+        assert!(
+            !message.is_airspace() || fit_over.shown.contains(&index),
+            "{} fehlt",
+            message.title
+        );
+    }
+    assert_eq!(fit_over.shown.len() + fit_over.rest, messages.len());
+    let used = fit_over.shown.len() + usize::from(fit_over.rest > 0);
+    assert!(used <= room.capacity);
+    // Flugdaten, Meldungen, Abstand und Blatt haben zusammen Platz.
+    assert!(space.above + used as f64 * space.field + space.between + room.height <= space.height);
+
+    // Bestätigt bleibt die Warnung über dem Blatt stehen. Nach dem Rang
+    // allein träte sie hinter „Simulation“ zurück.
+    core.execute(Command::AcknowledgeAlerts { airspace: None })
+        .unwrap();
+    let state = core.display(clock(time));
+    let ranks: Vec<u8> = state.messages.iter().map(|message| message.rank).collect();
+    let airspace: Vec<bool> = state.messages.iter().map(Message::is_airspace).collect();
+    let first = airspace.iter().position(|kept| *kept).unwrap();
+    assert!(state.messages[first].acknowledged);
+    let room = room_over_sheet(&space, fields_over_sheet(&airspace));
+    assert!(
+        fit_over_sheet(&ranks, &airspace, room.capacity)
+            .shown
+            .contains(&first)
+    );
+    if state.messages.len() > 2 {
+        assert!(!fit(&ranks, 2).shown.contains(&first));
+    }
 }

@@ -3,31 +3,100 @@ import SwiftUI
 
 /// Wo ein Blatt steht und wie groß es ist (UX-030). Im Hochformat nimmt es
 /// unten die ganze Breite ein, im Querformat steht es unten links, damit
-/// rechts daneben die Karte in voller Höhe bleibt. Wie hoch es ist, sagt der
-/// Kern als Anteil an der Höhe des Bildschirms; mehr als gut drei Fünftel
-/// sind es nie, damit oben Platz für Karte und Meldungen bleibt.
+/// rechts daneben die Karte in voller Höhe bleibt. Wie hoch es sein soll,
+/// sagt der Kern als Anteil an der Höhe des Bildschirms, im Querformat mehr
+/// als im Hochformat. Wie hoch es wirklich wird, rechnet ebenfalls der Kern
+/// (`sheetRoom`): Über dem Blatt bleibt jede Luftraummeldung ganz stehen;
+/// reicht der Platz nicht, wird das Blatt niedriger.
 ///
 /// Die Karte rechnet mit denselben Maßen, wohin sie ihre Mitte rückt.
 struct SheetLayout: Equatable {
     /// Breite des Blatts im Querformat.
     static let sideWidth: CGFloat = 600
+    /// Der Streifen über einem Blatt in voller Breite, der dem eigenen
+    /// Flugzeug gehört: Meldungen enden darüber. Unten in ihm steht die
+    /// Zeile der Quelle.
+    static let ownshipZone: CGFloat = 236
+    /// So weit über dem Blatt in voller Breite steht das eigene Flugzeug:
+    /// über der Zeile der Quelle, mit Luft nach unten und nach oben.
+    static let ownshipRise: CGFloat = 148
+    /// Unter dieser Breite haben Meldungen und Knöpfe nicht nebeneinander
+    /// Platz: Dann stehen die Meldungen unter den Knöpfen.
+    static let narrow: CGFloat = 380
 
     let width: CGFloat
+    /// Wie hoch das Blatt wirklich ist.
     let height: CGFloat
     /// Ob das Blatt die ganze Breite einnimmt: im Hochformat und in einem
     /// schmalen Fenster.
     let fullWidth: Bool
+    /// Wie viele Felder für Meldungen über dem Blatt Platz haben.
+    let capacity: Int
 
-    init(screen: CGSize, fraction: Double) {
-        fullWidth = screen.height > screen.width || screen.width < Self.sideWidth + 340
-        width = fullWidth ? max(0, screen.width - 2 * Design.gap) : Self.sideWidth
-        height = (screen.height * fraction).rounded()
+    /// Die Maße des Blatts `frame` auf einem Bildschirm der Größe `whole`
+    /// mit den Rändern `insets`, beim jetzigen Stand von `model`: was die
+    /// App gerade meldet, ob das Band mit dem Höhenprofil steht, ob eine
+    /// Seite die Karte deckt.
+    @MainActor
+    init(model: AppModel, frame: SheetFrameView, whole: CGSize, insets: UIEdgeInsets) {
+        let fullWidth = whole.height > whole.width || whole.width < Self.sideWidth + 340
+        self.fullWidth = fullWidth
+        width = fullWidth ? max(0, whole.width - 2 * Design.gap) : Self.sideWidth
+        let wanted = (whole.height * (fullWidth ? frame.fraction : frame.fractionBesideMap)).rounded()
+        let slot = Design.touch + Design.gap
+        // Der Kopf mit „Schließen“ bleibt in jedem Fall.
+        let least = Design.touch + 17
+        let safe = whole.height - insets.top - insets.bottom - 2 * Design.gap
+        if model.coversMap {
+            // Über einer Seite ohne Karte bleibt die Reihe der Knöpfe frei.
+            height = max(min(wanted, safe - slot), min(wanted, 2 * Design.touch))
+            capacity = 2
+            return
+        }
+        // Über dem Band mit dem Höhenprofil.
+        let area = safe - max(0, model.bottomCover - Design.gap)
+        let top = Self.messagesTop(
+            areaWidth: whole.width - insets.left - insets.right - 2 * Design.gap,
+            content: model.hud.phase.content
+        )
+        let room = sheetRoom(
+            space: SheetSpaceView(
+                height: area,
+                above: top + (model.hud.flightData == nil ? 0 : slot),
+                // Über einem Blatt in voller Breite bleibt der Streifen
+                // frei, in dem das eigene Flugzeug steht.
+                between: Design.gap + (fullWidth ? Self.ownshipZone : 0),
+                field: slot,
+                wanted: wanted,
+                least: least,
+                // Über der Karte reichen die Meldungen höchstens bis zu
+                // ihrer Mitte; neben der Karte bis zum Blatt.
+                limit: fullWidth ? Self.middle(whole: whole, insets: insets) : nil
+            ),
+            airspace: model.hud.messages.map(\.airspace)
+        )
+        height = room.height
+        capacity = Int(room.capacity)
     }
 
-    /// Der Streifen über einem Blatt in voller Breite, der dem eigenen
-    /// Flugzeug gehört: Meldungen enden darüber, und die Karte setzt das
-    /// Flugzeug in seine Mitte. Unten in ihm steht die Zeile der Quelle.
-    static let ownshipZone: CGFloat = 200
+    /// Der Abstand von der Oberkante der Felder bis zur Mitte des
+    /// Bildschirms.
+    static func middle(whole: CGSize, insets: UIEdgeInsets) -> CGFloat {
+        whole.height / 2 - insets.top - Design.gap
+    }
+
+    /// Wie weit die Meldungen unter der Oberkante beginnen: in einem
+    /// schmalen Fenster unter den Knöpfen rechts oben, sonst daneben.
+    static func messagesTop(areaWidth: CGFloat, content: PhaseContentView) -> CGFloat {
+        areaWidth - buttonsWidth(content) - Design.gap < narrow ? Design.touch + Design.gap : 0
+    }
+
+    /// Breite der Knöpfe rechts oben mit ihrem Abstand: „Ebenen“ und
+    /// „Menü“, in Planung und Nachbereitung davor „Plan“ oder „Übersicht“.
+    static func buttonsWidth(_ content: PhaseContentView) -> CGFloat {
+        let count: CGFloat = content.planPage || content.flightSummary ? 3 : 2
+        return count * Design.touch + (count - 1) * Design.gap
+    }
 
     /// Wie viel das Blatt links von der Karte verdeckt.
     var left: CGFloat { fullWidth ? 0 : width + 2 * Design.gap }
