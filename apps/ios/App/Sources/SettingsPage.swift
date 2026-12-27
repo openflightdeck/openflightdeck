@@ -22,6 +22,8 @@ struct SettingsPage: View {
     @State private var notams: NotamStatusView?
     /// Quelle und Stand des Höhenwinds.
     @State private var winds: WindsStatusView?
+    /// Der Schalter zum Blatt des Zielplatzes, mit seinen Texten aus dem Kern.
+    @State private var arrival: ArrivalSettingView?
 
     private static let sections = settingsSections()
     /// Breite der Spalte mit den Abschnitten.
@@ -66,6 +68,7 @@ struct SettingsPage: View {
                 traffic = model.trafficPicture()
                 notams = model.notamStatus()
                 winds = model.windsStatus()
+                arrival = model.arrivalSetting()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -213,6 +216,21 @@ struct SettingsPage: View {
                 Text("Höhenwind")
             } footer: {
                 Text("Den Höhenwind lädt die App für den offenen Flug, sobald es Netz gibt. \(winds.attribution)")
+            }
+        }
+        if let arrival {
+            Section {
+                Toggle(arrival.label, isOn: Binding(
+                    get: { arrival.automatic },
+                    set: { wanted in
+                        model.setArrivalSheet(automatic: wanted)
+                        self.arrival = model.arrivalSetting()
+                    }
+                ))
+            } header: {
+                Text(arrival.header)
+            } footer: {
+                Text(arrival.note)
             }
         }
         if let notams {

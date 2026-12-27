@@ -284,6 +284,7 @@ private struct MessageField: View {
         case .routeChange: "arrow.uturn.backward"
         case .highlight: "mappin.and.ellipse"
         case .endFlight: "flag.checkered"
+        case .arrival: "airplane.arrival"
         case .more: "ellipsis"
         }
     }
