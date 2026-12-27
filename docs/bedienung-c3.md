@@ -182,7 +182,7 @@ Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der 
 
 Das Navlog im Flug mit dem QNH unter „Laufender Flug“ (nachgebessert nach der Durchsicht vom 27.12.2026):
 
-![Navlog im Flug mit QNH](img/c3-navlog-flug.jpg)
+![Navlog im Flug mit QNH, seit Schritt 4 ein Blatt](img/c3-blatt-navlog.jpg)
 
 Das Menü in den beiden anderen Bereichen (das Bild der Planung zeigt den Stand nach Schritt 2, ohne „Route und Navlog“ und über der Seite Planung):
 
@@ -275,7 +275,7 @@ Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke 
 - **Knöpfe rechts oben:** auf der Seite „Karte“ und „Menü“; auf der Karte in der Planung „Plan“, „Ebenen“ und „Menü“. „Karte“ zeigt die ganze Route.
 - **Höhenprofil und „Weiter“** stehen fest am unteren Rand, dazwischen links die Zeile mit Quelle und Stand. Der Inhalt des Schritts füllt die Fläche darüber und rollt. Bei eingeblendeter Tastatur weichen Profil und Knopf, damit das Eingabefeld Platz hat.
 - **Das Menü in der Planung** zeigt Flüge, Flugzeuge, Checklisten und Einstellungen. „Route und Navlog“ ist entfallen.
-- **Im Flug** gibt es die Spalte „Navlog“ weiter, nur zum Lesen, mit dem QNH unter „Laufender Flug“.
+- **Im Flug** gibt es die Spalte „Navlog“ weiter, nur zum Lesen, mit dem QNH unter „Laufender Flug“. Seit Schritt 4 ist sie ein Blatt über der Karte, siehe unten.
 
 Welche Zeile des Briefings zu welchem Schritt gehört, wann sie ihn offen hält und wann er ein Problem zeigt:
 
@@ -638,13 +638,13 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 - **Ein Abschnitt mehr in den Einstellungen:** „Luftraumwarnungen“, nach „Verkehrsempfänger“. Die Vorgabe nennt ihn nicht, die Schwellen und der Ton standen aber schon in „Daten“.
 - **Einstellungen ohne Hauptaktion.** Jeder Schalter wirkt sofort; die Aktionen der Abschnitte („Alle fehlenden laden“, „NOTAM-Paket neu einlesen“, „Ganzen Flug simulieren“) stehen in ihrem Abschnitt.
 - **Flugzeuge: zwei sichtbare Knöpfe je Zeile.** „Ändern“ ist der Knopf mit Wort, „Wählen“ steht daneben, weil beides gleich oft gebraucht wird. „Wählen“ führt wie bisher zurück.
-- **Checklisten bleiben ein Blatt.** Die Zeilen haben die neuen Knöpfe; verschieben lässt sich dort nichts, weil das Blatt nach Notfall und Normal ordnet und ein Schritt über diese Grenze nichts zeigte. Die Reihenfolge ändert man auf der Seite Flugzeug.
+- **Checklisten bleiben ein Blatt.** (Mit Schritt 4 erledigt: Sie sind ein Blatt im Aufbau aller Blätter, siehe unten.) Die Zeilen haben die neuen Knöpfe; verschieben lässt sich dort nichts, weil das Blatt nach Notfall und Normal ordnet und ein Schritt über diese Grenze nichts zeigte. Die Reihenfolge ändert man auf der Seite Flugzeug.
 - **Beladeblatt: „Übernehmen“ statt „Sichern“.** Das Beladeblatt gehört zum Entwurf des Flugzeugs; gesichert wird beides mit „Sichern“ auf der Seite Flugzeug. „Zurück“ im Beladeblatt fragt und stellt den Stand vor dem Öffnen wieder her.
 - **Nachbereitung: „Ins Logbuch“ öffnet den Eintrag des letzten Flugs,** nicht die Liste; die Liste steht eine Zeile darüber („Alle Einträge“) und im Menü. Ohne Eintrag heißt der Knopf „Logbuch“.
 - **Logbuch: unten rechts „Weitergeben“.** Die Vorgabe nennt für das Logbuch keine Aktion; die Tabelle ist die einzige, die für das ganze Logbuch gilt.
 - **NOTAM: unten rechts „Neu einlesen“.** Auch hier nennt die Vorgabe nichts.
 - **Flugplan: „Meldung kopieren“ unten rechts kopiert die Meldung der ersten Etappe, die noch nicht aufgegeben ist.** Bei einem Flug mit einer Etappe steht der Knopf nur dort; bei mehreren hat ihn auch jede Etappe.
-- **Seiten decken die Karte ganz,** auch im Flug. Flüge, Flugzeuge und Einstellungen sind im Flug über das Menü erreichbar wie bisher als Blatt; Meldungen (Warnungen, Hinweise) stehen auf jeder Seite oben, und beim Losrollen schließt der Kern die Seite.
+- **Seiten decken die Karte ganz,** auch im Flug. (Seit Schritt 4 ist im Flug nur noch „Einstellungen“ eine Seite, siehe unten.) Im Flug ist über das Menü nur „Einstellungen“ als Seite erreichbar; Meldungen (Warnungen, Hinweise) stehen auf jeder Seite oben, und beim Losrollen schließt der Kern die Seite.
 - **Rückfragen sind Dialoge des Systems** in der Mitte des Bildschirms, nicht Felder der App.
 - **„Rückflug“ gibt es erst ab zwei Wegpunkten.** Vorher stand er an jedem Flug.
 - **Startargument.** `-ofdLogbook YES` ist durch `-ofdPage logbook` ersetzt, siehe unten.
@@ -670,4 +670,199 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 - **Nachbereitung mit einem ganzen Flug** (Start und Landung an Flugplätzen) ist am Bildschirm nicht aufgenommen; die Tests `ux_021_debrief_page_after_a_flight` und `ux_021_debrief_page_after_taxiing` prüfen beide Fälle.
 - **Echte NOTAM** sind auf der neuen Seite nicht angesehen worden, nur die erfundenen.
 - **Die Wortwahl** der neuen Wörter (Tabelle oben, dazu „Zurück“, „Übersicht“, „Wählen“, „Übernehmen“, „Neu einlesen“, „Alle Einträge“, „Änderungen verwerfen?“) hat Rene noch nicht bestätigt.
-- **Blätter über der Karte** (Flugplatz, Nearest, „Was ist hier“, Navlog und Checklisten im Flug) sehen aus wie bisher; sie kommen mit Schritt 4.
+- **Blätter über der Karte** (Flugplatz, Nearest, „Was ist hier“, Navlog und Checklisten im Flug) sahen mit Schritt 3 aus wie bisher; sie sind mit Schritt 4 gebaut, siehe unten.
+
+## Stand: Schritt 4 ist gebaut (27.12.2026)
+
+Gebaut ist „Blätter über der Karte, Route im Flug ändern“ (UX-030 und UX-031), im Kern, an der Brücke und in der App. Der Stand liegt auf dem Branch `claude/project-thread-gn1qfr`; es gibt dazu keinen Pull Request, er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC und der laufenden Simulation dieses Flugs, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
+
+### Was jetzt wo steht
+
+- **Ein Blatt für alles über der Karte.** Flugplatz, „Nächste Flugplätze“, „Was ist hier“, Navlog, Checklisten und die einzelne Checkliste öffnen sich von unten im selben Aufbau: links die Überschrift, klein darunter, wovon das Blatt handelt (die Route, der Fortschritt der Checkliste, die Koordinaten), rechts „Niedriger“, „Höher“ und „Schließen“ in der Größe eines Felds. Liegt ein Blatt über einem anderen, steht links „Zurück“. Die Blätter des Systems mit ihrem eigenen Kopf gibt es dafür nicht mehr.
+- **Welches Blatt offen ist und wie hoch, hält der Kern** (`ofd_core::sheets`, Commands `sheet.open`, `sheet.back`, `sheet.close`, `sheet.height`). „Nächste Flugplätze“, Navlog und Checklisten stehen für sich: Wer eines öffnet, schließt, was offen war. Flugplatz, „Was ist hier“ und die einzelne Checkliste legen sich über das sichtbare Blatt, und „Zurück“ führt dorthin. Die Überschrift und die Zeile darunter nennt der Kern. Die Höhe gehört zur Art des Blatts und bleibt, bis der Pilot sie ändert.
+- **Drei Höhen, keine deckt die Karte zu.** Über der Karte nimmt ein Blatt 26, 36 oder 46 Prozent der Bildschirmhöhe ein; „Was ist hier“ öffnet sich niedrig, damit der angetippte Ort darüber zu sehen ist, die anderen in der mittleren Höhe. Die Grenze von 46 Prozent steht im Kern und hat einen Test. In der mittleren Höhe haben auf dem iPad mit 11 Zoll darüber die Flugdaten und drei Meldungen Platz, im Hoch- wie im Querformat; in der höchsten die Flugdaten, eine Meldung und die Zeile mit der Zahl der übrigen. Die App kürzt ein Blatt außerdem so weit, dass dieser Platz in jedem Fall bleibt (schmales Fenster, ausgeklapptes Höhenprofil, Tastatur). Am Kopf lässt sich das Blatt auch ziehen; die Knöpfe sind der Weg, der immer geht.
+- **Die Karte um das eigene Flugzeug bleibt sichtbar.** Im Hochformat geht das Blatt über die ganze Breite; darüber bleibt ein Streifen von 200 Punkten, in dem das Flugzeug steht, und die Karte rückt so, dass es dort steht. Im Querformat steht das Blatt 600 Punkte breit unten links, und die Karte rückt nach rechts, sodass das Flugzeug in der Mitte des freien Teils steht. Unter „Was ist hier“ rückt die Karte nur so weit wie nötig, damit der angetippte Ort nicht aus dem Bild läuft. Die Zeile mit Quelle und Stand und der Knopf „Nearest“ stehen über dem Blatt (hoch) oder rechts daneben (quer); das Band mit dem Höhenprofil bleibt darunter.
+- **Meldungen bleiben darüber lesbar.** Die Meldungen stehen links oben wie immer. Wie viele Felder über dem Blatt Platz haben, rechnet die App aus der Höhe, die das Blatt lässt; was nicht passt, steht hinter „n weitere Meldungen“, die wichtigste zuerst (UX-003, unverändert). Die Spalte neben der Karte, in der im Hochformat die dritte Zeile einer Meldung abgeschnitten war, gibt es nicht mehr: Die Felder der Meldungen haben wieder ihre volle Breite.
+- **Blätter folgen dem Bereich.** Navlog und „Nächste Flugplätze“ gibt es als Blatt nur im Flug (in der Planung steht das Navlog auf der Seite Planung, und Direct-To gibt es nur im Flug). Flugplatz, „Was ist hier“ und die Checklisten gibt es in jedem Bereich. Beim Wechsel des Bereichs schließt der Kern, was es dort nicht gibt; eine offene Checkliste bleibt beim Losrollen stehen. Eine gelöschte Checkliste nimmt ihr Blatt mit, und wer die Marke von „Was ist hier“ wegnimmt, schließt dessen Blatt.
+- **Eine Seite liegt über jedem Blatt.** Eine Seite, die für sich steht (Einstellungen, Flüge), schließt die Blätter. Unter einer Unterseite bleibt das Blatt liegen: „Neue Checkliste“ und „Ändern“ öffnen die Seite „Checkliste“, und „Zurück“ führt wieder zum Blatt. Ein neues Blatt schließt die Seiten.
+- **Über der Seite Planung und der Seite Nachbereitung ist ein Blatt höher** (40, 60 oder 80 Prozent): Dort gibt es keine Karte, die sichtbar bleiben muss. Über der Karte der Planung gilt die Grenze wie im Flug. Auch das entscheidet der Kern und hat einen Test.
+- **Route im Flug ändern** (UX-031). Im Blatt „Navlog“ steht im Flug oben die Route mit einer Zeile je Wegpunkt: „Info“ (bei Flugplätzen), „Direct-To“ und „Entfernen“. Unter den Wegpunkten stehen „Zeigen“ und „Einfügen“; „Einfügen“ öffnet eine Suche in derselben Zeile und setzt den gewählten Punkt voraus in die Route. Dasselbe geht mit einem Tipp auf die Karte: „Was ist hier“ und das Blatt eines Flugplatzes haben im Flug „Direct-To“ und „Einfügen“. Alles sind Commands im Kern (`route.remove`, `route.insert-ahead`, `route.direct-to`, `route.undo`); was eine Zeile anbietet, nennt der Kern (`ofd_core::route_changes`).
+- **Die Regeln dazu:** Entfernen lässt sich nur, was voraus liegt (der nächste Wegpunkt und alles dahinter), und nur solange die Route danach noch ein Leg hat. Ein neuer Wegpunkt kommt dorthin, wo der Umweg am kleinsten ist; zur Wahl stehen die Legs ab dem zum nächsten Wegpunkt, und in diesem zählt der Weg von der eigenen Position. Direct-To führt von der eigenen Position zum Wegpunkt; was von der Route dahinter liegt, bleibt. Eine Zwischenlandung an einem entfernten oder übersprungenen Wegpunkt entfällt mit ihm.
+- **„Rückgängig“.** Nach jeder Änderung steht fest über der Liste des Navlogs „Route geändert“ mit dem, was geändert wurde („EDAK entfernt“, „EDOJ eingefügt“, „Direct-To EDDC“), und dem Knopf „Rückgängig“. Er stellt die Route, die Zwischenlandungen, den nächsten Wegpunkt und das Navlog genau so wieder her, wie sie vor der Änderung waren. Ist das Navlog nicht zu sehen, steht dasselbe zwei Minuten lang als Meldung mit dem Knopf „Rückgängig“ links oben; so lässt sich auch ein Direct-To aus „Nächste Flugplätze“ mit einem Tipp zurücknehmen. Im Navlog bleibt „Rückgängig“ stehen, bis die nächste Änderung kommt; mehrere Änderungen lassen sich nacheinander zurücknehmen (bis zu 16).
+- **Eine Änderung im Flug wirkt sofort auf das, was aus der Route gerechnet wird:** das Navlog, das Höhenprofil und die Lufträume entlang der Route (für Navlog und Lufträume gibt es Tests, das Höhenprofil ist am Bildschirm gesehen). Die Luftraumwarnung selbst hängt nicht an der Route, sondern an Position und Kurs; daran ist nichts geändert.
+- **Das QNH** steht im Blatt „Navlog“ ganz oben mit Wert, Herkunft und „Ändern“, über der Route. Flugzeit, Blockzeit und die Uhrzeiten stehen unter „Laufender Flug“ weiter unten.
+- **Knöpfe in den Blättern** folgen der Regel aus der Nachbesserung zu Schritt 3: Schwarz ist die eine Hauptaktion („Bestätigen“ in der Checkliste, „Direct-To“ im Blatt Flugplatz und in „Was ist hier“, in der Planung „Zur Route“), grau ist der Rest („Info“, „Einfügen“, „Zeigen“, „Rückgängig“, „Ändern“), rot ist die Schrift nur bei dem, was etwas wegnimmt („Entfernen“, „Haken zurücknehmen“).
+
+### Im Flug: Blatt oder Seite
+
+Im Flug deckt nichts mehr die Karte ganz zu, wofür es ein Blatt gibt. Das Menü im Flug hat neben den drei Bereichen genau drei Zeilen:
+
+| Im Flug erreichbar | Als | Weg |
+| --- | --- | --- |
+| Navlog mit QNH, Route ändern | Blatt | Menü, „Navlog“ |
+| Checklisten, einzelne Checkliste | Blatt | Menü, „Checklisten“ |
+| Nächste Flugplätze | Blatt | Knopf „Nearest“ |
+| Flugplatz | Blatt | „Info“ in Nearest, im Navlog und in „Was ist hier“ |
+| Was ist hier | Blatt | Tipp auf die Karte |
+| QNH ändern | Dialog des Systems über der Karte | Tipp auf das Feld Flugdaten oder „Ändern“ im Navlog |
+| Ebenen, Menü | Feld rechts oben | wie bisher |
+| Einstellungen | Seite | Menü, „Einstellungen“; Tipp auf die Zeile mit Quelle und Stand |
+
+**Einstellungen** bleiben die einzige Seite, die im Flug die Karte zudeckt. Das ist vertretbar, weil dort im Flug nichts zu tun ist, was zum Fliegen gehört: Pakete laden, Schwellen der Warnungen, Empfänger, Quellen und Lizenzen. Wer sie trotzdem öffnet, sieht oben auf der Seite dieselben Meldungen wie über der Karte, eine Luftraumwarnung zuerst und in ihrer Farbe; der Warnton ist davon unabhängig. Das Bild unten zeigt die Seite im Flug beim Anflug auf die Kontrollzone Leipzig in 2000 ft mit der roten Warnung.
+
+**NOTAM und Flugplan** sind im Flug nicht als Seite erreichbar: Beide öffnen sich aus dem Schritt „Briefing“ der Planung. Die NOTAM zu einem Platz stehen im Flug im Blatt des Flugplatzes, die zu einem Ort in „Was ist hier“. **Flüge, Flugzeuge und Logbuch** stehen im Flug nicht im Menü (so seit Schritt 1); wer sie braucht, wechselt den Bereich.
+
+### Bilder
+
+Alle im Flug mit laufender Simulation aufgenommen, außer dem letzten.
+
+Hochformat, Tag: Navlog in der mittleren Höhe mit dem QNH oben und der Route; darüber die Flugdaten und drei Meldungen, die Meldung zum Luftraum mit allen drei Zeilen.
+
+![Navlog als Blatt](img/c3-blatt-navlog.jpg)
+
+Nach „Entfernen“ von EDAK: „Route geändert“ mit „Rückgängig“ fest über der Liste. Nach dem Schließen steht dasselbe als Meldung.
+
+![Navlog nach einer Änderung](img/c3-blatt-navlog-geaendert.jpg)
+![Meldung mit „Rückgängig“](img/c3-blatt-rueckgaengig-meldung.jpg)
+
+Nächste Flugplätze, und der Flugplatz darüber mit „Zurück“:
+
+![Nächste Flugplätze](img/c3-blatt-nearest.jpg)
+![Flugplatz](img/c3-blatt-flugplatz.jpg)
+
+„Was ist hier“ nach einem Tipp auf die Karte, niedrig, mit der Marke am Ort:
+
+![Was ist hier](img/c3-blatt-was-ist-hier.jpg)
+
+Checklisten und eine Checkliste; die nächste Liste und der nächste Punkt sind hinterlegt:
+
+![Checklisten](img/c3-blatt-checklisten.jpg)
+![Checkliste](img/c3-blatt-checkliste.jpg)
+
+Nacht:
+
+![Navlog im Nachtstil](img/c3-blatt-nacht-navlog.jpg)
+![Checkliste im Nachtstil](img/c3-blatt-nacht-checkliste.jpg)
+
+Querformat: Das Blatt steht unten links, das Flugzeug in der Mitte des freien Teils. „Was ist hier“ nach einem Tipp auf den Platz Altes Lager oben rechts: Der Ort bleibt im Bild. Das letzte Bild zeigt das Navlog in der höchsten Stellung im Nachtstil; die Meldungen sind dann zusammengefasst.
+
+![Navlog quer](img/c3-blatt-quer-navlog.jpg)
+![Nächste Flugplätze quer](img/c3-blatt-quer-nearest.jpg)
+![Was ist hier quer](img/c3-blatt-quer-was-ist-hier.jpg)
+![Navlog quer, Nacht, höchste Stellung](img/c3-blatt-quer-nacht-navlog.jpg)
+
+Eine Seite im Flug: „Einstellungen“ beim Anflug auf die Kontrollzone Leipzig in 2000 ft. Die Warnung steht oben auf der Seite. (Aufgenommen mit einer Position, die der Simulator liefert, nicht mit der Simulation der App.)
+
+![Warnung auf einer offenen Seite im Flug](img/c3-blatt-seite-warnung.jpg)
+
+In der Planung liegt ein Blatt über der Seite und ist höher; hier der Flugplatz aus dem Schritt „Route“:
+
+![Flugplatz über der Seite Planung](img/c3-blatt-planung-flugplatz.jpg)
+
+### Verzeichnis: Was die bisherigen Blätter konnten und wo es jetzt steht
+
+**Flugplatz**
+
+| Bisher | Jetzt |
+| --- | --- |
+| Überschrift mit Kennung und Name, „Schließen“ | Kopf des Blatts; „Zurück“, wenn es über einem anderen liegt |
+| „Direct-To“ (im Flug) | erste Zeile, schwarz; danach schließen sich die Blätter, und die Meldung bietet „Rückgängig“ |
+| „Zur Route“ (in der Planung) | erste Zeile, in der Planung schwarz |
+| neu | „Einfügen“ im Flug: der Platz als Wegpunkt voraus |
+| Art, Platzhöhe, PPR, Privatplatz | unverändert, unter den Knöpfen |
+| Wetter jetzt (METAR), Wind je Piste, Vorhersage (TAF), Quelle des Wetters | unverändert |
+| Pisten, Frequenzen | unverändert |
+| NOTAMs zum Platz mit Stand und Vorbehalt | unverändert |
+| Platzrunde (Hinweis auf AIP und Sichtanflugkarte) | unverändert |
+| Daten: Herkunft, Stand, „Nicht für die Navigation“ | unverändert |
+
+**Nächste Flugplätze**
+
+| Bisher | Jetzt |
+| --- | --- |
+| Liste nach Entfernung mit Art, längster Piste, Frequenz, Entfernung, Peilung, Flugzeit | unverändert; aktualisiert sich alle 5 Sekunden |
+| Tipp auf die Zeile: Direct-To | unverändert; dazu der schwarze Knopf „Direct-To“ in der Zeile |
+| Knopf mit „i“: Flugplatz | grauer Knopf „Info“; das Blatt Flugplatz legt sich darüber |
+| „Die nächsten Flugplätze gibt es nur mit gültiger Position“ | unverändert |
+| Fußzeile, was die Liste auslässt | unverändert |
+
+**Was ist hier**
+
+| Bisher | Jetzt |
+| --- | --- |
+| Überschrift mit den Koordinaten | Überschrift „Was ist hier“, die Koordinaten klein darunter |
+| Der Punkt unter dem Finger mit Art und Herkunft | erste Zeile; ohne Punkt steht dort „Dieser Ort“ |
+| „Direct-To“ (im Flug), „Zur Route“ (in der Planung) | in der ersten Zeile rechts |
+| neu | „Einfügen“ im Flug |
+| Von der eigenen Position: Entfernung, Peilung, Flugzeit | unverändert |
+| Flugplatz am Ort mit Tipp zum Blatt | Zeile mit grauem „Info“ |
+| Lufträume am Ort (Tipp lässt sie aufleuchten), großräumige, befristete | unverändert |
+| NOTAMs an diesem Ort | unverändert |
+| Gelände, Daten | unverändert |
+| Marke auf der Karte, solange das Blatt offen ist | unverändert; „Schließen“ nimmt sie weg |
+
+**Navlog im Flug (bisher Spalte neben der Karte)**
+
+| Bisher | Jetzt |
+| --- | --- |
+| Spalte rechts neben der Karte, über das Menü | Blatt von unten, über das Menü; ein zweiter Tipp auf „Navlog“ schließt es |
+| „Laufender Flug“: QNH mit Herkunft und „Ändern“ | ganz oben im Blatt |
+| „Laufender Flug“: Flugzeit, Blockzeit, Losrollen, Abheben | unter dem Navlog |
+| Hinweise zur Route | oben, vor der Route |
+| Route nur zum Lesen, Tipp zeigt den Ort | Route mit „Info“, „Direct-To“, „Entfernen“ je Wegpunkt, „Zeigen“, „Einfügen“ mit Suche; Tipp auf die Zeile zeigt den Ort |
+| Navlog je Leg mit Summe, Etappen, Kraftstoff mit den beiden Uhrzeiten, Beladung, Tageslicht, Gelände, Frequenzen in Flugreihenfolge, Lufträume entlang der Route | unverändert, in dieser Reihenfolge darunter |
+| neu | „Route geändert“ mit „Rückgängig“ fest über der Liste |
+
+**Checklisten**
+
+| Bisher | Jetzt |
+| --- | --- |
+| Blatt des Systems mit „Schließen“, über das Menü und aus der Planung | Blatt im gemeinsamen Aufbau; unter „Checklisten“ steht das Flugzeug |
+| Notfall zuerst, dann Normal; „als nächste dran“ | unverändert; die nächste Liste ist hinterlegt |
+| „Öffnen“, in der Planung „Ändern“ und „Löschen“ hinter den drei Punkten | unverändert |
+| „Alle Haken zurücknehmen“ | grauer Knopf mit roter Schrift |
+| „Neue Checkliste“ (in der Planung) | grauer Knopf; öffnet die Seite „Checkliste“, „Zurück“ führt zum Blatt |
+| Checkliste: Punkte zum Abhaken, der nächste hinterlegt, „Bestätigen“, „Weiter: nächste Liste“ | unverändert; der Fortschritt („1 von 4“) steht unter der Überschrift |
+| Checkliste: „Zurücknehmen“ oben rechts | „Haken zurücknehmen“ unter den Punkten, rote Schrift |
+
+### Abweichungen von der Vorgabe und Auslegungen
+
+1. **Rechts im Kopf stehen drei Knöpfe:** „Niedriger“, „Höher“, „Schließen“. Die Vorgabe nennt nur „Schließen“. Die Höhe muss sich ohne Ziehen stellen lassen; mit Handschuh oder in Turbulenz ist Ziehen kein verlässlicher Weg.
+2. **Drei feste Höhen** (26, 36, 46 Prozent) statt einer freien. Jede ist so gewählt, dass über ihr feststeht, was zu sehen bleibt.
+3. **Im Querformat steht das Blatt unten links, nicht über die ganze Breite.** So bleibt rechts die Karte in voller Höhe frei, und das Flugzeug steht in ihrer Mitte. Die Meldungen stehen links darüber; Blatt und Meldungen teilen sich dort die Höhe.
+4. **Blätter gibt es auch über der Seite Planung und der Seite Nachbereitung** (Flugplatz, Checklisten), dort höher. Die Vorgabe spricht vom Flug; ohne das hätte der Flugplatz in der Planung einen zweiten Aufbau gebraucht.
+5. **Nach „Direct-To“, „Einfügen“ und „Zur Route“ aus dem Blatt eines Flugplatzes oder aus „Was ist hier“ schließen sich alle Blätter.** Der Pilot sieht die Karte mit der neuen Route und die Meldung mit „Rückgängig“. Im Navlog bleibt das Blatt offen.
+6. **„Rückgängig“ nimmt mehrere Änderungen nacheinander zurück** (bis zu 16), nicht nur die letzte. Die Vorgabe verlangt „bis zur nächsten Änderung“; mehr schadet nicht, und nach einem falschen Tipp auf den falschen Wegpunkt sind es oft zwei.
+7. **Die Meldung mit „Rückgängig“ steht zwei Minuten,** dann nicht mehr; im Navlog bleibt der Knopf. So liegt links oben nicht dauerhaft ein Feld über der Karte.
+8. **„Rückgängig“ übersteht keinen Neustart der App.** Die geänderte Route ist gesichert wie jede Änderung am Flug, der Stand davor nicht. Ein anderer Flug hat sein eigenes „Rückgängig“; es gilt nie für einen Flug, zu dem es nicht gehört.
+9. **Entfernen nur voraus und nur, solange ein Leg bleibt.** Was hinter dem Flugzeug liegt, steht im Navlog ohne „Entfernen“. Die Route ganz zu verwerfen gibt es im Flug nicht; das geht in der Planung.
+10. **„Einfügen“ fragt nicht nach der Stelle.** Der Kern setzt den Punkt dorthin, wo der Umweg am kleinsten ist. Wer ihn woanders haben will, nimmt die Änderung zurück und fliegt ihn mit „Direct-To“ an oder ordnet in der Planung.
+11. **Das QNH steht über der Route,** nicht mehr unter „Laufender Flug“. In der mittleren Höhe wäre es sonst erst nach dem Rollen der Liste zu sehen.
+12. **In Listen hat jede Zeile ihren schwarzen Knopf** („Direct-To“ in Nearest, „Öffnen“ bei den Checklisten), wie „Öffnen“ in der Liste der Flüge. „Eine Hauptaktion“ gilt dort je Zeile.
+13. **„Zur Route“ hat zwei Bedeutungen,** wie schon vorher: am Flugplatz und in „Was ist hier“ hängt es den Ort an die Route an. Im Flug heißt derselbe Schritt „Einfügen“ und setzt den Ort voraus in die Route.
+14. **Die Seite „Checkliste“ zum Anlegen und Ändern bleibt eine Seite** über dem Blatt. Im Flug ist sie nicht erreichbar.
+15. **Startargumente:** `-ofdSheet navlog`, `nearest`, `checklists` oder `checklist` öffnet das Blatt, `-ofdSheetHeight low`, `half` oder `high` stellt die Höhe. `-ofdPlan YES` öffnet jetzt das Blatt „Navlog“.
+
+### Was beim Ansehen auffiel
+
+- **Die erste Fassung war zu hoch.** Mit 30, 46 und 62 Prozent blieb in der höchsten Stellung im Hochformat nur eine Meldung über dem Blatt, im Querformat mit dem Band des Höhenprofils keine. Die Höhen sind deshalb auf 26, 36 und 46 Prozent gesenkt, und die App kürzt ein Blatt, bevor es die Flugdaten, eine Meldung und die Zeile mit den übrigen verdrängt.
+- **Im Hochformat verdeckten die Meldungen das Flugzeug,** solange die Karte es in die Mitte des freien Teils rückte. Über einem Blatt in voller Breite steht es jetzt in einem eigenen Streifen direkt über dem Blatt, und die Meldungen enden darüber.
+- **Im Querformat brachen die Knöpfe einer Wegpunktzeile in eine zweite Zeile um.** Das Blatt ist dort 600 statt 560 Punkte breit, und die Beschreibung bricht um, nicht die Knöpfe.
+- **„Was ist hier“ in der niedrigen Stellung schnitt die Knöpfe ab.** Name und Knöpfe stehen in einer Zeile ganz oben.
+- **Unter „Was ist hier“ lief der angetippte Ort aus dem Bild,** wenn die Karte für das Blatt rückte. Sie rückt dort nur so weit wie nötig.
+- **„Rückgängig“ war nach einer Änderung nicht zu sehen,** wenn die Liste gerollt war. Die Zeile steht fest über der Liste.
+- **Die Checkliste, die als nächste dran ist, war nicht hinterlegt.** Behoben.
+- **Im Querformat zeigt das Blatt in der mittleren Höhe wenig** (im Navlog das QNH und einen Wegpunkt, in Nearest zwei Plätze), weil sich Meldungen und Blatt links die Höhe teilen. „Höher“ zeigt mehr und fasst die Meldungen zusammen. Das ist so gewollt, aber eng; siehe „Was Rene entscheiden muss“ in `STATUS.md`.
+- **Ein freier Wegpunkt heißt wie seine Koordinaten** („52.06946°N 12.98999°E“), auch im Feld Flugdaten und in „Rückgängig“. Das war schon so und ist nicht geändert.
+- **Durchprobiert im Simulator:** jedes der Blätter öffnen, höher und niedriger stellen, schließen; Flugplatz über Nearest und zurück; „Was ist hier“ über dem Navlog; Entfernen, Einfügen über die Suche und über die Karte, Direct-To aus dem Navlog, jedes mit „Rückgängig“ im Blatt und als Meldung; eine Checkliste bestätigen und die Haken zurücknehmen; ein Tipp neben einen Knopf in einer Zeile löst nichts aus; die Zeile mit Quelle und Stand über dem Blatt öffnet die Einstellungen; Blätter über der Seite Planung, „Ändern“ einer Checkliste und zurück zum Blatt.
+
+### Was fehlt oder offen ist
+
+- **Auf dem iPad** hat den Stand noch niemand gesehen, und niemand hat ihn im Flug benutzt.
+- **Kein Pull Request.** Schritt 3 und Schritt 4 liegen auf dem Branch.
+- **Die Anordnung misst kein automatischer Test.** Welches Blatt offen ist, wie hoch, was im Kopf steht, was eine Wegpunktzeile anbietet, wohin ein neuer Wegpunkt kommt und was „Rückgängig“ wiederherstellt, prüfen die Tests `ux_030_…` und `ux_031_…` im Kern und an der Brücke. Dass Meldungen und Flugzeug über dem Blatt frei bleiben, zeigen die Bilder für das iPad mit 11 Zoll; auf anderen Größen sorgt die Rechnung der App dafür, gesehen ist es dort nicht.
+- **VoiceOver:** Jeder Knopf nennt, wovon er handelt („EDAK aus der Route entfernen“, „Rückgängig: EDAK entfernt“, „Blatt höher stellen“). Über einer Seite steht das Blatt für VoiceOver allein, über der Karte bleiben Meldungen und Knöpfe erreichbar. Geprüft über die Liste der Elemente im Simulator, nicht mit eingeschaltetem VoiceOver.
+- **Mit eingeblendeter Bildschirmtastatur** ist die Suche hinter „Einfügen“ nicht gesehen; der Simulator hatte die Tastatur des Mac.
+- **Im Programm `ofd`** gibt es die Befehle für Blätter nicht (es hat keinen Bildschirm) und „Rückgängig“ auch nicht; `route.insert-ahead` und `route.undo` sind bisher nur über den Kern und die App erreichbar.
+- **Die Wortwahl** der neuen Wörter hat Rene noch nicht bestätigt: „Schließen“, „Höher“, „Niedriger“, „Einfügen“, „Entfernen“, „Rückgängig“, „Route geändert“, „Was ist hier“, „Nächste Flugplätze“, „Dieser Ort“.
+- **Blatt für den Zielplatz** (Skizze mit Pisten und Wind) kommt mit Schritt 6 und nutzt denselben Aufbau.

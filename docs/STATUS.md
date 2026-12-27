@@ -24,9 +24,22 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 Beim Ansehen gefunden und behoben: Das Startargument `-ofdLogbook YES` (nur Debug) hieß wie der Schlüssel, unter dem das Logbuch abgelegt ist, und verdeckte es für diesen Start; es heißt jetzt `-ofdPage logbook`.
 
+**Schritt 4 „Blätter über der Karte, Route im Flug ändern“ ist gebaut (27.12.2026), UX-030 und UX-031:** im Kern (`ofd_core::sheets`, `ofd_core::route_changes`, Commands `sheet.open`, `sheet.back`, `sheet.close`, `sheet.height`, `route.insert-ahead`, `route.undo`), an der Brücke und in der App (`MapSheet.swift` und die Inhalte der Blätter). Der Stand liegt auf dem Branch `claude/project-thread-gn1qfr`, **ohne Pull Request, nicht in `main` und nicht auf dem iPad**. `cargo xtask ci` ist lokal grün (27.12.2026, 723 Tests). Flugplatz, „Nächste Flugplätze“, „Was ist hier“, Navlog, Checklisten und die einzelne Checkliste öffnen sich von unten im selben Aufbau (Überschrift links, rechts „Niedriger“, „Höher“, „Schließen“ in der Größe eines Felds); welches offen ist und wie hoch, hält der Kern. Über der Karte nimmt ein Blatt 26, 36 oder 46 Prozent der Höhe ein; die Karte rückt so, dass das eigene Flugzeug sichtbar bleibt, und die Meldungen enden über dem Blatt. Das Navlog im Flug ist ein Blatt statt der Spalte, mit dem QNH oben; die abgeschnittene dritte Zeile einer Meldung im Hochformat ist damit erledigt. Im Navlog im Flug lässt sich ein Wegpunkt entfernen, einfügen und direkt anfliegen; „Rückgängig“ stellt Route, Zwischenlandungen, nächsten Wegpunkt und Navlog genau wieder her und steht bei geschlossenem Navlog zwei Minuten als Meldung da. Im Flug ist nur noch „Einstellungen“ eine Seite; eine Luftraumwarnung steht dort oben (im Simulator beim Anflug auf die Kontrollzone Leipzig gezeigt, Bild `c3-blatt-seite-warnung.jpg`). `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Verzeichnis, Bilder (`docs/img/c3-blatt-*.jpg`) und Abweichungen stehen in [bedienung-c3.md](bedienung-c3.md).
+
+Offen aus Schritt 4, für Rene:
+
+- **Höhen der Blätter:** 26, 36 und 46 Prozent über der Karte. Im Querformat zeigt das Blatt in der mittleren Höhe wenig (im Navlog das QNH und einen Wegpunkt), weil sich Meldungen und Blatt links die Höhe teilen. Soll das Blatt im Querformat höher sein und dafür früher Meldungen zusammenfassen, oder so bleiben?
+- **Drei Knöpfe im Kopf** („Niedriger“, „Höher“, „Schließen“) statt nur „Schließen“, und das Blatt im Querformat unten links statt über die ganze Breite.
+- **„Rückgängig“:** mehrere Schritte zurück (bis 16), die Meldung dazu zwei Minuten, nach einem Neustart der App nicht mehr. Reicht das?
+- **Entfernen nur voraus,** und „Einfügen“ setzt den Punkt von selbst dorthin, wo der Umweg am kleinsten ist, ohne nach der Stelle zu fragen.
+- **Nach Direct-To oder „Einfügen“ aus Flugplatz und „Was ist hier“ schließen sich die Blätter.**
+- **Im Flug nicht erreichbar:** NOTAM-Seite, Flugplan, Flüge, Flugzeuge, Logbuch (NOTAM zu einem Platz oder Ort stehen im Blatt). Fehlt davon etwas im Flug?
+- **Wortwahl bestätigen:** „Schließen“, „Höher“, „Niedriger“, „Einfügen“, „Entfernen“, „Rückgängig“, „Route geändert“, „Dieser Ort“.
+- **Ansehen auf dem iPad** und im Flug ausprobieren, auch die Suche hinter „Einfügen“ mit der Bildschirmtastatur.
+
 Offen aus Schritt 3, für Rene:
 
-- **Abweichungen und Auslegungen durchsehen** (Liste in bedienung-c3.md), vor allem: über einer Seite steht rechts oben nur „Menü“; jede Seite hat „Zurück“; Einstellungen ohne Hauptaktion und mit dem Abschnitt „Luftraumwarnungen“; „Ins Logbuch“ öffnet den Eintrag des letzten Flugs; Checklisten bleiben bis Schritt 4 ein Blatt; Seiten decken auch im Flug die Karte.
+- **Abweichungen und Auslegungen durchsehen** (Liste in bedienung-c3.md), vor allem: über einer Seite steht rechts oben nur „Menü“; jede Seite hat „Zurück“; Einstellungen ohne Hauptaktion und mit dem Abschnitt „Luftraumwarnungen“; „Ins Logbuch“ öffnet den Eintrag des letzten Flugs. (Die Checklisten sind seit Schritt 4 ein Blatt im gemeinsamen Aufbau, und im Flug deckt nur noch „Einstellungen“ die Karte.)
 - **Wortwahl bestätigen:** „Zurück“, „Übersicht“, „Öffnen“, „Ändern“, „Wählen“, „Duplizieren“, „geöffnet“, „gewählt“, „Neues Flugzeug“, „Neue Checkliste“, „Übernehmen“, „Neu einlesen“, „Weitergeben“, „Alle Einträge“, „Änderungen verwerfen?“.
 - **Ansehen auf dem iPad,** auch mit der Bildschirmtastatur.
 
@@ -44,7 +57,7 @@ Offen aus Schritt 1, für Rene:
 - **Abweichungen vom Entwurf durchsehen**, vor allem: Kacheln „NOTAM“ und „Verkehr“ gibt es nur mit Daten; „Automatisch“ behält bei verlorener Position den letzten Ort; lange Rufnamen stehen klein über der Frequenz.
 - „NOTAM“ und „Verkehr“ hat am Bildschirm noch niemand geschaltet (im Simulator gab es dazu keine Daten).
 
-Nächster Schritt: Durchsicht von Schritt 3 und sein Pull Request auf Renes Wort; danach Schritt 4 „Blätter über der Karte“ (UX-030 und UX-031) und die Schritte 5 und 6 in der Reihenfolge aus bedienung-c3.md.
+Nächster Schritt: Durchsicht von Schritt 3 und Schritt 4 und ihr Pull Request auf Renes Wort; danach Schritt 5 „Simulation“ (UX-040) und Schritt 6 „Zielplatz“ (UX-041) in der Reihenfolge aus bedienung-c3.md.
 
 ## M11 Höhenwind, Etappen, Flugplan, Logbuch (in `main` seit dem 2.12.2026, Pull Request 30; Aufgeben des Flugplans nicht möglich)
 

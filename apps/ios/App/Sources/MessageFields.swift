@@ -254,6 +254,7 @@ private struct MessageField: View {
         case .traffic: "antenna.radiowaves.left.and.right.slash"
         case .data: "exclamationmark.triangle.fill"
         case .directTo: "arrow.up.right"
+        case .routeChange: "arrow.uturn.backward"
         case .highlight: "mappin.and.ellipse"
         case .endFlight: "flag.checkered"
         case .more: "ellipsis"

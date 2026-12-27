@@ -435,7 +435,7 @@ struct PlanningPage: View {
                     Spacer(minLength: 0)
                 }
                 Button {
-                    model.showsChecklists = true
+                    model.openSheet(.checklists)
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "checklist")

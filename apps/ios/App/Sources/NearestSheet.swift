@@ -1,70 +1,51 @@
 import OFDCore
 import SwiftUI
 
-/// Die Liste der nächsten Flugplätze, wie sie beim Öffnen stand.
-struct NearestList: Identifiable {
-    struct Unavailable: Error {
-        let reason: String
-    }
-
-    let id = UUID()
-    var airports: Result<[NearbyAirportView], Unavailable>
+/// Warum es gerade keine Liste der nächsten Flugplätze gibt.
+struct NearestUnavailable: Error {
+    let reason: String
 }
 
-/// Die nächsten Flugplätze zur eigenen Position. Ein Tipp auf eine Zeile ist
-/// Direct-To dorthin: vom Kartenbild aus zwei Tipps (FLT-002). Die Zeilen
-/// sind so hoch, dass sie sich auch bei Turbulenz treffen lassen.
-struct NearestSheet: View {
+/// Die nächsten Flugplätze zur eigenen Position, als Inhalt eines Blatts
+/// (UX-030). „Direct-To“ in einer Zeile führt geradewegs dorthin: vom
+/// Kartenbild aus zwei Tipps (FLT-002); ein Tipp auf die Zeile selbst tut
+/// dasselbe. Die Zeilen sind so hoch, dass sie sich auch bei Turbulenz
+/// treffen lassen. „Info“ öffnet das Blatt des Flugplatzes darüber.
+struct NearestContent: View {
     let model: AppModel
-    @State var list: NearestList
-    /// Die geöffneten Flugplatzinfos.
-    @State private var path: [PointKeyView] = []
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                switch list.airports {
-                case .failure(let unavailable):
-                    ContentUnavailableView(
-                        "Keine eigene Position",
-                        systemImage: "location.slash",
-                        description: Text("Die nächsten Flugplätze gibt es nur mit gültiger Position. (\(unavailable.reason))")
-                    )
-                case .success(let airports):
-                    List {
-                        Section {
-                            ForEach(airports, id: \.key) { airport in
-                                NearestRow(airport: airport) {
-                                    if model.directTo(.record(key: airport.key)) { dismiss() }
-                                } info: {
-                                    path.append(airport.key)
-                                }
+        Group {
+            switch model.nearest {
+            case .failure(let unavailable):
+                ContentUnavailableView(
+                    "Keine eigene Position",
+                    systemImage: "location.slash",
+                    description: Text("Die nächsten Flugplätze gibt es nur mit gültiger Position. (\(unavailable.reason))")
+                )
+            case .success(let airports):
+                List {
+                    Section {
+                        ForEach(airports, id: \.key) { airport in
+                            NearestRow(airport: airport) {
+                                if model.directTo(.record(key: airport.key)) { model.closeSheets() }
+                            } info: {
+                                model.openSheet(.airport(key: airport.key))
                             }
-                        } footer: {
-                            Text("Tippen: Direct-To. Ohne geschlossene Plätze, Hubschrauberlandeplätze und Wasserflugplätze. Peilung missweisend, Zeit bei der aktuellen Geschwindigkeit über Grund.")
                         }
+                    } footer: {
+                        Text("Ohne geschlossene Plätze, Hubschrauberlandeplätze und Wasserflugplätze. Peilung missweisend, Zeit bei der aktuellen Geschwindigkeit über Grund.")
                     }
-                    .listStyle(.plain)
                 }
+                .sheetList()
             }
-            .navigationTitle("Nächste Flugplätze")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: PointKeyView.self) { key in
-                AirportLoader(model: model, key: key) { dismiss() }
-            }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Schließen") { dismiss() }
-                }
-            }
-            // Im Flug wandert die Position; die Liste hält alle fünf
-            // Sekunden Schritt, solange sie offen ist.
-            .task {
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(5))
-                    if path.isEmpty { list = NearestList(airports: model.loadNearest()) }
-                }
+        }
+        // Im Flug wandert die Position; die Liste hält alle fünf Sekunden
+        // Schritt, solange sie zu sehen ist.
+        .task {
+            while !Task.isCancelled {
+                model.refreshNearest()
+                try? await Task.sleep(for: .seconds(5))
             }
         }
     }
@@ -76,7 +57,7 @@ private struct NearestRow: View {
     let info: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 10) {
             Button(action: direct) {
                 HStack(alignment: .center, spacing: 14) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -85,10 +66,10 @@ private struct NearestRow: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                         Text(details)
-                            .font(.system(size: 16))
+                            .font(.system(size: 15))
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
                     }
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 3) {
@@ -105,15 +86,24 @@ private struct NearestRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Direct-To \(airport.icao ?? airport.name)")
-            Button(action: info) {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 24))
-                    .frame(width: 52, height: Design.touch)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Flugplatzinfos \(airport.icao ?? airport.name)")
+            // Gesprochen nennt die Zeile den Platz mit Entfernung und
+            // Richtung; was der Tipp tut, sagt der Hinweis.
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(
+                [airport.icao, airport.name, Format.nauticalMiles(airport.distanceNm), way, details]
+                    .compactMap { $0 }.joined(separator: ", ")
+            )
+            .accessibilityHint(Design.words.directTo)
+            WordButton("Info", spoken: "Flugplatzinfos \(airport.icao ?? airport.name)", action: info)
+            WordButton(
+                Design.words.directTo, prominent: true,
+                spoken: "Direct-To \(airport.icao ?? airport.name)", action: direct
+            )
         }
+        // Die Zeile ist schon so hoch wie ein Feld: ohne den Rand der Liste
+        // passen mehr Plätze ins Blatt.
+        .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
     }
 
     private var details: String {

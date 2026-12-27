@@ -1,16 +1,15 @@
 import OFDCore
 import SwiftUI
 
-/// Macht die Auskunft für `sheet(item:)` unterscheidbar: Jeder Ort ist ein
-/// eigenes Blatt.
-struct IdentifiedInspection: Identifiable {
-    let view: InspectionView
-    var id: String { "\(view.lat),\(view.lon)" }
-}
-
-/// „Was ist hier“: Lufträume mit Grenzen, Flugplätze, Weg von der eigenen
-/// Position und Gelände am angetippten Ort.
-struct InspectionSheet: View {
+/// „Was ist hier“ als Inhalt eines Blatts (UX-030): Lufträume mit Grenzen,
+/// Flugplätze, Weg von der eigenen Position und Gelände am angetippten Ort.
+/// Die Überschrift mit dem Ort steht im Kopf des Blatts; sie kommt aus dem
+/// Kern.
+///
+/// Im Flug führt „Direct-To“ geradewegs dorthin, und „Einfügen“ nimmt den
+/// Ort voraus in die Route (UX-031); beim Planen hängt „Zur Route“ ihn an.
+/// Was der Bereich vorsieht, sagt der Kern.
+struct InspectionContent: View {
     let model: AppModel
     let inspection: InspectionView
 
@@ -34,146 +33,122 @@ struct InspectionSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
+            // Der benannte Punkt unter dem Finger und daneben, was sich
+            // mit ihm tun lässt: in einer Zeile, damit beides auch im
+            // niedrigen Blatt dasteht. Der Ort selbst steht im Kopf des
+            // Blatts; ohne Punkt und ohne etwas zu tun gibt es dieses Feld
+            // nicht.
+            if inspection.point != nil || SheetTargetButtons.offers(model) {
                 Section {
-                    if let point = inspection.point {
+                    HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(point.title)
-                                .font(.headline)
-                            Text(point.subtitle)
-                                .font(.subheadline)
-                            Text(point.origin)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    // Direct-To im Flug, „Zur Route“ beim Planen: Was der
-                    // Bereich vorsieht, sagt der Kern.
-                    let content = model.hud.phase.content
-                    if content.directTo || content.routeEditing {
-                        HStack(spacing: 12) {
-                            if content.directTo {
-                                Button {
-                                    if model.directTo(target) { model.clearInspection() }
-                                } label: {
-                                    Label("Direct-To", systemImage: "arrow.up.right")
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
-                            if content.routeEditing {
-                                Button {
-                                    model.appendWaypoint(target)
-                                    model.clearInspection()
-                                } label: {
-                                    Label("Zur Route", systemImage: "plus")
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                }
-                                .buttonStyle(.borderedProminent)
+                            if let point = inspection.point {
+                                Text(point.title)
+                                    .font(.headline)
+                                Text(point.subtitle)
+                                    .font(.subheadline)
+                                Text(point.origin)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("Dieser Ort")
+                                    .font(.headline)
                             }
                         }
-                        .font(.headline)
-                    } else if inspection.point == nil {
-                        Text("\(decimal(abs(inspection.lat), 4))° \(inspection.lat >= 0 ? "N" : "S"), \(decimal(abs(inspection.lon), 4))° \(inspection.lon >= 0 ? "O" : "W")")
-                            .font(.subheadline)
-                            .monospacedDigit()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                        SheetTargetButtons(model: model, target: target, name: inspection.point?.title ?? "dieser Ort")
                     }
-                } header: {
-                    Text(inspection.point == nil ? "Dieser Ort" : "Punkt")
-                }
-
-                if let way = inspection.fromOwnship {
-                    Section("Von der eigenen Position") {
-                        LabeledContent("Entfernung", value: "\(decimal(way.distanceNm, 1)) NM")
-                        LabeledContent("Peilung", value: bearing(way))
-                        if let time = way.timeS {
-                            LabeledContent("Flugzeit bei aktueller Geschwindigkeit", value: duration(time))
-                        }
-                    }
-                }
-
-                if !inspection.airports.isEmpty {
-                    Section("Flugplatz") {
-                        ForEach(inspection.airports, id: \.self) { airport in
-                            // Pisten und Frequenzen stehen eine Ebene tiefer.
-                            NavigationLink(value: airport.key) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text([airport.icao, airport.name].compactMap { $0 }.joined(separator: "  "))
-                                        .font(.headline)
-                                    Text(airportLine(airport))
-                                        .font(.subheadline)
-                                    Text(airport.origin)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                let local = inspection.airspaces.filter { !$0.wideArea }
-                let wide = inspection.airspaces.filter(\.wideArea)
-                Section {
-                    if local.isEmpty {
-                        Text("Hier liegt kein Luftraum aus den Daten.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(local, id: \.self) { airspace in airspaceRow(airspace) }
-                } header: {
-                    Text("Lufträume")
-                } footer: {
-                    Text("Tippen lässt den Luftraum auf der Karte aufleuchten. Aufgeführt ist jeder Luftraum, in dessen seitlicher Grenze der Ort liegt, unabhängig von der Flughöhe.")
-                }
-                if !wide.isEmpty {
-                    Section("Großräumig") {
-                        ForEach(wide, id: \.self) { airspace in airspaceRow(airspace) }
-                    }
-                }
-
-                if !inspection.notams.isEmpty {
-                    Section {
-                        ForEach(inspection.notams, id: \.key) { notam in
-                            NotamRow(notam: notam)
-                        }
-                    } header: {
-                        Text("NOTAMs an diesem Ort")
-                    } footer: {
-                        Text("NOTAMs, deren Gebiet hier liegt und die in den nächsten 24 Stunden gelten. NOTAMs zu einem Flugplatz stehen beim Flugplatz, NOTAMs für ein ganzes Gebiet bei den NOTAMs zum Flug. \(inspection.notamSource ?? ""). Ersetzt keine Flugberatung.")
-                    }
-                }
-
-                if let terrain = inspection.terrain {
-                    Section("Gelände") {
-                        LabeledContent(
-                            "Höhe",
-                            value: String(format: "%.0f ft (%.0f m)", terrain.elevationFt, terrain.elevationM)
-                        )
-                        Text(terrain.origin)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("Daten") {
-                    Text(inspection.data)
-                        .font(.caption)
-                    Text("Entwicklungsstand. Nicht für die Navigation.")
-                        .font(.caption.weight(.semibold))
                 }
             }
-            .navigationTitle(coordinates)
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: PointKeyView.self) { key in
-                AirportLoader(model: model, key: key) { model.clearInspection() }
+
+            if let way = inspection.fromOwnship {
+                Section("Von der eigenen Position") {
+                    LabeledContent("Entfernung", value: "\(decimal(way.distanceNm, 1)) NM")
+                    LabeledContent("Peilung", value: bearing(way))
+                    if let time = way.timeS {
+                        LabeledContent("Flugzeit bei aktueller Geschwindigkeit", value: duration(time))
+                    }
+                }
+            }
+
+            if !inspection.airports.isEmpty {
+                Section("Flugplatz") {
+                    ForEach(inspection.airports, id: \.self) { airport in
+                        // Pisten und Frequenzen stehen im Blatt des
+                        // Flugplatzes; „Zurück“ führt von dort hierher.
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text([airport.icao, airport.name].compactMap { $0 }.joined(separator: "  "))
+                                    .font(.headline)
+                                Text(airportLine(airport))
+                                    .font(.subheadline)
+                                Text(airport.origin)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityElement(children: .combine)
+                            WordButton("Info", spoken: "Flugplatzinfos \(airport.icao ?? airport.name)") {
+                                model.openSheet(.airport(key: airport.key))
+                            }
+                        }
+                    }
+                }
+            }
+
+            let local = inspection.airspaces.filter { !$0.wideArea }
+            let wide = inspection.airspaces.filter(\.wideArea)
+            Section {
+                if local.isEmpty {
+                    Text("Hier liegt kein Luftraum aus den Daten.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(local, id: \.self) { airspace in airspaceRow(airspace) }
+            } header: {
+                Text("Lufträume")
+            } footer: {
+                Text("Tippen lässt den Luftraum auf der Karte aufleuchten. Aufgeführt ist jeder Luftraum, in dessen seitlicher Grenze der Ort liegt, unabhängig von der Flughöhe.")
+            }
+            if !wide.isEmpty {
+                Section("Großräumig") {
+                    ForEach(wide, id: \.self) { airspace in airspaceRow(airspace) }
+                }
+            }
+
+            if !inspection.notams.isEmpty {
+                Section {
+                    ForEach(inspection.notams, id: \.key) { notam in
+                        NotamRow(notam: notam)
+                    }
+                } header: {
+                    Text("NOTAMs an diesem Ort")
+                } footer: {
+                    Text("NOTAMs, deren Gebiet hier liegt und die in den nächsten 24 Stunden gelten. NOTAMs zu einem Flugplatz stehen beim Flugplatz, NOTAMs für ein ganzes Gebiet bei den NOTAMs zum Flug. \(inspection.notamSource ?? ""). Ersetzt keine Flugberatung.")
+                }
+            }
+
+            if let terrain = inspection.terrain {
+                Section("Gelände") {
+                    LabeledContent(
+                        "Höhe",
+                        value: String(format: "%.0f ft (%.0f m)", terrain.elevationFt, terrain.elevationM)
+                    )
+                    Text(terrain.origin)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Daten") {
+                Text(inspection.data)
+                    .font(.caption)
+                Text("Entwicklungsstand. Nicht für die Navigation.")
+                    .font(.caption.weight(.semibold))
             }
         }
-    }
-
-    private var coordinates: String {
-        let latitude = "\(decimal(abs(inspection.lat), 4))° \(inspection.lat >= 0 ? "N" : "S")"
-        let longitude = "\(decimal(abs(inspection.lon), 4))° \(inspection.lon >= 0 ? "O" : "W")"
-        return "\(latitude)  \(longitude)"
+        .sheetList()
     }
 
     /// Peilung missweisend, wie sie im Cockpit gebraucht wird, dazu
@@ -243,5 +218,55 @@ private struct AirspaceRow: View {
 
     private var kindAndClass: String {
         airspace.class == "–" ? airspace.kind : "\(airspace.kind) · Klasse \(airspace.class)"
+    }
+}
+
+/// Was sich mit einem Ort oder Flugplatz tun lässt, in einem Blatt: im Flug
+/// „Direct-To“ als die eine Hauptaktion und „Einfügen“ daneben, beim Planen
+/// „Zur Route“. Was der Bereich vorsieht, sagt der Kern; in der
+/// Nachbereitung steht nichts da.
+///
+/// Nach dem Tipp gehen die Blätter zu: Die Karte zeigt, was sich geändert
+/// hat, und bei den Meldungen steht „Rückgängig“.
+struct SheetTargetButtons: View {
+    let model: AppModel
+    let target: WaypointInput
+    /// Wovon die Knöpfe handeln, für VoiceOver.
+    let name: String
+
+    /// Ob der Bereich mit einem Ort etwas zu tun vorsieht.
+    @MainActor
+    static func offers(_ model: AppModel) -> Bool {
+        let content = model.hud.phase.content
+        return content.directTo || content.routeEditing || model.hud.routeChanges?.insert == true
+    }
+
+    var body: some View {
+        let content = model.hud.phase.content
+        let inserts = model.hud.routeChanges?.insert == true
+        HStack(spacing: 10) {
+            if content.directTo {
+                WordButton(
+                    Design.words.directTo, symbol: "arrow.up.right", prominent: true,
+                    spoken: "Direct-To \(name)"
+                ) {
+                    if model.directTo(target) { model.closeSheets() }
+                }
+            }
+            if inserts {
+                WordButton(Design.words.insert, symbol: "plus", spoken: "\(name) in die Route einfügen") {
+                    if model.insertAhead(target) { model.closeSheets() }
+                }
+            }
+            if content.routeEditing {
+                WordButton(
+                    Design.words.toRoute, symbol: "plus", prominent: !content.directTo,
+                    spoken: "\(name) an die Route anhängen"
+                ) {
+                    model.appendWaypoint(target)
+                    model.closeSheets()
+                }
+            }
+        }
     }
 }

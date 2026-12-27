@@ -52,6 +52,10 @@ struct Hud: Equatable {
     var planProfileOpen: Bool?
     /// Die offenen Seiten über dem Bereich (UX-021), die sichtbare zuletzt.
     var pages: [PageFrameView] = []
+    /// Das sichtbare Blatt über der Karte (UX-030), wie der Kern es hält.
+    var sheet: SheetFrameView?
+    /// Was sich an der Route im Flug ändern lässt (UX-031).
+    var routeChanges: RouteChangesView?
     /// In der Nachbereitung: ob die Seite oder die Karte zu sehen ist.
     var debriefView: PlanViewKind = .page
 }
@@ -72,7 +76,7 @@ struct PhaseHud: Equatable {
     /// Was der Bereich zeigt; die Oberfläche richtet sich danach.
     var content = PhaseContentView(
         dataBar: false, guidance: false, nextZone: false, directTo: false,
-        positionNotice: false, routeEditing: true, planningInputs: true, navlog: true,
+        positionNotice: false, routeEditing: true, routeChanges: false, planningInputs: true, navlog: true,
         dataAndSettings: true, profile: true, flightSummary: false, planPage: true
     )
     /// Ob sich das Flugzeug bewegt.
@@ -165,11 +169,6 @@ final class AppModel {
     private(set) var loading: LoadingView?
     /// Die Checklisten des offenen Flugs mit ihrem Stand (CHK-002).
     private(set) var checklists: ChecklistBoardView?
-    /// Ob die Checklisten offen sind.
-    var showsChecklists = false
-    /// Ob nach der Seite „Checkliste“ wieder die Checklisten dastehen
-    /// sollen: wenn die Seite von dort aus geöffnet wurde.
-    @ObservationIgnored var returnsToChecklists = false
     /// Das Logbuch, wie der Kern es zuletzt genannt hat.
     private(set) var logbook: LogbookScreenView?
     /// Die Route, wie „Karte“ sie zuletzt auf der Karte gezeigt hat.
@@ -180,16 +179,9 @@ final class AppModel {
     /// Ob die Seite Planung über der Karte liegt: im Bereich Planung,
     /// solange nicht die Karte gewählt ist.
     var showsPlanPage: Bool { hud.phase.content.planPage && hud.planView == .page }
-    /// Ob im Flug die Spalte mit dem Navlog neben der Karte stehen soll.
-    var showsPlan = false
-    /// Ob die Spalte mit dem Navlog dasteht: nur in einem Bereich, der sie
-    /// vorsieht und keine Seite Planung hat.
-    var showsNavlogPanel: Bool {
-        showsPlan && hud.phase.content.navlog && !hud.phase.content.planPage
-    }
-    /// Ob links neben der Karte eine Spalte steht: das Navlog. Die Karte
-    /// rückt ihre Mitte danach.
-    var showsSidePanel: Bool { showsNavlogPanel }
+    /// Das Blatt über der Karte (UX-030); `nil`, solange keines zu sehen
+    /// ist. Welches offen ist und in welcher Höhe, hält der Kern.
+    var sheet: SheetFrameView? { hud.sheet }
     /// Die Seite, die über dem Bereich liegt (UX-021); `nil`, solange der
     /// Bereich selbst zu sehen ist. Welche Seiten offen sind, hält der Kern.
     var page: PageFrameView? { hud.pages.last }
@@ -210,10 +202,9 @@ final class AppModel {
     var logEdit: Editing<LogDraft>?
     /// Fragt die sichtbare Seite, bevor sie verlassen wird.
     @ObservationIgnored private var pageGuard: (id: UUID, ask: (@escaping () -> Void) -> Bool)?
-    /// Die Liste der nächsten Flugplätze, solange sie offen ist.
-    var nearest: NearestList?
-    /// Die Auskunft zu einem Flugplatz, solange sie offen ist.
-    var airport: AirportDetailView?
+    /// Die nächsten Flugplätze, wie der Kern sie zuletzt genannt hat; mit
+    /// dem Grund, wenn es gerade keine Position gibt.
+    private(set) var nearest: Result<[NearbyAirportView], NearestUnavailable> = .success([])
     /// Ob das Band mit dem Höhenprofil unter der Karte steht: wenn der
     /// Bereich es vorsieht und die Ebene „Höhenprofil“ an ist.
     var showsProfile: Bool { hud.layers.profile && hud.phase.content.profile }
@@ -362,7 +353,6 @@ final class AppModel {
         // Nach der Route, damit die Simulation sie abfliegt.
         if arguments.bool(forKey: "ofdSimulation") { setSimulation(true) }
         if arguments.bool(forKey: "ofdSimFlight") { simulateFlight() }
-        if arguments.bool(forKey: "ofdPlan") { showsPlan = true }
         if arguments.bool(forKey: "ofdProfile") { profileExpanded = true }
         #if DEBUG
         // Nur für Bildschirmfotos: die App in einem Bereich beginnen lassen.
@@ -409,6 +399,22 @@ final class AppModel {
                 "simulation": .simulation, "sources": .sources, "about": .about,
             ][wanted]
             if let section { openPage(.settings(section: section)) }
+        }
+        // Nur für Bildschirmfotos: mit einem Blatt beginnen, in einer Höhe.
+        // `-ofdPlan YES` öffnet wie früher das Navlog.
+        let wantedSheet = arguments.string(forKey: "ofdSheet") ?? (arguments.bool(forKey: "ofdPlan") ? "navlog" : nil)
+        switch wantedSheet {
+        case "navlog": openSheet(.navlog)
+        case "nearest": openSheet(.nearest)
+        case "checklists": openSheet(.checklists)
+        case "checklist":
+            openSheet(.checklists)
+            if let id = checklists?.next ?? checklists?.lists.first?.id { openSheet(.checklist(checklist: id)) }
+        default: break
+        }
+        if let wanted = arguments.string(forKey: "ofdSheetHeight") {
+            let height: SheetHeightKind? = ["low": .low, "half": .half, "high": .high][wanted]
+            if let height, sheet != nil { setSheetHeight(height) }
         }
         if let code = arguments.string(forKey: "ofdAirport") {
             Task { [weak self] in
@@ -547,6 +553,8 @@ final class AppModel {
         hud.planStep = frame.planStep
         hud.planProfileOpen = frame.planProfileOpen
         hud.pages = frame.pages
+        hud.sheet = frame.sheet
+        hud.routeChanges = frame.routeChanges
         hud.debriefView = frame.debriefView
         return hud
     }
@@ -634,6 +642,8 @@ final class AppModel {
             forgetSilentReceiver()
         case .endDirectTo:
             endDirectTo()
+        case .undoRouteChange:
+            undoRouteChange()
         case .clearHighlight:
             clearFocus()
         case .endFlight:
@@ -651,11 +661,10 @@ final class AppModel {
             refreshAircraft()
             openPage(.aircraft)
         case .checklists:
-            showsChecklists = true
+            openSheet(.checklists)
         case .navlog:
-            // Das Navlog steht neben der Karte: Eine Seite davor geht zu.
-            if page != nil { closePages() }
-            showsPlan.toggle()
+            // Ein zweiter Tipp schließt das Blatt wieder.
+            if sheet?.sheet == .navlog { closeSheets() } else { openSheet(.navlog) }
         case .logbook:
             refreshLogbook()
             openPage(.logbook)
@@ -680,9 +689,6 @@ final class AppModel {
         case .logEntry(let entry): beginLogEdit(entry)
         default: break
         }
-        // Nur das Blatt „Checklisten“ merkt sich, dass es wieder
-        // erscheinen soll; es setzt das nach dem Öffnen.
-        returnsToChecklists = false
         run { try $0.openPage(page: page) }
         tick()
     }
@@ -695,21 +701,43 @@ final class AppModel {
 
     /// Schließt die sichtbare Seite, ohne nachzufragen: nach dem Sichern.
     func pageBackNow() {
-        let closing = page?.page
+        // Lag unter der Seite ein Blatt, etwa die Checklisten unter der
+        // Seite „Checkliste“, steht es danach wieder da: Das hält der Kern.
         run { try $0.pageBack() }
         tick()
-        // Von den Checklisten aus geöffnet, führt die Seite „Checkliste“
-        // dorthin zurück.
-        if case .checklistEdit = closing, returnsToChecklists {
-            showsChecklists = true
-        }
-        returnsToChecklists = false
     }
 
     /// Schließt alle Seiten: Der Bereich ist zu sehen.
     func closePages() {
         run { try $0.closePages() }
-        returnsToChecklists = false
+        tick()
+    }
+
+    // MARK: Blätter
+
+    /// Öffnet ein Blatt über der Karte (UX-030). Welches danach zu sehen
+    /// ist und in welcher Höhe, hält der Kern; der Stand steht sofort da.
+    func openSheet(_ sheet: SheetRef) {
+        if sheet == .nearest { refreshNearest() }
+        run { try $0.openSheet(sheet: sheet) }
+        tick()
+    }
+
+    /// „Zurück“ im Kopf eines Blatts: Das Blatt darunter steht wieder da.
+    func sheetBack() {
+        run { try $0.sheetBack() }
+        tick()
+    }
+
+    /// „Schließen“: schließt alle Blätter.
+    func closeSheets() {
+        run { try $0.closeSheets() }
+        tick()
+    }
+
+    /// Stellt die Höhe des sichtbaren Blatts.
+    func setSheetHeight(_ height: SheetHeightKind) {
+        run { try $0.setSheetHeight(height: height) }
         tick()
     }
 
@@ -841,15 +869,10 @@ final class AppModel {
     private func phaseChanged(to phase: PhaseKind) {
         switch phase {
         case .plan:
-            // Die Planung beginnt mit ihrer Seite; die Spalte gehört zum
-            // Flug.
-            showsPlan = false
             refreshBriefing()
         case .fly:
-            showsPlan = false
+            break
         case .debrief:
-            showsPlan = false
-            nearest = nil
             refreshDebrief()
         }
         phaseToConfirm = nil
@@ -1068,11 +1091,14 @@ final class AppModel {
                 unixS: Date().timeIntervalSince1970
             )
         }
+        // Der Kern hat dazu das Blatt „Was ist hier“ geöffnet.
+        tick()
     }
 
+    /// Nimmt die Marke von der Karte und schließt das Blatt „Was ist hier“.
     func clearInspection() {
-        inspection = nil
         run { try $0.clearInspection() }
+        tick()
     }
 
     /// Die Pakete auf dem Gerät haben sich geändert: Die Karte lädt ihren
@@ -1705,6 +1731,25 @@ final class AppModel {
         }
     }
 
+    /// Fügt im Flug einen Wegpunkt voraus ein (UX-031): Der Kern setzt ihn
+    /// dorthin, wo der Umweg am kleinsten ist.
+    @discardableResult
+    func insertAhead(_ waypoint: WaypointInput) -> Bool {
+        edit {
+            try $0.routeInsertAhead(
+                waypoint: waypoint,
+                monotonicS: CACurrentMediaTime(),
+                unixS: Date().timeIntervalSince1970
+            )
+        }
+    }
+
+    /// „Rückgängig“ (UX-031): nimmt die letzte Änderung der Route im Flug
+    /// zurück.
+    func undoRouteChange() {
+        edit { try $0.routeUndo() }
+    }
+
     /// Beendet ein Direct-To: zurück zur geplanten Route, wenn es eine gibt,
     /// sonst ohne Route.
     func endDirectTo() {
@@ -1735,22 +1780,27 @@ final class AppModel {
         )) ?? []
     }
 
-    /// Öffnet die Liste der nächsten Flugplätze zur eigenen Position.
+    /// „Nearest“ unten rechts: öffnet das Blatt mit den nächsten
+    /// Flugplätzen zur eigenen Position; ein zweiter Tipp schließt es.
     func openNearest() {
-        nearest = NearestList(airports: loadNearest())
+        if sheet?.sheet == .nearest { closeSheets() } else { openSheet(.nearest) }
     }
 
-    /// Die nächsten Flugplätze zur eigenen Position; `nil` mit dem Grund,
-    /// wenn es gerade keine Position gibt.
-    func loadNearest() -> Result<[NearbyAirportView], NearestList.Unavailable> {
-        guard let core else { return .failure(.init(reason: "Der Kern läuft nicht.")) }
+    /// Holt die nächsten Flugplätze zur eigenen Position neu vom Kern.
+    func refreshNearest() {
+        guard let core else {
+            nearest = .failure(.init(reason: "Der Kern läuft nicht."))
+            return
+        }
         do {
-            return .success(try core.nearestAirports(
+            let airports = try core.nearestAirports(
                 monotonicS: CACurrentMediaTime(),
                 unixS: Date().timeIntervalSince1970
-            ))
+            )
+            if case .success(let known) = nearest, known == airports { return }
+            nearest = .success(airports)
         } catch {
-            return .failure(.init(reason: Format.reason(error)))
+            nearest = .failure(.init(reason: Format.reason(error)))
         }
     }
 
@@ -1765,8 +1815,9 @@ final class AppModel {
         }
     }
 
+    /// Öffnet das Blatt eines Flugplatzes.
     func showAirport(_ key: PointKeyView) {
-        airport = airportDetail(key)
+        openSheet(.airport(key: key))
     }
 
     func showRouteOnMap() {
