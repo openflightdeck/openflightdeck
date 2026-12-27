@@ -155,7 +155,7 @@ struct FlightPlanPage: View {
         Section {
             // Was fehlt, als Satz mit dem wirklichen Grund; darunter klein,
             // wohin der Tipp führt.
-            ForEach(stage.notes, id: \.code) { note in
+            ForEach(stage.warnings, id: \.code) { note in
                 Button {
                     resolve(stage, note)
                 } label: {
