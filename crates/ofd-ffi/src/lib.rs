@@ -31,6 +31,10 @@ use ofd_core::pages::{aircraft_row, checklist_edit_row, checklist_run_row, fligh
 use ofd_core::time::{german_date, german_moment, unix_seconds, utc_from_unix};
 use ofd_core::weather::category_code;
 use ofd_core::{
+    AircraftEntry, FilingMark, FlightPlanView, FplField, FplGapNote, FplTarget, LogEdit, LogEntry,
+    LogEntryId, LogbookView, PilotInfo, PlanEntry, PlannedStop, WindsStatus, log_time,
+};
+use ofd_core::{
     AircraftId, AlertDisplay, BriefingRow, BriefingState, BriefingTarget, ChecklistBoard,
     ChecklistId, Clock, Command, Core, CoreError, DataStatus, DisplayState, FlightEntry, FlightId,
     FlightReport, FlightStatus, FocusTarget, FrequencyEntry, FrequencyRole, FuelState, InspectMap,
@@ -55,10 +59,6 @@ use ofd_core::{
     DebriefLine, DebriefPage, DebriefPoint, DebriefTarget, Page, PageFrame, RowAction, RowOffer,
     SettingsSection,
 };
-use ofd_core::{
-    FilingMark, FlightPlanView, LogEdit, LogEntry, LogEntryId, LogbookView, PilotInfo, PlannedStop,
-    WindsStatus, log_time,
-};
 use ofd_core::{FlightNotams, NOTAM_CAVEAT, NotamStatus, NotamView};
 use ofd_core::{
     OpenPoint, PlanPage, PlanPrimary, PlanStep, PlanView, PointLevel, ResultCell, ResultTone,
@@ -67,8 +67,8 @@ use ofd_core::{
 use ofd_core::{RouteChanges, Sheet, SheetFrame, SheetHeight, SheetSpace, room_over_sheet};
 use ofd_flight::{
     AircraftKind, AircraftProfile, ArmUnit, Checklist, ChecklistKind, EmergencyRadio,
-    EnvelopePoint, FplAircraft, FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume, LifeJackets,
-    LoadSheet, LoadStation, MassUnit, PositionFix, SpeedUnit, SurvivalEquipment,
+    EnvelopePoint, FplAircraft, FplGap, FuelAtWaypoint, FuelFlow, FuelVerdict, FuelVolume,
+    LifeJackets, LoadSheet, LoadStation, MassUnit, PositionFix, SpeedUnit, SurvivalEquipment,
     VerticalPerformance, WakeCategory, Wind,
 };
 use ofd_geo::LatLon;
@@ -711,6 +711,10 @@ pub struct PlanPageView {
     /// [`FlightDeck::start_simulation`]). Fehlt in den anderen Schritten
     /// und solange die Simulation läuft.
     pub simulate_label: Option<String>,
+    /// Der Weg zurück auf die Seite, von der eine fehlende Angabe in die
+    /// Planung geführt hat (FPL-002); fehlt, wenn der Pilot von selbst in
+    /// der Planung ist.
+    pub back_to: Option<PlanReturnView>,
 }
 
 impl From<&PlanPage> for PlanPageView {
@@ -728,8 +732,22 @@ impl From<&PlanPage> for PlanPageView {
                 PlanPrimary::StartFlight => None,
             },
             simulate_label: page.simulate.map(str::to_owned),
+            back_to: page.back_to.map(|back| PlanReturnView {
+                page: back.page.into(),
+                label: back.label.to_owned(),
+            }),
         }
     }
+}
+
+/// Der Knopf, der aus der Planung zurück auf eine Seite führt (FPL-002):
+/// Er öffnet `page` mit `page_open`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanReturnView {
+    /// Die Seite.
+    pub page: PageRef,
+    /// Die Beschriftung, z.B. `Zurück zum Flugplan`.
+    pub label: String,
 }
 
 /// Die Simulation, solange sie läuft oder angehalten ist (UX-040).
@@ -4109,6 +4127,11 @@ pub struct FlightView {
     pub speed_unit_label: String,
     /// Flugzeit des geflogenen Flugs in Sekunden, wenn er beendet ist.
     pub flown_time_s: Option<f64>,
+    /// Die Beschriftung des Knopfs „Voll getankt“ neben „Kraftstoff an
+    /// Bord“ mit der Menge, z.B. `Voll getankt (150 l)` (FUEL-004); fehlt
+    /// ohne Flugzeug, ohne Tankinhalt im Profil und wenn genau diese Menge
+    /// schon angegeben ist. Der Knopf ruft `flight_fill_tank`.
+    pub full_tank_label: Option<String>,
 }
 
 impl From<&FlightStatus> for FlightView {
@@ -4133,6 +4156,7 @@ impl From<&FlightStatus> for FlightView {
             altitude_ft: setup.altitude.map(AltitudeAmsl::as_ft),
             speed_unit_label: flight.speed_unit.label().to_owned(),
             flown_time_s: flight.flown.map(|flown| flown.flight_time.as_secs_f64()),
+            full_tank_label: flight.full_tank_offer().map(|offer| offer.label),
         }
     }
 }
@@ -6025,6 +6049,170 @@ pub struct FplItemView {
     pub label: String,
     /// Der Inhalt, wie er im Flugplan steht; fehlt, wenn er fehlt.
     pub value: Option<String>,
+    /// Was diesem Feld fehlt (FPL-002): die Kennungen der Einträge in
+    /// `notes` der Etappe, in deren Reihenfolge. Ein Feld ohne Inhalt nennt
+    /// immer mindestens eine; in Feld 19 können es mehrere sein.
+    pub missing: Vec<String>,
+}
+
+/// Eine Eingabe auf der Seite „Flugplan“ (FPL-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FplFieldKind {
+    /// Personen an Bord.
+    Persons,
+    /// Ausweichplätze.
+    Alternates,
+    /// Name des verantwortlichen Piloten.
+    PilotName,
+    /// ICAO-Typenbezeichnung des Flugzeugs.
+    TypeDesignator,
+    /// Muster in Worten, zu `ZZZZ`.
+    TypeName,
+    /// Feld 10a: Funk und Navigation.
+    Equipment,
+    /// Feld 10b: Transponder.
+    Surveillance,
+    /// Farbe und Markierungen.
+    Colour,
+}
+
+impl From<FplField> for FplFieldKind {
+    fn from(field: FplField) -> Self {
+        match field {
+            FplField::Persons => Self::Persons,
+            FplField::Alternates => Self::Alternates,
+            FplField::PilotName => Self::PilotName,
+            FplField::TypeDesignator => Self::TypeDesignator,
+            FplField::TypeName => Self::TypeName,
+            FplField::Equipment => Self::Equipment,
+            FplField::Surveillance => Self::Surveillance,
+            FplField::Colour => Self::Colour,
+        }
+    }
+}
+
+/// Eine Eingabe in der Planung, zu der eine Lücke im Flugplan führt
+/// (FPL-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PlanEntryKind {
+    /// Die Wegpunkte der Route.
+    Route,
+    /// Die Abflugzeit.
+    Departure,
+    /// Die Auswahl des Flugzeugs.
+    Aircraft,
+    /// Kraftstoff an Bord.
+    FuelOnBoard,
+    /// Das Navlog: Dort steht, warum es keines gibt.
+    Navlog,
+}
+
+impl From<PlanEntry> for PlanEntryKind {
+    fn from(entry: PlanEntry) -> Self {
+        match entry {
+            PlanEntry::Route => Self::Route,
+            PlanEntry::Departure => Self::Departure,
+            PlanEntry::Aircraft => Self::Aircraft,
+            PlanEntry::FuelOnBoard => Self::FuelOnBoard,
+            PlanEntry::Navlog => Self::Navlog,
+        }
+    }
+}
+
+/// Eine Eingabe in den Angaben eines Flugzeugs, zu der eine Lücke im
+/// Flugplan führt (FPL-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AircraftEntryKind {
+    /// Das Kennzeichen.
+    Registration,
+    /// Die Reisegeschwindigkeit.
+    CruiseSpeed,
+    /// Der Verbrauch im Reiseflug.
+    FuelFlow,
+}
+
+impl From<AircraftEntry> for AircraftEntryKind {
+    fn from(entry: AircraftEntry) -> Self {
+        match entry {
+            AircraftEntry::Registration => Self::Registration,
+            AircraftEntry::CruiseSpeed => Self::CruiseSpeed,
+            AircraftEntry::FuelFlow => Self::FuelFlow,
+        }
+    }
+}
+
+/// Wo der Pilot einträgt, was dem Flugplan fehlt (FPL-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FplTargetView {
+    /// Eine Eingabe auf der Seite „Flugplan“ selbst: Die Seite rollt hin
+    /// und setzt die Schreibmarke hinein.
+    Field {
+        /// Die Eingabe.
+        field: FplFieldKind,
+    },
+    /// Eine Eingabe in der Planung. `flight_plan_resolve` hat die Seite
+    /// geschlossen und den Schritt gewählt; die Planung zeigt die Eingabe.
+    Plan {
+        /// Der Schritt.
+        step: PlanStepKind,
+        /// Die Eingabe.
+        entry: PlanEntryKind,
+    },
+    /// Eine Eingabe in den Angaben des Flugzeugs. `flight_plan_resolve`
+    /// hat sie über die Seite gelegt.
+    Aircraft {
+        /// Das Flugzeug.
+        aircraft: u64,
+        /// Die Eingabe.
+        entry: AircraftEntryKind,
+    },
+}
+
+impl From<FplTarget> for FplTargetView {
+    fn from(target: FplTarget) -> Self {
+        match target {
+            FplTarget::Field(field) => Self::Field {
+                field: field.into(),
+            },
+            FplTarget::Plan(entry) => Self::Plan {
+                step: entry.step().into(),
+                entry: entry.into(),
+            },
+            FplTarget::Aircraft { aircraft, entry } => Self::Aircraft {
+                aircraft: aircraft.0,
+                entry: entry.into(),
+            },
+        }
+    }
+}
+
+/// Eine Angabe, die dem Flugplan einer Etappe fehlt (FPL-002).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FplGapView {
+    /// Feste Kennung der Lücke, für `flight_plan_resolve`.
+    pub code: String,
+    /// Die Angabe, die fehlt, in wenigen Worten, z.B. `Kraftstoff an Bord`:
+    /// So steht sie am Feld des Formulars.
+    pub subject: String,
+    /// Was fehlt und warum, in einem Satz.
+    pub text: String,
+    /// Wohin der Tipp führt, in Worten, z.B. `Eintragen in der Planung,
+    /// Schritt „Flugzeug“`.
+    pub place: String,
+    /// Wo es eingetragen wird.
+    pub target: FplTargetView,
+}
+
+impl From<&FplGapNote> for FplGapView {
+    fn from(note: &FplGapNote) -> Self {
+        Self {
+            code: note.gap.code().to_owned(),
+            subject: note.subject.clone(),
+            text: note.text.clone(),
+            place: note.target.place(),
+            target: note.target.into(),
+        }
+    }
 }
 
 /// Der Flugplan einer Etappe (FPL-001).
@@ -6041,7 +6229,11 @@ pub struct StageFlightPlanView {
     /// Die Felder des Formulars in ihrer Reihenfolge.
     pub items: Vec<FplItemView>,
     /// Was fehlt, in Sätzen. Ist die Liste leer, gibt es die Meldung.
+    /// Dieselben Sätze stehen in `notes`.
     pub gaps: Vec<String>,
+    /// Was fehlt, mit dem Ort, an dem es eingetragen wird (FPL-002): ein
+    /// Eintrag je Lücke, in der Reihenfolge von `gaps`.
+    pub notes: Vec<FplGapView>,
     /// Die Meldung zum Aufgeben; fehlt, solange etwas fehlt.
     pub message: Option<String>,
     /// Was der Pilot festgehalten hat: `not-filed`, `filed`,
@@ -6101,9 +6293,15 @@ fn flight_plan_view(plan: &FlightPlanView, flight: &FlightStatus) -> FlightPlanS
                         number: item.number.to_owned(),
                         label: item.label.to_owned(),
                         value: item.value.clone(),
+                        missing: item
+                            .missing
+                            .iter()
+                            .map(|gap| gap.code().to_owned())
+                            .collect(),
                     })
                     .collect(),
-                gaps: stage.draft.gaps.iter().map(ToString::to_string).collect(),
+                gaps: stage.notes.iter().map(|note| note.text.clone()).collect(),
+                notes: stage.notes.iter().map(Into::into).collect(),
                 message: stage.draft.message.clone(),
                 filing: stage.filing.code().to_owned(),
                 filing_text: stage.filing.text(),
@@ -6876,6 +7074,14 @@ impl FlightDeck {
         let reserve = minutes.map(|minutes| seconds(minutes * 60.0)).transpose()?;
         self.route_command(Command::SetFlightReserve {
             reserve,
+            clock: Clock::from_seconds(0.0, unix_s)?,
+        })
+    }
+
+    /// „Voll getankt“ (FUEL-004): Der ausfliegbare Tankinhalt des
+    /// gewählten Flugzeugs wird zur Angabe für den Kraftstoff an Bord.
+    pub fn flight_fill_tank(&self, unix_s: f64) -> Result<RouteView, AppError> {
+        self.route_command(Command::FillTank {
             clock: Clock::from_seconds(0.0, unix_s)?,
         })
     }
@@ -7878,6 +8084,24 @@ impl FlightDeck {
     /// bleibt auf dem Gerät.
     pub fn pilot_set(&self, name: String, phone: String) -> Result<FlightPlanScreenView, AppError> {
         self.flight_plan_command(Command::SetPilot(PilotInfo { name, phone }))
+    }
+
+    /// Führt von einer Lücke im Flugplan der Etappe `stage` dorthin, wo
+    /// die Angabe eingetragen wird (FPL-002). `gap` ist die Kennung aus
+    /// `notes`. Die Antwort nennt das Ziel: eine Eingabe auf der Seite
+    /// selbst, einen Schritt der Planung (die Seite ist dann geschlossen,
+    /// und die Planung bietet den Weg zurück an) oder die Angaben des
+    /// Flugzeugs (sie liegen dann über der Seite).
+    pub fn flight_plan_resolve(&self, stage: u32, gap: String) -> Result<FplTargetView, AppError> {
+        let gap =
+            FplGap::from_code(&gap).ok_or_else(|| failed(format!("unbekannte Angabe „{gap}“")))?;
+        match self.execute(Command::ResolveFlightPlanGap {
+            stage: index(stage),
+            gap,
+        })? {
+            Outcome::FlightPlanTarget(target) => Ok(target.into()),
+            other => Err(unexpected(&other)),
+        }
     }
 
     /// Hält fest, ob der Flugplan der Etappe `stage` aufgegeben ist:
@@ -11053,6 +11277,132 @@ mod tests {
     /// Sekunden seit 1970 am 2.12.2026 um 13:40 UTC: der Abruf der
     /// Windvorhersage in `fixtures/wx/open-meteo-2026-12-02`.
     const WINDS_UNIX: f64 = 1_796_218_800.0;
+
+    /// FPL-002 und FUEL-004 durch die Brücke: Der Flugplan nennt je Lücke,
+    /// was genau fehlt und wo es eingetragen wird, jedes Feld nennt seine
+    /// Lücken, ein Tipp führt zur Eingabe, die Planung bietet den Weg
+    /// zurück an, und „Voll getankt“ übernimmt den Tankinhalt.
+    #[test]
+    fn fpl_002_gaps_lead_to_their_input_through_the_bridge() {
+        let app = app_over_germany();
+        let now = WINDS_UNIX;
+        for code in ["EDAZ", "EDDC"] {
+            append_airport(&app, code);
+        }
+        let aircraft = app
+            .aircraft_create(
+                AircraftInput {
+                    name: "Reiseflugzeug".to_owned(),
+                    registration: Some("D-EABC".to_owned()),
+                    cruise_speed: Some(110.0),
+                    fuel_flow_lph: Some(28.0),
+                    usable_fuel_l: Some(150.0),
+                    reserve_min: 45.0,
+                    ..plain_aircraft()
+                },
+                now,
+            )
+            .unwrap();
+        let route = app.flight_set_aircraft(Some(aircraft.id), now).unwrap();
+        assert_eq!(
+            route.flight.full_tank_label.as_deref(),
+            Some("Voll getankt (150 l)")
+        );
+        app.flight_set_departure(Some(now + 73_200.0), now).unwrap();
+        app.open_page(PageRef::FlightPlan).unwrap();
+        assert_eq!(app.plan_page(now).unwrap().back_to, None);
+
+        let plan = app.flight_plan().unwrap();
+        let stage = &plan.stages[0];
+        assert_eq!(
+            stage.gaps,
+            stage
+                .notes
+                .iter()
+                .map(|note| note.text.clone())
+                .collect::<Vec<_>>()
+        );
+        // Tankinhalt und Verbrauch stehen beim Flugzeug; es fehlt nur die
+        // Angabe für diesen Flug, und genau das steht da.
+        let endurance = stage
+            .notes
+            .iter()
+            .find(|note| note.code == "endurance")
+            .unwrap();
+        assert_eq!(endurance.subject, "Kraftstoff an Bord");
+        assert_eq!(
+            endurance.text,
+            "Höchstflugdauer fehlt: Kraftstoff an Bord ist nicht angegeben. Einen vollen Tank \
+             nimmt die App für den Flugplan nicht an"
+        );
+        assert_eq!(
+            endurance.place,
+            "Eintragen in der Planung, Schritt „Flugzeug“"
+        );
+        assert_eq!(
+            endurance.target,
+            FplTargetView::Plan {
+                step: PlanStepKind::Aircraft,
+                entry: PlanEntryKind::FuelOnBoard
+            }
+        );
+        // Feld 19 nennt jede Angabe, die ihm fehlt, und jede Kennung an
+        // einem Feld gibt es unter den Lücken der Etappe.
+        let supplementary = stage.items.iter().find(|item| item.number == "19").unwrap();
+        assert_eq!(supplementary.value, None);
+        for code in ["endurance", "persons", "pilot"] {
+            assert!(
+                supplementary.missing.contains(&code.to_owned()),
+                "{code}: {:?}",
+                supplementary.missing
+            );
+        }
+        for item in &stage.items {
+            assert!(item.value.is_some() || !item.missing.is_empty());
+            for code in &item.missing {
+                assert!(stage.notes.iter().any(|note| &note.code == code), "{code}");
+            }
+        }
+
+        // Eine Eingabe auf der Seite: Die Seite bleibt.
+        assert_eq!(
+            app.flight_plan_resolve(0, "persons".to_owned()).unwrap(),
+            FplTargetView::Field {
+                field: FplFieldKind::Persons
+            }
+        );
+        assert_eq!(app.frame(0.0, now).unwrap().pages.len(), 1);
+        assert!(app.flight_plan_resolve(0, "nichts".to_owned()).is_err());
+        assert!(app.flight_plan_resolve(0, "colour".to_owned()).is_err());
+
+        // Kraftstoff an Bord steht in der Planung: Die Seite schließt sich,
+        // die Planung zeigt den Schritt und bietet den Weg zurück an.
+        assert_eq!(
+            app.flight_plan_resolve(0, "endurance".to_owned()).unwrap(),
+            endurance.target
+        );
+        let frame = app.frame(0.0, now).unwrap();
+        assert!(frame.pages.is_empty());
+        assert_eq!(frame.plan_view, PlanViewKind::Page);
+        assert_eq!(frame.plan_step, PlanStepKind::Aircraft);
+        let back = app.plan_page(now).unwrap().back_to.unwrap();
+        assert_eq!(back.label, "Zurück zum Flugplan");
+        assert_eq!(back.page, PageRef::FlightPlan);
+
+        // „Voll getankt“ übernimmt die 150 l als Angabe.
+        let filled = app.flight_fill_tank(now).unwrap();
+        assert_eq!(filled.flight.fuel_on_board_l, Some(150.0));
+        assert_eq!(filled.flight.full_tank_label, None);
+        app.open_page(back.page).unwrap();
+        assert_eq!(app.plan_page(now).unwrap().back_to, None);
+        let plan = app.flight_plan().unwrap();
+        assert!(
+            plan.stages[0]
+                .notes
+                .iter()
+                .all(|note| note.code != "endurance")
+        );
+    }
 
     /// WX-004, FLT-006, FPL-001, BRF-005 und LOG-001 durch die Brücke: Die
     /// App fragt, was an Wind zu laden ist, übergibt die Antwort und

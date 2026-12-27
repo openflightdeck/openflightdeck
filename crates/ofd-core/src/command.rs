@@ -12,7 +12,7 @@ use std::sync::Arc;
 use ofd_alerts::AlertSettings;
 use ofd_flight::{
     AircraftError, AircraftProfile, Checklist, ChecklistError, FplAircraft, FplAircraftError,
-    FuelError, FuelVolume, PositionError, PositionFix, RouteError, Wind,
+    FplGap, FuelError, FuelVolume, PositionError, PositionFix, RouteError, Wind,
 };
 use ofd_geo::LatLon;
 use ofd_navdata::{Airport, NavdataError, PackageError, Source, UtcTime};
@@ -21,7 +21,7 @@ use ofd_units::{AltitudeAmsl, Distance, Mass, Qnh};
 use crate::airfield::AirfieldSketch;
 use crate::briefing::Briefing;
 use crate::checklists::ChecklistBoard;
-use crate::flightplan::{FilingMark, FlightPlanView, PilotInfo};
+use crate::flightplan::{FilingMark, FlightPlanView, FplTarget, PilotInfo};
 use crate::flights::{AircraftId, ChecklistId, FlightId, FlightList, Hangar, LegacyPlanning};
 use crate::focus::{FocusTarget, MapFocus};
 use crate::layers::{Layer, ThemeChoice};
@@ -147,6 +147,13 @@ pub enum Command {
     SetFuelOnBoard {
         /// Die Menge.
         fuel: Option<FuelVolume>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// „Voll getankt“ (FUEL-004): Der ausfliegbare Tankinhalt des gewählten
+    /// Flugzeugs wird zur Angabe des Piloten für den Kraftstoff an Bord.
+    /// Ohne Flugzeug oder ohne Tankinhalt im Profil abgelehnt.
+    FillTank {
         /// Jetzt.
         clock: Clock,
     },
@@ -569,6 +576,19 @@ pub enum Command {
     /// Der Flugplan zum offenen Flug: je Etappe die Felder, die Lücken und
     /// die Meldung.
     DescribeFlightPlan,
+    /// Führt von einer Lücke im Flugplan einer Etappe dorthin, wo der Pilot
+    /// die Angabe einträgt (FPL-002). Steht die Eingabe auf der Seite
+    /// „Flugplan“, ändert sich nichts; die Antwort nennt sie. Steht sie in
+    /// der Planung, schließt sich die Seite, die Planung zeigt den Schritt,
+    /// und sie bietet den Weg zurück zum Flugplan an. Steht sie beim
+    /// Flugzeug, legen sich dessen Angaben über die Seite; „Zurück“ führt
+    /// wieder zum Flugplan.
+    ResolveFlightPlanGap {
+        /// Nummer der Etappe, ab 0.
+        stage: usize,
+        /// Die Lücke.
+        gap: FplGap,
+    },
     /// Das Logbuch (LOG-001).
     ListLogbook,
     /// Ändert an einem Eintrag des Logbuchs, was der Pilot ändern kann.
@@ -805,7 +825,7 @@ impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] und die Ebenen von
     /// [`Command::SetLayer`] stehen an deren Stelle.
-    pub const IDS: [&'static str; 124] = [
+    pub const IDS: [&'static str; 126] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -828,6 +848,7 @@ impl Command {
         "flight.aircraft",
         "flight.departure",
         "flight.fuel",
+        "flight.fuel-full",
         "flight.reserve",
         "flight.wind",
         "flight.new",
@@ -905,6 +926,7 @@ impl Command {
         "pilot.set",
         "flightplan.filed",
         "flightplan.describe",
+        "flightplan.resolve",
         "logbook.list",
         "logbook.update",
         "logbook.delete",
@@ -958,6 +980,7 @@ impl Command {
             Self::SetFlightAircraft { .. } => "flight.aircraft",
             Self::SetDeparture { .. } => "flight.departure",
             Self::SetFuelOnBoard { .. } => "flight.fuel",
+            Self::FillTank { .. } => "flight.fuel-full",
             Self::SetFlightReserve { .. } => "flight.reserve",
             Self::SetWind { .. } => "flight.wind",
             Self::NewFlight { .. } => "flight.new",
@@ -1015,6 +1038,7 @@ impl Command {
             Self::SetPilot(_) => "pilot.set",
             Self::MarkFlightPlan { .. } => "flightplan.filed",
             Self::DescribeFlightPlan => "flightplan.describe",
+            Self::ResolveFlightPlanGap { .. } => "flightplan.resolve",
             Self::ListLogbook => "logbook.list",
             Self::UpdateLogEntry { .. } => "logbook.update",
             Self::DeleteLogEntry { .. } => "logbook.delete",
@@ -1181,6 +1205,9 @@ pub enum Outcome {
     /// Der Flugplan zum offenen Flug nach jedem Command, der ihn nennt
     /// oder ändert.
     FlightPlan(Box<FlightPlanView>),
+    /// Antwort auf [`Command::ResolveFlightPlanGap`]: wo die Angabe
+    /// eingetragen wird.
+    FlightPlanTarget(FplTarget),
     /// Das Logbuch nach jedem Command, der es nennt oder ändert.
     Logbook(LogbookView),
     /// Antwort auf [`Command::ExportLogbook`]: die Tabelle als Text.
@@ -1348,6 +1375,11 @@ pub enum CoreError {
     /// Der Flugplan der Etappe ist nicht vollständig und kann deshalb nicht
     /// als aufgegeben festgehalten werden.
     FlightPlanIncomplete,
+    /// Diese Angabe fehlt dem Flugplan der Etappe nicht (mehr).
+    FlightPlanGapClosed,
+    /// „Voll getankt“ geht nicht: Es ist kein Flugzeug gewählt, oder es
+    /// nennt keinen ausfliegbaren Tankinhalt.
+    TankUnknown,
     /// Einen Eintrag mit dieser Kennung gibt es im Logbuch nicht.
     UnknownLogEntry {
         /// Die Kennung.
@@ -1500,6 +1532,13 @@ impl fmt::Display for CoreError {
             Self::UnknownStage { stage } => {
                 write!(f, "der Flug hat keine Etappe {}", stage + 1)
             }
+            Self::FlightPlanGapClosed => {
+                f.write_str("Diese Angabe fehlt dem Flugplan der Etappe nicht mehr.")
+            }
+            Self::TankUnknown => f.write_str(
+                "Voll getankt lässt sich nur übernehmen, wenn ein Flugzeug gewählt ist, das \
+                 seinen ausfliegbaren Tankinhalt nennt.",
+            ),
             Self::FlightPlanIncomplete => f.write_str(
                 "dem Flugplan fehlen noch Angaben; erst ein vollständiger Flugplan kann \
                  aufgegeben sein",
@@ -1675,6 +1714,7 @@ mod tests {
             },
             Command::SetDeparture { time: None, clock },
             Command::SetFuelOnBoard { fuel: None, clock },
+            Command::FillTank { clock },
             Command::SetFlightReserve {
                 reserve: None,
                 clock,
@@ -1920,6 +1960,10 @@ mod tests {
                 clock,
             },
             Command::DescribeFlightPlan,
+            Command::ResolveFlightPlanGap {
+                stage: 0,
+                gap: ofd_flight::FplGap::Persons,
+            },
             Command::ListLogbook,
             Command::UpdateLogEntry {
                 id: crate::logbook::LogEntryId(1),

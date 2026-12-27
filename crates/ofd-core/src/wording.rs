@@ -121,6 +121,12 @@ pub const SAVE: &str = "Sichern";
 pub const APPLY: &str = "Übernehmen";
 /// Knopf unten rechts auf der Seite Flugplan.
 pub const COPY_MESSAGE: &str = "Meldung kopieren";
+/// Knopf in der Planung, nachdem eine Lücke im Flugplan dorthin geführt
+/// hat (FPL-002): öffnet die Seite Flugplan wieder.
+pub const BACK_TO_FLIGHT_PLAN: &str = "Zurück zum Flugplan";
+/// Knopf neben „Kraftstoff an Bord“ (FUEL-004): übernimmt den ausfliegbaren
+/// Tankinhalt des Flugzeugs als Angabe des Piloten.
+pub const FULL_TANK: &str = "Voll getankt";
 /// Knopf unten rechts in der Nachbereitung, wenn der Flug im Logbuch steht.
 pub const TO_LOGBOOK: &str = "Ins Logbuch";
 /// Knopf unten rechts im Logbuch: gibt es als Tabelle weiter.

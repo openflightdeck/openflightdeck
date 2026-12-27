@@ -1988,7 +1988,10 @@ fn cli_011_fpl_prints_the_flight_plan() {
         "  Feld  7  Kennzeichen: DETWO",
         "  Feld 13  Startplatz und Abflugzeit (UTC): EDAZ1000",
         "  Keine Meldung, solange etwas fehlt:",
-        "    Höchstflugdauer fehlt, weil der Kraftstoff an Bord oder der Verbrauch fehlt",
+        "  Feld 19  Ergänzende Angaben: fehlt (Kraftstoff an Bord, Personen an Bord, Name des \
+         Piloten)",
+        "    Höchstflugdauer fehlt: Kraftstoff an Bord ist nicht angegeben. Einen vollen Tank \
+         nimmt die App für den Flugplan nicht an",
         "    Zahl der Personen an Bord fehlt",
         "    Name des verantwortlichen Piloten fehlt",
         "  Stand: Nicht aufgegeben",

@@ -267,6 +267,33 @@ pub struct FlightStatus {
     pub loading: crate::loading::LoadingState,
 }
 
+/// Das Angebot „Voll getankt“ neben „Kraftstoff an Bord“ (FUEL-004).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FullTankOffer {
+    /// Der ausfliegbare Tankinhalt des gewählten Flugzeugs: Das wird mit
+    /// [`crate::Command::FillTank`] zur Angabe des Piloten.
+    pub fuel: FuelVolume,
+    /// Die Beschriftung des Knopfs mit der Menge, z.B. `Voll getankt
+    /// (150 l)`: Der Pilot sieht, was er übernimmt.
+    pub label: String,
+}
+
+impl FlightStatus {
+    /// „Voll getankt“ (FUEL-004): Das Angebot gibt es, wenn das gewählte
+    /// Flugzeug seinen ausfliegbaren Tankinhalt nennt und der Pilot nicht
+    /// schon genau diese Menge angegeben hat. Ein voller Tank, den die
+    /// Planung ohne Angabe nur annimmt, ist keine Angabe: Dann steht das
+    /// Angebot da.
+    #[must_use]
+    pub fn full_tank_offer(&self) -> Option<FullTankOffer> {
+        let fuel = self.aircraft.as_ref()?.profile.usable_fuel?;
+        (self.setup.fuel_on_board != Some(fuel)).then(|| FullTankOffer {
+            fuel,
+            label: format!("{} ({:.0} l)", crate::wording::FULL_TANK, fuel.as_liters()),
+        })
+    }
+}
+
 /// Die Angaben fürs Navlog, wie die App sie vor M7c gesichert hat
 /// (ACFT-004): ein Satz Werte, der für jede Route galt.
 #[derive(Debug, Clone, PartialEq, Default)]

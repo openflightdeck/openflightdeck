@@ -59,7 +59,7 @@ pub use daylight::FlightDaylight;
 pub use flight_data::{DataCell, FlightDataField, QnhLine};
 pub use flights::{
     AircraftId, ChecklistId, ChecklistTicks, FlightEntry, FlightExtras, FlightId, FlightList,
-    FlightSetup, FlightStatus, FlownSummary, Hangar, LegacyPlanning, StoredAircraft,
+    FlightSetup, FlightStatus, FlownSummary, FullTankOffer, Hangar, LegacyPlanning, StoredAircraft,
     StoredChecklist,
 };
 pub use focus::{FocusTarget, Highlight, MapFocus};
@@ -91,8 +91,8 @@ pub use plan::{
     calculation_basis, climb_assumption, plan_vertical_lines, vertical_lines,
 };
 pub use plan_page::{
-    OpenPoint, PlanPage, PlanPlace, PlanPrimary, PlanStep, PlanView, PointLevel, ResultCell,
-    ResultTone, StepState, StepStatus,
+    OpenPoint, PlanPage, PlanPlace, PlanPrimary, PlanReturn, PlanStep, PlanView, PointLevel,
+    ResultCell, ResultTone, StepState, StepStatus,
 };
 pub use points::{NamedPoint, NearbyAirport, PointIndex, PointKey, PointKind, SearchHit};
 pub use profile::{
@@ -119,8 +119,8 @@ pub use weather::{
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use flightplan::{
-    AIS_PORTAL_URL, FiledPlan, FilingMark, FilingState, FlightPlanView, FplDetails, PilotInfo,
-    StageFlightPlan,
+    AIS_PORTAL_URL, AircraftEntry, FiledPlan, FilingMark, FilingState, FlightPlanView, FplDetails,
+    FplField, FplGapNote, FplTarget, PilotInfo, PlanEntry, StageFlightPlan,
 };
 pub use logbook::{LogEdit, LogEntry, LogEntryId, LogTotals, LogbookView, log_time};
 pub use winds::{

@@ -157,7 +157,7 @@ Jeder Schritt wird im Simulator auf Renes Mac gebaut und angesehen, mit einem si
 
 ## Stand: Schritt 1 ist gebaut (27.12.2026)
 
-Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 32) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (668 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
+Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 32) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (668 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
 
 ### Was jetzt wo steht
 
@@ -262,7 +262,7 @@ Jede ist hier genannt, damit Rene sie ändern lassen kann.
 
 ## Stand: Schritt 2 ist gebaut (27.12.2026)
 
-Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 33) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (682 Tests). Nachgebessert am selben Tag: der Stand der Schritte in drei Stufen, die kleine Zeile unter „Briefing“ und was sich die Seite merkt; die Bilder sind danach neu aufgenommen. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
+Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 33) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (682 Tests). Nachgebessert am selben Tag: der Stand der Schritte in drei Stufen, die kleine Zeile unter „Briefing“ und was sich die Seite merkt; die Bilder sind danach neu aufgenommen. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
 
 ### Was jetzt wo steht
 
@@ -410,7 +410,7 @@ Durchgezählt an der Spalte, wie sie nach Schritt 1 war. Jede Funktion steht in 
 
 ## Stand: Schritt 3 ist gebaut (27.12.2026)
 
-Gebaut ist „Listen und Seiten“ (UX-020 und UX-021), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 34) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit den gespeicherten Flügen, Flugzeugen und dem Logbuch, die dort lagen, im Hoch- und im Querformat, im Tag- und im Nachtstil. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt (Flüge, Flugzeuge, Logbuch), hat dasselbe Format wie vorher.
+Gebaut ist „Listen und Seiten“ (UX-020 und UX-021), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 34) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit den gespeicherten Flügen, Flugzeugen und dem Logbuch, die dort lagen, im Hoch- und im Querformat, im Tag- und im Nachtstil. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt (Flüge, Flugzeuge, Logbuch), hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
@@ -674,7 +674,7 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 
 ## Stand: Schritt 4 ist gebaut (27.12.2026)
 
-Gebaut ist „Blätter über der Karte, Route im Flug ändern“ (UX-030 und UX-031), im Kern, an der Brücke und in der App. Der Stand ist seit dem 27.12.2026 in `main` (Pull Request 35, mit der Nachbesserung unten) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC und der laufenden Simulation dieses Flugs, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
+Gebaut ist „Blätter über der Karte, Route im Flug ändern“ (UX-030 und UX-031), im Kern, an der Brücke und in der App. Der Stand ist seit dem 27.12.2026 in `main` (Pull Request 35, mit der Nachbesserung unten) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC und der laufenden Simulation dieses Flugs, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
@@ -881,7 +881,7 @@ In der Planung liegt ein Blatt über der Seite und ist höher; hier der Flugplat
 
 ## Stand: Schritt 5 ist gebaut (27.12.2026)
 
-Gebaut ist „Simulation“ (UX-040), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 5 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
+Gebaut ist „Simulation“ (UX-040), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 36) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
@@ -991,7 +991,7 @@ Echte Bewegung während der Simulation: Der Simulator bekam eine echte Position,
 
 ## Stand: Schritt 6 ist gebaut (27.12.2026)
 
-Gebaut ist „Zielplatz“ (UX-041), im Kern, an der Brücke und in der App. Der Stand liegt im Branch `claude/project-thread-gn1qfr`; er ist nicht in `main`, in keinem Pull Request und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDOJ und mit dem Wetter aus dem Netz, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Neue Daten oder Quellen gibt es nicht. Was die App ablegt, hat dasselbe Format wie vorher; neu ist ein Schalter in ihren Einstellungen (`ofdArrivalSheet`).
+Gebaut ist „Zielplatz“ (UX-041), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 37) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDOJ und mit dem Wetter aus dem Netz, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Neue Daten oder Quellen gibt es nicht. Was die App ablegt, hat dasselbe Format wie vorher; neu ist ein Schalter in ihren Einstellungen (`ofdArrivalSheet`).
 
 ### Was jetzt wo steht
 
@@ -1026,7 +1026,7 @@ Die Annahme ist: Die Richtung in den Daten stimmt und ist rechtweisend. Der Kern
 
 Im Export vom 28.11.2026 trifft das drei Plätze mit Ortskennung: EDRC, EDTO (Offenburg, Piste 02/20 mit 016° und 185°) und EDVD (Uslar, Piste 07/25 mit 056° und 236°). Der Test `ux_041_sketch_flags_runways_whose_name_and_direction_disagree` sieht alle Plätze durch und hält diese Liste fest.
 
-Was diese Prüfung nicht findet: Daten, die in sich stimmig, aber falsch sind. **EDDB steht im Export mit den Pisten 06R/24L und 06L/24R und 064° rechtweisend;** bekannt sind die Pisten dort als 07L/25R und 07R/25L (aus dem Gedächtnis des Agenten, nicht im Luftfahrthandbuch nachgeschlagen). Bezeichnung und Richtung passen in den Daten zusammen (060° gegen 064° abzüglich der Missweisung), deshalb gibt es keinen Hinweis, und die Skizze zeigt, was die Daten sagen. Das ist der offene Punkt aus M8 und gehört vor der Beta gegen das Luftfahrthandbuch geprüft. Ein paar Grad Abweichung der Richtung ändern die Anteile um wenig, die Bezeichnung auf dem Bildschirm wäre aber die falsche.
+Was diese Prüfung nicht findet: Daten, die in sich stimmig, aber falsch sind. **EDDB steht im Export mit den Pisten 06R/24L und 06L/24R und 064° rechtweisend;** bis 2024 hießen die Pisten dort 07L/25R und 07R/25L, der Flughafen hat sie zum 3.10.2024 in 06L/24R (Nord) und 06R/24L (Süd) umbenannt (Mitteilung des Flughafens vom 1.10.2024: https://corporate.berlin-airport.de/en/company-media/media-portal/pressemitteilungen/2024-10-01-slb-umbenennung.html, gelesen am 27.12.2026; das Luftfahrthandbuch ist nicht nachgeschlagen). Die Bezeichnungen im Export passen also zur Umbenennung. Bezeichnung und Richtung passen in den Daten zusammen (060° gegen 064° abzüglich der Missweisung), deshalb gibt es keinen Hinweis, und die Skizze zeigt, was die Daten sagen. Das ist der offene Punkt aus M8 und gehört vor der Beta gegen das Luftfahrthandbuch geprüft. Ein paar Grad Abweichung der Richtung ändern die Anteile um wenig, die Bezeichnung auf dem Bildschirm wäre aber die falsche.
 
 Weitere Annahmen der Skizze:
 
@@ -1123,3 +1123,34 @@ Der Schalter in den Einstellungen.
 - **VoiceOver:** Die Skizze ist als ein Element mit allen Sätzen lesbar, die Zeichnung selbst ist für VoiceOver ausgeblendet. Geprüft ist das nicht.
 - **Was openAIP noch hergäbe** und nicht im Modell ist: verfügbare Start- und Landestrecken, die Seite der Platzrunde je Piste (`turnDirection`) und die Missweisung je Platz. Nichts davon nutzt Schritt 6; eine Platzrunde will Rene ausdrücklich nicht.
 - **Die Wortwahl** der neuen Sätze hat Rene noch nicht bestätigt: „Piste 25 liegt gegen den Wind“, „Wind nicht vom Platz: …“, „Skizze aus Pistendaten, keine Anflugkarte“, „Zielplatz vor der Ankunft von selbst öffnen“, „Zielplatz EDxx · Pisten, Wind und Frequenzen“, „Öffnen“.
+
+## Nach dem ersten Ansehen auf dem iPad (27.12.2026)
+
+Rene hat den Umbau am 27.12.2026 abends auf dem iPad gesehen. Dieser Abschnitt hält fest, was aus seinen Rückmeldungen gebaut ist.
+
+### Flugplan: Was fehlt, und wo es eingetragen wird (FPL-002)
+
+Rene: Unter Feld 19 stand „fehlt“, ohne zu sagen, was fehlt und wo man es einträgt. Die Warnzeile darüber nannte für die Höchstflugdauer zwei mögliche Gründe, von denen einer nicht zutraf.
+
+- **Jedes Feld sagt, was ihm fehlt.** Statt „fehlt“ steht am Feld jede Angabe, die fehlt, mit ihrem Namen: bei Feld 19 zum Beispiel „Kraftstoff an Bord“, „Personen an Bord“ und „Name des Piloten“. Welche Lücke zu welchem Feld gehört, sagt der Kern (`FplItem::missing`); die Abflugzeit steht an Feld 13 und an Feld 18, weil dort das Datum des Flugs steht.
+- **Ein Tipp führt zur Eingabe.** Das gilt für die Angabe am Feld und für die Warnzeile darüber; beide nennen in einer kleinen Zeile, wohin der Tipp führt. Drei Ziele gibt es:
+
+| Ziel | Für | Was passiert |
+| --- | --- | --- |
+| Eingabe auf der Seite „Flugplan“ | Personen an Bord, Ausweichplätze, Name des Piloten, Typ, Muster in Worten, Feld 10a und 10b, Farbe | Die Seite rollt zur Eingabe und setzt die Schreibmarke hinein |
+| Planung | Route (Start- oder Zielplatz, zu viele Punkte), Abflugzeit, Auswahl des Flugzeugs, Kraftstoff an Bord, Navlog | Die Seite schließt sich, die Planung zeigt den Schritt, und dort steht „Zurück zum Flugplan“, bis der Pilot eine Seite öffnet oder den Flug wechselt |
+| Angaben des Flugzeugs | Kennzeichen, Reisegeschwindigkeit, Verbrauch im Reiseflug | Die Angaben des Flugzeugs legen sich über die Seite; „Zurück“ führt wieder zum Flugplan |
+
+- **Die Meldung nennt den wirklichen Grund.** Für die Höchstflugdauer unterscheidet der Kern: kein Flugzeug gewählt; beim Flugzeug fehlt der Verbrauch im Reiseflug; es gibt kein Navlog (und warum); Kraftstoff an Bord ist nicht angegeben. Der letzte Fall ist der, den Rene hatte, und der Satz dazu lautet „Höchstflugdauer fehlt: Kraftstoff an Bord ist nicht angegeben. Einen vollen Tank nimmt die App für den Flugplan nicht an“. Ohne gewähltes Flugzeug führen alle Lücken, die vom Flugzeug kommen, zur Auswahl des Flugzeugs.
+- **Der Kern entscheidet, die App zeichnet.** Was fehlt, der Satz dazu und das Ziel kommen aus `ofd_core::flightplan` (`FplGapNote`, `FplTarget`); der Command `flightplan.resolve` führt hin, und den Weg zurück nennt die Seite Planung (`PlanPage::back_to`).
+
+### „Voll getankt“ (FUEL-004)
+
+Rene am 27.12.2026: „Voll getankt wäre glaube ich eine gute Idee.“ Neben „Kraftstoff an Bord“ steht ein grauer Knopf mit der Menge, zum Beispiel „Voll getankt (150 l)“. Ein Tipp macht den ausfliegbaren Tankinhalt des gewählten Flugzeugs zur Angabe des Piloten (Command `flight.fuel-full`). Den Knopf gibt es nicht ohne Flugzeug, nicht ohne Tankinhalt im Profil und nicht, wenn genau diese Menge schon angegeben ist. Die Regel dahinter bleibt: Ohne Angabe rechnet die Planung ersatzweise mit dem vollen Tank und sagt das; im Flugplan steht eine Höchstflugdauer nur mit einer Angabe des Piloten.
+
+### Abweichungen und Auslegungen
+
+- **Der Weg zurück aus der Planung ist ein eigener Knopf,** „Zurück zum Flugplan“. Die Planung ist ein Bereich und keine Seite über dem Flugplan; ohne den Knopf wären es zwei Tipps über das Briefing.
+- **Am Feld steht die Angabe, die einzutragen ist, nicht der Name der Lücke:** für die Höchstflugdauer „Kraftstoff an Bord“ oder „Verbrauch im Reiseflug“, ohne Flugzeug „Flugzeug“.
+- **Im Programm `ofd fpl`** steht dasselbe in einer Zeile: `Feld 19  Ergänzende Angaben: fehlt (Kraftstoff an Bord, Personen an Bord, Name des Piloten)`.
+- **„Voll getankt“ gibt es nur für den Abflug,** nicht für „getankt“ an einer Zwischenlandung.

@@ -50,6 +50,7 @@ use ofd_navdata::UtcTime;
 use crate::briefing::{Briefing, BriefingRow, BriefingState, BriefingTarget, BriefingTopic};
 use crate::daylight::clock_text;
 use crate::flights::FlightStatus;
+use crate::pages::Page;
 use crate::plan::{FuelState, NavlogState, PlannedWaypoint, RouteStatus};
 use crate::time::{german_date, unix_seconds, utc_from_unix};
 use crate::wording;
@@ -408,6 +409,20 @@ pub struct PlanPage {
     /// (UX-040, [`crate::Command::StartSimulation`]). Fehlt in den anderen
     /// Schritten und solange die Simulation läuft.
     pub simulate: Option<&'static str>,
+    /// Der Weg zurück auf eine Seite, von der der Pilot in die Planung
+    /// geschickt wurde, um eine Angabe nachzutragen (FPL-002): `Zurück zum
+    /// Flugplan`. Fehlt, wenn er von selbst in der Planung ist.
+    pub back_to: Option<PlanReturn>,
+}
+
+/// Der Knopf, der aus der Planung zurück auf eine Seite führt (FPL-002).
+/// Er öffnet sie mit [`crate::Command::OpenPage`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanReturn {
+    /// Die Seite.
+    pub page: Page,
+    /// Die Beschriftung.
+    pub label: &'static str,
 }
 
 impl PlanPage {
@@ -492,6 +507,8 @@ pub(crate) struct PlanPageInputs<'a> {
     pub local_offset_s: Option<i32>,
     /// Ob die Simulation läuft oder angehalten ist.
     pub simulating: bool,
+    /// Die Seite, von der der Pilot in die Planung geschickt wurde.
+    pub back_to: Option<Page>,
 }
 
 /// Baut die Seite.
@@ -512,6 +529,13 @@ pub(crate) fn plan_page(inputs: &PlanPageInputs<'_>) -> PlanPage {
             .map_or(PlanPrimary::StartFlight, PlanPrimary::Next),
         simulate: (inputs.place.step.next().is_none() && !inputs.simulating)
             .then_some(wording::SIMULATE),
+        back_to: inputs.back_to.map(|page| PlanReturn {
+            page,
+            label: match page {
+                Page::FlightPlan => wording::BACK_TO_FLIGHT_PLAN,
+                _ => wording::BACK,
+            },
+        }),
     }
 }
 
