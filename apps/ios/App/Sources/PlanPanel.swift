@@ -409,37 +409,46 @@ struct PlanPanel: View {
 
     // MARK: Zeiten des laufenden Flugs
 
-    /// Im Flug: Flugzeit und Blockzeit des laufenden Flugs. Sie standen
-    /// früher im Feld über der Karte.
+    /// Im Flug: das QNH, mit dem gerechnet wird, und Flugzeit und Blockzeit
+    /// des laufenden Flugs. Sie standen früher im Feld über der Karte. Das
+    /// QNH steht hier auch dann, wenn das Feld Flugdaten ausgeblendet ist.
     @ViewBuilder
     private var flightTimesSection: some View {
-        if !editing, let flight = model.hud.phase.flight {
+        if !editing, content.guidance {
+            let flight = model.hud.phase.flight
             Section {
-                if flight.takeoff != nil || flight.airborne {
-                    LabeledContent("Flugzeit") {
-                        Text("\(flight.flightTime) h")
+                if let qnh = model.hud.qnhLine {
+                    QnhRow(line: qnh) { model.asksQnh = true }
+                }
+                if let flight {
+                    if flight.takeoff != nil || flight.airborne {
+                        LabeledContent("Flugzeit") {
+                            Text("\(flight.flightTime) h")
+                                .monospacedDigit()
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    LabeledContent("Blockzeit") {
+                        Text("\(flight.blockTime) h")
                             .monospacedDigit()
-                            .fontWeight(.semibold)
                     }
-                }
-                LabeledContent("Blockzeit") {
-                    Text("\(flight.blockTime) h")
-                        .monospacedDigit()
-                }
-                if let offBlock = flight.offBlock {
-                    LabeledContent("Losrollen") {
-                        Text(offBlock).monospacedDigit()
+                    if let offBlock = flight.offBlock {
+                        LabeledContent("Losrollen") {
+                            Text(offBlock).monospacedDigit()
+                        }
                     }
-                }
-                if let takeoff = flight.takeoff {
-                    LabeledContent("Abheben") {
-                        Text(takeoff).monospacedDigit()
+                    if let takeoff = flight.takeoff {
+                        LabeledContent("Abheben") {
+                            Text(takeoff).monospacedDigit()
+                        }
                     }
                 }
             } header: {
                 Text("Laufender Flug")
             } footer: {
-                Text("Gerechnet aus den Positionen des Empfängers, nicht gemessen. Für das Bordbuch zählt die Uhr im Cockpit.")
+                Text(flight == nil
+                    ? "Mit dem QNH vergleicht die App Grenzen, die als Flugfläche angegeben sind: in Warnungen, nächster Zone und Höhenprofil."
+                    : "Mit dem QNH vergleicht die App Grenzen, die als Flugfläche angegeben sind. Die Zeiten sind aus den Positionen des Empfängers gerechnet, nicht gemessen; für das Bordbuch zählt die Uhr im Cockpit.")
             }
         }
     }
@@ -1607,5 +1616,35 @@ private struct RouteAirspaceRow: View {
         let entry = section.entryNm.map { Format.decimal($0, 1) } ?? "Start"
         let exit = section.exitNm.map { Format.decimal($0, 1) } ?? "Ziel"
         return "\(entry) bis \(exit) (\(Format.decimal(section.lengthNm, 1)) NM)"
+    }
+}
+
+/// Das QNH, mit dem gerechnet wird, als Zeile im Navlog im Flug: der Wert,
+/// darunter woher er stammt, rechts „Ändern“. Was dasteht, liefert der Kern.
+private struct QnhRow: View {
+    let line: QnhLineView
+    let change: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("QNH")
+                    Spacer(minLength: 8)
+                    Text(line.value)
+                        .monospacedDigit()
+                        .fontWeight(.semibold)
+                }
+                Text(line.origin)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(line.spoken)
+            Button("Ändern", action: change)
+                .buttonStyle(.bordered)
+                .accessibilityLabel("QNH ändern")
+        }
     }
 }

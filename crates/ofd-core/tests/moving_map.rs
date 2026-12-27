@@ -26,8 +26,8 @@ use std::time::Duration;
 use flate2::read::GzDecoder;
 use ofd_core::moving_map::{DataNotice, PositionNotice};
 use ofd_core::{
-    Clock, Command, Core, CoreError, DisplayState, InspectMap, Inspection, Layer, Orientation,
-    Outcome, PackageKind, Phase, Theme, ThemeChoice, labels,
+    Clock, Command, Core, CoreError, DisplayState, InspectMap, Inspection, Layer, MessageKind,
+    Orientation, Outcome, PackageKind, Phase, Theme, ThemeChoice, labels,
 };
 use ofd_flight::{PositionError, PositionFix};
 use ofd_geo::LatLon;
@@ -744,6 +744,47 @@ fn map_005_data_age_and_sources_are_always_in_the_display() {
     );
     let outdated: Vec<bool> = state.data.packages.iter().map(|l| l.outdated).collect();
     assert_eq!(outdated, [true, true, false, false, false]);
+}
+
+/// UX-003: Sind Navigationsdaten und Luftfahrtlayer gleich alt, steht auf
+/// der Karte ein Satz dazu und darunter, wo sie sich erneuern lassen. Die
+/// Hinweise selbst und die Liste der Pakete nennen weiter jedes Paket.
+#[test]
+fn ux_003_equally_old_data_is_one_message() {
+    let core = start(&full_library("ux-003-gleich-alt"));
+    // Frisch: keine Meldung zu den Daten.
+    let fresh = core.display(clock(0.0));
+    assert!(
+        fresh
+            .messages
+            .iter()
+            .all(|message| message.kind != MessageKind::Data)
+    );
+    let on_day_29 = Clock::from_seconds(0.0, UNIX_2026_11_29 + 28.0 * DAY_S).unwrap();
+    let state = core.display(on_day_29);
+    let data: Vec<_> = state
+        .messages
+        .iter()
+        .filter(|message| message.kind == MessageKind::Data)
+        .collect();
+    assert_eq!(data.len(), 1);
+    assert_eq!(data[0].title, "Luftfahrtdaten sind 29 Tage alt");
+    assert_eq!(
+        data[0].detail.as_deref(),
+        Some("Aktualisieren unter Einstellungen")
+    );
+    assert_eq!(data[0].note, None);
+    // Dahinter stehen weiter zwei Hinweise, und die Pakete sind in den
+    // Einstellungen einzeln benannt und einzeln als veraltet markiert.
+    assert_eq!(state.data.notices.len(), 2);
+    let outdated: Vec<PackageKind> = state
+        .data
+        .packages
+        .iter()
+        .filter(|line| line.outdated)
+        .map(|line| line.kind)
+        .collect();
+    assert_eq!(outdated, [PackageKind::Navdata, PackageKind::AeroLayer]);
 }
 
 /// MAP-005: Fehlt ein Paket, sagt die Anzeige das, statt eine leere Karte

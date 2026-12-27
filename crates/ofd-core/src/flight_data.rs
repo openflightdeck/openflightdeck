@@ -5,13 +5,15 @@
 //! Hier wird nur formuliert. Die Werte stammen aus dem Fix und aus der
 //! Führung zum nächsten Wegpunkt (FLT-005); gerechnet wird hier nichts.
 //! Flugzeit und Kraftstoffzeiten stehen nicht im Feld, sondern im Navlog.
+//! Dort steht im Flug auch das QNH, mit dem gerechnet wird ([`qnh_line`]).
 
 use std::time::Duration;
 
 use ofd_flight::SpeedUnit;
-use ofd_units::Distance;
+use ofd_units::{Distance, Qnh};
 
 use crate::moving_map::{Ownship, RouteDisplay};
+use crate::weather::QnhSource;
 
 /// Was dasteht, wenn ein Wert fehlt.
 const MISSING: &str = "–";
@@ -159,16 +161,93 @@ pub fn flight_data(
     FlightDataField { flight, waypoint }
 }
 
+/// Das QNH, mit dem der Kern rechnet, wie es im Navlog im Flug unter
+/// „Laufender Flug“ steht (UX-002): der Wert und woher er stammt. Mit ihm
+/// vergleicht der Kern Grenzen, die als Flugfläche angegeben sind, in
+/// Warnungen, nächster Zone und Höhenprofil. Deshalb steht es im Flug
+/// immer da, auch wenn das Feld Flugdaten ausgeblendet ist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QnhLine {
+    /// Der Wert mit Einheit: `1016 hPa`, ohne QNH `nicht gesetzt`.
+    pub value: String,
+    /// Woher er stammt: `eingegeben` oder `von EDDB, 15 NM entfernt,
+    /// Meldung 12 min alt`. Ohne QNH steht hier, was dann gilt.
+    pub origin: String,
+    /// Ob der Pilot es eingegeben hat. Nur dann lässt es sich zurücknehmen.
+    pub entered: bool,
+}
+
+impl QnhLine {
+    /// Wert und Herkunft als ein Satz für die Sprachausgabe.
+    #[must_use]
+    pub fn spoken(&self) -> String {
+        format!("QNH {}, {}", self.value, self.origin)
+    }
+}
+
+/// Formuliert das geltende QNH und seine Herkunft. Hier wird nichts
+/// entschieden: Welches QNH gilt, bestimmt der Kern an anderer Stelle
+/// (Eingabe des Piloten vor dem der nächsten Wetterstation, WX-008).
+#[must_use]
+pub fn qnh_line(qnh: Option<Qnh>, source: Option<&QnhSource>) -> QnhLine {
+    match (qnh, source) {
+        (Some(qnh), Some(source)) => QnhLine {
+            value: format!("{:.0} hPa", qnh.as_hpa()),
+            origin: source.label(),
+            entered: matches!(source, QnhSource::Manual),
+        },
+        // Ein QNH ohne Herkunft gibt der Kern nicht aus; stünde doch eines
+        // da, wäre „eingegeben“ eine Behauptung. Dann lieber wie ohne QNH.
+        _ => QnhLine {
+            value: "nicht gesetzt".to_owned(),
+            origin: "Grenzen als Flugfläche sind nicht sicher vergleichbar".to_owned(),
+            entered: false,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use ofd_flight::SpeedUnit;
     use ofd_geo::LatLon;
-    use ofd_units::{AltitudeAmsl, Distance, MagneticCourse, Speed, TrueCourse};
+    use ofd_units::{AltitudeAmsl, Distance, MagneticCourse, Qnh, Speed, TrueCourse};
 
-    use super::flight_data;
+    use super::{flight_data, qnh_line};
     use crate::moving_map::{Ownship, RouteDisplay, RouteGuidance};
+    use crate::weather::QnhSource;
+
+    #[test]
+    fn ux_002_qnh_line_names_value_and_origin() {
+        let qnh = Qnh::from_hpa(1016.4).unwrap();
+        // Eingegeben: Der Wert steht gerundet da und lässt sich zurücknehmen.
+        let entered = qnh_line(Some(qnh), Some(&QnhSource::Manual));
+        assert_eq!(entered.value, "1016 hPa");
+        assert_eq!(entered.origin, "eingegeben");
+        assert!(entered.entered);
+        assert_eq!(entered.spoken(), "QNH 1016 hPa, eingegeben");
+        // Aus dem METAR: Station, Entfernung und Alter stehen dabei.
+        let station = QnhSource::Station {
+            station: "EDDB".to_owned(),
+            distance: Distance::from_nm(15.2).unwrap(),
+            age: Duration::from_secs(12 * 60),
+        };
+        let from_station = qnh_line(Some(qnh), Some(&station));
+        assert_eq!(from_station.value, "1016 hPa");
+        assert_eq!(
+            from_station.origin,
+            "von EDDB, 15 NM entfernt, Meldung 12 min alt"
+        );
+        assert!(!from_station.entered);
+        // Ohne QNH sagt die Zeile das und was daraus folgt.
+        let none = qnh_line(None, None);
+        assert_eq!(none.value, "nicht gesetzt");
+        assert!(none.origin.contains("Flugfläche"));
+        assert!(!none.entered);
+        // Ein Wert ohne Herkunft wird nicht als eingegeben ausgegeben.
+        assert_eq!(qnh_line(Some(qnh), None), none);
+    }
 
     fn ownship() -> Ownship {
         Ownship {

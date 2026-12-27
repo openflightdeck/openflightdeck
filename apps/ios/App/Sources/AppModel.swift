@@ -19,6 +19,8 @@ struct Hud: Equatable {
     var qnhStation: String?
     /// Woher das QNH stammt, in Worten.
     var qnhSource: String?
+    /// Das QNH als Zeile im Navlog im Flug: Wert und Herkunft vom Kern.
+    var qnhLine: QnhLineView?
     /// Der Bereich der App und der Flug, wie der Kern sie nennt.
     var phase = PhaseHud()
     /// Kraftstoff im Flug als Uhrzeiten, sobald der Kern sie nennt
@@ -443,6 +445,7 @@ final class AppModel {
         hud.qnh = frame.qnhHpa.map { String(format: "%.0f", $0) } ?? "–"
         hud.qnhStation = frame.qnhStation
         hud.qnhSource = frame.qnhSource
+        hud.qnhLine = frame.qnhLine
         hud.phase = PhaseHud(
             phase: frame.phase.phase,
             label: frame.phase.label,

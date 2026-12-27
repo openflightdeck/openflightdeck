@@ -17,7 +17,7 @@ use ofd_units::{AltitudeAmsl, Distance, MagneticCourse, Qnh, Speed, TrueCourse};
 use serde_json::json;
 
 use crate::alerting::{AlertDisplay, AlertMonitoring};
-use crate::flight_data::FlightDataField;
+use crate::flight_data::{FlightDataField, QnhLine};
 use crate::focus::MapFocus;
 use crate::layers::LayerDisplay;
 use crate::library::{Library, PackageKind};
@@ -405,6 +405,9 @@ pub struct DisplayState {
     /// oder aus dem METAR einer Station, dann mit Station, Entfernung und
     /// Alter. `None` ohne QNH.
     pub qnh_source: Option<QnhSource>,
+    /// Dasselbe QNH in Worten, wie es im Navlog im Flug steht (UX-002):
+    /// Wert und Herkunft, ohne QNH der Satz dazu.
+    pub qnh_line: QnhLine,
     /// Ändert sich, wann immer sich das Bild der Wetterstationen geändert
     /// haben kann: Dann holt die Oberfläche das GeoJSON der Stationen neu
     /// (WX-007).
