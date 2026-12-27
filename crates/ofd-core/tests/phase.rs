@@ -27,8 +27,9 @@ use ofd_core::phase::STANDSTILL_BEFORE_OFFER;
 use ofd_core::sim::{SimulatedFlight, Stage, pattern_at_schoenhagen, whole_flight};
 use ofd_core::{
     Clock, Command, Core, CoreError, DataCell, DataStatus, DisplayState, FlightReport, Layer,
-    MenuEntry, Message, MessageAction, MessageKind, MessageTone, NextZone, Outcome, PackageKind,
-    Phase, PhaseChange, PlanRoute, WaypointRef,
+    LogbookView, MenuEntry, Message, MessageAction, MessageKind, MessageTone, NextZone, Outcome,
+    PackageKind, Page, Phase, PhaseChange, PlanPage, PlanPrimary, PlanRoute, PlanStep, PlanView,
+    Sheet, WaypointRef,
 };
 use ofd_flight::PositionFix;
 use ofd_geo::LatLon;
@@ -1902,4 +1903,620 @@ fn ux_007_menu_follows_the_phase() {
         assert_eq!(entries, phase.menu());
         assert_eq!(menu.settings.entry, MenuEntry::Settings);
     }
+}
+
+// ---------------------------------------------------------------------------
+// UX-040 Simulation: Start aus dem Briefing, Rahmen, Anhalten, Beenden
+// ---------------------------------------------------------------------------
+
+/// Kern mit Gelände und dem Flug von Schönhagen nach Strausberg in 3000 ft,
+/// dazu der simulierte Flug, den „Simulieren“ zum Zeitpunkt 0 daraus baut.
+fn planned_for_simulation(name: &str) -> (Core, SimulatedFlight) {
+    let mut core = start(&library(name));
+    core.execute(Command::SetPlannedAltitude(Some(
+        AltitudeAmsl::from_ft(3000.0).unwrap(),
+    )))
+    .unwrap();
+    plan(&mut core, &["EDAZ", "EDAY"]);
+    let truth = whole_flight(
+        core.route().unwrap().route.positions(),
+        &terrain_at,
+        AltitudeAmsl::SEA_LEVEL,
+        AltitudeAmsl::SEA_LEVEL,
+        AltitudeAmsl::from_ft(3000.0).unwrap(),
+        Speed::from_kt(100.0).unwrap(),
+        at(0.0),
+    )
+    .unwrap();
+    (core, truth)
+}
+
+/// Lässt die Simulation im Sekundentakt von `from` bis `to` laufen und
+/// liefert den Stand am Ende.
+fn simulate(core: &mut Core, from: u32, to: u32) -> DisplayState {
+    for second in from..=to {
+        let time = f64::from(second);
+        let _ = core.display(clock(time));
+        done(core, Command::AdvanceSimulation { time: at(time) });
+    }
+    core.display(clock(f64::from(to)))
+}
+
+fn plan_page(core: &mut Core, time: f64) -> PlanPage {
+    let command = Command::DescribePlanPage {
+        clock: clock(time),
+        local_offset_s: None,
+    };
+    match core.execute(command).unwrap() {
+        Outcome::PlanPage(page) => *page,
+        other => panic!("unerwartetes Ergebnis: {other:?}"),
+    }
+}
+
+fn logbook(core: &mut Core) -> LogbookView {
+    match core.execute(Command::ListLogbook).unwrap() {
+        Outcome::Logbook(view) => view,
+        other => panic!("unerwartetes Ergebnis: {other:?}"),
+    }
+}
+
+/// Die Meldung zur Simulation, wenn sie dasteht.
+fn simulation_message(state: &DisplayState) -> Option<&Message> {
+    state
+        .messages
+        .iter()
+        .find(|message| message.kind == MessageKind::Simulation)
+}
+
+/// Ob der Stand die Simulation so kennzeichnet, wie UX-040 es verlangt:
+/// der Rahmen (`simulation`), die Meldung, und eine Position, die sich
+/// selbst simuliert nennt.
+fn marked_as_simulated(state: &DisplayState) -> bool {
+    state.simulating
+        && state.simulation.is_some()
+        && simulation_message(state).is_some()
+        && state.ownship.is_none_or(|ownship| ownship.simulated)
+}
+
+/// UX-040: Die Simulation startet aus dem Briefing. Der Kern bietet
+/// „Simulieren“ nur im letzten Schritt an und nicht, solange sie läuft;
+/// der Start wechselt in den Bereich Flug, und das Flugzeug steht am ersten
+/// Wegpunkt.
+#[test]
+fn ux_040_simulation_starts_from_the_briefing() {
+    let (mut core, truth) = planned_for_simulation("ux-040-start");
+    // Nur im Schritt „Briefing“ steht der Knopf.
+    for step in PlanStep::ALL {
+        done(&mut core, Command::SetPlanStep(step));
+        let page = plan_page(&mut core, 0.0);
+        let last = step == PlanStep::Briefing;
+        assert_eq!(page.simulate, last.then_some("Simulieren"), "{step:?}");
+        assert_eq!(page.primary == PlanPrimary::StartFlight, last);
+    }
+    let before = core.display(clock(0.0));
+    assert_eq!(before.phase.phase, Phase::Plan);
+    assert!(!before.simulating && before.simulation.is_none());
+
+    done(&mut core, Command::StartSimulation { clock: clock(0.0) });
+    let state = simulate(&mut core, 1, 5);
+    assert_eq!(state.phase.phase, Phase::Fly);
+    assert!(marked_as_simulated(&state));
+    let simulation = state.simulation.unwrap();
+    assert!(!simulation.paused);
+    assert_eq!(simulation.title, "Simulation");
+    assert_eq!(simulation.detail, "Die Position ist nicht echt");
+    // Es ist der ganze Flug von Stand zu Stand, vom Start der Route.
+    let ownship = state.ownship.unwrap();
+    assert_eq!(ownship.position, truth.fix_at(at(5.0)).unwrap().position);
+    assert_eq!(ownship.ground_speed, Some(Speed::ZERO));
+    // Die Meldung hält an und beendet.
+    let message = simulation_message(&state).unwrap();
+    assert_eq!(message.title, "Simulation");
+    assert_eq!(
+        message.detail.as_deref(),
+        Some("Die Position ist nicht echt")
+    );
+    assert_eq!(message.action, MessageAction::PauseSimulation);
+    assert_eq!(message.action_label, Some("Anhalten"));
+    let second = message.second.as_ref().unwrap();
+    assert_eq!(
+        (second.label, &second.action),
+        ("Beenden", &MessageAction::EndSimulation)
+    );
+
+    // Solange sie läuft, bietet die Planung keine zweite an, und ein
+    // zweiter Start ändert nichts.
+    assert_eq!(plan_page(&mut core, 5.0).simulate, None);
+    assert_eq!(
+        core.execute(Command::StartSimulation { clock: clock(6.0) }),
+        Ok(Outcome::Ignored)
+    );
+    let state = simulate(&mut core, 6, 8);
+    assert_eq!(
+        state.ownship.unwrap().position,
+        truth.fix_at(at(8.0)).unwrap().position
+    );
+}
+
+/// UX-040: „Anhalten“ lässt das simulierte Flugzeug stehen, wo es ist, auch
+/// in der Luft; die Position bleibt gültig und simuliert. „Fortsetzen“
+/// fliegt dort weiter. Ein Flug, der angehalten war, ist danach nicht
+/// gelandet.
+#[test]
+fn ux_040_pause_holds_the_aircraft_and_resume_continues() {
+    let (mut core, truth) = planned_for_simulation("ux-040-pause");
+    done(&mut core, Command::StartSimulation { clock: clock(0.0) });
+    let [(liftoff, true), ..] = truth.ground_contacts()[..] else {
+        panic!("{:?}", truth.ground_contacts());
+    };
+    // Eine Minute nach dem Abheben, im Steigflug.
+    let pause = liftoff.as_secs() as u32 + 60;
+    let held = simulate(&mut core, 1, pause);
+    let held_at = held.ownship.unwrap();
+    assert!(held.phase.flight.unwrap().times.airborne);
+    assert!(held_at.ground_speed.unwrap().as_kt() > 60.0);
+
+    let pause_s = f64::from(pause);
+    // Ohne Simulation gibt es nichts anzuhalten; das zeigt der Kern unten.
+    done(&mut core, Command::PauseSimulation { time: at(pause_s) });
+    assert_eq!(
+        core.execute(Command::PauseSimulation {
+            time: at(pause_s + 1.0)
+        }),
+        Ok(Outcome::Ignored)
+    );
+    // Anderthalb Minuten angehalten: derselbe Ort, dieselbe Höhe, und die
+    // Position gilt weiter.
+    for second in pause + 1..=pause + 90 {
+        let state = simulate(&mut core, second, second);
+        assert!(marked_as_simulated(&state), "{second}");
+        let simulation = state.simulation.unwrap();
+        assert!(simulation.paused);
+        assert_eq!(simulation.title, "Simulation angehalten");
+        let ownship = state.ownship.expect("die Position gilt weiter");
+        assert_eq!(ownship.position, held_at.position);
+        assert_eq!(ownship.gnss_altitude, held_at.gnss_altitude);
+        assert_eq!(state.position_notice, None);
+        let message = simulation_message(&state).unwrap();
+        assert_eq!(message.title, "Simulation angehalten");
+        assert_eq!(message.action, MessageAction::ResumeSimulation);
+        assert_eq!(message.action_label, Some("Fortsetzen"));
+        assert_eq!(message.second.as_ref().unwrap().label, "Beenden");
+    }
+    // Der Kern hat daraus keine Landung gemacht.
+    let flight = core.display(clock(pause_s + 90.0)).phase.flight.unwrap();
+    assert!(flight.times.airborne && flight.simulated);
+    assert_eq!(flight.times.landings, 0);
+
+    // Fortsetzen: Zehn Sekunden später ist das Flugzeug dort, wo es ohne
+    // Pause zehn Sekunden nach dem Anhalten gewesen wäre.
+    done(
+        &mut core,
+        Command::ResumeSimulation {
+            time: at(pause_s + 90.0),
+        },
+    );
+    assert_eq!(
+        core.execute(Command::ResumeSimulation {
+            time: at(pause_s + 91.0)
+        }),
+        Ok(Outcome::Ignored)
+    );
+    let state = simulate(&mut core, pause + 91, pause + 100);
+    assert!(!state.simulation.unwrap().paused);
+    let wanted = truth.fix_at(at(pause_s + 10.0)).unwrap();
+    let ownship = state.ownship.unwrap();
+    assert!(
+        ofd_geo::distance(ownship.position, wanted.position)
+            .unwrap()
+            .as_m()
+            < 0.01
+    );
+    assert!(
+        (ownship.gnss_altitude.unwrap() - wanted.gnss_altitude.unwrap())
+            .as_ft()
+            .abs()
+            < 0.01
+    );
+    assert_ne!(ownship.position, held_at.position);
+    assert_eq!(
+        simulation_message(&state).unwrap().action,
+        MessageAction::PauseSimulation
+    );
+
+    // Ohne Simulation tun die Befehle nichts.
+    let mut plain = core_without_simulation();
+    for command in [
+        Command::PauseSimulation { time: at(1.0) },
+        Command::ResumeSimulation { time: at(1.0) },
+        Command::EndSimulation { clock: clock(1.0) },
+    ] {
+        assert_eq!(plain.execute(command), Ok(Outcome::Ignored));
+    }
+    assert_eq!(plain.display(clock(1.0)).phase.phase, Phase::Plan);
+}
+
+fn core_without_simulation() -> Core {
+    core()
+}
+
+/// UX-040: „Beenden“ schaltet die Simulation aus, ohne Rückfrage, und führt
+/// in die Planung auf das Briefing. Der simulierte Flug steht als simuliert
+/// im Logbuch und zählt dort nicht mit; in der Liste der Flüge gilt der
+/// Flug nicht als geflogen. Von der simulierten Position bleibt nichts.
+#[test]
+fn ux_040_end_returns_to_the_briefing_and_logs_the_flight() {
+    let (mut core, truth) = planned_for_simulation("ux-040-ende");
+    // Die Planung stand woanders; „Beenden“ führt trotzdem zum Briefing.
+    done(&mut core, Command::SetPlanStep(PlanStep::Route));
+    done(&mut core, Command::StartSimulation { clock: clock(0.0) });
+    let [(liftoff, true), ..] = truth.ground_contacts()[..] else {
+        panic!("{:?}", truth.ground_contacts());
+    };
+    let end = liftoff.as_secs() as u32 + 120;
+    let flying = simulate(&mut core, 1, end);
+    assert!(flying.phase.flight.unwrap().times.airborne);
+    // Ein Blatt ist offen; es schließt sich mit.
+    done(&mut core, Command::OpenSheet(Sheet::Navlog));
+    assert!(logbook(&mut core).entries.is_empty());
+
+    let end_s = f64::from(end);
+    done(
+        &mut core,
+        Command::EndSimulation {
+            clock: clock(end_s),
+        },
+    );
+    let state = core.display(clock(end_s));
+    assert_eq!(state.phase.phase, Phase::Plan);
+    assert!(!state.simulating && state.simulation.is_none());
+    assert!(simulation_message(&state).is_none());
+    assert!(state.sheet.is_none() && state.pages.is_empty());
+    // Keine Position, auch keine „letzte bekannte“: Die simulierte gilt
+    // für nichts mehr.
+    assert!(state.ownship.is_none() && state.last_known.is_none());
+    assert!(state.alerts.is_empty());
+    assert_eq!(state.phase.flight, None);
+    let page = plan_page(&mut core, end_s);
+    assert_eq!(page.place.view, PlanView::Page);
+    assert_eq!(page.place.step, PlanStep::Briefing);
+    assert_eq!(page.simulate, Some("Simulieren"));
+
+    // Der Flug ist beendet und als simuliert festgehalten.
+    let last = state.phase.last_flight.unwrap();
+    assert!(last.simulated);
+    assert_eq!(last.ended, Some(clock(end_s).utc));
+    assert_eq!((last.times.takeoffs, last.times.landings), (1, 0));
+    let book = logbook(&mut core);
+    assert_eq!(book.entries.len(), 1);
+    assert!(book.entries[0].simulated);
+    assert_eq!(book.totals.flights, 0, "simulierte Flüge zählen nicht mit");
+    match core.execute(Command::ListFlights).unwrap() {
+        Outcome::Flights(list) => {
+            assert!(list.flights.iter().all(|flight| flight.flown.is_none()));
+        }
+        other => panic!("unerwartetes Ergebnis: {other:?}"),
+    }
+    // Ein zweites „Beenden“ ändert nichts, und die Simulation liefert
+    // nichts mehr.
+    assert_eq!(
+        core.execute(Command::EndSimulation {
+            clock: clock(end_s + 1.0)
+        }),
+        Ok(Outcome::Ignored)
+    );
+    assert_eq!(
+        core.execute(Command::AdvanceSimulation {
+            time: at(end_s + 1.0)
+        }),
+        Ok(Outcome::Ignored)
+    );
+    assert_eq!(logbook(&mut core).entries.len(), 1);
+
+    // Wer vor dem Abheben beendet, hat keinen Flug gemacht.
+    let (mut core, _) = planned_for_simulation("ux-040-ende-am-boden");
+    done(&mut core, Command::StartSimulation { clock: clock(0.0) });
+    simulate(&mut core, 1, 8);
+    done(&mut core, Command::EndSimulation { clock: clock(8.0) });
+    assert!(logbook(&mut core).entries.is_empty());
+    assert_eq!(core.display(clock(8.0)).phase.phase, Phase::Plan);
+}
+
+/// UX-040, die Regel zur Sicherheit: Solange die Simulation läuft, nennt
+/// jeder Stand der Anzeige sie, in jedem Bereich, unter einer Seite und
+/// unter einem Blatt, laufend und angehalten: mit dem Rahmen, der Meldung
+/// und einer Position, die sich simuliert nennt. Eine echte Position zählt
+/// währenddessen nicht, und nach dem Ende gilt die simulierte nicht als
+/// echte.
+#[test]
+fn ux_040_a_simulated_position_is_always_marked() {
+    let (mut core, truth) = planned_for_simulation("ux-040-kennzeichen");
+    done(&mut core, Command::StartSimulation { clock: clock(0.0) });
+    let [(liftoff, true), ..] = truth.ground_contacts()[..] else {
+        panic!("{:?}", truth.ground_contacts());
+    };
+    let mut second = liftoff.as_secs() as u32 + 30;
+    let state = simulate(&mut core, 1, second);
+    assert!(marked_as_simulated(&state));
+    assert!(state.ownship.is_some());
+    let check = |core: &mut Core, second: &mut u32, what: &str| {
+        *second += 1;
+        let state = simulate(core, *second, *second);
+        assert!(marked_as_simulated(&state), "{what}");
+        assert!(
+            state.ownship.is_some_and(|ownship| ownship.simulated),
+            "{what}"
+        );
+        // Die Meldung steht in der Liste, die der Kern nennt, mit ihren
+        // Knöpfen.
+        assert!(
+            simulation_message(&state).unwrap().second.is_some(),
+            "{what}"
+        );
+        state
+    };
+    // Im Flug über einem Blatt und unter einer Seite.
+    done(&mut core, Command::OpenSheet(Sheet::Navlog));
+    assert!(check(&mut core, &mut second, "Blatt").sheet.is_some());
+    done(
+        &mut core,
+        Command::OpenPage(Page::Settings { section: None }),
+    );
+    assert_eq!(check(&mut core, &mut second, "Seite").pages.len(), 1);
+    // Angehalten.
+    let time = at(f64::from(second));
+    done(&mut core, Command::PauseSimulation { time });
+    assert!(
+        check(&mut core, &mut second, "angehalten")
+            .simulation
+            .unwrap()
+            .paused
+    );
+    done(
+        &mut core,
+        Command::ResumeSimulation {
+            time: at(f64::from(second)),
+        },
+    );
+    // In der Planung und in der Nachbereitung.
+    set_phase(&mut core, Phase::Plan, true, f64::from(second));
+    assert_eq!(
+        check(&mut core, &mut second, "Planung").phase.phase,
+        Phase::Plan
+    );
+    set_phase(&mut core, Phase::Debrief, true, f64::from(second));
+    assert_eq!(
+        check(&mut core, &mut second, "Nachbereitung").phase.phase,
+        Phase::Debrief
+    );
+    set_phase(&mut core, Phase::Fly, true, f64::from(second));
+
+    // Ein echter Fix, im Stand am Platz, wird nicht zur Position.
+    let simulated = check(&mut core, &mut second, "vor dem echten Fix")
+        .ownship
+        .unwrap();
+    let real = fix(f64::from(second) + 0.5, 40.0, 0.0, 0.0);
+    assert_eq!(
+        core.execute(Command::ReportPosition(real)),
+        Ok(Outcome::Ignored)
+    );
+    let state = core.display(clock(f64::from(second)));
+    assert!(marked_as_simulated(&state));
+    assert_eq!(state.ownship.unwrap().position, simulated.position);
+    assert_ne!(simulated.position, real.position);
+
+    // Nach „Beenden“ gibt es keine Position, bis eine echte kommt; die
+    // nennt sich nicht simuliert, und nichts kennzeichnet sie so.
+    let end = f64::from(second) + 1.0;
+    done(&mut core, Command::EndSimulation { clock: clock(end) });
+    let state = core.display(clock(end));
+    assert!(state.ownship.is_none() && state.last_known.is_none());
+    let real = fix(end + 1.0, 40.0, 0.0, 0.0);
+    done(&mut core, Command::ReportPosition(real));
+    let state = core.display(clock(end + 1.0));
+    let ownship = state.ownship.unwrap();
+    assert!(!ownship.simulated);
+    assert_eq!(ownship.position, real.position);
+    assert!(!state.simulating && state.simulation.is_none());
+    assert!(simulation_message(&state).is_none());
+}
+
+/// UX-040: Rollt das Flugzeug wirklich los, während die Simulation läuft,
+/// endet sie von selbst und sagt das in einer Meldung. Was danach dasteht,
+/// ist die echte Position; der echte Flug beginnt mit dem Losrollen, nicht
+/// erst mit dem Ende der Simulation. Und wer rollt oder fliegt, kann keine
+/// Simulation starten.
+#[test]
+fn ux_040_real_movement_ends_the_simulation() {
+    let (mut core, truth) = planned_for_simulation("ux-040-echte-bewegung");
+    done(&mut core, Command::StartSimulation { clock: clock(0.0) });
+    let [(liftoff, true), ..] = truth.ground_contacts()[..] else {
+        panic!("{:?}", truth.ground_contacts());
+    };
+    // Das echte Flugzeug steht, während das simulierte startet und fliegt.
+    let roll = liftoff.as_secs() as u32 + 60;
+    for second in 1..roll {
+        let time = f64::from(second);
+        let _ = core.display(clock(time));
+        done(&mut core, Command::AdvanceSimulation { time: at(time) });
+        assert_eq!(
+            core.execute(Command::ReportPosition(fix(time + 0.5, 0.0, 0.0, 0.0))),
+            Ok(Outcome::Ignored)
+        );
+    }
+    let state = core.display(clock(f64::from(roll - 1)));
+    assert!(marked_as_simulated(&state));
+    assert!(state.phase.flight.unwrap().times.airborne);
+
+    // Jetzt rollt es mit 15 kt los. Der Kern verlangt wie immer fünf
+    // Sekunden, bevor er das glaubt; solange läuft die Simulation weiter.
+    let mut way_m = 0.0;
+    let mut ended = None;
+    for second in roll..roll + 20 {
+        let time = f64::from(second);
+        let _ = core.display(clock(time));
+        if core.display(clock(time)).simulating {
+            done(&mut core, Command::AdvanceSimulation { time: at(time) });
+        }
+        way_m += 15.0 * 1852.0 / 3600.0;
+        let real = fix(time + 0.5, way_m, 15.0, 0.0);
+        let outcome = core.execute(Command::ReportPosition(real)).unwrap();
+        if ended.is_none() {
+            if outcome == Outcome::Done {
+                ended = Some((second, real));
+            } else {
+                assert_eq!(outcome, Outcome::Ignored);
+                assert!(marked_as_simulated(&core.display(clock(time + 0.5))));
+            }
+        } else {
+            // Danach ist jeder echte Fix wieder die Position.
+            assert_eq!(outcome, Outcome::Done);
+        }
+    }
+    let (ended_at, real) = ended.expect("die Simulation endet von selbst");
+    assert_eq!(ended_at, roll + 5, "nach der Haltezeit des Losrollens");
+
+    // Im Augenblick des Endes: die echte Position, kein Rahmen, die
+    // Meldung dazu.
+    let now = f64::from(roll + 19) + 0.5;
+    let state = core.display(clock(now));
+    assert!(!state.simulating && state.simulation.is_none());
+    assert!(simulation_message(&state).is_none());
+    let ownship = state.ownship.unwrap();
+    assert!(!ownship.simulated);
+    assert!(
+        ofd_geo::distance(ownship.position, real.position)
+            .unwrap()
+            .as_m()
+            < 200.0
+    );
+    let notice = state
+        .messages
+        .iter()
+        .find(|message| message.kind == MessageKind::SimulationEnded)
+        .expect("die Meldung zum Ende der Simulation");
+    assert_eq!(notice.title, "Simulation beendet");
+    assert_eq!(
+        notice.detail.as_deref(),
+        Some("Das Flugzeug bewegt sich: Die Position ist echt")
+    );
+    assert_eq!(notice.tone, MessageTone::Notice);
+    // Der echte Flug: Bereich Flug, losgerollt, als die Räder wirklich
+    // rollten, und nicht simuliert.
+    assert_eq!(state.phase.phase, Phase::Fly);
+    assert!(state.phase.moving);
+    let flight = state.phase.flight.unwrap();
+    assert!(!flight.simulated);
+    let off_block = seconds_of(flight.off_block.unwrap());
+    assert!(
+        (off_block - (f64::from(roll) + 0.5)).abs() <= 1.0,
+        "{off_block}"
+    );
+    assert_eq!(flight.times.takeoffs, 0);
+    // Der simulierte Flug ist vorbei und als simuliert festgehalten.
+    let last = state.phase.last_flight.unwrap();
+    assert!(last.simulated);
+    assert_eq!(last.times.takeoffs, 1);
+    let book = logbook(&mut core);
+    assert_eq!(book.entries.len(), 1);
+    assert!(book.entries[0].simulated);
+    // Die Simulation liefert nichts mehr.
+    assert_eq!(
+        core.execute(Command::AdvanceSimulation { time: at(now) }),
+        Ok(Outcome::Ignored)
+    );
+
+    // In Bewegung startet keine Simulation; es bleibt bei der echten
+    // Position.
+    assert_eq!(
+        core.execute(Command::StartSimulation { clock: clock(now) }),
+        Err(CoreError::SimulationWhileMoving)
+    );
+    let state = core.display(clock(now));
+    assert!(!state.simulating && !state.ownship.unwrap().simulated);
+
+    // Die Meldung steht zwei Minuten.
+    let later = f64::from(ended_at) + 0.5 + 119.0;
+    let shown = |state: &DisplayState| {
+        state
+            .messages
+            .iter()
+            .any(|message| message.kind == MessageKind::SimulationEnded)
+    };
+    assert!(shown(&core.display(clock(later))));
+    assert!(!shown(&core.display(clock(later + 2.0))));
+}
+
+/// UX-040: Wann „Simulieren“ abgelehnt wird. Rollt das Flugzeug nach seiner
+/// echten Position, gibt es keine Simulation. Ist die Position verloren,
+/// startet sie, und kehrt die Position zurück und das Flugzeug rollt, endet
+/// sie von selbst. Ein echter Flug in der Luft gilt auch ohne Position
+/// weiter: Solange er nicht beendet ist, gibt es keine Simulation.
+#[test]
+fn ux_040_start_is_refused_while_really_moving() {
+    let (mut core, _) = planned_for_simulation("ux-040-ablehnung");
+    let mut way_m = 0.0;
+    // Das Flugzeug rollt mit 15 kt.
+    let state = drive(&mut core, &mut way_m, 1, 12, 15.0, 0.0);
+    assert!(state.phase.moving);
+    assert_eq!(
+        core.execute(Command::StartSimulation { clock: clock(12.0) }),
+        Err(CoreError::SimulationWhileMoving)
+    );
+    assert_eq!(
+        CoreError::SimulationWhileMoving.to_string(),
+        "Simulation nicht möglich: Das Flugzeug rollt. Sie startet nur im Stand"
+    );
+    assert_eq!(
+        CoreError::SimulationDuringFlight.to_string(),
+        "Simulation nicht möglich: Ein Flug läuft noch. Zuerst den Flug beenden"
+    );
+    let state = core.display(clock(12.0));
+    assert!(!state.simulating && !state.ownship.unwrap().simulated);
+
+    // Die Position geht verloren. Der Kern hält das Flugzeug weiter für
+    // rollend; zu verdecken gibt es aber nichts mehr.
+    let state = core.display(clock(30.0));
+    assert!(state.ownship.is_none() && state.phase.moving);
+    done(&mut core, Command::StartSimulation { clock: clock(30.0) });
+    assert!(marked_as_simulated(&simulate(&mut core, 31, 33)));
+    // Die Position kehrt zurück, und das Flugzeug rollt: Nach der Haltezeit
+    // endet die Simulation von selbst.
+    let mut ended = None;
+    for second in 34..50 {
+        let time = f64::from(second);
+        if core.display(clock(time)).simulating {
+            done(&mut core, Command::AdvanceSimulation { time: at(time) });
+        }
+        way_m += 15.0 * 1852.0 / 3600.0;
+        let outcome = core
+            .execute(Command::ReportPosition(fix(time + 0.5, way_m, 15.0, 0.0)))
+            .unwrap();
+        if outcome == Outcome::Done && ended.is_none() {
+            ended = Some(second);
+        }
+    }
+    assert_eq!(ended, Some(39));
+    let state = core.display(clock(49.5));
+    assert!(!state.simulating && !state.ownship.unwrap().simulated);
+
+    // Ein echter Flug in der Luft, dann ohne Position.
+    let mut core = start(&library("ux-040-ablehnung-im-flug"));
+    let mut way_m = 0.0;
+    drive(&mut core, &mut way_m, 1, 10, 30.0, 0.0);
+    let state = drive(&mut core, &mut way_m, 11, 60, 80.0, 300.0);
+    assert!(state.phase.flight.unwrap().times.airborne);
+    let state = core.display(clock(90.0));
+    assert!(state.ownship.is_none());
+    assert_eq!(
+        core.execute(Command::StartSimulation { clock: clock(90.0) }),
+        Err(CoreError::SimulationDuringFlight)
+    );
+    assert!(!core.display(clock(90.0)).simulating);
+    // Nach „Flug beenden“ ist der Weg frei.
+    set_phase(&mut core, Phase::Debrief, true, 91.0);
+    done(&mut core, Command::StartSimulation { clock: clock(92.0) });
+    let state = simulate(&mut core, 93, 95);
+    assert!(marked_as_simulated(&state));
+    assert_eq!(state.phase.phase, Phase::Fly);
 }

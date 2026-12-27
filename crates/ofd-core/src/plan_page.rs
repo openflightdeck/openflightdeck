@@ -404,6 +404,10 @@ pub struct PlanPage {
     pub steps: Vec<StepStatus>,
     /// Der Knopf unten rechts.
     pub primary: PlanPrimary,
+    /// Der graue Knopf links daneben im letzten Schritt: `Simulieren`
+    /// (UX-040, [`crate::Command::StartSimulation`]). Fehlt in den anderen
+    /// Schritten und solange die Simulation läuft.
+    pub simulate: Option<&'static str>,
 }
 
 impl PlanPage {
@@ -486,6 +490,8 @@ pub(crate) struct PlanPageInputs<'a> {
     pub briefing: &'a Briefing,
     /// Sekunden östlich von UTC für Uhrzeiten als Ortszeit.
     pub local_offset_s: Option<i32>,
+    /// Ob die Simulation läuft oder angehalten ist.
+    pub simulating: bool,
 }
 
 /// Baut die Seite.
@@ -504,6 +510,8 @@ pub(crate) fn plan_page(inputs: &PlanPageInputs<'_>) -> PlanPage {
             .step
             .next()
             .map_or(PlanPrimary::StartFlight, PlanPrimary::Next),
+        simulate: (inputs.place.step.next().is_none() && !inputs.simulating)
+            .then_some(wording::SIMULATE),
     }
 }
 

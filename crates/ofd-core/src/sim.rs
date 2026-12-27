@@ -33,6 +33,37 @@ const PATTERN_HEIGHT_FT: f64 = 1000.0;
 /// Die Platzrunde ohne Route: Geschwindigkeit in Knoten.
 const PATTERN_KT: f64 = 80.0;
 
+/// Die laufende Simulation für die Anzeige (UX-040). Solange es sie gibt,
+/// hat der ganze Bildschirm einen Rahmen mit diesem Wort, in jedem Bereich,
+/// auf Seiten und über Blättern: Eine simulierte Position steht nie ohne
+/// Kennzeichen da.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SimulationDisplay {
+    /// Ob sie angehalten ist.
+    pub paused: bool,
+    /// Das Wort am Rahmen und in der Meldung: `Simulation`, angehalten
+    /// `Simulation angehalten`.
+    pub title: &'static str,
+    /// Der Satz dazu: `Die Position ist nicht echt`.
+    pub detail: &'static str,
+}
+
+impl SimulationDisplay {
+    /// Die Anzeige zu einer Simulation, die läuft oder angehalten ist.
+    #[must_use]
+    pub fn new(paused: bool) -> Self {
+        Self {
+            paused,
+            title: if paused {
+                crate::wording::SIMULATION_PAUSED
+            } else {
+                crate::wording::SIMULATION
+            },
+            detail: crate::wording::SIMULATION_NOT_REAL,
+        }
+    }
+}
+
 /// Ein Abschnitt eines simulierten Flugs von Stand zu Stand.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Stage {
@@ -319,6 +350,13 @@ impl SimulatedFlight {
             altitude,
             started,
         })
+    }
+
+    /// Verschiebt den Flug um `by` nach hinten: Alles, was noch kommt,
+    /// geschieht um so viel später. So setzt die Simulation nach dem
+    /// Anhalten dort fort, wo sie stand (UX-040).
+    pub fn delay(&mut self, by: Duration) {
+        self.started = self.started.saturating_add(by);
     }
 
     /// Ob das Flugzeug zum Zeitpunkt `time` am Boden ist. Kreisflug und

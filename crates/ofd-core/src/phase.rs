@@ -363,20 +363,28 @@ impl Session {
         if self.phase == Phase::Fly && self.detector.is_moving() && !confirmed {
             return PhaseChange::ConfirmationNeeded { wanted };
         }
-        if wanted == Phase::Debrief
-            && let Some(mut report) = self.report(clock.monotonic)
-        {
-            report.ended = Some(clock.utc);
-            // Was danach kommt, ist ein neuer Flug. Der Flugzustand bleibt:
-            // Ein Flugzeug, das noch rollt, rollt nicht neu los.
-            report.times.airborne = false;
-            self.last_flight = Some(report);
-            self.log = FlightLog::new();
-            self.stamps = Stamps::default();
-            self.simulated = false;
+        if wanted == Phase::Debrief {
+            self.end_flight(clock);
         }
         self.phase = wanted;
         PhaseChange::Set(wanted)
+    }
+
+    /// Beendet den laufenden Flug zum Zeitpunkt `clock`: Er ist danach der
+    /// zuletzt beendete. Ohne laufenden Flug geschieht nichts. Der Bereich
+    /// bleibt.
+    pub(crate) fn end_flight(&mut self, clock: &Clock) {
+        let Some(mut report) = self.report(clock.monotonic) else {
+            return;
+        };
+        report.ended = Some(clock.utc);
+        // Was danach kommt, ist ein neuer Flug. Der Flugzustand bleibt:
+        // Ein Flugzeug, das noch rollt, rollt nicht neu los.
+        report.times.airborne = false;
+        self.last_flight = Some(report);
+        self.log = FlightLog::new();
+        self.stamps = Stamps::default();
+        self.simulated = false;
     }
 
     /// Der zuletzt beendete Flug.

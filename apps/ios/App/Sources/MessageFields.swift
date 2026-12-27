@@ -110,17 +110,15 @@ private struct MessageField: View {
         if let label = message.actionLabel {
             // Ein eigener Knopf im Feld: Ein Tipp daneben beendet kein
             // Direct-To und keinen Flug.
+            // Ein zweiter steht rechts daneben, etwa „Beenden“ neben
+            // „Anhalten“ in der Meldung zur Simulation (UX-040).
             row(trailing: AnyView(
-                Button { perform(message.action) } label: {
-                    Text(label)
-                        .font(.system(size: 17, weight: .bold))
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 52)
-                        .foregroundStyle(Design.onSelected)
-                        .background(Design.selected, in: RoundedRectangle(cornerRadius: 12))
+                HStack(spacing: 8) {
+                    fieldButton(label, action: message.action, main: true)
+                    if let second = message.secondLabel {
+                        fieldButton(second, action: message.secondAction, main: false)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(message.title): \(label)")
             ))
             .accessibilityElement(children: .contain)
         } else if message.action != .none {
@@ -135,6 +133,29 @@ private struct MessageField: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(message.spoken)
         }
+    }
+
+    /// Ein Knopf im Feld. Der erste ist dunkel wie eine Hauptaktion, der
+    /// zweite hell mit Rand, damit beide auf jeder Farbe des Felds zu
+    /// unterscheiden sind.
+    private func fieldButton(_ label: String, action: MessageActionView, main: Bool) -> some View {
+        Button { perform(action) } label: {
+            Text(label)
+                .font(.system(size: 17, weight: .bold))
+                .lineLimit(1)
+                .padding(.horizontal, narrow ? 10 : 16)
+                .frame(minHeight: 52)
+                .foregroundStyle(main ? Design.onSelected : Color.primary)
+                .background(main ? Design.selected : Design.surface, in: RoundedRectangle(cornerRadius: 12))
+                .overlay {
+                    if !main {
+                        RoundedRectangle(cornerRadius: 12).strokeBorder(Design.selected, lineWidth: 1.5)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(message.title): \(label)")
     }
 
     private var hint: String {
@@ -254,7 +275,7 @@ private struct MessageField: View {
             }
         case .nextZone: "hexagon"
         case .position: "location.slash.fill"
-        case .simulation: "testtube.2"
+        case .simulation, .simulationEnded: "testtube.2"
         case .accuracy: "scope"
         case .monitoring: "bell.slash.fill"
         case .traffic: "antenna.radiowaves.left.and.right.slash"

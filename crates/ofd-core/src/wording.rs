@@ -64,6 +64,26 @@ pub const BRIEFING_ALL_FINE: &str = "alles in Ordnung";
 pub const NEXT: &str = "Weiter";
 /// Der Knopf im letzten Schritt der Planung: wechselt in den Bereich Flug.
 pub const START_FLIGHT: &str = "Flug starten";
+/// Der graue Knopf neben „Flug starten“: fliegt den geplanten Flug als
+/// Simulation ab (UX-040).
+pub const SIMULATE: &str = "Simulieren";
+/// Die Meldung und das Wort am Rahmen, solange die Simulation läuft.
+pub const SIMULATION: &str = "Simulation";
+/// Dasselbe, solange sie angehalten ist.
+pub const SIMULATION_PAUSED: &str = "Simulation angehalten";
+/// Die zweite Zeile der Meldung, auch am Rahmen.
+pub const SIMULATION_NOT_REAL: &str = "Die Position ist nicht echt";
+/// Der Knopf in der Meldung: Das simulierte Flugzeug bleibt stehen.
+pub const SIMULATION_PAUSE: &str = "Anhalten";
+/// Der Knopf in der Meldung: Die Simulation läuft weiter.
+pub const SIMULATION_RESUME: &str = "Fortsetzen";
+/// Der Knopf in der Meldung: schaltet die Simulation aus.
+pub const SIMULATION_END: &str = "Beenden";
+/// Die Meldung, wenn die Simulation von selbst geendet hat, weil sich das
+/// Flugzeug wirklich bewegt.
+pub const SIMULATION_ENDED: &str = "Simulation beendet";
+/// Die zweite Zeile dazu.
+pub const SIMULATION_ENDED_REAL: &str = "Das Flugzeug bewegt sich: Die Position ist echt";
 /// Die Überschrift der Planung, solange der Flug keine Route hat.
 pub const NEW_FLIGHT: &str = "Neuer Flug";
 /// Der Knopf, der in der Planung von der Seite zur Karte führt.
@@ -137,8 +157,6 @@ pub const SETTINGS_WEATHER: &str = "Wetter und NOTAM";
 pub const SETTINGS_TRAFFIC: &str = "Verkehrsempfänger";
 /// Abschnitt der Einstellungen: Schwellen und Ton der Luftraumwarnungen.
 pub const SETTINGS_ALERTS: &str = "Luftraumwarnungen";
-/// Abschnitt der Einstellungen: die simulierte Position.
-pub const SETTINGS_SIMULATION: &str = "Simulation";
 /// Abschnitt der Einstellungen: Namensnennungen im Wortlaut.
 pub const SETTINGS_SOURCES: &str = "Quellen und Lizenzen";
 /// Abschnitt der Einstellungen: Version und Stand der App.
