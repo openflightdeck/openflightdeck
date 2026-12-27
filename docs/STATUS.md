@@ -32,7 +32,7 @@ Offen aus Schritt 3, für Rene:
 
 Offen aus Schritt 2, für Rene:
 
-- **„Reserve unterschritten“ und „Ankunft bei Nacht“:** Beide sind in der Liste „Briefing“ ein Hinweis und zeigen deshalb am Reiter „offen“, kein Warnzeichen. Sollen sie ein Problem sein, ändert sich die Liste „Briefing“ (BRF-001). Die Angabe „Tageslicht“ im Ergebnis ist bei Nacht noch rot gezeichnet; das richtet sich nach der Antwort.
+- **„Reserve unterschritten“ und „Ankunft bei Nacht“:** Beide sind in der Liste „Briefing“ ein Hinweis und zeigen deshalb am Reiter „offen“, kein Warnzeichen. Sollen sie ein Problem sein, ändert sich die Liste „Briefing“ (BRF-001). Die Angabe „Tageslicht“ im Ergebnis folgt derselben Stufe (bei Nacht amber statt rot).
 - **Höhenprofil im Hochformat:** Es ist ausgeklappt und lässt dem Schritt etwa drei Zeilen; eingeklappt ist mehr zu sehen. Die eigene Wahl bleibt jetzt erhalten. Was soll die Vorgabe sein?
 - **Logbuch** ist aus der Planung nur noch über das Menü der Nachbereitung zu erreichen.
 - **Ansehen auf dem iPad,** auch mit der Bildschirmtastatur; im Simulator gab es nur die Tastatur des Mac.

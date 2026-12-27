@@ -282,7 +282,7 @@ Welche Zeile des Briefings zu welchem Schritt gehört, wann sie ihn offen hält 
 | --- | --- | --- |
 | Route | Start oder Ziel fehlt, Flughöhe fehlt, Abflugzeit fehlt, ein Hinweis zur Route (etwa ein Punkt, der nicht mehr in den Daten steht) | Gelände über der Flughöhe (Zeile „Abstand zum Gelände“ als Problem) |
 | Flugzeug | kein Flugzeug gewählt, Reisegeschwindigkeit fehlt; Kraftstoff oder Masse und Schwerpunkt als Hinweis oder nicht geprüft (etwa „Reserve unterschritten“, Beladung fehlt) | Kraftstoff nicht ausreichend; Masse über der Höchstmasse oder Schwerpunkt außerhalb der Grenzen |
-| Navlog | kein Navlog, weil eine Angabe fehlt; Tageslicht als Hinweis (Ankunft bei Nacht) | das Navlog lässt sich nicht rechnen (etwa Wind stärker als die Reisegeschwindigkeit); Tageslicht als Problem |
+| Navlog | kein Navlog, weil eine Angabe fehlt; Tageslicht als Hinweis (Ankunft bei Nacht) | das Navlog lässt sich nicht rechnen (etwa Wind stärker als die Reisegeschwindigkeit) |
 | Briefing | eine Zeile der Liste ist „Hinweis“ oder „nicht geprüft“ | eine Zeile der Liste ist „Problem“ |
 
 Ein neuer, leerer Flug zeigt vier Reiter „offen“ und kein Warnzeichen.
@@ -373,7 +373,7 @@ Durchgezählt an der Spalte, wie sie nach Schritt 1 war. Jede Funktion steht in 
 - **Jeder Reiter hat ein Zeichen.** Im Entwurf steht unter „Navlog“ keines. Gebaut ist: Haken, leerer Kreis oder Warnzeichen. Die Reiter sind einzelne Kacheln mit der Nummer im Kreis; der gewählte ist dunkel.
 - **Offene Punkte im Schritt.** Hat ein Schritt offene Punkte, stehen sie oben im Schritt als eigene Liste, Probleme zuerst. Der Entwurf zeigt nur das Zeichen am Reiter.
 - **„Reserve unterschritten“ und „Ankunft bei Nacht“ sind offen, kein Problem.** Die Vorgabe zu den drei Stufen nennt beide als Beispiele für ein Problem. In der Liste „Briefing“ sind sie mit Absicht ein Hinweis: Die Reserve ist der eigene Wert des Piloten, solange der Kraftstoff bis zum Ziel reicht, und ein Flug bei Nacht ist erlaubt. Die Reiter folgen der Liste, damit beide dasselbe sagen. Sollen sie ein Problem sein, ist das eine Änderung an der Liste „Briefing“ (BRF-001) und eine Frage an Rene.
-- **Die Angabe „Tageslicht“ im Ergebnis** ist bei einer Ankunft bei Nacht weiter rot gezeichnet, wie seit Schritt 2; der Reiter „Navlog“ zeigt dazu „offen“. Das passt noch nicht zusammen und hängt an derselben Frage.
+- **Die Angabe „Tageslicht“ im Ergebnis** hat bei einer Ankunft bei Nacht dieselbe Stufe wie in der Liste „Briefing“ und am Reiter: Vorsicht (amber), nicht mehr rot. Am Bildschirm hat das noch niemand gesehen; die Stufe prüft `ux_011_steps_say_what_is_open` im Kern.
 - **Wegpunkte.** Jede Zeile hat vier Knöpfe: Flugplatzinfos, nach vorn, nach hinten, entfernen; ein Flugplatz mitten in der Route dazu die Zwischenlandung. Der Entwurf zeigt ein Minus und einen Griff zum Ziehen. Die Zwischenlandung ist kein eigenes Feld unter der Route („keine“), sondern gehört zu ihrem Flugplatz.
 - **Suche über der Liste.** Das Suchfeld steht als eigenes Feld über der Route. Solange Treffer dastehen, stehen sie an der Stelle der Route.
 - **Rechte Spalte im Schritt Route.** Gelände und Lufträume stehen wie bisher da: erst das Gelände, dann die Lufträume in den Gruppen, in die der Kern sie nach der Flughöhe ordnet. Der Entwurf zeigt eine Liste mit einem Satz je Luftraum. Das Tageslicht steht im Schritt Navlog und im Ergebnis.

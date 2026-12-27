@@ -706,10 +706,13 @@ fn result(inputs: &PlanPageInputs<'_>) -> Vec<ResultCell> {
                     Daylight::Night => 2,
                 })
                 .unwrap_or(Daylight::Day);
+            // Dämmerung und Nacht sind in der Liste „Briefing“ ein Hinweis
+            // und kein Problem (ein Flug bei Nacht ist erlaubt). Das Feld
+            // sagt dasselbe wie die Liste und der Reiter.
             let (value, tone) = match darkest {
                 Daylight::Day => ("bei Tag", ResultTone::Good),
                 Daylight::CivilTwilight => ("Dämmerung", ResultTone::Caution),
-                Daylight::Night => ("Nacht", ResultTone::Problem),
+                Daylight::Night => ("Nacht", ResultTone::Caution),
             };
             ResultCell {
                 label: "Tageslicht",
