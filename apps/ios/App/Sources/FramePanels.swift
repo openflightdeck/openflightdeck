@@ -202,7 +202,6 @@ struct MenuPanel: View {
         case .flights: "list.bullet.rectangle"
         case .aircraft: "airplane.circle"
         case .checklists: "checklist"
-        case .routeAndNavlog: "point.topleft.down.to.point.bottomright.curvepath"
         case .navlog: "list.bullet"
         case .logbook: "book.closed"
         case .settings: "gearshape"

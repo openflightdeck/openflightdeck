@@ -7,6 +7,10 @@ import SwiftUI
 /// steht Nearest, links unten die Quellenzeile, darunter das Band mit dem
 /// Höhenprofil. Was davon der Bereich zeigt, sagt der Kern; hier wird nur
 /// danach angeordnet.
+///
+/// Im Bereich Planung liegt die Seite Planung über der Karte (UX-010).
+/// Rechts oben stehen dann „Karte“ und „Menü“ an denselben Plätzen; auf der
+/// Karte steht davor „Plan“ und führt zurück.
 struct ContentView: View {
     @Bindable var model: AppModel
     @State private var qnhText = ""
@@ -20,8 +24,12 @@ struct ContentView: View {
     private var phase: PhaseHud { model.hud.phase }
     private var content: PhaseContentView { model.hud.phase.content }
 
-    /// Breite der beiden Knöpfe rechts oben mit ihrem Abstand.
-    private static let buttonsWidth = 2 * Design.touch + Design.gap
+    /// Breite der Knöpfe rechts oben mit ihrem Abstand: „Ebenen“ und
+    /// „Menü“, in der Planung davor „Plan“.
+    private var buttonsWidth: CGFloat {
+        let count: CGFloat = content.planPage ? 3 : 2
+        return count * Design.touch + (count - 1) * Design.gap
+    }
     /// Unter dieser Breite haben Meldungen und Knöpfe nicht nebeneinander
     /// Platz: Dann stehen die Meldungen unter den Knöpfen.
     private static let narrow: CGFloat = 380
@@ -44,10 +52,16 @@ struct ContentView: View {
         ZStack {
             MapView(model: model, styleVersion: model.styleVersion)
                 .ignoresSafeArea()
+                // Unter der Seite Planung ist die Karte nicht zu bedienen.
+                .accessibilityHidden(model.showsPlanPage)
 
+            if model.showsPlanPage {
+                PlanningPage(model: model)
+                    .transition(.opacity)
+            } else {
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: Design.gap) {
-                    if model.showsPlan && content.navlog {
+                    if model.showsNavlogPanel {
                         PlanPanel(model: model)
                             .frame(width: Design.planWidth)
                             .transition(.move(edge: .leading).combined(with: .opacity))
@@ -83,6 +97,7 @@ struct ContentView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            }
 
             // Ein Tipp neben ein offenes Feld schließt es.
             if panel != nil {
@@ -96,6 +111,7 @@ struct ContentView: View {
                 .padding(Design.gap)
         }
         .animation(.easeOut(duration: 0.2), value: model.showsPlan)
+        .animation(.easeOut(duration: 0.2), value: model.showsPlanPage)
         .animation(.easeOut(duration: 0.2), value: model.showsProfile)
         .animation(.easeOut(duration: 0.2), value: model.profileExpanded)
         .animation(.easeOut(duration: 0.2), value: phase.phase)
@@ -104,6 +120,10 @@ struct ContentView: View {
         // Wechselt der Bereich, von Hand oder beim Losrollen, geht ein
         // offenes Feld zu.
         .onChange(of: phase.phase) { _, _ in panel = nil }
+        // „Ebenen“ gibt es nur auf der Karte.
+        .onChange(of: model.showsPlanPage) { _, page in
+            if page, panel == .layers { panel = nil }
+        }
         #if DEBUG
         // Nur für Bildschirmfotos: mit einem offenen Feld beginnen.
         .task {
@@ -221,7 +241,7 @@ struct ContentView: View {
     private func onMap(_ size: CGSize, middle: CGFloat) -> some View {
         // Neben der Spalte der Planung ist im Hochformat wenig Platz: Dann
         // rücken die Meldungen unter die Knöpfe.
-        let beside = size.width - Self.buttonsWidth - Design.gap
+        let beside = size.width - buttonsWidth - Design.gap
         let below = beside < Self.narrow
         let width = max(0, min(Design.columnMax, below ? size.width : beside))
         let top = below ? Design.touch + Design.gap : 0
@@ -248,7 +268,7 @@ struct ContentView: View {
     /// Ob die Zeile unten neben einem Feld am linken Rand beginnt statt
     /// darunter.
     private func besidePanel(tall: Bool) -> Bool {
-        (model.showsPlan && content.navlog) || (content.flightSummary && !tall)
+        model.showsNavlogPanel || (content.flightSummary && !tall)
     }
 
     /// Unten: links die Quellenzeile, rechts Zentrieren und Nearest.
@@ -281,12 +301,28 @@ struct ContentView: View {
     }
 
     /// Rechts oben: „Ebenen“ und „Menü“, gleich groß; geöffnet ist der
-    /// Knopf dunkel, und sein Feld klappt darunter auf.
+    /// Knopf dunkel, und sein Feld klappt darunter auf. Auf der Seite
+    /// Planung steht am Platz von „Ebenen“ der Knopf „Karte“; auf der Karte
+    /// steht in der Planung davor „Plan“ und führt zurück in den Schritt,
+    /// der offen war.
     private var topRight: some View {
         VStack(alignment: .trailing, spacing: Design.gap) {
             HStack(spacing: Design.gap) {
-                MapButton(symbol: "square.3.layers.3d", label: Design.words.layers, selected: panel == .layers) {
-                    panel = panel == .layers ? nil : .layers
+                if model.showsPlanPage {
+                    MapButton(symbol: "map", label: Design.words.map, spoken: "Karte zeigen") {
+                        panel = nil
+                        model.showPlanMap()
+                    }
+                } else {
+                    if content.planPage {
+                        MapButton(symbol: "list.number", label: Design.words.plan, spoken: "Zurück zum Plan") {
+                            panel = nil
+                            model.setPlanView(.page)
+                        }
+                    }
+                    MapButton(symbol: "square.3.layers.3d", label: Design.words.layers, selected: panel == .layers) {
+                        panel = panel == .layers ? nil : .layers
+                    }
                 }
                 MapButton(symbol: "line.3.horizontal", label: Design.words.menu, selected: panel == .menu) {
                     panel = panel == .menu ? nil : .menu

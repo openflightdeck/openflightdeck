@@ -245,7 +245,7 @@ extension AircraftDraft {
 
 /// Ein Flugzeug anlegen oder ändern. Ob die Werte brauchbar sind, sagt der
 /// Kern; lehnt er sie ab, steht sein Grund hier.
-private struct AircraftEditor: View {
+struct AircraftEditor: View {
     let model: AppModel
     @State var draft: AircraftDraft
     let saved: (AircraftView) -> Void
