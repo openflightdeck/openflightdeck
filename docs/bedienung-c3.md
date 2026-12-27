@@ -143,7 +143,7 @@ Jeder Schritt wird im Simulator auf Renes Mac gebaut und angesehen, mit einem si
 
 ## Stand: Schritt 1 ist gebaut (27.12.2026)
 
-Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand liegt im Pull Request zu Schritt 1 (Branch `claude/project-thread-svp7se`), nicht in `main`, und ist nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (668 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
+Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 32) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (668 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
 
 ### Was jetzt wo steht
 
@@ -248,7 +248,7 @@ Jede ist hier genannt, damit Rene sie ändern lassen kann.
 
 ## Stand: Schritt 2 ist gebaut (27.12.2026)
 
-Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand liegt im Branch `claude/project-thread-gn1qfr` über Schritt 1, in eigenen Commits mit „Schritt 2“ im Betreff; er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (679 Tests, davon 11 neue). An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
+Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 2 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (679 Tests, davon 11 neue). An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
 
 ### Was jetzt wo steht
 
