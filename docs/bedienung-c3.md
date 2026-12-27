@@ -143,12 +143,12 @@ Jeder Schritt wird im Simulator auf Renes Mac gebaut und angesehen, mit einem si
 
 ## Stand: Schritt 1 ist gebaut (27.12.2026)
 
-Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand liegt im Pull Request zu Schritt 1 (Branch `claude/project-thread-svp7se`), nicht in `main`, und ist nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (664 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
+Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand liegt im Pull Request zu Schritt 1 (Branch `claude/project-thread-svp7se`), nicht in `main`, und ist nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (668 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
 
 ### Was jetzt wo steht
 
 - **Der Rahmen** gilt in allen drei Bereichen: rechts oben „Ebenen“ und „Menü“, links unten die Quellenzeile. Der Umschalter der Bereiche oben links und die Knopfreihe am rechten Rand sind weg. Ein Maß (`Design.touch`, 15 mm) gilt für jeden Knopf auf der Karte und für die Höhe jedes Felds.
-- **Feld Flugdaten** (`ofd_core::flight_data`): GS, TRK, ALT GPS, nach dem Trennstrich der nächste Wegpunkt mit Dist und Zeit. Ein Tipp öffnet das QNH. Flugzeit, Blockzeit und die Uhrzeiten zum Kraftstoff stehen im Navlog unter „Laufender Flug“.
+- **Feld Flugdaten** (`ofd_core::flight_data`): GS, TRK, ALT GPS, nach dem Trennstrich der nächste Wegpunkt mit Dist und Zeit. Ein Tipp öffnet die Eingabe des QNH. Das QNH selbst, mit dem die App rechnet, steht im Navlog unter „Laufender Flug“: der Wert, woher er stammt („eingegeben“ oder „von EDDB, 15 NM entfernt, Meldung 32 min alt“) und der Knopf „Ändern“ (`ofd_core::flight_data::qnh_line`). Dort stehen auch Flugzeit, Blockzeit und die Uhrzeiten zum Kraftstoff. So bleibt ein Weg zum QNH, wenn das Feld Flugdaten ausgeblendet ist.
 - **Meldungen** (`ofd_core::messages`): Warnungen in drei Stufen mit Farbe, Zeichen und Wort, die nächste Zone, die Hinweise, Direct-To mit „Zur Route“ oder „Beenden“, die Hervorhebung mit „Zurücknehmen“, „Flug beenden“. Ein Tipp bestätigt wie bisher; der Warnton ist unverändert.
 - **Ebenen** (`ofd_core::layers`): jede Kachel ein Command (`layer.set`, `theme.set`), die Wahl übersteht den Neustart (`layers.restore`).
 - **Menü** (`ofd_core::menu`): die drei Bereiche mit Haken, darunter was zum Bereich gehört, darunter „Einstellungen“.
@@ -165,6 +165,10 @@ Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der 
 | ![Entwurf Menü](img/entwurf-c3-menue.jpg) | ![Gebaut: Menü im Flug](img/c3-menue-flug.jpg) |
 | ![Entwurf alles ausgeblendet](img/entwurf-c3-ausgeblendet.jpg) | ![Gebaut: alles ausgeblendet](img/c3-ausgeblendet.jpg) |
 | ![Entwurf Höhenprofil ausgeklappt](img/entwurf-c3-profil-offen.jpg) | ![Gebaut: Höhenprofil ausgeklappt](img/c3-profil-offen.jpg) |
+
+Das Navlog im Flug mit dem QNH unter „Laufender Flug“ (nachgebessert nach der Durchsicht vom 27.12.2026):
+
+![Navlog im Flug mit QNH](img/c3-navlog-flug.jpg)
 
 Das Menü in den beiden anderen Bereichen:
 
@@ -206,7 +210,7 @@ Jede ist hier genannt, damit Rene sie ändern lassen kann.
 - **Dritte Zeile in den Meldungen zu Lufträumen.** Unter der Stufe und der Lage steht klein, was der Luftraum ist: Klasse und Grenzen, etwa „GND bis 1000 ft AGL (≈ 1130 ft AMSL)“. Das stand schon in den bisherigen Warnungen und ist geblieben. Das Feld ist trotzdem so hoch wie jedes andere.
 - **Zeit und Namen wie in den Daten.** Die Zeit bis zum Eintritt steht in Minuten und Sekunden da („in 2:11“), wie bisher, nicht gerundet („in 2 min“). Lufträume und Rufnamen stehen so da, wie die Daten sie schreiben, also in Großbuchstaben („CTR LEIPZIG“, „LEIPZIG TOWER SOUTH“).
 - **Langer Rufname.** Passen Rufname und Frequenz nicht groß in eine Zeile (mehr als rund 20 Zeichen, etwa „SCHOENHAGEN INFORMATION 131,155“), steht der Rufname klein in bis zu zwei Zeilen über der Frequenz. Die Frequenz steht immer ganz und groß da.
-- **Hinweise zu den Daten in einem Feld.** Fehlen Pakete oder sind sie alt, steht das zusammen in einem Feld, der erste Hinweis groß, die übrigen klein darunter. Sonst hätte jedes Paket ein eigenes Feld bekommen.
+- **Hinweise zu den Daten in einem Feld.** Fehlen Pakete oder sind sie alt, steht das zusammen in einem Feld, der erste Hinweis groß, die übrigen klein darunter. Sonst hätte jedes Paket ein eigenes Feld bekommen. Sind Navigationsdaten und Luftfahrtlayer gleich alt, steht dafür ein Satz da, „Luftfahrtdaten sind 29 Tage alt“, und darunter „Aktualisieren unter Einstellungen“. Sind sie verschieden alt oder fehlt eines, bleiben die genauen Sätze je Paket. In den Einstellungen sind die Pakete weiter einzeln benannt.
 - **Simulation als Meldung.** Solange die Simulation läuft, steht unter den Flugdaten die Meldung „Simulation · Die Position ist nicht echt“. Der gelbe Rahmen kommt mit Schritt 5.
 - **Kacheln nur, wenn es etwas zu zeigen gibt.** „Lufträume“ und „Gelände“ stehen nur mit ihrem Paket da, „NOTAM“ nur mit geladenen NOTAMs, „Verkehr“ erst, wenn sich ein Empfänger gemeldet hat; „Flugdaten“ und „Wegpunkt“ gibt es nur im Flug. „Wegpunkt“ ist blass, solange das Feld Flugdaten ausgeblendet ist. So gibt es keinen Schalter ohne Wirkung; dafür zeigt das Feld „Ebenen“ nicht immer dieselben sechs Kacheln wie der Entwurf.
 - **„Automatisch“ bei verlorener Position.** Die Vorgabe sagt: ohne Position Tagstil. Gebaut ist: Solange es noch keinen Fix gab, gilt der Tagstil; fällt die Position später aus, zählt der letzte bekannte Ort weiter. Sonst würde die Karte nachts hell, wenn der Empfänger ausfällt.
@@ -223,11 +227,12 @@ Jede ist hier genannt, damit Rene sie ändern lassen kann.
 
 - **Der simulierte Flug steigt in den Luftraum C.** Der Flug im Simulator ist mit 3500 ft geplant; über Schönhagen beginnt der Luftraum C Berlin in 3500 ft. Die App meldet im Steigflug erst Vorsicht („Untergrenze 330 ft über dir“) und dann Warnung („Im Luftraum“). Das ist richtig so und zeigt, dass die Meldungen dieselben sind wie vor dem Umbau.
 - **Im Luftraum des Startplatzes** steht die Meldung von Anfang an als bestätigt da (RMZ Schönhagen). Das ist die bisherige Regel: Wer in einem Luftraum losrollt, kennt ihn.
-- **Die Pakete im Simulator sind 29 Tage alt.** Deshalb steht in jedem Bild das Feld „Navigationsdaten sind 29 Tage alt“. Mit frischen Paketen fehlt es.
-- **Ohne Flugdaten kein Weg zum QNH.** Das QNH öffnet sich über einen Tipp auf das Feld Flugdaten. Wer das Feld ausblendet, kommt im Flug nicht mehr an die Eingabe. Der Wert selbst steht nach dem Entwurf nicht mehr im Feld, nur noch in der Eingabe.
+- **Die Pakete im Simulator sind 29 Tage alt.** Deshalb steht in jedem Bild das Feld „Luftfahrtdaten sind 29 Tage alt“. Mit frischen Paketen fehlt es.
+- **Das QNH stand im Flug nirgends mehr** (behoben nach der Durchsicht vom 27.12.2026). Nach dem Entwurf steht es nicht im Feld Flugdaten, und die Eingabe öffnete sich nur über einen Tipp auf dieses Feld. Jetzt steht es im Navlog unter „Laufender Flug“ mit Wert, Herkunft und „Ändern“, auch bevor die App einen Flug erkannt hat und auch bei ausgeblendeten Flugdaten. Der Weg dorthin sind zwei Tipps: „Menü“, dann „Navlog“. Fehlt ein QNH, steht dort „nicht gesetzt“ und darunter, was das heißt: Grenzen als Flugfläche sind nicht sicher vergleichbar.
+- **Im schmalen Feld neben der Spalte** war die Zeile mit Stufe und „bestätigt“ am Ende abgeschnitten („Vorsicht · Im Luftraum · bestät…“). Sie bricht dort jetzt in zwei Zeilen um.
 - **Eine bestätigte Meldung nimmt keinen Tipp mehr an.** Sie bleibt hell stehen, solange die Warnung gilt.
 - **Mit drei Zeilen und langem Rufnamen ist ein Feld voll.** Der Text wird dann kleiner geschrieben, bleibt aber ganz; bei sehr langen Namen von Lufträumen kann die zweite Zeile am Ende abgeschnitten sein. Im Simulator war das nicht zu sehen, ausschließen lässt es sich nicht.
-- **Ohne Position** steht rot „Warte auf Position · keine Luftraumwarnung“ da, und das Feld Flugdaten zeigt Striche. Das Bild dazu ist im Simulator aufgenommen, bevor er eine Position lieferte.
+- **Ohne Position** steht rot „Keine Position“ da, darunter der Grund und „keine Luftraumwarnung“, und das Feld Flugdaten zeigt Striche. Im Bild hat die App im Simulator keine Erlaubnis zur Ortung („Ortung nicht verfügbar“); solange sie auf den ersten Fix wartet, heißt das Feld „Warte auf Position“.
 - **In der Planung dreht sich die Karte mit dem Kurs**, wenn eine Position da ist und „Kurs oben“ gilt. Das war schon vor dem Umbau so; es fällt jetzt eher auf und gehört zum zweiten Schritt.
 - **Übersicht über Deutschland neben der Spalte.** Solange in Planung und Nachbereitung keine Route gezeigt wird, liegt ein Teil der Karte unter der Spalte. Auch das ist wie bisher.
 
