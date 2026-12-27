@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use ofd_navdata::{CalendarDate, DEFAULT_PART_BYTES, NavStore, join_parts, split_file};
+use ofd_navdata::{CalendarDate, DEFAULT_PART_BYTES, NavStore, Severity, join_parts, split_file};
 use ofd_pipeline::compare::{CompareConfig, compare_reporting_points};
 use ofd_pipeline::layers::write_layers;
 use ofd_pipeline::notam::{NotamConfig, build_notam_package};
@@ -42,6 +42,9 @@ Optionen für build (alle nötig, wenn nicht anders vermerkt):
   --license <text>        Lizenz der Daten, wie mit der Quelle geklärt
   --attribution <text>    Namensnennung, wie die Quelle sie verlangt
   --out <ordner>          Ausgabeordner, darf noch nicht existieren
+  --previous <ordner>     Paket davor zum Vergleich: Fehlt mehr als ein Zehntel einer
+                          Objektart, entsteht kein Paket. „keiner“ nur für das erste
+                          Paket einer Region oder nach Prüfung durch einen Menschen
   --key-file <datei>      Geheimer Schlüssel, 64 Hex-Zeichen
   --created <JJJJ-MM-TT>  Bautag, sonst heute (UTC)
 
@@ -193,6 +196,11 @@ fn build(args: &[String]) -> Result<ExitCode, PipelineError> {
         source_license: required(&mut options, "license")?,
         source_attribution: required(&mut options, "attribution")?,
         output_dir: PathBuf::from(required(&mut options, "out")?),
+        // Pflicht, damit der Vergleich nie aus Versehen ausfällt.
+        previous: match required(&mut options, "previous")?.as_str() {
+            "keiner" => None,
+            directory => Some(PathBuf::from(directory)),
+        },
         signing_key: read_signing_key(&key_file)?,
     };
     no_leftovers(&options)?;
@@ -209,9 +217,27 @@ fn build(args: &[String]) -> Result<ExitCode, PipelineError> {
     println!(
         "{} blockierende Mängel, {} Hinweise; Bericht: {}",
         report.blocking(),
-        report.issues.len() - report.blocking(),
+        report
+            .issues
+            .iter()
+            .filter(|issue| issue.severity != Severity::Blocking)
+            .count(),
         report.report_path.display()
     );
+    match &report.comparison {
+        Some(comparison) => {
+            for loss in &comparison.losses {
+                println!("{loss}");
+            }
+            println!(
+                "Gegenüber {}: {} entfallen, {} neu (ohne Hindernisse; Einzelheiten im Bericht)",
+                comparison.previous_version,
+                comparison.removed.len(),
+                comparison.added.len()
+            );
+        }
+        None => println!("Ohne Vergleich mit einem Paket davor gebaut."),
+    }
     match report.outcome {
         Outcome::Published(manifest) => {
             println!(
