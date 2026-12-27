@@ -75,15 +75,17 @@ struct DebriefPage: View {
         if !page.entry.isEmpty || !page.open.isEmpty {
             Section {
                 ForEach(page.open, id: \.text) { point in
+                    // Dieselben Zeichen und Stufen wie in der Liste
+                    // „Briefing“; welche Stufe es ist, sagt der Kern.
                     Label {
                         Text(point.text)
                             .font(.subheadline.weight(.semibold))
                     } icon: {
-                        Image(systemName: (point.problem ? StepStateKind.problem : .open).symbol)
-                            .foregroundStyle(point.problem ? Design.warning : Color.secondary)
+                        Image(systemName: point.state.symbol)
+                            .foregroundStyle(point.state.color)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(point.problem ? "Problem: \(point.text)" : "Offen: \(point.text)")
+                    .accessibilityLabel("\(point.stateLabel): \(point.text)")
                 }
                 ForEach(page.entry, id: \.label) { line in
                     row(line)
@@ -91,22 +93,13 @@ struct DebriefPage: View {
                 // Der Knopf unten rechts führt zum Eintrag dieses Flugs;
                 // die übrigen Einträge stehen im Logbuch.
                 if case .logEntry = page.primaryPage {
-                    Button {
-                        model.refreshLogbook()
-                        model.openPage(.logbook)
-                    } label: {
-                        HStack {
-                            Label("Alle Einträge", systemImage: "book.closed")
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                    HStack {
+                        WordButton("Alle Einträge", spoken: "Logbuch, alle Einträge") {
+                            model.refreshLogbook()
+                            model.openPage(.logbook)
                         }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Logbuch, alle Einträge")
                 }
             } header: {
                 Text("Eintrag im Logbuch")

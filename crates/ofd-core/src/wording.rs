@@ -100,7 +100,7 @@ pub const SAVE: &str = "Sichern";
 /// gesichert wird dort.
 pub const APPLY: &str = "Übernehmen";
 /// Knopf unten rechts auf der Seite Flugplan.
-pub const COPY_FLIGHT_PLAN: &str = "Flugplan kopieren";
+pub const COPY_MESSAGE: &str = "Meldung kopieren";
 /// Knopf unten rechts in der Nachbereitung, wenn der Flug im Logbuch steht.
 pub const TO_LOGBOOK: &str = "Ins Logbuch";
 /// Knopf unten rechts im Logbuch: gibt es als Tabelle weiter.

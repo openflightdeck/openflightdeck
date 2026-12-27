@@ -7,8 +7,9 @@ import UIKit
 /// hat ihn der Kern. Aufgeben kann die App ihn nicht; der Pilot hält hier
 /// fest, ob er aufgegeben und bestätigt ist.
 ///
-/// Unten rechts kopiert „Flugplan kopieren“ die Meldung der ersten Etappe,
-/// die noch nicht aufgegeben ist. Wer die Seite verlässt, gibt dem Kern, was
+/// Unten rechts kopiert „Meldung kopieren“ die Meldung der ersten Etappe,
+/// die noch nicht aufgegeben ist. Bei einem Flug mit einer Etappe steht der
+/// Knopf nur dort; bei mehreren hat ihn auch jede Etappe. Wer die Seite verlässt, gibt dem Kern, was
 /// in den Feldern steht; lehnt er etwas ab, bleibt die Seite offen und sagt
 /// warum.
 struct FlightPlanPage: View {
@@ -61,9 +62,10 @@ struct FlightPlanPage: View {
                     pilotSection
                     aircraftSection(plan)
                     Section {
-                        Button("Angaben übernehmen") { apply() }
-                            .font(.headline)
-                            .frame(minHeight: 44)
+                        HStack {
+                            WordButton("Angaben übernehmen") { apply() }
+                            Spacer(minLength: 0)
+                        }
                     } footer: {
                         Text("Die Meldung links rechnet der Kern mit den Angaben neu. Auch „Zurück“ übernimmt sie.")
                     }
@@ -142,19 +144,25 @@ struct FlightPlanPage: View {
                     .font(.footnote.monospaced())
                     .textSelection(.enabled)
                     .padding(.vertical, 4)
-                HStack(spacing: 12) {
-                    Button {
-                        UIPasteboard.general.string = message
-                        copied = stage.stage
-                    } label: {
-                        Label(copied == stage.stage ? "Kopiert" : "Meldung kopieren", systemImage: "doc.on.doc")
+                HStack(spacing: 10) {
+                    // Bei einer Etappe steht „Meldung kopieren“ nur einmal:
+                    // unten rechts.
+                    if !alone {
+                        WordButton(
+                            copied == stage.stage ? "Kopiert" : Design.words.copyMessage,
+                            symbol: copied == stage.stage ? "checkmark" : "doc.on.doc",
+                            spoken: "\(Design.words.copyMessage), Etappe \(stage.stage + 1)"
+                        ) {
+                            UIPasteboard.general.string = message
+                            copied = stage.stage
+                        }
                     }
                     ShareLink(item: message) {
-                        Label("Weitergeben", systemImage: "square.and.arrow.up")
+                        WordLabel(label: Design.words.share, symbol: "square.and.arrow.up")
                     }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.bordered)
-                .font(.subheadline.weight(.semibold))
             } else {
                 Text("Die Meldung gibt es, sobald nichts mehr fehlt.")
                     .font(.subheadline)
@@ -177,22 +185,33 @@ struct FlightPlanPage: View {
         Label(stage.filingText, systemImage: Self.filingSymbol(stage.filing))
             .font(.subheadline.weight(.semibold))
             .listRowBackground(stage.filing == "changed" ? Design.caution.opacity(0.35) : nil)
-        HStack(spacing: 12) {
-            if stage.filing == "not-filed" {
-                Button("Als aufgegeben festhalten") { mark(stage, "filed") }
+        // Nichts davon löscht etwas: Es sind Vermerke des Piloten, und
+        // jeder lässt sich wieder ändern. Deshalb alle grau.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                filingButtons(stage)
+                Spacer(minLength: 0)
             }
-            if stage.filing == "changed" {
-                Button("Neu aufgegeben") { mark(stage, "filed") }
-            }
-            if stage.filing == "filed" {
-                Button("Als bestätigt festhalten") { mark(stage, "acknowledged") }
-            }
-            if stage.filing != "not-filed" {
-                Button("Doch nicht aufgegeben", role: .destructive) { mark(stage, "not-filed") }
+            VStack(alignment: .leading, spacing: 8) {
+                filingButtons(stage)
             }
         }
-        .buttonStyle(.bordered)
-        .font(.subheadline.weight(.semibold))
+    }
+
+    @ViewBuilder
+    private func filingButtons(_ stage: StageFlightPlanView) -> some View {
+        if stage.filing == "not-filed" {
+            WordButton("Als aufgegeben festhalten") { mark(stage, "filed") }
+        }
+        if stage.filing == "changed" {
+            WordButton("Neu aufgegeben") { mark(stage, "filed") }
+        }
+        if stage.filing == "filed" {
+            WordButton("Als bestätigt festhalten") { mark(stage, "acknowledged") }
+        }
+        if stage.filing != "not-filed" {
+            WordButton("Doch nicht aufgegeben") { mark(stage, "not-filed") }
+        }
     }
 
     private static func filingSymbol(_ filing: String) -> String {
@@ -325,10 +344,12 @@ struct FlightPlanPage: View {
                     .font(.subheadline)
             }
             if let url = URL(string: plan.portalUrl) {
-                Link(destination: url) {
-                    Label("AIS-Portal der DFS öffnen", systemImage: "safari")
-                        .font(.headline)
-                        .frame(minHeight: 44)
+                HStack {
+                    Link(destination: url) {
+                        WordLabel(label: "AIS-Portal der DFS öffnen", symbol: "safari")
+                    }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 0)
                 }
             }
         } header: {

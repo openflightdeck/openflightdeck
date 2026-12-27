@@ -26,9 +26,9 @@ use ofd_core::pages::{aircraft_row, checklist_edit_row, checklist_run_row, fligh
 use ofd_core::phase::Phase;
 use ofd_core::time::unix_seconds;
 use ofd_core::{
-    AircraftId, ChecklistBoard, ChecklistId, Clock, Command, Core, CoreError, DataStatus,
-    DebriefPage, DebriefTarget, FlightList, FocusTarget, Hangar, LogEdit, LogbookView, Outcome,
-    Page, PageFrame, PlanView, PointLevel, RouteEdit, RowAction, SettingsSection, WaypointRef,
+    AircraftId, BriefingState, ChecklistBoard, ChecklistId, Clock, Command, Core, CoreError,
+    DataStatus, DebriefPage, DebriefTarget, FlightList, FocusTarget, Hangar, LogEdit, LogbookView,
+    Outcome, Page, PageFrame, PlanView, RouteEdit, RowAction, SettingsSection, WaypointRef,
 };
 use ofd_flight::{AircraftProfile, Checklist, ChecklistKind, PositionFix};
 use ofd_geo::LatLon;
@@ -544,7 +544,7 @@ fn ux_021_pages_are_state_in_the_core() {
     let shown = frames(&mut core);
     assert_eq!(
         (shown[0].title, shown[0].subtitle.as_str(), shown[0].primary),
-        ("Flugplan", "EDAZ → EDDC", Some("Flugplan kopieren"))
+        ("Flugplan", "EDAZ → EDDC", Some("Meldung kopieren"))
     );
     done(&mut core, Command::ClosePages);
     assert!(pages(&mut core).is_empty());
@@ -737,9 +737,9 @@ fn ux_021_debrief_page_after_a_flight() {
     assert_eq!(
         page.open
             .iter()
-            .map(|point| (point.text.as_str(), point.level))
+            .map(|point| (point.text.as_str(), point.state))
             .collect::<Vec<_>>(),
-        [("Der Pilot fehlt im Eintrag", PointLevel::Open)]
+        [("Der Pilot fehlt im Eintrag", BriefingState::Notice)]
     );
     assert_eq!(
         page.notes,

@@ -50,7 +50,8 @@ use ofd_core::{
     MessageKind, MessageTone, ThemeChoice, fit, rest_title, wording,
 };
 use ofd_core::{
-    DebriefLine, DebriefPage, DebriefTarget, Page, PageFrame, RowAction, RowOffer, SettingsSection,
+    DebriefLine, DebriefPage, DebriefPoint, DebriefTarget, Page, PageFrame, RowAction, RowOffer,
+    SettingsSection,
 };
 use ofd_core::{
     FilingMark, FlightPlanView, LogEdit, LogEntry, LogEntryId, LogbookView, PilotInfo, PlannedStop,
@@ -1019,8 +1020,8 @@ pub struct DebriefPageView {
     pub times: Vec<DebriefLineView>,
     /// Der Eintrag des Flugs im Logbuch; leer, wenn es keinen gibt.
     pub entry: Vec<DebriefLineView>,
-    /// Was am Eintrag offen ist.
-    pub open: Vec<OpenPointView>,
+    /// Was am Eintrag offen ist, mit der Stufe aus der Liste „Briefing“.
+    pub open: Vec<DebriefPointView>,
     /// Was der Pilot zu den Zahlen wissen muss, in ganzen Sätzen.
     pub notes: Vec<String>,
     /// Die Beschriftung des Knopfs unten rechts: `Ins Logbuch` oder
@@ -1028,6 +1029,28 @@ pub struct DebriefPageView {
     pub primary_label: String,
     /// Die Seite, die er öffnet: der Eintrag des Flugs oder das Logbuch.
     pub primary_page: PageRef,
+}
+
+/// Ein Punkt, der am Eintrag im Logbuch offen ist (UX-021).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DebriefPointView {
+    /// Der Punkt in einem Satz.
+    pub text: String,
+    /// Die Stufe, wie in der Liste „Briefing“: Die Oberfläche zeichnet
+    /// dasselbe Zeichen.
+    pub state: BriefingStateView,
+    /// Die Stufe als Wort, für VoiceOver: `Hinweis`.
+    pub state_label: String,
+}
+
+impl From<&DebriefPoint> for DebriefPointView {
+    fn from(point: &DebriefPoint) -> Self {
+        Self {
+            text: point.text.clone(),
+            state: point.state.into(),
+            state_label: point.state.to_string(),
+        }
+    }
 }
 
 impl From<&DebriefPage> for DebriefPageView {
@@ -1439,6 +1462,10 @@ pub struct WordsView {
     pub load_sheet: String,
     /// `Sichern`.
     pub save: String,
+    /// `Meldung kopieren`.
+    pub copy_message: String,
+    /// `Weitergeben`.
+    pub share: String,
 }
 
 /// Die Wörter auf den Knöpfen des Rahmens.
@@ -1469,6 +1496,8 @@ pub fn words() -> WordsView {
         new_checklist: wording::NEW_CHECKLIST.to_owned(),
         load_sheet: wording::PAGE_LOAD_SHEET.to_owned(),
         save: wording::SAVE.to_owned(),
+        copy_message: wording::COPY_MESSAGE.to_owned(),
+        share: wording::SHARE.to_owned(),
     }
 }
 
@@ -3995,16 +4024,22 @@ pub struct BriefingRowView {
     pub step: Option<PlanStepKind>,
 }
 
+impl From<BriefingState> for BriefingStateView {
+    fn from(state: BriefingState) -> Self {
+        match state {
+            BriefingState::Ok => Self::Ok,
+            BriefingState::Notice => Self::Notice,
+            BriefingState::Problem => Self::Problem,
+            BriefingState::NotChecked => Self::NotChecked,
+        }
+    }
+}
+
 impl From<&BriefingRow> for BriefingRowView {
     fn from(row: &BriefingRow) -> Self {
         Self {
             topic: row.topic.to_string(),
-            state: match row.state {
-                BriefingState::Ok => BriefingStateView::Ok,
-                BriefingState::Notice => BriefingStateView::Notice,
-                BriefingState::Problem => BriefingStateView::Problem,
-                BriefingState::NotChecked => BriefingStateView::NotChecked,
-            },
+            state: row.state.into(),
             state_label: row.state.to_string(),
             reason: row.reason.clone(),
             target: match &row.target {

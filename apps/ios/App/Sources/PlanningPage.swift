@@ -424,18 +424,16 @@ struct PlanningPage: View {
                         .foregroundStyle(.secondary)
                 }
                 HStack(spacing: 10) {
-                    Button("Wechseln") {
+                    WordButton("Wechseln", spoken: "Flugzeug wechseln") {
                         searching = false
                         model.open(.aircraft)
                     }
-                    Button("Ändern") {
+                    WordButton("Ändern", spoken: "Flugzeug ändern") {
                         searching = false
                         model.openPage(.aircraftEdit(aircraft: aircraft.id))
                     }
                     Spacer(minLength: 0)
                 }
-                .buttonStyle(.bordered)
-                .font(.subheadline.weight(.semibold))
                 Button {
                     model.showsChecklists = true
                 } label: {
@@ -461,14 +459,10 @@ struct PlanningPage: View {
             } else {
                 Text("Noch kein Flugzeug gewählt. Ohne Flugzeug gibt es Route und Lufträume, aber kein Navlog.")
                     .foregroundStyle(.secondary)
-                Button {
-                    model.open(.aircraft)
-                } label: {
-                    Label("Flugzeug wählen", systemImage: "airplane")
-                        .font(.headline)
-                        .frame(minHeight: 44)
+                HStack {
+                    WordButton("Flugzeug wählen", symbol: "airplane") { model.open(.aircraft) }
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.bordered)
             }
         } header: {
             Text("Flugzeug")

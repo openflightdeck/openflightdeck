@@ -227,11 +227,11 @@ struct LoadSheetPage: View {
             }
             .onDelete { sheet.wrappedValue.stations.remove(atOffsets: $0) }
             .onMove { sheet.wrappedValue.stations.move(fromOffsets: $0, toOffset: $1) }
-            Button {
-                sheet.wrappedValue.stations.append(.init())
-            } label: {
-                Label("Station hinzufügen", systemImage: "plus.circle.fill")
-                    .frame(minHeight: 44)
+            HStack {
+                WordButton("Station hinzufügen", symbol: "plus") {
+                    sheet.wrappedValue.stations.append(.init())
+                }
+                Spacer(minLength: 0)
             }
         } header: {
             Text("Stationen")
@@ -275,11 +275,11 @@ struct LoadSheetPage: View {
             }
             .onDelete { sheet.wrappedValue.envelope.remove(atOffsets: $0) }
             .onMove { sheet.wrappedValue.envelope.move(fromOffsets: $0, toOffset: $1) }
-            Button {
-                sheet.wrappedValue.envelope.append(.init())
-            } label: {
-                Label("Punkt hinzufügen", systemImage: "plus.circle.fill")
-                    .frame(minHeight: 44)
+            HStack {
+                WordButton("Punkt hinzufügen", symbol: "plus") {
+                    sheet.wrappedValue.envelope.append(.init())
+                }
+                Spacer(minLength: 0)
             }
         } header: {
             Text("Hüllkurve: Schwerpunktlage und Masse")
@@ -293,13 +293,7 @@ extension LoadSheetPage {
     /// Der sichtbare Knopf zum Entfernen einer Zeile; Wischen bleibt die
     /// Abkürzung dazu.
     fileprivate func removeButton(_ spoken: String, action: @escaping () -> Void) -> some View {
-        Button(role: .destructive, action: action) {
-            Image(systemName: "trash")
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel(spoken)
+        SymbolButton(symbol: "trash", spoken: spoken, destructive: true, action: action)
     }
 }
 

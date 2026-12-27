@@ -75,8 +75,8 @@ pub use notams::{
     NotamGroup, NotamOrigin, NotamRelevance, NotamStatus, NotamView,
 };
 pub use pages::{
-    DebriefLine, DebriefPage, DebriefPrimary, DebriefTarget, DeleteQuestion, ListKind, Page,
-    PageFrame, PageKind, PageStack, RowAction, RowOffer, SettingsSection,
+    DebriefLine, DebriefPage, DebriefPoint, DebriefPrimary, DebriefTarget, DeleteQuestion,
+    ListKind, Page, PageFrame, PageKind, PageStack, RowAction, RowOffer, SettingsSection,
 };
 pub use phase::{FlightReport, Phase, PhaseChange, PhaseContent, PhaseStatus};
 pub use plan::{

@@ -150,7 +150,10 @@ struct SettingsPage: View {
             }
             if let error = downloads.catalogError {
                 Text(error).foregroundStyle(.red)
-                Button("Erneut versuchen") { Task { await downloads.refresh() } }
+                HStack {
+                    WordButton("Erneut versuchen") { Task { await downloads.refresh() } }
+                    Spacer(minLength: 0)
+                }
             }
             ForEach(downloads.available, id: \.self) { package in
                 AvailableRow(package: package, progress: downloads.progress[package.name]) {
@@ -158,16 +161,18 @@ struct SettingsPage: View {
                 }
             }
             if downloads.missing.count > 1 {
-                Button {
-                    downloads.installAllMissing()
-                } label: {
-                    Label("Alle fehlenden laden (\(bytes(downloads.missing.reduce(0) { $0 + $1.totalBytes })))", systemImage: "arrow.down.circle.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                HStack {
+                    WordButton(
+                        "Alle fehlenden laden (\(bytes(downloads.missing.reduce(0) { $0 + $1.totalBytes })))",
+                        symbol: "arrow.down"
+                    ) {
+                        downloads.installAllMissing()
+                    }
+                    // Solange etwas lädt, gibt es nichts weiter anzustoßen.
+                    .disabled(downloads.isBusy)
+                    .opacity(downloads.isBusy ? 0.45 : 1)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.borderedProminent)
-                // Solange etwas lädt, gibt es nichts weiter anzustoßen.
-                .disabled(downloads.isBusy)
             }
         } header: {
             Text("Auf der Ablage")
@@ -230,13 +235,12 @@ struct SettingsPage: View {
                         .font(.subheadline)
                         .foregroundStyle(.red)
                 }
-                Button {
-                    self.notams = model.loadNotams()
-                } label: {
-                    Label("NOTAM-Paket neu einlesen", systemImage: "arrow.clockwise")
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                HStack {
+                    WordButton("NOTAM-Paket neu einlesen", symbol: "arrow.clockwise") {
+                        self.notams = model.loadNotams()
+                    }
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.bordered)
             } header: {
                 Text("NOTAM")
             } footer: {
@@ -253,14 +257,13 @@ struct SettingsPage: View {
                     // Tipp ist ein Command.
                     if on != model.hud.simulating { model.setSimulation(on) }
                 }
-            Button {
-                model.simulateFlight()
-                model.closePages()
-            } label: {
-                Label("Ganzen Flug simulieren", systemImage: "airplane.departure")
-                    .frame(maxWidth: .infinity, minHeight: 44)
+            HStack {
+                WordButton("Ganzen Flug simulieren", symbol: "airplane.departure") {
+                    model.simulateFlight()
+                    model.closePages()
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.bordered)
         } header: {
             Text("Position")
         } footer: {
@@ -487,9 +490,13 @@ private struct AvailableRow: View {
                 Label("Geladen", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             case .updateAvailable:
-                Button("Aktualisieren", action: load).buttonStyle(.bordered)
+                WordButton("Aktualisieren", spoken: "\(package.label) aktualisieren", action: load)
             case .notInstalled:
-                Button(progress == nil ? "Laden" : "Erneut laden", action: load).buttonStyle(.bordered)
+                WordButton(
+                    progress == nil ? "Laden" : "Erneut laden",
+                    spoken: "\(package.label) \(progress == nil ? "laden" : "erneut laden")",
+                    action: load
+                )
             }
         }
     }
@@ -619,7 +626,10 @@ private struct AlertSettingsSection: View {
                 LabeledContent("Knapp darüber oder darunter", value: "\(Int(preferences.verticalMarginFt)) ft")
             }
             Toggle("Warnton", isOn: binding(preferences.sound) { $0.sound = $1 })
-            Button("Ton probieren") { model.testSound() }
+            HStack {
+                WordButton("Ton probieren") { model.testSound() }
+                Spacer(minLength: 0)
+            }
         } footer: {
             Text("Die Zeiten gelten bis zum seitlichen Eintritt auf dem jetzigen Kurs über Grund. Rot wird eine Warnung nur, wenn die Höhe aus dem Satellitenempfänger im Luftraum liegt; knapp darüber oder darunter bleibt es bei Vorsicht. Die Höhe aus dem Empfänger weicht vom Höhenmesser ab: Die Warnung ersetzt weder Karte noch Höhenmesser. Lufträume gelten innerhalb ihrer Befristung immer als aktiv.")
         }

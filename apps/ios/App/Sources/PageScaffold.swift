@@ -212,6 +212,106 @@ struct PageColumns<Left: View, Right: View>: View {
 }
 
 /// Eine Zeile einer Liste mit dem, was sich mit ihr tun lässt (UX-020): die
+/// Die Fläche eines Knopfs mit Wort innerhalb einer Seite oder eines Blatts
+/// (UX-021). Es gibt eine Art: grau. Schwarz ist nur die Hauptaktion der
+/// Seite unten rechts und die einer Zeile; rot ist die Schrift nur, wenn der
+/// Knopf etwas löscht oder verwirft.
+struct WordLabel: View {
+    let label: String
+    var symbol: String?
+    var destructive = false
+    /// Schwarz: die Hauptaktion einer Zeile.
+    var prominent = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 15, weight: .bold))
+                    .accessibilityHidden(true)
+            }
+            Text(label)
+                .font(.system(size: 16, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 14)
+        .frame(minWidth: 84, minHeight: 44)
+        .foregroundStyle(prominent ? Design.onSelected : destructive ? Design.destructive : Color.primary)
+        .background(
+            prominent ? Design.selected : Color(uiColor: .tertiarySystemFill),
+            in: RoundedRectangle(cornerRadius: 10)
+        )
+        .contentShape(Rectangle())
+    }
+}
+
+/// Ein Knopf mit Wort innerhalb einer Seite oder eines Blatts: grau, in der
+/// Größe der Knöpfe einer Zeile.
+struct WordButton: View {
+    let label: String
+    var symbol: String?
+    var destructive = false
+    var prominent = false
+    /// Was VoiceOver statt des Worts sagt.
+    var spoken: String?
+    let action: () -> Void
+
+    init(
+        _ label: String, symbol: String? = nil, destructive: Bool = false, prominent: Bool = false,
+        spoken: String? = nil, action: @escaping () -> Void
+    ) {
+        self.label = label
+        self.symbol = symbol
+        self.destructive = destructive
+        self.prominent = prominent
+        self.spoken = spoken
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            WordLabel(label: label, symbol: symbol, destructive: destructive, prominent: prominent)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(spoken ?? label)
+    }
+}
+
+/// Ein Knopf, der nur ein Zeichen trägt, in derselben Art: grau, rot das
+/// Zeichen, wenn er löscht.
+struct SymbolButton: View {
+    let symbol: String
+    let spoken: String
+    var destructive = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .bold))
+                .frame(width: 48, height: 44)
+                .foregroundStyle(destructive ? Design.destructive : Color.primary)
+                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(spoken)
+    }
+}
+
+/// Die Fläche hinter der gewählten Zeile einer Liste: der offene Flug, das
+/// gewählte Flugzeug. Ein Balken am linken Rand und eine Tönung, die sich
+/// auch im Nachtstil vom Feld abhebt.
+struct SelectedRowBackground: View {
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Design.selectedRow
+            Design.selected.frame(width: 6)
+        }
+    }
+}
+
 /// Hauptaktion als Knopf mit Wort, eine zweite daneben, wenn der Kern eine
 /// nennt, und der Rest hinter dem Knopf mit den drei Punkten. Löschen fragt
 /// nach. Wischen bleibt als Abkürzung zu denselben Aktionen.
@@ -256,7 +356,7 @@ struct ActionRow<RowLabel: View>: View {
             }
         }
         .frame(minHeight: 56)
-        .listRowBackground(offer.mark == nil ? nil : Design.selected.opacity(0.07))
+        .listRowBackground(offer.mark == nil ? nil : SelectedRowBackground())
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // Von rechts nach links: Löschen steht außen.
             ForEach(offer.more.reversed(), id: \.action) { action in
@@ -291,22 +391,7 @@ struct ActionRow<RowLabel: View>: View {
     }
 
     private func wordButton(_ action: RowActionView, prominent: Bool) -> some View {
-        Button {
-            run(action)
-        } label: {
-            Text(action.label)
-                .font(.system(size: 16, weight: .bold))
-                .padding(.horizontal, 14)
-                .frame(minWidth: 84, minHeight: 44)
-                .foregroundStyle(prominent ? Design.onSelected : Color.primary)
-                .background(
-                    prominent ? Design.selected : Color(uiColor: .tertiarySystemFill),
-                    in: RoundedRectangle(cornerRadius: 10)
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(action.label): \(name)")
+        WordButton(action.label, prominent: prominent, spoken: "\(action.label): \(name)") { run(action) }
     }
 }
 

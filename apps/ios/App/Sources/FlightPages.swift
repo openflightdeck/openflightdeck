@@ -158,12 +158,12 @@ struct AircraftListPage: View {
                 }
                 if selected != nil {
                     Section {
-                        Button(role: .destructive) {
-                            model.chooseAircraft(nil)
-                            model.pageBackNow()
-                        } label: {
-                            Label("Ohne Flugzeug planen", systemImage: "airplane.circle")
-                                .frame(minHeight: 48)
+                        HStack {
+                            WordButton("Ohne Flugzeug planen") {
+                                model.chooseAircraft(nil)
+                                model.pageBackNow()
+                            }
+                            Spacer(minLength: 0)
                         }
                     } footer: {
                         Text("Ohne Flugzeug gibt es Route und Lufträume, aber kein Navlog.")
@@ -478,19 +478,9 @@ struct AircraftEditPage: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
+                    WordButton("Ändern", prominent: true, spoken: "\(Design.words.loadSheet) ändern") {
                         model.openPage(.loadSheet)
-                    } label: {
-                        Text("Ändern")
-                            .font(.system(size: 16, weight: .bold))
-                            .padding(.horizontal, 14)
-                            .frame(minWidth: 84, minHeight: 44)
-                            .foregroundStyle(Design.onSelected)
-                            .background(Design.selected, in: RoundedRectangle(cornerRadius: 10))
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(Design.words.loadSheet) ändern")
                 }
                 .frame(minHeight: 56)
             }
@@ -522,12 +512,11 @@ struct AircraftEditPage: View {
                         }
                     }
                 }
-                Button {
-                    model.openPage(.checklistEdit(aircraft: id, checklist: nil))
-                } label: {
-                    Label(Design.words.newChecklist, systemImage: "plus.circle.fill")
-                        .font(.headline)
-                        .frame(minHeight: 48)
+                HStack {
+                    WordButton(Design.words.newChecklist, symbol: "plus") {
+                        model.openPage(.checklistEdit(aircraft: id, checklist: nil))
+                    }
+                    Spacer(minLength: 0)
                 }
             } else {
                 Text("Checklisten lassen sich anlegen, sobald das Flugzeug gesichert ist.")
@@ -607,8 +596,10 @@ struct ResumedNote: View {
         Section {
             Label("Nicht gesichert: Die Eingaben von vorhin stehen noch da.", systemImage: "pencil.circle.fill")
                 .font(.subheadline.weight(.semibold))
-            Button("Verwerfen", role: .destructive, action: discard)
-                .frame(minHeight: 44)
+            HStack {
+                WordButton("Verwerfen", destructive: true, action: discard)
+                Spacer(minLength: 0)
+            }
         }
     }
 }

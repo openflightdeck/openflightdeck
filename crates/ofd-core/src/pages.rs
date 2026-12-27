@@ -19,14 +19,13 @@
 //! das Ergebnis der Planung, darunter die Uhrzeiten, der Eintrag im Logbuch
 //! und was daran offen ist.
 
+use crate::briefing::BriefingState;
 use crate::command::CoreError;
 use crate::daylight::clock_text;
 use crate::flights::{AircraftId, ChecklistId, FlightEntry, StoredAircraft};
 use crate::logbook::{LogEntry, LogEntryId};
 use crate::phase::FlightReport;
-use crate::plan_page::{
-    OpenPoint, PlanView, PointLevel, ResultCell, ResultTone, distance_value, hours_minutes, missing,
-};
+use crate::plan_page::{PlanView, ResultCell, ResultTone, distance_value, hours_minutes, missing};
 use crate::time::german_date;
 use crate::wording;
 
@@ -249,7 +248,7 @@ impl PageKind {
             Self::LoadSheet => Some(wording::APPLY),
             Self::Logbook => Some(wording::SHARE),
             Self::Notams => Some(wording::RELOAD),
-            Self::FlightPlan => Some(wording::COPY_FLIGHT_PLAN),
+            Self::FlightPlan => Some(wording::COPY_MESSAGE),
             Self::Settings | Self::Debrief => None,
         }
     }
@@ -692,7 +691,7 @@ pub struct DebriefPage {
     /// Der Eintrag des Flugs im Logbuch; leer, wenn es keinen gibt.
     pub entry: Vec<DebriefLine>,
     /// Was am Eintrag offen ist.
-    pub open: Vec<OpenPoint>,
+    pub open: Vec<DebriefPoint>,
     /// Was der Pilot zu den Zahlen wissen muss, in ganzen Sätzen.
     pub notes: Vec<String>,
     /// Der Knopf unten rechts.
@@ -713,10 +712,22 @@ pub(crate) struct DebriefInputs<'a> {
 
 const NO_VALUE: &str = crate::plan_page::NO_VALUE;
 
-fn open_point(text: &str) -> OpenPoint {
-    OpenPoint {
+/// Ein Punkt, der am Eintrag im Logbuch offen ist, mit seiner Stufe aus der
+/// Liste „Briefing“: Die Oberfläche zeichnet ihn mit demselben Zeichen wie
+/// dort.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DebriefPoint {
+    /// Der Punkt in einem Satz.
+    pub text: String,
+    /// Die Stufe. Eine fehlende Angabe im Eintrag ist ein Hinweis: Der Flug
+    /// ist vorbei, ihm steht nichts mehr entgegen.
+    pub state: BriefingState,
+}
+
+fn open_point(text: &str) -> DebriefPoint {
+    DebriefPoint {
         text: text.to_owned(),
-        level: PointLevel::Open,
+        state: BriefingState::Notice,
     }
 }
 
@@ -969,7 +980,7 @@ mod tests {
                 ("log-entry", "Eintrag", Some("Sichern"), true),
                 ("settings", "Einstellungen", None, true),
                 ("notams", "NOTAM", Some("Neu einlesen"), true),
-                ("flight-plan", "Flugplan", Some("Flugplan kopieren"), true),
+                ("flight-plan", "Flugplan", Some("Meldung kopieren"), true),
                 ("debrief", "Nachbereitung", None, false),
             ]
         );

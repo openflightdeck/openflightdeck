@@ -124,6 +124,7 @@ Für sie gibt es keine eigenen Entwürfe. Sie folgen denselben Regeln:
 | Meine Flüge | Flüge |
 | Flug planen (Überschrift der Spalte) | entfällt, die Überschrift ist der Flug |
 | Schließen, Fertig, Abbrechen (oben in einem Blatt) | Zurück (links neben der Überschrift der Seite) |
+| Flugplan kopieren | Meldung kopieren |
 | Noch einmal, Noch einmal fliegen | Duplizieren |
 | offen (Marke am Flug in der Liste) | geöffnet |
 | Flugzeug anlegen, Flugzeug ändern (Überschrift) | Flugzeug; der Knopf in der Liste heißt „Neues Flugzeug“ |
@@ -427,7 +428,7 @@ Gebaut ist „Listen und Seiten“ (UX-020 und UX-021), im Kern, an der Brücke 
 | Logbuch | Weitergeben (die Tabelle als CSV) |
 | Eintrag | Sichern |
 | NOTAM | Neu einlesen |
-| Flugplan | Flugplan kopieren |
+| Flugplan | Meldung kopieren |
 | Nachbereitung | Ins Logbuch, ohne Eintrag zum letzten Flug: Logbuch |
 | Einstellungen | keine |
 
@@ -446,6 +447,19 @@ Gebaut ist „Listen und Seiten“ (UX-020 und UX-021), im Kern, an der Brücke 
 - **Einstellungen** haben links die Abschnitte in fester Reihenfolge, rechts den gewählten: Daten, Wetter und NOTAM, Verkehrsempfänger, Luftraumwarnungen, Simulation, Quellen und Lizenzen, Über die App. Unter dem Namen eines Abschnitts steht sein Stand in wenigen Worten („5 Pakete, 2 veraltet“, „aus“, „mit Ton“). Reihenfolge und Namen stehen im Kern. Jede Datenquelle nennt Stand und Alter: die Pakete unter „Daten“, METAR und TAF, Höhenwind und NOTAM unter „Wetter und NOTAM“, und alle zusammen mit Lizenz und Namensnennung unter „Quellen und Lizenzen“. Der Höhenwind stand dort bisher nicht.
 - **Der Kern schließt Seiten selbst,** wenn sie nicht mehr passen: beim Wechsel des Bereichs (auch beim Losrollen), beim Öffnen, Anlegen oder Duplizieren eines Flugs und wenn ein Tipp die Karte zu einem Ort führt. Wer einen Flug öffnet, steht danach in der Planung auf der Seite dieses Flugs, auch aus der Nachbereitung heraus. Ein gelöschtes Flugzeug nimmt seine Seite mit.
 - **Checklisten** bleiben ein Blatt (sie bekommen ihren Platz mit Schritt 4). Ihre Zeilen haben aber schon „Öffnen“ und die drei Punkte, und „Neue Checkliste“ und „Ändern“ öffnen die Seite „Checkliste“; „Zurück“ führt von dort wieder zum Blatt.
+
+### Nachbesserung: eine Art Knopf (27.12.2026)
+
+Nach der Durchsicht von Schritt 3 nachgezogen. Die Bilder unten zeigen diesen Stand.
+
+- **Drei Arten Knopf, mehr nicht.** Schwarz ist die Hauptaktion der Seite unten rechts und die Hauptaktion einer Zeile („Öffnen“, „Ändern“). Jede andere Aktion ist der graue Knopf mit Wort, wie „Wählen“ in der Liste der Flugzeuge. Rot ist die Schrift nur, wenn der Knopf etwas löscht oder verwirft („Leeren“, „Verwerfen“, „Zwischenlandung zurücknehmen“, der Papierkorb im Beladeblatt). Blaue Textknöpfe und blaue Kapseln gibt es nicht mehr: „Station hinzufügen“, „Punkt hinzufügen“, „Neue Checkliste“, „Meldung kopieren“, „Weitergeben“, „Als aufgegeben festhalten“, „Neu aufgegeben“, „Als bestätigt festhalten“, „Doch nicht aufgegeben“, „Angaben übernehmen“, „AIS-Portal der DFS öffnen“, „Alle Einträge“, „Ohne Flugzeug planen“, in den Einstellungen „Laden“, „Aktualisieren“, „Erneut versuchen“, „Alle fehlenden laden“, „NOTAM-Paket neu einlesen“, „Ganzen Flug simulieren“, „Ton probieren“, und in der Planung „Wechseln“, „Ändern“, „Flugzeug wählen“, „Zeigen“, „Umkehren“, „Höhenprofil ausklappen“, „Beladeblatt im Flugzeug anlegen“ und „Ändern“ am QNH.
+- **Blau ist keine Farbe für Knöpfe und Zeichen mehr.** Die Zeichen in Listen und die kleinen Knöpfe in der Liste der Wegpunkte stehen in der Farbe der Schrift; die Nummer des nächsten Wegpunkts hat die Farbe der Route. Schalter bleiben grün.
+- **„Ohne Flugzeug planen“ und „Doch nicht aufgegeben“ sind grau,** nicht rot: Keins von beiden löscht etwas.
+- **Flugplan: ein Wort, „Meldung kopieren“.** Unten rechts steht es immer; in der Etappe nur, wenn der Flug mehrere Etappen hat.
+- **Die Zeile des offenen Flugs und des gewählten Flugzeugs** hat einen Balken am linken Rand und eine Tönung, die sich im Tag- und im Nachtstil vom Feld abhebt.
+- **Nachbereitung, „Eintrag im Logbuch“:** Was am Eintrag fehlt, steht mit dem Zeichen und der Stufe „Hinweis“ aus der Liste „Briefing“ da, nicht mehr mit einem leeren Kreis. Die Stufe sagt der Kern.
+
+Nicht neu aufgenommen sind `c3-planung-leer`, `c3-planung-briefing`, `c3-planung-karte`, `c3-planung-ort`, `c3-seiten-flugzeug`, `c3-seiten-logbuch`, `c3-seiten-notam`, `c3-seiten-nachbereitung-karte` und `c3-seiten-nacht-quellen`: Auf ihnen steht keiner der geänderten Knöpfe; Zeichen in Listen, die dort noch blau sind, stehen in der App jetzt in der Farbe der Schrift.
 
 ### Bilder
 
@@ -516,7 +530,7 @@ Durchgezählt an den Bildschirmen, wie sie nach Schritt 2 waren.
 | 4 | Nach links wischen: „Duplizieren“ | drei Punkte: „Duplizieren“; auch beim Wischen |
 | 5 | Nach links wischen: „Löschen“, sofort | drei Punkte: „Löschen“, mit Rückfrage; auch beim Wischen |
 | 6 | „Flugzeug anlegen“ | „Neues Flugzeug“ unten rechts; ein neu angelegtes ist danach gewählt, wie bisher |
-| 7 | „Ohne Flugzeug planen“ | Zeile am Ende der Liste, wie bisher nur mit gewähltem Flugzeug |
+| 7 | „Ohne Flugzeug planen“ | grauer Knopf unter der Liste, wie bisher nur mit gewähltem Flugzeug |
 | 8 | „Schließen“ | „Zurück“ |
 
 **Flugzeug ändern** (Blatt über dem Blatt Flugzeuge, mit Beladeblatt und Checklisten als weiteren Ebenen)
@@ -607,7 +621,7 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 | Nr. | Bisher | Jetzt |
 | --- | --- | --- |
 | 1 | Je Etappe die Felder des Formulars, was fehlt, die Meldung | Seite Flugplan, links |
-| 2 | „Meldung kopieren“ und „Weitergeben“ je Etappe | wie bisher; dazu „Flugplan kopieren“ unten rechts für die erste Etappe, die noch nicht aufgegeben ist |
+| 2 | „Meldung kopieren“ und „Weitergeben“ je Etappe | „Meldung kopieren“ unten rechts für die erste Etappe, die noch nicht aufgegeben ist; bei mehreren Etappen steht der Knopf auch in jeder Etappe. „Weitergeben“ je Etappe wie bisher |
 | 3 | „Als aufgegeben festhalten“, „Neu aufgegeben“, „Als bestätigt festhalten“, „Doch nicht aufgegeben“ | wie bisher, je Etappe |
 | 4 | Angaben zum Flug: Personen an Bord, Ausweichplätze, Bemerkungen | rechts |
 | 5 | Pilot: Name, Telefon | rechts |
@@ -629,7 +643,7 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 - **Nachbereitung: „Ins Logbuch“ öffnet den Eintrag des letzten Flugs,** nicht die Liste; die Liste steht eine Zeile darüber („Alle Einträge“) und im Menü. Ohne Eintrag heißt der Knopf „Logbuch“.
 - **Logbuch: unten rechts „Weitergeben“.** Die Vorgabe nennt für das Logbuch keine Aktion; die Tabelle ist die einzige, die für das ganze Logbuch gilt.
 - **NOTAM: unten rechts „Neu einlesen“.** Auch hier nennt die Vorgabe nichts.
-- **Flugplan: „Flugplan kopieren“ kopiert die Meldung der ersten Etappe, die noch nicht aufgegeben ist.** Bei mehreren Etappen bleibt „Meldung kopieren“ an jeder Etappe stehen.
+- **Flugplan: „Meldung kopieren“ unten rechts kopiert die Meldung der ersten Etappe, die noch nicht aufgegeben ist.** Bei einem Flug mit einer Etappe steht der Knopf nur dort; bei mehreren hat ihn auch jede Etappe.
 - **Seiten decken die Karte ganz,** auch im Flug. Flüge, Flugzeuge und Einstellungen sind im Flug über das Menü erreichbar wie bisher als Blatt; Meldungen (Warnungen, Hinweise) stehen auf jeder Seite oben, und beim Losrollen schließt der Kern die Seite.
 - **Rückfragen sind Dialoge des Systems** in der Mitte des Bildschirms, nicht Felder der App.
 - **„Rückflug“ gibt es erst ab zwei Wegpunkten.** Vorher stand er an jedem Flug.
@@ -643,7 +657,7 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 - **„Zurück“ von der Seite „Checkliste“ fand das Blatt „Checklisten“ nicht wieder,** wenn darunter noch eine andere Seite offen war. Behoben.
 - **Im Hochformat stand der Eintrag im Logbuch auf der Seite Nachbereitung ganz unten** hinter den Hinweisen. Er steht jetzt gleich unter den Zeiten.
 - **Mit dem erfundenen NOTAM-Paket zeigte das Briefing ein Problem** (Piste in Schönhagen geschlossen). Das gehört zu den erfundenen NOTAM und ist mit dem Paket wieder weg.
-- **Die hinterlegte Zeile des offenen Flugs** ist im Nachtstil nur schwach zu sehen; an der Marke „geöffnet“ ist der Flug zu erkennen.
+- **Die hinterlegte Zeile des offenen Flugs** war im Nachtstil nur schwach zu sehen. Behoben mit der Nachbesserung unten: Sie hat einen Balken am linken Rand und eine kräftigere Tönung.
 - **Durchprobiert im Simulator:** Flug öffnen und der Weg zurück in die Planung; Flug löschen mit Rückfrage; Flugzeug ändern, Rückfrage bei „Zurück“ und beim Wechsel über das Menü; Beladeblatt öffnen und übernehmen; Checkliste aus dem Blatt anlegen und zurück; „Wechseln“ und „Ändern“ aus dem Schritt Flugzeug; die Abschnitte der Einstellungen; „Ins Logbuch“ und der Eintrag; Karte und „Übersicht“ in der Nachbereitung.
 
 ### Was fehlt oder offen ist
