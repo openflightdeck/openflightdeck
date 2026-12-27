@@ -327,6 +327,12 @@ pub struct FplGapNote {
     pub text: String,
     /// Wo es eingetragen wird.
     pub target: FplTarget,
+    /// Was dem Flugplan fehlt, wenn es mit anderem aufgezählt wird, z.B.
+    /// `Flugzeit`.
+    pub what: String,
+    /// Der Grund, wenn ihn mehrere Lücken teilen können, als ganzer Satz
+    /// ohne Punkt, z.B. `Für den Flug ist kein Flugzeug gewählt`.
+    pub cause: Option<String>,
 }
 
 /// Der Flugplan einer Etappe.
@@ -355,6 +361,43 @@ impl StageFlightPlan {
     #[must_use]
     pub fn note(&self, gap: FplGap) -> Option<&FplGapNote> {
         self.notes.iter().find(|note| note.gap == gap)
+    }
+
+    /// Die Zeilen, die oben auf der Seite „Flugplan“ sagen, was fehlt.
+    /// Haben mehrere Lücken denselben Grund und denselben Ort der Eingabe,
+    /// stehen sie in einer Zeile: der Grund, dann was davon abhängt. Die
+    /// Zeile trägt die erste dieser Lücken; `flightplan.resolve` führt mit
+    /// ihr dorthin, wohin jede von ihnen führt. Alle anderen Lücken stehen
+    /// da wie in `notes`.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<FplGapNote> {
+        let shares = |a: &FplGapNote, b: &FplGapNote| {
+            a.cause.is_some() && a.cause == b.cause && a.target == b.target
+        };
+        let mut warnings = Vec::new();
+        for (index, note) in self.notes.iter().enumerate() {
+            let group: Vec<&FplGapNote> = self
+                .notes
+                .iter()
+                .filter(|other| shares(note, other))
+                .collect();
+            let Some(cause) = note.cause.as_deref().filter(|_| group.len() > 1) else {
+                warnings.push(note.clone());
+                continue;
+            };
+            // Nur an der Stelle der ersten Lücke der Gruppe.
+            if self.notes.iter().position(|other| shares(note, other)) != Some(index) {
+                continue;
+            }
+            let what: Vec<&str> = group.iter().map(|other| other.what.as_str()).collect();
+            let what = what.join(", ");
+            warnings.push(FplGapNote {
+                text: format!("{cause}. Davon hängen ab: {what}"),
+                what,
+                ..note.clone()
+            });
+        }
+        warnings
     }
 }
 
@@ -553,6 +596,9 @@ fn stage_plan(
     }
 }
 
+/// Der Grund, aus dem es ohne Reisegeschwindigkeit kein Navlog gibt.
+const NO_CRUISE_SPEED: &str = "Beim Flugzeug fehlt die Reisegeschwindigkeit";
+
 /// Was zu einer Lücke zu sagen ist: Der Kern weiß, warum die Angabe fehlt,
 /// und nennt genau das und den Ort, an dem sie eingetragen wird (FPL-002).
 /// Was vom Flugzeug kommt, führt ohne gewähltes Flugzeug zur Auswahl des
@@ -565,19 +611,27 @@ fn gap_note(
     fuel_stated: bool,
 ) -> FplGapNote {
     let aircraft = flight.aircraft.as_ref();
-    let note = |subject: &str, text: String, target: FplTarget| FplGapNote {
-        gap,
-        subject: subject.to_owned(),
-        text,
-        target,
+    let note = |subject: &str, what: &str, cause: Option<&str>, text: String, target: FplTarget| {
+        FplGapNote {
+            gap,
+            subject: subject.to_owned(),
+            text,
+            target,
+            what: what.to_owned(),
+            cause: cause.map(str::to_owned),
+        }
     };
-    let plain = |target: FplTarget| note(gap.subject(), gap.to_string(), target);
+    let plain =
+        |target: FplTarget| note(gap.subject(), gap.subject(), None, gap.to_string(), target);
     // Kein Flugzeug gewählt: Dann fehlt nicht die einzelne Angabe, sondern
     // das Flugzeug, und dorthin führt der Tipp.
     let choose = |what: &str| {
+        let cause = "Für den Flug ist kein Flugzeug gewählt";
         note(
             "Flugzeug",
-            format!("{what} fehlt: Für den Flug ist kein Flugzeug gewählt"),
+            what,
+            Some(cause),
+            format!("{what} fehlt: {cause}"),
             FplTarget::Plan(PlanEntry::Aircraft),
         )
     };
@@ -587,10 +641,9 @@ fn gap_note(
         None => choose(what),
         Some(aircraft) if aircraft.profile.cruise_speed.is_none() => note(
             "Reisegeschwindigkeit",
-            format!(
-                "{what} fehlt, weil es kein Navlog gibt: Beim Flugzeug fehlt die \
-                 Reisegeschwindigkeit"
-            ),
+            what,
+            Some(NO_CRUISE_SPEED),
+            format!("{what} fehlt, weil es kein Navlog gibt: {NO_CRUISE_SPEED}"),
             FplTarget::Aircraft {
                 aircraft: aircraft.id,
                 entry: AircraftEntry::CruiseSpeed,
@@ -598,6 +651,8 @@ fn gap_note(
         ),
         Some(_) => note(
             "Navlog",
+            what,
+            Some("Es gibt kein Navlog"),
             format!("{what} fehlt, weil es kein Navlog gibt"),
             FplTarget::Plan(PlanEntry::Navlog),
         ),
@@ -637,6 +692,8 @@ fn gap_note(
             None => choose("Reisegeschwindigkeit"),
             Some(aircraft) => note(
                 gap.subject(),
+                "Geschwindigkeit in Feld 15",
+                Some(NO_CRUISE_SPEED),
                 "Reisegeschwindigkeit fehlt beim Flugzeug".to_owned(),
                 FplTarget::Aircraft {
                     aircraft: aircraft.id,
@@ -651,6 +708,8 @@ fn gap_note(
                 None => choose(what),
                 Some(aircraft) if aircraft.profile.fuel_flow.is_none() => note(
                     "Verbrauch im Reiseflug",
+                    what,
+                    None,
                     format!("{what} fehlt: Beim Flugzeug fehlt der Verbrauch im Reiseflug"),
                     FplTarget::Aircraft {
                         aircraft: aircraft.id,
@@ -664,6 +723,8 @@ fn gap_note(
                 Some(_) if fuel_stated || (index == 0 && flight.setup.fuel_on_board.is_some()) => {
                     note(
                         "Kraftstoff an Bord",
+                        what,
+                        None,
                         format!(
                             "{what} fehlt: Mit dem angegebenen Kraftstoff an Bord lässt sie \
                              sich nicht rechnen. Die Angabe prüfen"
@@ -677,6 +738,8 @@ fn gap_note(
                 // nicht.
                 Some(_) => note(
                     "Kraftstoff an Bord",
+                    what,
+                    None,
                     if index == 0 {
                         format!(
                             "{what} fehlt: Kraftstoff an Bord ist nicht angegeben. Einen \

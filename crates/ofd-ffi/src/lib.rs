@@ -6234,6 +6234,11 @@ pub struct StageFlightPlanView {
     /// Was fehlt, mit dem Ort, an dem es eingetragen wird (FPL-002): ein
     /// Eintrag je Lücke, in der Reihenfolge von `gaps`.
     pub notes: Vec<FplGapView>,
+    /// Die Zeilen, die oben auf der Seite sagen, was fehlt (FPL-002):
+    /// Lücken mit demselben Grund und demselben Ort der Eingabe stehen in
+    /// einer Zeile. `code` ist die erste Lücke der Zeile; ein Tipp führt
+    /// mit ihr über `flight_plan_resolve` zur Eingabe.
+    pub warnings: Vec<FplGapView>,
     /// Die Meldung zum Aufgeben; fehlt, solange etwas fehlt.
     pub message: Option<String>,
     /// Was der Pilot festgehalten hat: `not-filed`, `filed`,
@@ -6302,6 +6307,7 @@ fn flight_plan_view(plan: &FlightPlanView, flight: &FlightStatus) -> FlightPlanS
                     .collect(),
                 gaps: stage.notes.iter().map(|note| note.text.clone()).collect(),
                 notes: stage.notes.iter().map(Into::into).collect(),
+                warnings: stage.warnings().iter().map(Into::into).collect(),
                 message: stage.draft.message.clone(),
                 filing: stage.filing.code().to_owned(),
                 filing_text: stage.filing.text(),
@@ -11362,6 +11368,16 @@ mod tests {
             for code in &item.missing {
                 assert!(stage.notes.iter().any(|note| &note.code == code), "{code}");
             }
+        }
+        // Oben auf der Seite steht jede Lücke einmal; jede Zeile trägt eine
+        // Lücke, die es gibt.
+        assert!(!stage.warnings.is_empty() && stage.warnings.len() <= stage.notes.len());
+        for warning in &stage.warnings {
+            assert!(
+                stage.notes.iter().any(|note| note.code == warning.code),
+                "{}",
+                warning.code
+            );
         }
 
         // Eine Eingabe auf der Seite: Die Seite bleibt.

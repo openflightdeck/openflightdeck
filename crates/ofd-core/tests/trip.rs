@@ -31,9 +31,10 @@ use ofd_core::time::unix_seconds;
 use ofd_core::{
     AIS_PORTAL_URL, AircraftEntry, Briefing, BriefingState, BriefingTarget, BriefingTopic, Clock,
     Command, Core, CoreError, DataStatus, FilingMark, FilingState, FlightPlanView, FplField,
-    FplTarget, LogEdit, LogbookView, Outcome, Page, PilotInfo, PlanEntry, PlanPage, PlanReturn,
-    PlanStep, PlanView, PlannedStop, RouteEdit, RoutePlan, RouteStatus, WINDS_ATTRIBUTION,
-    WINDS_SOURCE, WaypointRef, WindBasis, WindsGap, WindsPlan, plan_vertical_lines, vertical_lines,
+    FplGapNote, FplTarget, LogEdit, LogbookView, Outcome, Page, PilotInfo, PlanEntry, PlanPage,
+    PlanReturn, PlanStep, PlanView, PlannedStop, RouteEdit, RoutePlan, RouteStatus,
+    WINDS_ATTRIBUTION, WINDS_SOURCE, WaypointRef, WindBasis, WindsGap, WindsPlan,
+    plan_vertical_lines, vertical_lines,
 };
 use ofd_flight::{
     AircraftKind, AircraftProfile, EmergencyRadio, FplAircraft, FplGap, FuelError, FuelFlow,
@@ -1417,6 +1418,87 @@ fn planning(core: &mut Core) -> PlanPage {
         Outcome::PlanPage(page) => *page,
         other => panic!("{other:?}"),
     }
+}
+
+/// FPL-002: Haben mehrere Lücken denselben Grund und denselben Ort der
+/// Eingabe, steht oben auf der Seite eine Zeile und nicht fünf. Ohne
+/// gewähltes Flugzeug standen dort „Kennzeichen fehlt“, „Typ, Ausrüstung
+/// und Farbe fehlt“, „Reisegeschwindigkeit fehlt“, „Flugzeit fehlt“ und
+/// „Höchstflugdauer fehlt“, jede mit „Für den Flug ist kein Flugzeug
+/// gewählt“ (gesehen im Simulator, 27.12.2026). An den Feldern bleibt jede
+/// Lücke für sich.
+#[test]
+fn fpl_002_one_cause_is_one_warning() {
+    let mut core = core();
+    append(&mut core, "EDAZ");
+    append(&mut core, "EDDC");
+    let bare = flight_plan(&mut core, Command::DescribeFlightPlan);
+    let stage = &bare.stages[0];
+    let warnings = stage.warnings();
+    let about_aircraft: Vec<&FplGapNote> = warnings
+        .iter()
+        .filter(|warning| warning.target == FplTarget::Plan(PlanEntry::Aircraft))
+        .collect();
+    assert_eq!(about_aircraft.len(), 1);
+    assert_eq!(
+        about_aircraft[0].text,
+        "Für den Flug ist kein Flugzeug gewählt. Davon hängen ab: Kennzeichen, Typ, \
+         Ausrüstung und Farbe, Reisegeschwindigkeit, Flugzeit, Höchstflugdauer"
+    );
+    // Ein Tipp auf die Zeile führt, wohin jede ihrer Lücken führt.
+    assert_eq!(about_aircraft[0].gap, FplGap::Registration);
+    assert_eq!(about_aircraft[0].subject, "Flugzeug");
+    // Die Zeile steht, wo die erste ihrer Lücken stand; die übrigen
+    // Lücken stehen wie bisher da, jede einmal.
+    assert_eq!(warnings[0], *about_aircraft[0]);
+    assert_eq!(warnings.len(), stage.notes.len() - 4);
+    for gap in [FplGap::OffBlock, FplGap::Persons, FplGap::Pilot] {
+        let note = stage.note(gap).unwrap();
+        assert_eq!(
+            warnings.iter().filter(|warning| *warning == note).count(),
+            1,
+            "{gap:?}"
+        );
+    }
+    // An den Feldern bleibt jede Lücke für sich.
+    assert_eq!(stage.notes.len(), stage.draft.gaps.len());
+
+    // Fehlt beim Flugzeug die Reisegeschwindigkeit, gibt es kein Navlog:
+    // Geschwindigkeit, Flugzeit und Höchstflugdauer fehlen aus einem Grund.
+    let mut core = self::core();
+    let id = ready_to_file(&mut core);
+    reshape(&mut core, id, |profile| profile.cruise_speed = None);
+    let slow = flight_plan(&mut core, Command::DescribeFlightPlan);
+    let stage = &slow.stages[0];
+    let warnings = stage.warnings();
+    let target = FplTarget::Aircraft {
+        aircraft: id,
+        entry: AircraftEntry::CruiseSpeed,
+    };
+    let about_speed: Vec<&FplGapNote> = warnings
+        .iter()
+        .filter(|warning| warning.target == target)
+        .collect();
+    assert_eq!(about_speed.len(), 1, "{warnings:?}");
+    assert_eq!(
+        about_speed[0].text,
+        "Beim Flugzeug fehlt die Reisegeschwindigkeit. Davon hängen ab: Geschwindigkeit in \
+         Feld 15, Flugzeit, Höchstflugdauer"
+    );
+    assert_eq!(resolve(&mut core, 0, about_speed[0].gap), Ok(target));
+
+    // Eine Lücke allein behält ihren Satz.
+    let mut core = self::core();
+    ready_to_file(&mut core);
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: None,
+            clock: clock(0.0),
+        },
+    );
+    let view = flight_plan(&mut core, Command::DescribeFlightPlan);
+    assert_eq!(view.stages[0].warnings(), view.stages[0].notes);
 }
 
 /// FPL-002: Zu jeder Lücke sagt der Kern, was genau fehlt und wo es
