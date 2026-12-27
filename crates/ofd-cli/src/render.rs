@@ -1027,13 +1027,21 @@ pub(crate) fn flight_plan(view: &FlightPlanView, data: Option<&DataStatus>) -> S
             stage.to
         );
         for item in &stage.draft.items {
-            let _ = writeln!(
-                text,
-                "  Feld {:>2}  {}: {}",
-                item.number,
-                item.label,
-                item.value.as_deref().unwrap_or("fehlt")
-            );
+            // Was dem Feld fehlt, steht dabei (FPL-002): In Feld 19 können
+            // es mehrere Angaben zugleich sein.
+            let lacking: Vec<&str> = item
+                .missing
+                .iter()
+                .filter_map(|gap| stage.note(*gap))
+                .map(|note| note.subject.as_str())
+                .collect();
+            let value = match (&item.value, lacking.is_empty()) {
+                (Some(value), true) => value.clone(),
+                (Some(value), false) => format!("{value} (fehlt: {})", lacking.join(", ")),
+                (None, true) => "fehlt".to_owned(),
+                (None, false) => format!("fehlt ({})", lacking.join(", ")),
+            };
+            let _ = writeln!(text, "  Feld {:>2}  {}: {value}", item.number, item.label);
         }
         match &stage.draft.message {
             Some(message) => {
@@ -1044,8 +1052,8 @@ pub(crate) fn flight_plan(view: &FlightPlanView, data: Option<&DataStatus>) -> S
             }
             None => {
                 let _ = writeln!(text, "  Keine Meldung, solange etwas fehlt:");
-                for gap in &stage.draft.gaps {
-                    let _ = writeln!(text, "    {gap}");
+                for note in &stage.notes {
+                    let _ = writeln!(text, "    {}", note.text);
                 }
             }
         }

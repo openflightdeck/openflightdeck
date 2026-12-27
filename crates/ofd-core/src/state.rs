@@ -28,7 +28,7 @@ use crate::briefing::{Briefing, BriefingInputs, WeatherInputs, briefing};
 use crate::checklists::ChecklistBoard;
 use crate::command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 use crate::flight_data::{flight_data, qnh_line};
-use crate::flightplan::{FiledPlan, FilingMark, FlightPlanView, flight_plans};
+use crate::flightplan::{FiledPlan, FilingMark, FlightPlanView, FplTarget, flight_plans};
 use crate::flights::{
     AircraftId, ChecklistId, FlightBook, FlightEntry, FlightExtras, FlightId, FlightList,
     FlightSetup, FlightStatus, FlownSummary, Hangar, LEGACY_AIRCRAFT_NAME, LegacyPlanning,
@@ -330,6 +330,11 @@ pub struct Core {
     /// Wo der Pilot in der Planung steht: Seite oder Karte, und welcher
     /// Schritt (UX-010).
     plan_place: PlanPlace,
+    /// Die Seite, von der eine Lücke den Piloten in die Planung geschickt
+    /// hat (FPL-002): Die Planung bietet den Weg zurück an, bis er eine
+    /// Seite öffnet, die nicht zum Flugzeug gehört, den Flug wechselt oder
+    /// die Planung verlässt.
+    plan_return: Option<Page>,
     /// Ob der Pilot das Höhenprofil der Seite Planung aus- oder eingeklappt
     /// hat (UX-010); `None`, solange er nicht gewählt hat. Gehört zu keinem
     /// Flug und wird mit den Ebenen gesichert.
@@ -469,6 +474,7 @@ impl Core {
             notams: NotamBook::default(),
             layers: LayerChoice::default(),
             plan_place: PlanPlace::default(),
+            plan_return: None,
             plan_profile: None,
             pages: PageStack::default(),
             sheets: SheetStack::default(),
@@ -1080,6 +1086,15 @@ impl Core {
                 }
                 self.change_flight(clock, |flight| flight.fuel_on_board = fuel)
             }
+            Command::FillTank { clock } => {
+                let usable = self
+                    .flight
+                    .aircraft
+                    .and_then(|id| self.book.aircraft_by_id(id))
+                    .and_then(|aircraft| aircraft.profile.usable_fuel)
+                    .ok_or(CoreError::TankUnknown)?;
+                self.change_flight(clock, |flight| flight.fuel_on_board = Some(usable))
+            }
             Command::SetFlightReserve { reserve, clock } => {
                 if reserve.is_some_and(|reserve| reserve > ofd_flight::MAX_RESERVE) {
                     return Err(CoreError::InvalidReserve);
@@ -1303,6 +1318,39 @@ impl Core {
                 self.book.set_pilot(pilot)?;
                 Ok(Outcome::FlightPlan(Box::new(self.flight_plan())))
             }
+            Command::ResolveFlightPlanGap { stage, gap } => {
+                let view = self.flight_plan();
+                let target = view
+                    .stages
+                    .get(stage)
+                    .ok_or(CoreError::UnknownStage { stage })?
+                    .note(gap)
+                    .ok_or(CoreError::FlightPlanGapClosed)?
+                    .target;
+                match target {
+                    // Die Eingabe steht auf der Seite selbst.
+                    FplTarget::Field(_) => {}
+                    FplTarget::Plan(entry) => {
+                        self.pages.clear();
+                        self.plan_place = PlanPlace {
+                            view: PlanView::Page,
+                            step: entry.step(),
+                        };
+                        self.focus = None;
+                        self.plan_return = Some(Page::FlightPlan);
+                    }
+                    // Die Angaben des Flugzeugs legen sich über die Seite:
+                    // „Zurück“ führt wieder zum Flugplan.
+                    FplTarget::Aircraft { aircraft, .. } => {
+                        let page = Page::AircraftEdit {
+                            aircraft: Some(aircraft),
+                        };
+                        self.check_page(page)?;
+                        self.pages.open(page)?;
+                    }
+                }
+                Ok(Outcome::FlightPlanTarget(target))
+            }
             Command::MarkFlightPlan { stage, mark, clock } => {
                 self.last_clock.set(Some(clock));
                 let view = self.flight_plan();
@@ -1388,6 +1436,14 @@ impl Core {
             Command::OpenPage(page) => {
                 self.check_page(page)?;
                 self.pages.open(page)?;
+                // Wer eine Seite öffnet, ist nicht mehr auf dem Weg zurück
+                // zu einer anderen (FPL-002). Die Seiten des Flugzeugs
+                // gehören zum Schritt „Flugzeug“ der Planung: Wer dort ein
+                // Flugzeug wählt oder ändert, schließt die Lücke und behält
+                // den Weg zurück.
+                if !page.kind().of_aircraft() {
+                    self.plan_return = None;
+                }
                 // Eine Seite, die für sich steht, lässt kein Blatt unter
                 // sich zurück (UX-030). Unter einer Unterseite bleibt es:
                 // Nach „Zurück“ stehen die Checklisten wieder da.
@@ -2425,6 +2481,7 @@ impl Core {
         self.focus = None;
         // Ein anderer Flug beginnt auf der Seite Planung im ersten Schritt.
         self.plan_place = PlanPlace::default();
+        self.plan_return = None;
         let Some(stored) = stored else {
             self.flight = FlightSetup::default();
             self.extras = FlightExtras::default();
@@ -2491,6 +2548,7 @@ impl Core {
     /// die Nachbereitung beginnen mit ihrer Seite.
     fn phase_changed(&mut self) {
         self.pages.clear();
+        self.plan_return = None;
         self.debrief_view = PlanView::Page;
         // Ein Blatt bleibt, wo es den neuen Bereich gibt: Die Checkliste
         // steht beim Losrollen weiter da. Das Navlog als Blatt und die
@@ -3452,6 +3510,7 @@ impl Core {
             briefing: &self.briefing(clock, local_offset_s),
             local_offset_s,
             simulating: self.simulation.is_some(),
+            back_to: self.plan_return,
         })
     }
 

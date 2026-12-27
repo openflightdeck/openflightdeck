@@ -157,7 +157,7 @@ Jeder Schritt wird im Simulator auf Renes Mac gebaut und angesehen, mit einem si
 
 ## Stand: Schritt 1 ist gebaut (27.12.2026)
 
-Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 32) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (668 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
+Gebaut ist „Rahmen und Flugansicht“ (UX-001 bis UX-009), im Kern und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 32) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem simulierten Flug von Schönhagen aus und einem Anflug auf die Kontrollzone Leipzig in 2000 ft, im Tag- und im Nachtstil, im Hoch- und im Querformat. `cargo xtask ci` ist grün (668 Tests). Auf einem echten iPad und im Flug hat ihn noch niemand gesehen.
 
 ### Was jetzt wo steht
 
@@ -262,7 +262,7 @@ Jede ist hier genannt, damit Rene sie ändern lassen kann.
 
 ## Stand: Schritt 2 ist gebaut (27.12.2026)
 
-Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 33) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (682 Tests). Nachgebessert am selben Tag: der Stand der Schritte in drei Stufen, die kleine Zeile unter „Briefing“ und was sich die Seite merkt; die Bilder sind danach neu aufgenommen. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
+Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 33) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC (Zwischenlandung in Großenhain, Zweisitzer D-ETWO), im Hoch- und im Querformat, im Tag- und im Nachtstil. `cargo xtask ci` ist grün (682 Tests). Nachgebessert am selben Tag: der Stand der Schritte in drei Stufen, die kleine Zeile unter „Briefing“ und was sich die Seite merkt; die Bilder sind danach neu aufgenommen. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert.
 
 ### Was jetzt wo steht
 
@@ -410,7 +410,7 @@ Durchgezählt an der Spalte, wie sie nach Schritt 1 war. Jede Funktion steht in 
 
 ## Stand: Schritt 3 ist gebaut (27.12.2026)
 
-Gebaut ist „Listen und Seiten“ (UX-020 und UX-021), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 34) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit den gespeicherten Flügen, Flugzeugen und dem Logbuch, die dort lagen, im Hoch- und im Querformat, im Tag- und im Nachtstil. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt (Flüge, Flugzeuge, Logbuch), hat dasselbe Format wie vorher.
+Gebaut ist „Listen und Seiten“ (UX-020 und UX-021), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 34) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit den gespeicherten Flügen, Flugzeugen und dem Logbuch, die dort lagen, im Hoch- und im Querformat, im Tag- und im Nachtstil. An den Rechnungen ist nichts geändert; `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt (Flüge, Flugzeuge, Logbuch), hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
@@ -674,7 +674,7 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 
 ## Stand: Schritt 4 ist gebaut (27.12.2026)
 
-Gebaut ist „Blätter über der Karte, Route im Flug ändern“ (UX-030 und UX-031), im Kern, an der Brücke und in der App. Der Stand ist seit dem 27.12.2026 in `main` (Pull Request 35, mit der Nachbesserung unten) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC und der laufenden Simulation dieses Flugs, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
+Gebaut ist „Blätter über der Karte, Route im Flug ändern“ (UX-030 und UX-031), im Kern, an der Brücke und in der App. Der Stand ist seit dem 27.12.2026 in `main` (Pull Request 35, mit der Nachbesserung unten) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC und der laufenden Simulation dieses Flugs, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
@@ -881,7 +881,7 @@ In der Planung liegt ein Blatt über der Seite und ist höher; hier der Flugplat
 
 ## Stand: Schritt 5 ist gebaut (27.12.2026)
 
-Gebaut ist „Simulation“ (UX-040), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 36) und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
+Gebaut ist „Simulation“ (UX-040), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 36) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDAK → EDDC, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Was die App ablegt, hat dasselbe Format wie vorher.
 
 ### Was jetzt wo steht
 
@@ -991,7 +991,7 @@ Echte Bewegung während der Simulation: Der Simulator bekam eine echte Position,
 
 ## Stand: Schritt 6 ist gebaut (27.12.2026)
 
-Gebaut ist „Zielplatz“ (UX-041), im Kern, an der Brücke und in der App. Der Stand liegt im Pull Request zu Schritt 6 (Branch `claude/project-thread-svp7se`); er ist nicht in `main` und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDOJ und mit dem Wetter aus dem Netz, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Neue Daten oder Quellen gibt es nicht. Was die App ablegt, hat dasselbe Format wie vorher; neu ist ein Schalter in ihren Einstellungen (`ofdArrivalSheet`).
+Gebaut ist „Zielplatz“ (UX-041), im Kern, an der Brücke und in der App. Der Stand ist in `main` seit dem 27.12.2026 (Pull Request 37) und auf Renes iPad seit dem 27.12.2026. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDOJ und mit dem Wetter aus dem Netz, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Neue Daten oder Quellen gibt es nicht. Was die App ablegt, hat dasselbe Format wie vorher; neu ist ein Schalter in ihren Einstellungen (`ofdArrivalSheet`).
 
 ### Was jetzt wo steht
 
@@ -1123,3 +1123,86 @@ Der Schalter in den Einstellungen.
 - **VoiceOver:** Die Skizze ist als ein Element mit allen Sätzen lesbar, die Zeichnung selbst ist für VoiceOver ausgeblendet. Geprüft ist das nicht.
 - **Was openAIP noch hergäbe** und nicht im Modell ist: verfügbare Start- und Landestrecken, die Seite der Platzrunde je Piste (`turnDirection`) und die Missweisung je Platz. Nichts davon nutzt Schritt 6; eine Platzrunde will Rene ausdrücklich nicht.
 - **Die Wortwahl** der neuen Sätze hat Rene noch nicht bestätigt: „Piste 25 liegt gegen den Wind“, „Wind nicht vom Platz: …“, „Skizze aus Pistendaten, keine Anflugkarte“, „Zielplatz vor der Ankunft von selbst öffnen“, „Zielplatz EDxx · Pisten, Wind und Frequenzen“, „Öffnen“.
+
+## Nach dem ersten Ansehen auf dem iPad (27.12.2026)
+
+Rene hat den Umbau am 27.12.2026 abends auf dem iPad gesehen. Dieser Abschnitt hält fest, was aus seinen Rückmeldungen gebaut ist.
+
+### Flugplan: Was fehlt, und wo es eingetragen wird (FPL-002)
+
+Rene: Unter Feld 19 stand „fehlt“, ohne zu sagen, was fehlt und wo man es einträgt. Die Warnzeile darüber nannte für die Höchstflugdauer zwei mögliche Gründe, von denen einer nicht zutraf.
+
+- **Jedes Feld sagt, was ihm fehlt.** Statt „fehlt“ steht am Feld jede Angabe, die fehlt, mit ihrem Namen: bei Feld 19 zum Beispiel „Kraftstoff an Bord“, „Personen an Bord“ und „Name des Piloten“. Welche Lücke zu welchem Feld gehört, sagt der Kern (`FplItem::missing`); die Abflugzeit steht an Feld 13 und an Feld 18, weil dort das Datum des Flugs steht.
+- **Ein Tipp führt zur Eingabe.** Das gilt für die Angabe am Feld und für die Warnzeile darüber; beide nennen in einer kleinen Zeile, wohin der Tipp führt. Drei Ziele gibt es:
+
+| Ziel | Für | Was passiert |
+| --- | --- | --- |
+| Eingabe auf der Seite „Flugplan“ | Personen an Bord, Ausweichplätze, Name des Piloten, Typ, Muster in Worten, Feld 10a und 10b, Farbe | Die Seite rollt zur Eingabe und setzt die Schreibmarke hinein |
+| Planung | Route (Start- oder Zielplatz, zu viele Punkte), Abflugzeit, Auswahl des Flugzeugs, Kraftstoff an Bord, Navlog | Die Seite schließt sich, die Planung zeigt den Schritt, und dort steht „Zurück zum Flugplan“, bis der Pilot den Flug wechselt oder eine Seite öffnet, die nicht zum Flugzeug gehört. Die Liste der Flugzeuge und die Angaben eines Flugzeugs lassen den Weg zurück stehen: Dort wird die Lücke geschlossen |
+| Angaben des Flugzeugs | Kennzeichen, Reisegeschwindigkeit, Verbrauch im Reiseflug | Die Angaben des Flugzeugs legen sich über die Seite; „Zurück“ führt wieder zum Flugplan |
+
+- **Die Meldung nennt den wirklichen Grund.** Für die Höchstflugdauer unterscheidet der Kern: kein Flugzeug gewählt; beim Flugzeug fehlt der Verbrauch im Reiseflug; es gibt kein Navlog (und warum); Kraftstoff an Bord ist nicht angegeben. Der letzte Fall ist der, den Rene hatte, und der Satz dazu lautet „Höchstflugdauer fehlt: Kraftstoff an Bord ist nicht angegeben. Einen vollen Tank nimmt die App für den Flugplan nicht an“. Ohne gewähltes Flugzeug führen alle Lücken, die vom Flugzeug kommen, zur Auswahl des Flugzeugs.
+- **Der Kern entscheidet, die App zeichnet.** Was fehlt, der Satz dazu und das Ziel kommen aus `ofd_core::flightplan` (`FplGapNote`, `FplTarget`); der Command `flightplan.resolve` führt hin, und den Weg zurück nennt die Seite Planung (`PlanPage::back_to`).
+
+### „Voll getankt“ (FUEL-004)
+
+Rene am 27.12.2026: „Voll getankt wäre glaube ich eine gute Idee.“ Neben „Kraftstoff an Bord“ steht ein grauer Knopf mit der Menge, zum Beispiel „Voll getankt (150 l)“. Ein Tipp macht den ausfliegbaren Tankinhalt des gewählten Flugzeugs zur Angabe des Piloten (Command `flight.fuel-full`). Den Knopf gibt es nicht ohne Flugzeug, nicht ohne Tankinhalt im Profil und nicht, wenn genau diese Menge schon angegeben ist. Die Regel dahinter bleibt: Ohne Angabe rechnet die Planung ersatzweise mit dem vollen Tank und sagt das; im Flugplan steht eine Höchstflugdauer nur mit einer Angabe des Piloten.
+
+### Abweichungen und Auslegungen
+
+- **Der Weg zurück aus der Planung ist ein eigener Knopf,** „Zurück zum Flugplan“. Die Planung ist ein Bereich und keine Seite über dem Flugplan; ohne den Knopf wären es zwei Tipps über das Briefing.
+- **Am Feld steht die Angabe, die einzutragen ist, nicht der Name der Lücke:** für die Höchstflugdauer „Kraftstoff an Bord“ oder „Verbrauch im Reiseflug“, ohne Flugzeug „Flugzeug“.
+- **Im Programm `ofd fpl`** steht dasselbe in einer Zeile: `Feld 19  Ergänzende Angaben: fehlt (Kraftstoff an Bord, Personen an Bord, Name des Piloten)`.
+- **„Voll getankt“ gibt es nur für den Abflug,** nicht für „getankt“ an einer Zwischenlandung.
+
+### In der App
+
+- **Seite „Flugplan“.** Oben stehen die Lücken als Warnzeilen: der Satz des Kerns, klein darunter der Ort, rechts ein Pfeil. An den Feldern steht je Lücke eine Zeile „fehlt: Kraftstoff an Bord“ mit dem Ort darunter und einem Pfeil, mindestens 44 Punkt hoch. Rot ist nur das Wort „fehlt:“. Hat ein Feld einen Inhalt und eine Lücke (Feld 18 mit Datum, aber ohne Muster in Worten), stehen beide untereinander.
+- **Ein Tipp gibt zuerst weiter, was getippt ist,** und fragt dann den Kern nach dem Ziel. Lehnt der Kern eine Eingabe ab, bleibt die Seite stehen und sagt warum.
+- **Eingabe auf der Seite:** Die Seite rollt hin, die Zeile ist drei Sekunden grau hinterlegt, die Schreibmarke steht im Feld. Im Hochformat stehen die Eingaben unter dem Formular; die Seite rollt dorthin.
+- **Eine fertige Eingabe schließt die Lücke sofort:** mit der Eingabetaste oder wenn die Tastatur zugeht. Vorher brauchte es „Angaben übernehmen“ oder „Zurück“; ohne das stünde „fehlt“ nach dem Tippen weiter da.
+- **Planung:** Der Schritt steht da, die Zeile ist hinterlegt, bei „Kraftstoff an Bord“ steht die Schreibmarke im Feld. Bei Abflugzeit, Flugzeug, Route und Navlog ist der Abschnitt hinterlegt. Unten links neben „Weiter“ steht grau „Zurück zum Flugplan“, in jedem Schritt an derselben Stelle; im Briefing steht „Simulieren“ daneben.
+- **„Voll getankt (100 l)“** steht als grauer Knopf unter dem Feld „Kraftstoff an Bord“. Nach dem Tipp zeigt das Feld die Menge, der Knopf ist weg, und die Tastatur geht zu.
+- **„Flugzeug ändern“:** Die Seite rollt zu Kennzeichen, Reisegeschwindigkeit oder Verbrauch, hinterlegt die Zeile und setzt die Schreibmarke hinein. „Sichern“ führt zurück zum Flugplan.
+- **Sprachausgabe:** „Kraftstoff an Bord fehlt. Eintragen in der Planung, Schritt Flugzeug“ am Feld; an der Warnzeile der Satz des Kerns und derselbe Ort.
+
+### Bilder
+
+Alle aus dem Simulator (iPad Air 11 Zoll), Flug EDAZ → EDDC mit Abflugzeit, Flugzeug mit Tankinhalt 100 l und Verbrauch 28 l/h, ohne Kraftstoff an Bord, ohne Personen, ohne Pilot.
+
+| Bild | Was es zeigt |
+| --- | --- |
+| ![](img/c3-flugplan-fehlt-quer.jpg) | Seite „Flugplan“ quer: drei Warnzeilen mit Ort und Pfeil |
+| ![](img/c3-flugplan-feld-19.jpg) | Feld 19 nennt die drei Angaben, die fehlen |
+| ![](img/c3-flugplan-fehlt-hoch.jpg) | Hochformat: Warnzeilen und Feld 19 auf einen Blick |
+| ![](img/c3-flugplan-fehlt-quer-nacht.jpg) | Dieselbe Seite bei Nacht |
+| ![](img/c3-flugplan-feld-19-nacht.jpg) | Feld 19 bei Nacht |
+| ![](img/c3-flugplan-planung-voll-getankt.jpg) | Nach dem Tipp auf „Kraftstoff an Bord“: Planung, Schritt „Flugzeug“, die Zeile hinterlegt, darunter „Voll getankt (100 l)“. Die Schreibmarke steht im Feld; solange die Tastatur offen ist, fehlt die untere Reihe |
+| ![](img/c3-flugplan-planung-voll-getankt-nacht.jpg) | Dasselbe bei Nacht, einen Augenblick früher: mit „Zurück zum Flugplan“ unten |
+| ![](img/c3-flugplan-planung-voll-getankt-hoch.jpg) | Dasselbe im Hochformat |
+| ![](img/c3-flugplan-zurueck.jpg) | Nach „Voll getankt“: 100 l im Feld, unten „Zurück zum Flugplan“ neben „Weiter“ |
+| ![](img/c3-flugplan-zurueck-hoch.jpg) | Dasselbe im Hochformat |
+| ![](img/c3-flugplan-zurueck-briefing-hoch.jpg) | Briefing im Hochformat: „Zurück zum Flugplan“, „Simulieren“ und „Flug starten“ in einer Reihe, die Zeile der Quellen darüber |
+| ![](img/c3-flugplan-eingabe.jpg) | Tipp auf „Personen an Bord“: die Schreibmarke steht im Feld (die Hinterlegung war beim Foto schon vorbei) |
+| ![](img/c3-flugplan-eingabe-hoch.jpg) | Hochformat: Die Seite ist zur Eingabe gerollt, die Zeile ist hinterlegt |
+| ![](img/c3-flugplan-vollstaendig.jpg) | Nichts fehlt mehr: Feld 19 mit `E/0328 P/2 … C/ERIKA MUSTER`, „Meldung kopieren“ ist schwarz |
+| ![](img/c3-flugplan-feld-18.jpg) | Feld 18 mit Inhalt und Lücke: Datum und „fehlt: Muster in Worten“ |
+| ![](img/c3-flugplan-verbrauch-fehlt.jpg) | Beim Flugzeug fehlt der Verbrauch: Der Satz nennt genau das |
+| ![](img/c3-flugplan-flugzeug-aendern.jpg) | Der Tipp darauf: „Flugzeug ändern“ liegt über der Seite, „Verbrauch im Reiseflug“ ist hinterlegt |
+| ![](img/c3-flugplan-ohne-flugzeug.jpg) | Ohne gewähltes Flugzeug: eine Warnzeile „Für den Flug ist kein Flugzeug gewählt. Davon hängen ab: …“ in drei Zeilen, an den Feldern 7, 9 und 10 „fehlt: Flugzeug“ |
+| ![](img/c3-flugplan-reisegeschwindigkeit-fehlt.jpg) | Beim Flugzeug fehlt die Reisegeschwindigkeit: eine Warnzeile in zwei Zeilen, an den Feldern 15 und 16 „fehlt: Reisegeschwindigkeit“ |
+| ![](img/c3-flugplan-planung-flugzeug.jpg) | Der Tipp darauf: Planung, Schritt „Flugzeug“, der Abschnitt mit „Flugzeug wählen“ hinterlegt |
+
+### Was beim Ansehen auffiel
+
+Gesehen im Simulator, bei Tag und Nacht, hoch und quer. Auf dem iPad ist davon noch nichts geprüft.
+
+- **Durchgespielt und in Ordnung:** Flugplan öffnen, bei Feld 19 auf „Kraftstoff an Bord“ tippen, in der Planung „Voll getankt“, „Zurück zum Flugplan“, dann „Personen an Bord“ und „Name des Piloten“ auf der Seite; danach ist die Meldung da. Ebenso der Weg über den fehlenden Verbrauch (Flugzeug ändern, Wert eingeben, „Sichern“, wieder auf dem Flugplan) und der Weg ohne gewähltes Flugzeug.
+- **Im Kern nachgezogen:** Der Weg zurück ging verloren, sobald der Pilot in der Planung die Liste der Flugzeuge öffnete. Genau das muss er aber, wenn dem Flug das Flugzeug fehlt. Die Seiten des Flugzeugs lassen den Weg zurück jetzt stehen (Test `fpl_002_the_way_back_survives_choosing_the_aircraft`).
+- **In der App nachgezogen:** Wechselt der Pilot in der Planung den Schritt, geht die Tastatur zu. Vorher blieb die Schreibmarke in einem Feld, das nicht mehr zu sehen war, und die Tastatur verdeckte die Knöpfe unten.
+- **Im Hochformat stehen im Briefing drei Knöpfe unten.** Mit der Zeile der Quellen in derselben Reihe brach „Flug starten“ um; dort steht die Zeile jetzt über den Knöpfen. In den anderen Schritten und im Querformat ist die Reihe wie zuvor.
+- **Solange die Tastatur offen ist, fehlt die untere Reihe der Planung,** also auch „Zurück zum Flugplan“. Das war schon so und gilt für alle Eingaben der Planung. „Voll getankt“ schließt die Tastatur; nach einer getippten Menge schließt sie der Pilot selbst (Taste der Tastatur oder die Seite rollen). Wer nach dem Sprung nur „Zurück zum Flugplan“ sucht, sieht den Knopf erst dann.
+- **Ohne Flugzeug standen fünf Warnzeilen mit demselben Grund oben** (Kennzeichen, Typ, Reisegeschwindigkeit, Flugzeit, Höchstflugdauer), und alle führten zur selben Stelle (das Bild davon ist ersetzt). Nach der Durchsicht zusammengefasst: Haben mehrere Lücken denselben Grund und denselben Ort der Eingabe, steht oben eine Zeile, zum Beispiel „Für den Flug ist kein Flugzeug gewählt. Davon hängen ab: Kennzeichen, Typ, Ausrüstung und Farbe, Reisegeschwindigkeit, Flugzeit, Höchstflugdauer“; ebenso, wenn beim Flugzeug die Reisegeschwindigkeit fehlt oder es kein Navlog gibt. An den Feldern bleibt jede Lücke für sich. Die Regel steht im Kern (`StageFlightPlan::warnings`, Test `fpl_002_one_cause_is_one_warning`), die Seite zeichnet diese Zeilen. Gesehen im Simulator, quer bei Tag: Ohne Flugzeug steht der Satz in drei Zeilen da, ohne Reisegeschwindigkeit in zwei, nichts ist abgeschnitten. Der Tipp führt wie zuvor zum Ziel (Planung, Schritt „Flugzeug“, oder „Flugzeug ändern“ mit der Schreibmarke bei der Reisegeschwindigkeit), und die Sprachausgabe bekommt den ganzen Satz und den Ort. Fehlt die Reisegeschwindigkeit, steht die Höchstflugdauer mit in dieser Zeile, auch wenn zusätzlich der Kraftstoff an Bord fehlt; die Zeile dazu erscheint, sobald die Reisegeschwindigkeit da ist. Am Feld 9 bricht der Ort unter „fehlt: Flugzeug“ um, weil der Name des Felds lang ist.
+- **Der Ort unter der Angabe am Feld ist klein** (Schriftgrad der Fußnoten). Er ist lesbar, im Flug aber nichts für einen schnellen Blick; die Seite ist eine Seite der Planung.
+- **Die Bildschirmtastatur** habe ich auf der Seite „Flugplan“ und in der Planung im Hochformat gesehen: Feld und „Voll getankt“ stehen über ihr. Im Querformat lief der Simulator mit der Tastatur des Mac.
+- **Nicht gesehen:** Abflugzeit, Route und Navlog als Ziel in der Planung (gleicher Weg wie beim Flugzeug, nur ein anderer Abschnitt), das Kennzeichen als Ziel in „Flugzeug ändern“ (Reisegeschwindigkeit und Verbrauch sind gesehen), die zusammengefassten Zeilen im Hochformat und bei Nacht, ein Flug mit mehreren Etappen, die Sprachausgabe mit eingeschaltetem VoiceOver (die Texte stehen im Baum der Bedienungshilfen so, wie oben genannt).

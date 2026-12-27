@@ -361,6 +361,18 @@ struct AircraftEditPage: View {
     /// Die Kennung im Kern; `nil` für ein neues Flugzeug.
     let aircraftId: UInt64?
     @State private var problem: String?
+    /// Das Feld, in dem die Schreibmarke steht.
+    @FocusState private var focus: Field?
+    /// Die Eingabe, zu der eine Lücke im Flugplan geführt hat (FPL-002):
+    /// Sie ist kurz hervorgehoben.
+    @State private var arrived: EntryJump<AircraftEntryKind>?
+
+    /// Ein Feld der Seite: eines, zu dem eine Lücke im Flugplan führen
+    /// kann, oder ein anderes mit seiner Beschriftung.
+    private enum Field: Hashable {
+        case entry(AircraftEntryKind)
+        case other(String)
+    }
 
     private var draft: Binding<AircraftDraft> {
         Binding(
@@ -373,15 +385,36 @@ struct AircraftEditPage: View {
 
     var body: some View {
         PageScaffold(model: model, title: frame.title, subtitle: frame.subtitle, back: { model.pageBack() }) { wide in
-            PageColumns(wide: wide) {
-                notes
-                identity
-                handbook
-                climb
-            } right: {
-                taxi
-                loadSheet
-                checklists
+            ScrollViewReader { proxy in
+                PageColumns(wide: wide) {
+                    notes
+                    identity
+                    handbook
+                    climb
+                } right: {
+                    taxi
+                    loadSheet
+                    checklists
+                }
+                // Eine Lücke im Flugplan hat hierher geführt: zur Eingabe
+                // rollen, sie kurz hervorheben, die Schreibmarke
+                // hineinsetzen.
+                .onChange(of: model.aircraftJump, initial: true) { _, jump in
+                    guard let jump else { return }
+                    model.aircraftJump = nil
+                    arrived = jump
+                    Task {
+                        // Erst wenn die Seite zu sehen ist.
+                        try? await Task.sleep(for: .milliseconds(300))
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            proxy.scrollTo(jump.entry, anchor: .center)
+                        }
+                        try? await Task.sleep(for: .milliseconds(350))
+                        focus = .entry(jump.entry)
+                        try? await Task.sleep(for: .seconds(2))
+                        if arrived == jump { arrived = nil }
+                    }
+                }
             }
         } primary: {
             PrimaryButton(label: frame.primary ?? Design.words.save, symbol: "checkmark") { save() }
@@ -414,6 +447,9 @@ struct AircraftEditPage: View {
             TextField("Kennzeichen (freiwillig)", text: draft.registration)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
+                .focused($focus, equals: .entry(.registration))
+                .id(AircraftEntryKind.registration)
+                .listRowBackground(arrived?.entry == .registration ? Design.selectedRow : nil)
             Picker("Art", selection: draft.kind) {
                 Text("Keine Angabe").tag(AircraftKindView?.none)
                 Text("Motorflugzeug").tag(AircraftKindView?.some(.aeroplane))
@@ -432,8 +468,8 @@ struct AircraftEditPage: View {
                 Text("km/h").tag(SpeedUnitView.kilometersPerHour)
             }
             .pickerStyle(.segmented)
-            number("Reisegeschwindigkeit (TAS)", draft.cruise, unitLabel)
-            number("Verbrauch im Reiseflug", draft.fuelFlow, "l/h")
+            number("Reisegeschwindigkeit (TAS)", draft.cruise, unitLabel, entry: .cruiseSpeed)
+            number("Verbrauch im Reiseflug", draft.fuelFlow, "l/h", entry: .fuelFlow)
             number("Ausfliegbarer Tankinhalt", draft.usableFuel, "l")
             number("Reserve", draft.reserve, "min")
         } header: {
@@ -539,11 +575,14 @@ struct AircraftEditPage: View {
         }
     }
 
-    private func number(_ label: String, _ text: Binding<String>, _ unit: String) -> some View {
+    private func number(
+        _ label: String, _ text: Binding<String>, _ unit: String, entry: AircraftEntryKind? = nil
+    ) -> some View {
         HStack(spacing: 8) {
             Text(label)
             Spacer()
             TextField("–", text: text)
+                .focused($focus, equals: entry.map(Field.entry) ?? .other(label))
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
@@ -556,6 +595,8 @@ struct AircraftEditPage: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 58, alignment: .leading)
         }
+        .id(entry.map(AnyHashable.init) ?? AnyHashable(label))
+        .listRowBackground(entry != nil && arrived?.entry == entry ? Design.selectedRow : nil)
     }
 
     /// Gibt die Angaben an den Kern. Was sich nicht als Zahl lesen lässt,

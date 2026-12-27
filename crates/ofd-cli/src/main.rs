@@ -991,7 +991,8 @@ fn with_core(
             | Outcome::Logbook(_)
             | Outcome::Export(_)
             | Outcome::PlanPage(_)
-            | Outcome::DebriefPage(_),
+            | Outcome::DebriefPage(_)
+            | Outcome::FlightPlanTarget(_),
         )
         | None => {
             return Err(Failure::Failed(

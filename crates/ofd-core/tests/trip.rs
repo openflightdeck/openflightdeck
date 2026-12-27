@@ -29,10 +29,12 @@ use ofd_core::frequencies::FrequencyRole;
 use ofd_core::phase::Phase;
 use ofd_core::time::unix_seconds;
 use ofd_core::{
-    AIS_PORTAL_URL, Briefing, BriefingState, BriefingTarget, BriefingTopic, Clock, Command, Core,
-    CoreError, DataStatus, FilingMark, FilingState, FlightPlanView, LogEdit, LogbookView, Outcome,
-    PilotInfo, PlannedStop, RouteEdit, RoutePlan, RouteStatus, WINDS_ATTRIBUTION, WINDS_SOURCE,
-    WaypointRef, WindBasis, WindsGap, WindsPlan, plan_vertical_lines, vertical_lines,
+    AIS_PORTAL_URL, AircraftEntry, Briefing, BriefingState, BriefingTarget, BriefingTopic, Clock,
+    Command, Core, CoreError, DataStatus, FilingMark, FilingState, FlightPlanView, FplField,
+    FplGapNote, FplTarget, LogEdit, LogbookView, Outcome, Page, PilotInfo, PlanEntry, PlanPage,
+    PlanReturn, PlanStep, PlanView, PlannedStop, RouteEdit, RoutePlan, RouteStatus,
+    WINDS_ATTRIBUTION, WINDS_SOURCE, WaypointRef, WindBasis, WindsGap, WindsPlan,
+    plan_vertical_lines, vertical_lines,
 };
 use ofd_flight::{
     AircraftKind, AircraftProfile, EmergencyRadio, FplAircraft, FplGap, FuelError, FuelFlow,
@@ -1303,6 +1305,629 @@ fn fpl_001_one_flight_plan_per_stage() {
     assert_eq!(target, BriefingTarget::FlightPlan);
     assert!(
         reason.starts_with("Kein Flugplan aufgegeben. Abflug oder Ankunft liegen in der Nacht")
+    );
+}
+
+/// FPL-001: Die Höchstflugdauer einer späteren Etappe gilt nur, wenn der
+/// Kraftstoff an Bord auf eine Angabe des Piloten zurückgeht: auf die zum
+/// Abflug oder auf das, was er für den Platz davor als getankt angegeben
+/// hat. Ein angenommener voller Tank bei der ersten Etappe macht auch den
+/// Rest bei der Landung zur Annahme; im Flugplan der zweiten steht dann
+/// keine Höchstflugdauer.
+#[test]
+fn fpl_001_no_endurance_from_an_assumed_tank_on_later_stages() {
+    let mut core = core();
+    trip(&mut core);
+    let id = fly(&mut core, DEPARTURE);
+    core.execute(Command::SetAircraftFlightPlan {
+        id,
+        data: Some(fpl_data()),
+        clock: clock(0.0),
+    })
+    .unwrap();
+    flight_plan(
+        &mut core,
+        Command::SetPilot(PilotInfo {
+            name: "Erika Muster".to_owned(),
+            phone: String::new(),
+        }),
+    );
+    flight_plan(
+        &mut core,
+        Command::SetFlightPlanDetails {
+            persons: Some(1),
+            alternates: Vec::new(),
+            remarks: String::new(),
+            clock: clock(0.0),
+        },
+    );
+    let ground = |fuel: Option<f64>| PlannedStop {
+        ground_time: minutes(40),
+        fuel_on_departure: fuel.map(liters),
+    };
+    // Nichts angegeben, weder zum Abflug noch am Platz dazwischen: Die
+    // Planung rechnet mit dem vollen Tank, der Flugplan nicht.
+    stop(&mut core, 1, Some(ground(None))).unwrap();
+    let plan = plan(&mut core);
+    assert!(plan.stages[0].fuel.as_ref().unwrap().assumed_full);
+    assert!(plan.stages[1].fuel.is_some());
+    let view = flight_plan(&mut core, Command::DescribeFlightPlan);
+    for stage in &view.stages {
+        assert_eq!(stage.draft.gaps, vec![FplGap::Endurance], "{}", stage.stage);
+        assert_eq!(stage.draft.message, None);
+    }
+
+    // Am Platz dazwischen getankt und angegeben: Die zweite Etappe hat
+    // ihre Höchstflugdauer, die erste weiter nicht.
+    stop(&mut core, 1, Some(ground(Some(100.0)))).unwrap();
+    let view = flight_plan(&mut core, Command::DescribeFlightPlan);
+    assert_eq!(view.stages[0].draft.gaps, vec![FplGap::Endurance]);
+    assert_eq!(view.stages[1].draft.gaps, Vec::new());
+
+    // Zum Abflug angegeben, am Platz dazwischen nicht: Beide gelten, die
+    // zweite mit dem Rest bei der Landung.
+    stop(&mut core, 1, Some(ground(None))).unwrap();
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: Some(liters(112.0)),
+            clock: clock(0.0),
+        },
+    );
+    let view = flight_plan(&mut core, Command::DescribeFlightPlan);
+    assert_eq!(view.stages[0].draft.gaps, Vec::new());
+    assert_eq!(view.stages[1].draft.gaps, Vec::new());
+}
+
+/// Das Flugzeug des Flugs mit geändertem Profil.
+fn reshape(core: &mut Core, id: ofd_core::AircraftId, change: impl FnOnce(&mut AircraftProfile)) {
+    let mut profile = core.flight_status().aircraft.unwrap().profile;
+    change(&mut profile);
+    core.execute(Command::UpdateAircraft {
+        id,
+        profile,
+        clock: clock(0.0),
+    })
+    .unwrap();
+}
+
+fn resolve(core: &mut Core, stage: usize, gap: FplGap) -> Result<FplTarget, CoreError> {
+    core.execute(Command::ResolveFlightPlanGap { stage, gap })
+        .map(|outcome| match outcome {
+            Outcome::FlightPlanTarget(target) => target,
+            other => panic!("{other:?}"),
+        })
+}
+
+fn open_pages(core: &mut Core) -> Vec<Page> {
+    core.display(clock(0.0))
+        .pages
+        .iter()
+        .map(|frame| frame.page)
+        .collect()
+}
+
+fn planning(core: &mut Core) -> PlanPage {
+    match core
+        .execute(Command::DescribePlanPage {
+            clock: clock(0.0),
+            local_offset_s: None,
+        })
+        .unwrap()
+    {
+        Outcome::PlanPage(page) => *page,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// FPL-002: Haben mehrere Lücken denselben Grund und denselben Ort der
+/// Eingabe, steht oben auf der Seite eine Zeile und nicht fünf. Ohne
+/// gewähltes Flugzeug standen dort „Kennzeichen fehlt“, „Typ, Ausrüstung
+/// und Farbe fehlt“, „Reisegeschwindigkeit fehlt“, „Flugzeit fehlt“ und
+/// „Höchstflugdauer fehlt“, jede mit „Für den Flug ist kein Flugzeug
+/// gewählt“ (gesehen im Simulator, 27.12.2026). An den Feldern bleibt jede
+/// Lücke für sich.
+#[test]
+fn fpl_002_one_cause_is_one_warning() {
+    let mut core = core();
+    append(&mut core, "EDAZ");
+    append(&mut core, "EDDC");
+    let bare = flight_plan(&mut core, Command::DescribeFlightPlan);
+    let stage = &bare.stages[0];
+    let warnings = stage.warnings();
+    let about_aircraft: Vec<&FplGapNote> = warnings
+        .iter()
+        .filter(|warning| warning.target == FplTarget::Plan(PlanEntry::Aircraft))
+        .collect();
+    assert_eq!(about_aircraft.len(), 1);
+    assert_eq!(
+        about_aircraft[0].text,
+        "Für den Flug ist kein Flugzeug gewählt. Davon hängen ab: Kennzeichen, Typ, \
+         Ausrüstung und Farbe, Reisegeschwindigkeit, Flugzeit, Höchstflugdauer"
+    );
+    // Ein Tipp auf die Zeile führt, wohin jede ihrer Lücken führt.
+    assert_eq!(about_aircraft[0].gap, FplGap::Registration);
+    assert_eq!(about_aircraft[0].subject, "Flugzeug");
+    // Die Zeile steht, wo die erste ihrer Lücken stand; die übrigen
+    // Lücken stehen wie bisher da, jede einmal.
+    assert_eq!(warnings[0], *about_aircraft[0]);
+    assert_eq!(warnings.len(), stage.notes.len() - 4);
+    for gap in [FplGap::OffBlock, FplGap::Persons, FplGap::Pilot] {
+        let note = stage.note(gap).unwrap();
+        assert_eq!(
+            warnings.iter().filter(|warning| *warning == note).count(),
+            1,
+            "{gap:?}"
+        );
+    }
+    // An den Feldern bleibt jede Lücke für sich.
+    assert_eq!(stage.notes.len(), stage.draft.gaps.len());
+
+    // Fehlt beim Flugzeug die Reisegeschwindigkeit, gibt es kein Navlog:
+    // Geschwindigkeit, Flugzeit und Höchstflugdauer fehlen aus einem Grund.
+    let mut core = self::core();
+    let id = ready_to_file(&mut core);
+    reshape(&mut core, id, |profile| profile.cruise_speed = None);
+    let slow = flight_plan(&mut core, Command::DescribeFlightPlan);
+    let stage = &slow.stages[0];
+    let warnings = stage.warnings();
+    let target = FplTarget::Aircraft {
+        aircraft: id,
+        entry: AircraftEntry::CruiseSpeed,
+    };
+    let about_speed: Vec<&FplGapNote> = warnings
+        .iter()
+        .filter(|warning| warning.target == target)
+        .collect();
+    assert_eq!(about_speed.len(), 1, "{warnings:?}");
+    assert_eq!(
+        about_speed[0].text,
+        "Beim Flugzeug fehlt die Reisegeschwindigkeit. Davon hängen ab: Geschwindigkeit in \
+         Feld 15, Flugzeit, Höchstflugdauer"
+    );
+    assert_eq!(resolve(&mut core, 0, about_speed[0].gap), Ok(target));
+
+    // Eine Lücke allein behält ihren Satz.
+    let mut core = self::core();
+    ready_to_file(&mut core);
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: None,
+            clock: clock(0.0),
+        },
+    );
+    let view = flight_plan(&mut core, Command::DescribeFlightPlan);
+    assert_eq!(view.stages[0].warnings(), view.stages[0].notes);
+}
+
+/// FPL-002: Zu jeder Lücke sagt der Kern, was genau fehlt und wo es
+/// eingetragen wird. Die Höchstflugdauer nennt den wirklichen Grund: Ist
+/// der Verbrauch da und nur der Kraftstoff an Bord nicht angegeben, steht
+/// genau das da, und vom Verbrauch ist keine Rede.
+#[test]
+fn fpl_002_every_gap_says_what_is_missing_and_where() {
+    // Ohne Flugzeug: Was vom Flugzeug kommt, führt zur Auswahl des
+    // Flugzeugs; die Abflugzeit zur Abflugzeit; Personen und Pilot stehen
+    // auf der Seite selbst.
+    let mut core = core();
+    append(&mut core, "EDAZ");
+    append(&mut core, "EDDC");
+    let bare = flight_plan(&mut core, Command::DescribeFlightPlan);
+    let stage = &bare.stages[0];
+    let gaps: Vec<FplGap> = stage.notes.iter().map(|note| note.gap).collect();
+    assert_eq!(gaps, stage.draft.gaps);
+    for gap in [
+        FplGap::Registration,
+        FplGap::Aircraft,
+        FplGap::Speed,
+        FplGap::Elapsed,
+        FplGap::Endurance,
+    ] {
+        let note = stage.note(gap).unwrap();
+        assert_eq!(note.subject, "Flugzeug", "{gap:?}");
+        assert_eq!(note.target, FplTarget::Plan(PlanEntry::Aircraft), "{gap:?}");
+        assert!(
+            note.text
+                .ends_with("fehlt: Für den Flug ist kein Flugzeug gewählt"),
+            "{}",
+            note.text
+        );
+    }
+    let off_block = stage.note(FplGap::OffBlock).unwrap();
+    assert_eq!(off_block.target, FplTarget::Plan(PlanEntry::Departure));
+    assert_eq!(off_block.text, "Abflugzeit fehlt");
+    let persons = stage.note(FplGap::Persons).unwrap();
+    assert_eq!(persons.subject, "Personen an Bord");
+    assert_eq!(persons.target, FplTarget::Field(FplField::Persons));
+    assert_eq!(
+        persons.target.place(),
+        "Eintragen unter „Angaben zu diesem Flug“"
+    );
+    let pilot = stage.note(FplGap::Pilot).unwrap();
+    assert_eq!(pilot.target, FplTarget::Field(FplField::PilotName));
+    assert_eq!(pilot.target.place(), "Eintragen unter „Pilot“");
+    assert_eq!(stage.note(FplGap::Colour), None);
+
+    // Ein Flugzeug ohne Angaben für den Flugplan: Die stehen auf der Seite.
+    let id = fly(&mut core, DEPARTURE);
+    let chosen = flight_plan(&mut core, Command::DescribeFlightPlan);
+    let data = chosen.stages[0].note(FplGap::Aircraft).unwrap();
+    assert_eq!(data.target, FplTarget::Field(FplField::TypeDesignator));
+    assert_eq!(data.target.place(), "Eintragen unter „Flugzeug“");
+
+    // Alles da bis auf den Kraftstoff an Bord: Tankinhalt und Verbrauch
+    // stehen beim Flugzeug, der Pilot hat für diesen Flug nichts angegeben.
+    let mut core = self::core();
+    let id_ready = ready_to_file(&mut core);
+    assert_eq!(id_ready, id);
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: None,
+            clock: clock(0.0),
+        },
+    );
+    let view = flight_plan(&mut core, Command::DescribeFlightPlan);
+    let stage = &view.stages[0];
+    assert_eq!(stage.notes.len(), 1);
+    let note = stage.note(FplGap::Endurance).unwrap();
+    assert_eq!(note.subject, "Kraftstoff an Bord");
+    assert_eq!(
+        note.text,
+        "Höchstflugdauer fehlt: Kraftstoff an Bord ist nicht angegeben. Einen vollen Tank \
+         nimmt die App für den Flugplan nicht an"
+    );
+    assert!(!note.text.contains("Verbrauch"));
+    assert_eq!(note.target, FplTarget::Plan(PlanEntry::FuelOnBoard));
+    assert_eq!(
+        note.target.place(),
+        "Eintragen in der Planung, Schritt „Flugzeug“"
+    );
+    // Feld 19 nennt dieselbe Lücke.
+    let supplementary = stage
+        .draft
+        .items
+        .iter()
+        .find(|item| item.number == "19")
+        .unwrap();
+    assert_eq!(supplementary.missing, vec![FplGap::Endurance]);
+
+    // Der Verbrauch fehlt beim Flugzeug: Dann fehlt er, und der Tipp führt
+    // in die Angaben des Flugzeugs.
+    reshape(&mut core, id, |profile| profile.fuel_flow = None);
+    let view = flight_plan(&mut core, Command::DescribeFlightPlan);
+    let note = view.stages[0].note(FplGap::Endurance).unwrap();
+    assert_eq!(note.subject, "Verbrauch im Reiseflug");
+    assert_eq!(
+        note.text,
+        "Höchstflugdauer fehlt: Beim Flugzeug fehlt der Verbrauch im Reiseflug"
+    );
+    assert_eq!(
+        note.target,
+        FplTarget::Aircraft {
+            aircraft: id,
+            entry: AircraftEntry::FuelFlow
+        }
+    );
+    assert_eq!(
+        note.target.place(),
+        "Eintragen in den Angaben des Flugzeugs"
+    );
+
+    // Die Reisegeschwindigkeit fehlt: Dann gibt es kein Navlog, und Flugzeit
+    // und Höchstflugdauer nennen sie als Grund.
+    reshape(&mut core, id, |profile| {
+        profile.fuel_flow = Some(FuelFlow::from_liters_per_hour(28.0).unwrap());
+        profile.cruise_speed = None;
+    });
+    let view = flight_plan(&mut core, Command::DescribeFlightPlan);
+    let stage = &view.stages[0];
+    let speed_target = FplTarget::Aircraft {
+        aircraft: id,
+        entry: AircraftEntry::CruiseSpeed,
+    };
+    assert_eq!(stage.note(FplGap::Speed).unwrap().target, speed_target);
+    for gap in [FplGap::Elapsed, FplGap::Endurance] {
+        let note = stage.note(gap).unwrap();
+        assert_eq!(note.subject, "Reisegeschwindigkeit", "{gap:?}");
+        assert_eq!(note.target, speed_target, "{gap:?}");
+    }
+
+    // Das Kennzeichen fehlt: in den Angaben des Flugzeugs.
+    reshape(&mut core, id, |profile| {
+        profile.cruise_speed = Some(Speed::from_kt(110.0).unwrap());
+        profile.registration = None;
+    });
+    let view = flight_plan(&mut core, Command::DescribeFlightPlan);
+    assert_eq!(
+        view.stages[0].note(FplGap::Registration).unwrap().target,
+        FplTarget::Aircraft {
+            aircraft: id,
+            entry: AircraftEntry::Registration
+        }
+    );
+
+    // Bei einer zweiten Etappe ohne jede Angabe zum Kraftstoff sagt die
+    // Lücke, dass er weder für den Abflug noch für die Etappe angegeben ist.
+    let mut core = self::core();
+    trip(&mut core);
+    fly(&mut core, DEPARTURE);
+    stop(
+        &mut core,
+        1,
+        Some(PlannedStop {
+            ground_time: minutes(40),
+            fuel_on_departure: None,
+        }),
+    )
+    .unwrap();
+    let view = flight_plan(&mut core, Command::DescribeFlightPlan);
+    let later = view.stages[1].note(FplGap::Endurance).unwrap();
+    assert_eq!(later.subject, "Kraftstoff an Bord");
+    assert!(
+        later
+            .text
+            .contains("weder für den Abflug noch für diese Etappe angegeben"),
+        "{}",
+        later.text
+    );
+}
+
+/// FPL-002: Ein Tipp auf eine Lücke führt zur Eingabe. Steht sie auf der
+/// Seite „Flugplan“, bleibt die Seite; steht sie in der Planung, zeigt die
+/// Planung den Schritt und bietet den Weg zurück an; steht sie beim
+/// Flugzeug, legen sich dessen Angaben über die Seite, und „Zurück“ führt
+/// wieder zum Flugplan.
+#[test]
+fn fpl_002_resolving_a_gap_leads_to_its_input() {
+    let mut core = core();
+    let id = ready_to_file(&mut core);
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: None,
+            clock: clock(0.0),
+        },
+    );
+    flight_plan(
+        &mut core,
+        Command::SetFlightPlanDetails {
+            persons: None,
+            alternates: Vec::new(),
+            remarks: String::new(),
+            clock: clock(0.0),
+        },
+    );
+    // Der Pilot steht im Briefing und öffnet den Flugplan.
+    core.execute(Command::SetPlanStep(PlanStep::Briefing))
+        .unwrap();
+    core.execute(Command::OpenPage(Page::FlightPlan)).unwrap();
+    assert_eq!(planning(&mut core).back_to, None);
+
+    // Eine Eingabe auf der Seite: Nichts ändert sich, die Antwort nennt sie.
+    assert_eq!(
+        resolve(&mut core, 0, FplGap::Persons),
+        Ok(FplTarget::Field(FplField::Persons))
+    );
+    assert_eq!(open_pages(&mut core), vec![Page::FlightPlan]);
+    assert_eq!(planning(&mut core).back_to, None);
+
+    // Was nicht fehlt, führt nirgendhin; eine Etappe, die es nicht gibt,
+    // auch nicht.
+    assert_eq!(
+        resolve(&mut core, 0, FplGap::Pilot),
+        Err(CoreError::FlightPlanGapClosed)
+    );
+    assert_eq!(
+        resolve(&mut core, 3, FplGap::Persons),
+        Err(CoreError::UnknownStage { stage: 3 })
+    );
+    assert_eq!(open_pages(&mut core), vec![Page::FlightPlan]);
+
+    // Kraftstoff an Bord steht in der Planung im Schritt „Flugzeug“: Die
+    // Seite schließt sich, die Planung zeigt den Schritt und den Weg zurück.
+    assert_eq!(
+        resolve(&mut core, 0, FplGap::Endurance),
+        Ok(FplTarget::Plan(PlanEntry::FuelOnBoard))
+    );
+    assert_eq!(open_pages(&mut core), Vec::new());
+    let page = planning(&mut core);
+    assert_eq!(page.place.view, PlanView::Page);
+    assert_eq!(page.place.step, PlanStep::Aircraft);
+    assert_eq!(
+        page.back_to,
+        Some(PlanReturn {
+            page: Page::FlightPlan,
+            label: "Zurück zum Flugplan"
+        })
+    );
+    // Der Weg zurück bleibt, während der Pilot einträgt und zwischen den
+    // Schritten wechselt.
+    core.execute(Command::FillTank { clock: clock(0.0) })
+        .unwrap();
+    core.execute(Command::SetPlanStep(PlanStep::Navlog))
+        .unwrap();
+    assert!(planning(&mut core).back_to.is_some());
+    // Zurück auf der Seite ist er verbraucht, und die Lücke ist zu.
+    core.execute(Command::OpenPage(Page::FlightPlan)).unwrap();
+    assert_eq!(open_pages(&mut core), vec![Page::FlightPlan]);
+    assert_eq!(planning(&mut core).back_to, None);
+    assert_eq!(
+        resolve(&mut core, 0, FplGap::Endurance),
+        Err(CoreError::FlightPlanGapClosed)
+    );
+
+    // Der Verbrauch steht beim Flugzeug: Dessen Angaben legen sich über
+    // die Seite, und „Zurück“ führt wieder zum Flugplan.
+    reshape(&mut core, id, |profile| profile.fuel_flow = None);
+    assert_eq!(
+        resolve(&mut core, 0, FplGap::Endurance),
+        Ok(FplTarget::Aircraft {
+            aircraft: id,
+            entry: AircraftEntry::FuelFlow
+        })
+    );
+    assert_eq!(
+        open_pages(&mut core),
+        vec![Page::FlightPlan, Page::AircraftEdit { aircraft: Some(id) }]
+    );
+    assert_eq!(planning(&mut core).back_to, None);
+    core.execute(Command::PageBack).unwrap();
+    assert_eq!(open_pages(&mut core), vec![Page::FlightPlan]);
+
+    // Ein anderer Flug nimmt den Weg zurück mit: Er gehörte zum Flug davor.
+    reshape(&mut core, id, |profile| {
+        profile.fuel_flow = Some(FuelFlow::from_liters_per_hour(28.0).unwrap());
+    });
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: None,
+            clock: clock(0.0),
+        },
+    );
+    resolve(&mut core, 0, FplGap::Endurance).unwrap();
+    assert!(planning(&mut core).back_to.is_some());
+    core.execute(Command::NewFlight { clock: clock(0.0) })
+        .unwrap();
+    assert_eq!(planning(&mut core).back_to, None);
+}
+
+/// FPL-002: Fehlt dem Flug das Flugzeug, führt die Lücke in den Schritt
+/// „Flugzeug“ der Planung, und gewählt wird es auf der Seite „Flugzeuge“.
+/// Der Weg zurück zum Flugplan übersteht das: Die Seiten des Flugzeugs
+/// gehören zu diesem Schritt. Eine Seite, die nichts mit ihm zu tun hat,
+/// nimmt den Weg zurück mit.
+#[test]
+fn fpl_002_the_way_back_survives_choosing_the_aircraft() {
+    let mut core = core();
+    let id = ready_to_file(&mut core);
+    route(
+        &mut core,
+        Command::SetFlightAircraft {
+            aircraft: None,
+            clock: clock(0.0),
+        },
+    );
+    core.execute(Command::OpenPage(Page::FlightPlan)).unwrap();
+    assert_eq!(
+        resolve(&mut core, 0, FplGap::Registration),
+        Ok(FplTarget::Plan(PlanEntry::Aircraft))
+    );
+    assert!(planning(&mut core).back_to.is_some());
+
+    // Der Pilot öffnet die Liste der Flugzeuge, wählt eines und ist wieder
+    // in der Planung: Der Weg zurück steht noch da.
+    core.execute(Command::OpenPage(Page::Aircraft)).unwrap();
+    route(
+        &mut core,
+        Command::SetFlightAircraft {
+            aircraft: Some(id),
+            clock: clock(0.0),
+        },
+    );
+    core.execute(Command::PageBack).unwrap();
+    assert_eq!(open_pages(&mut core), Vec::new());
+    assert!(planning(&mut core).back_to.is_some());
+
+    // Auch wer die Angaben des Flugzeugs ansieht und zurückkommt, behält
+    // ihn.
+    core.execute(Command::OpenPage(Page::AircraftEdit { aircraft: Some(id) }))
+        .unwrap();
+    core.execute(Command::PageBack).unwrap();
+    assert!(planning(&mut core).back_to.is_some());
+
+    // Das Logbuch hat mit der Lücke nichts zu tun: Der Weg zurück ist weg.
+    core.execute(Command::OpenPage(Page::Logbook)).unwrap();
+    core.execute(Command::PageBack).unwrap();
+    assert_eq!(planning(&mut core).back_to, None);
+}
+
+/// FUEL-004: „Voll getankt“ macht den ausfliegbaren Tankinhalt des
+/// Flugzeugs zur Angabe des Piloten. Danach ist der volle Tank nicht mehr
+/// angenommen, sondern angegeben, und der Flugplan hat seine
+/// Höchstflugdauer. Ohne Flugzeug oder ohne Tankinhalt gibt es das Angebot
+/// nicht.
+#[test]
+fn fuel_004_full_tank_becomes_the_pilots_statement() {
+    let mut core = core();
+    append(&mut core, "EDAZ");
+    append(&mut core, "EDDC");
+    // Ohne Flugzeug: kein Angebot, und der Command wird abgelehnt.
+    assert_eq!(core.flight_status().full_tank_offer(), None);
+    assert_eq!(
+        core.execute(Command::FillTank { clock: clock(0.0) }),
+        Err(CoreError::TankUnknown)
+    );
+
+    let mut core = self::core();
+    let id = ready_to_file(&mut core);
+    // 112 l angegeben, der Tank fasst 150 l: Das Angebot nennt die Menge.
+    let offer = core.flight_status().full_tank_offer().unwrap();
+    assert_eq!(offer.fuel, liters(150.0));
+    assert_eq!(offer.label, "Voll getankt (150 l)");
+    // Nichts angegeben: Die Planung nimmt den vollen Tank an, der Flugplan
+    // nicht, und das Angebot steht da.
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: None,
+            clock: clock(0.0),
+        },
+    );
+    assert!(plan(&mut core).fuel.assessed().unwrap().assumed_full);
+    assert!(core.flight_status().full_tank_offer().is_some());
+    let before = flight_plan(&mut core, Command::DescribeFlightPlan);
+    assert_eq!(before.stages[0].draft.gaps, vec![FplGap::Endurance]);
+
+    // „Voll getankt“: 150 l sind jetzt die Angabe des Piloten.
+    let status = route(&mut core, Command::FillTank { clock: clock(0.0) });
+    assert_eq!(
+        core.flight_status().setup.fuel_on_board,
+        Some(liters(150.0))
+    );
+    let fuel = status.plan.unwrap().fuel;
+    let fuel = fuel.assessed().unwrap();
+    assert!(!fuel.assumed_full);
+    assert_eq!(fuel.on_board, liters(150.0));
+    // Genau diese Menge ist angegeben: Das Angebot ist weg.
+    assert_eq!(core.flight_status().full_tank_offer(), None);
+    // 150 l bei 28 l/h: fünf Stunden, 21 Minuten und 26 Sekunden; der
+    // Flugplan rundet wie bei jeder Dauer auf die volle Minute auf.
+    let after = flight_plan(&mut core, Command::DescribeFlightPlan);
+    assert_eq!(after.stages[0].draft.gaps, Vec::new());
+    assert!(
+        after.stages[0]
+            .draft
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("-E/0522 P/2"),
+        "{:?}",
+        after.stages[0].draft.message
+    );
+    // Eine andere Menge bringt das Angebot zurück.
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: Some(liters(100.0)),
+            clock: clock(0.0),
+        },
+    );
+    assert!(core.flight_status().full_tank_offer().is_some());
+
+    // Ein Flugzeug, das seinen Tankinhalt nicht nennt: kein Angebot, und
+    // der Command wird abgelehnt, ohne die Angabe zu ändern.
+    reshape(&mut core, id, |profile| profile.usable_fuel = None);
+    assert_eq!(core.flight_status().full_tank_offer(), None);
+    assert_eq!(
+        core.execute(Command::FillTank { clock: clock(0.0) }),
+        Err(CoreError::TankUnknown)
+    );
+    assert_eq!(
+        core.flight_status().setup.fuel_on_board,
+        Some(liters(100.0))
     );
 }
 

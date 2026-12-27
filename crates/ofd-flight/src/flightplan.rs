@@ -409,6 +409,100 @@ pub enum FplGap {
     RouteTooLong,
 }
 
+impl FplGap {
+    /// Alle Lücken in der Reihenfolge der Felder des Formulars.
+    pub const ALL: [Self; 16] = [
+        Self::Registration,
+        Self::Aircraft,
+        Self::TypeName,
+        Self::Equipment,
+        Self::Surveillance,
+        Self::Departure,
+        Self::OffBlock,
+        Self::Speed,
+        Self::RouteTooLong,
+        Self::Destination,
+        Self::Elapsed,
+        Self::Alternate,
+        Self::Endurance,
+        Self::Persons,
+        Self::Pilot,
+        Self::Colour,
+    ];
+
+    /// Feste Kennung, für die Oberfläche und das CLI.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Registration => "registration",
+            Self::Aircraft => "aircraft",
+            Self::TypeName => "type-name",
+            Self::Equipment => "equipment",
+            Self::Surveillance => "surveillance",
+            Self::Departure => "departure",
+            Self::Destination => "destination",
+            Self::OffBlock => "off-block",
+            Self::Speed => "speed",
+            Self::Elapsed => "elapsed",
+            Self::Alternate => "alternate",
+            Self::Endurance => "endurance",
+            Self::Persons => "persons",
+            Self::Pilot => "pilot",
+            Self::Colour => "colour",
+            Self::RouteTooLong => "route-too-long",
+        }
+    }
+
+    /// Die Lücke zu einer Kennung aus [`FplGap::code`].
+    #[must_use]
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|gap| gap.code() == code)
+    }
+
+    /// Die Angabe, um die es geht, in wenigen Worten: So steht sie am Feld
+    /// des Formulars, dem sie fehlt, z.B. `Personen an Bord`.
+    #[must_use]
+    pub fn subject(self) -> &'static str {
+        match self {
+            Self::Registration => "Kennzeichen",
+            Self::Aircraft => "Angaben zum Flugzeug",
+            Self::TypeName => "Muster in Worten",
+            Self::Equipment => "Funk und Navigation (10a)",
+            Self::Surveillance => "Transponder (10b)",
+            Self::Departure => "Startplatz",
+            Self::Destination => "Zielplatz",
+            Self::OffBlock => "Abflugzeit",
+            Self::Speed => "Reisegeschwindigkeit",
+            Self::Elapsed => "Flugzeit",
+            Self::Alternate => "Ausweichplätze",
+            Self::Endurance => "Höchstflugdauer",
+            Self::Persons => "Personen an Bord",
+            Self::Pilot => "Name des Piloten",
+            Self::Colour => "Farbe des Flugzeugs",
+            Self::RouteTooLong => "Strecke",
+        }
+    }
+
+    /// Die Nummern der Felder des Formulars, an denen die Lücke steht.
+    /// `Aircraft` steht an jedem Feld, das vom Flugzeug kommt; die
+    /// Abflugzeit steht auch an Feld 18, weil dort das Datum des Flugs
+    /// steht.
+    #[must_use]
+    pub fn fields(self) -> &'static [&'static str] {
+        match self {
+            Self::Registration => &["7"],
+            Self::Aircraft => &["9", "10", "19"],
+            Self::TypeName => &["18"],
+            Self::Equipment | Self::Surveillance => &["10"],
+            Self::Departure => &["13"],
+            Self::OffBlock => &["13", "18"],
+            Self::Speed | Self::RouteTooLong => &["15"],
+            Self::Destination | Self::Elapsed | Self::Alternate => &["16"],
+            Self::Endurance | Self::Persons | Self::Pilot | Self::Colour => &["19"],
+        }
+    }
+}
+
 impl std::fmt::Display for FplGap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -449,6 +543,11 @@ pub struct FplItem {
     pub label: &'static str,
     /// Der Inhalt, wie er im Flugplan steht; `None`, wenn er fehlt.
     pub value: Option<String>,
+    /// Was diesem Feld fehlt oder an ihm nicht passt, in der Reihenfolge
+    /// von [`FlightPlanDraft::gaps`]. Ein Feld ohne Inhalt nennt hier immer
+    /// mindestens einen Grund; ein Feld mit Inhalt kann trotzdem einen
+    /// nennen (Feld 18, wenn zu `ZZZZ` das Muster fehlt).
+    pub missing: Vec<FplGap>,
 }
 
 /// Der Entwurf eines Flugplans.
@@ -535,6 +634,7 @@ fn item(number: &'static str, label: &'static str, value: Option<String>) -> Fpl
         number,
         label,
         value,
+        missing: Vec::new(),
     }
 }
 
@@ -797,7 +897,7 @@ pub fn flight_plan(input: &FlightPlanInput) -> FlightPlanDraft {
         _ => None,
     };
 
-    let items = vec![
+    let mut items = vec![
         item("7", "Kennzeichen", callsign),
         item(
             "8",
@@ -816,6 +916,13 @@ pub fn flight_plan(input: &FlightPlanInput) -> FlightPlanDraft {
         item("18", "Andere Angaben", other_field),
         item("19", "Ergänzende Angaben", supplementary_field),
     ];
+    for item in &mut items {
+        item.missing = gaps
+            .iter()
+            .copied()
+            .filter(|gap| gap.fields().contains(&item.number))
+            .collect();
+    }
     FlightPlanDraft {
         items,
         gaps,
@@ -1071,6 +1178,142 @@ mod tests {
             assert_eq!(draft.gaps, vec![expected]);
             assert_eq!(draft.message, None, "{expected:?}");
         }
+    }
+
+    /// FPL-002: Jedes Feld ohne Inhalt nennt, was ihm fehlt, und jede
+    /// Lücke steht an mindestens einem Feld. In Feld 19 können mehrere
+    /// Angaben zugleich fehlen; das Feld nennt jede einzeln.
+    #[test]
+    fn fpl_002_every_field_names_what_it_lacks() {
+        // Vollständig: Kein Feld nennt etwas.
+        let draft = flight_plan(&complete());
+        assert!(draft.items.iter().all(|item| item.missing.is_empty()));
+
+        let empty = FlightPlanInput {
+            registration: None,
+            aircraft: None,
+            departure: None,
+            destination: None,
+            off_block: None,
+            cruise_speed: None,
+            route: Vec::new(),
+            elapsed: None,
+            alternates: Vec::new(),
+            endurance: None,
+            persons: None,
+            pilot: None,
+            phone: None,
+            remarks: None,
+        };
+        let mut two_missing = complete();
+        two_missing.persons = None;
+        two_missing.pilot = None;
+        let mut no_fuel = complete();
+        no_fuel.endurance = None;
+        let mut unnamed_type = complete();
+        if let Some(aircraft) = unnamed_type.aircraft.as_mut() {
+            aircraft.type_designator = "ZZZZ".to_owned();
+            aircraft.type_name = String::new();
+        }
+        for input in [&empty, &two_missing, &no_fuel, &unnamed_type] {
+            let draft = flight_plan(input);
+            for item in &draft.items {
+                // Ohne Inhalt immer ein Grund.
+                assert!(
+                    item.value.is_some() || !item.missing.is_empty(),
+                    "Feld {} sagt nicht, was fehlt",
+                    item.number
+                );
+                // Nur Lücken des Entwurfs, in dessen Reihenfolge, und nur
+                // solche, die zu diesem Feld gehören.
+                let expected: Vec<FplGap> = draft
+                    .gaps
+                    .iter()
+                    .copied()
+                    .filter(|gap| gap.fields().contains(&item.number))
+                    .collect();
+                assert_eq!(item.missing, expected, "Feld {}", item.number);
+            }
+            // Keine Lücke ohne Feld.
+            for gap in &draft.gaps {
+                assert!(
+                    draft.items.iter().any(|item| item.missing.contains(gap)),
+                    "{gap:?} steht an keinem Feld"
+                );
+            }
+        }
+
+        let field = |draft: &FlightPlanDraft, number: &str| {
+            draft
+                .items
+                .iter()
+                .find(|item| item.number == number)
+                .unwrap()
+                .clone()
+        };
+        // Feld 19 nennt beide Angaben, die fehlen, und nur sie.
+        let draft = flight_plan(&two_missing);
+        let supplementary = field(&draft, "19");
+        assert_eq!(supplementary.value, None);
+        assert_eq!(supplementary.missing, vec![FplGap::Persons, FplGap::Pilot]);
+        assert!(field(&draft, "16").missing.is_empty());
+        // Nur die Höchstflugdauer.
+        let draft = flight_plan(&no_fuel);
+        assert_eq!(field(&draft, "19").missing, vec![FplGap::Endurance]);
+        // Zu ZZZZ fehlt das Muster: Feld 18 hat einen Inhalt und nennt die
+        // Lücke trotzdem.
+        let draft = flight_plan(&unnamed_type);
+        let other = field(&draft, "18");
+        assert!(other.value.is_some());
+        assert_eq!(other.missing, vec![FplGap::TypeName]);
+        // Ohne Flugzeug steht das an jedem Feld, das vom Flugzeug kommt.
+        let draft = flight_plan(&empty);
+        for number in ["9", "10", "19"] {
+            assert!(field(&draft, number).missing.contains(&FplGap::Aircraft));
+        }
+        assert_eq!(
+            field(&draft, "13").missing,
+            vec![FplGap::Departure, FplGap::OffBlock]
+        );
+    }
+
+    /// FPL-002: Jede Lücke hat eine eigene Kennung, einen Namen für das
+    /// Feld und mindestens ein Feld, das es im Formular gibt.
+    #[test]
+    fn fpl_002_gaps_have_codes_names_and_fields() {
+        let draft = flight_plan(&complete());
+        let numbers: Vec<&str> = draft.items.iter().map(|item| item.number).collect();
+        let mut codes = Vec::new();
+        for gap in FplGap::ALL {
+            assert_eq!(FplGap::from_code(gap.code()), Some(gap));
+            assert!(!codes.contains(&gap.code()), "{} doppelt", gap.code());
+            codes.push(gap.code());
+            assert!(!gap.subject().is_empty());
+            assert!(!gap.fields().is_empty());
+            assert!(gap.fields().iter().all(|field| numbers.contains(field)));
+            // `ALL` ist vollständig: Der Vergleich übersetzt nur, wenn
+            // jede Variante genannt ist.
+            match gap {
+                FplGap::Registration
+                | FplGap::Aircraft
+                | FplGap::TypeName
+                | FplGap::Equipment
+                | FplGap::Surveillance
+                | FplGap::Departure
+                | FplGap::Destination
+                | FplGap::OffBlock
+                | FplGap::Speed
+                | FplGap::Elapsed
+                | FplGap::Alternate
+                | FplGap::Endurance
+                | FplGap::Persons
+                | FplGap::Pilot
+                | FplGap::Colour
+                | FplGap::RouteTooLong => {}
+            }
+        }
+        assert_eq!(codes.len(), 16);
+        assert_eq!(FplGap::from_code("nichts"), None);
     }
 
     /// FPL-001: Die Ausrüstung kennt nur die Kürzel des ICAO-Formulars;

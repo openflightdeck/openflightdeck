@@ -992,6 +992,12 @@ struct FlightInputsSection: View {
     let flight: FlightView
     /// Welche Angaben hier stehen.
     let parts: Set<Part>
+    /// Die Eingabe, zu der eine Lücke im Flugplan geführt hat (FPL-002):
+    /// Ihre Zeile ist kurz hervorgehoben, und beim Kraftstoff an Bord steht
+    /// die Schreibmarke im Feld.
+    var jump: EntryJump<PlanEntryKind>?
+    /// Der Sprung, dessen Schreibmarke noch aussteht.
+    @State private var awaited: EntryJump<PlanEntryKind>?
     @State private var windFrom: String
     @State private var windSpeed: String
     @State private var fuel: String
@@ -1008,10 +1014,11 @@ struct FlightInputsSection: View {
     /// Die Felder beginnen mit dem, was der Flug hält. Sie stehen da, bevor
     /// der Pilot etwas tippt, auch wenn ein Teil der Spalte noch außerhalb
     /// des Bildschirms liegt.
-    init(model: AppModel, flight: FlightView, parts: Set<Part>) {
+    init(model: AppModel, flight: FlightView, parts: Set<Part>, jump: EntryJump<PlanEntryKind>? = nil) {
         self.model = model
         self.flight = flight
         self.parts = parts
+        self.jump = jump
         _windFrom = State(initialValue: Format.input(flight.windFromDeg))
         _windSpeed = State(initialValue: Format.input(flight.windSpeedKt))
         _fuel = State(initialValue: Format.input(flight.fuelOnBoardL))
@@ -1084,6 +1091,8 @@ struct FlightInputsSection: View {
         if parts.contains(.departure) {
             Section {
                 Toggle("Abflugzeit", isOn: $hasDeparture)
+                    .id(PlanEntryKind.departure)
+                    .listRowBackground(jump?.entry == .departure ? Design.selectedRow : nil)
                 if hasDeparture {
                     DatePicker("Abflug (Ortszeit)", selection: $departure, displayedComponents: [.date, .hourAndMinute])
                         .environment(\.locale, Locale(identifier: "de_DE"))
@@ -1108,6 +1117,16 @@ struct FlightInputsSection: View {
         if parts.contains(.fuel) {
             Section {
                 field("Kraftstoff an Bord", text: $fuel, unit: "l", .fuel, placeholder: tankPlaceholder, rejected: fuelRejected)
+                    .id(PlanEntryKind.fuelOnBoard)
+                    .listRowBackground(jump?.entry == .fuelOnBoard ? Design.selectedRow : nil)
+                // „Voll getankt“ (FUEL-004): Ob es den Knopf gibt und
+                // welche Menge er nennt, sagt der Kern.
+                if let label = flight.fullTankLabel {
+                    HStack {
+                        WordButton(label) { fillTank() }
+                        Spacer(minLength: 0)
+                    }
+                }
                 field("Reserve", text: $reserve, unit: "min", .reserve, placeholder: reservePlaceholder)
             } header: {
                 Text("Kraftstoff an Bord")
@@ -1131,6 +1150,24 @@ struct FlightInputsSection: View {
             .onChange(of: reserve) { _, text in
                 model.setReserve(Field.reserve.value(text))
             }
+            // Eine Lücke im Flugplan hat zum Kraftstoff an Bord geführt:
+            // Die Schreibmarke steht im Feld, sobald die Zeile zu sehen ist.
+            // Hat der Pilot den Schritt inzwischen verlassen, bleibt sie
+            // weg.
+            .onChange(of: jump, initial: true) { _, wanted in
+                guard let wanted, wanted.entry == .fuelOnBoard else {
+                    awaited = nil
+                    return
+                }
+                awaited = wanted
+                Task {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    if awaited == wanted {
+                        awaited = nil
+                        focus = .fuel
+                    }
+                }
+            }
         }
         if parts.contains(.wind) {
             Section {
@@ -1153,6 +1190,16 @@ struct FlightInputsSection: View {
                 model.setWind(fromDeg: Field.windFrom.value(windFrom), speedKt: Field.windSpeed.value(windSpeed))
             }
         }
+    }
+
+    /// „Voll getankt“: Der Kern macht den ausfliegbaren Tankinhalt zur
+    /// Angabe, und das Feld zeigt die Menge. Lehnt er ab, sagt eine Meldung
+    /// warum, und das Feld bleibt, wie es ist.
+    private func fillTank() {
+        focus = nil
+        guard model.fillTank() else { return }
+        fuelRejected = false
+        fuel = Format.input(model.route?.flight.fuelOnBoardL)
     }
 
     /// Wozu Flughöhe und QNH dienen, und welches QNH ohne Eingabe gilt.
