@@ -11,6 +11,7 @@ cargo run --release -p ofd-pipeline -- build \
   --region DE --version 2026-11-28.1 \
   --source openAIP --license "CC BY-NC 4.0" \
   --attribution "Daten: openAIP (https://www.openaip.net), CC BY-NC 4.0" \
+  --previous <ordner des pakets davor> \
   --out <ausgabeordner> --key-file <schlüsseldatei>
 ```
 
@@ -18,11 +19,24 @@ Was passiert:
 
 1. Die Dateien werden gelesen und ins gemeinsame Modell überführt.
 2. Der Bestand wird geprüft (doppelte Objekte, unplausible Höhen).
-3. Der Mängelbericht entsteht in jedem Fall, neben dem Ausgabeordner als `<ausgabeordner>-bericht.txt`.
-4. Blockiert ein Mangel, endet das Programm mit 2 und es entsteht kein Paket.
-5. Sonst entstehen `navdata.sqlite`, `manifest.json` und `manifest.sig`. Das Programm öffnet das Ergebnis so, wie die App es tun wird, und gibt den Ordner erst danach frei.
+3. Der Bestand wird mit dem Paket davor verglichen. Fehlt mehr als ein Zehntel einer Objektart, blockiert das.
+4. Der Mängelbericht entsteht in jedem Fall, neben dem Ausgabeordner als `<ausgabeordner>-bericht.txt`. Er nennt die Zahlen neben denen des Pakets davor und jeden Luftraum, Flugplatz, jede Funknavigationsanlage und jeden Meldepunkt, der entfallen oder neu ist.
+5. Blockiert ein Mangel, endet das Programm mit 2 und es entsteht kein Paket.
+6. Sonst entstehen `navdata.sqlite`, `manifest.json` und `manifest.sig`. Das Programm öffnet das Ergebnis so, wie die App es tun wird, und gibt den Ordner erst danach frei.
 
 Ein vorhandener Ausgabeordner wird nie überschrieben.
+
+### Vergleich mit dem Paket davor
+
+`--previous` ist Pflicht und nennt den Ordner des zuletzt veröffentlichten Pakets derselben Region, signiert mit demselben Schlüssel. Der Anlass: Am 27.12.2026 enthielt der Export von openAIP 5869 statt 29 834 Hindernisse, darunter fehlte der Berliner Fernsehturm, und jede Prüfung am einzelnen Datensatz war zufrieden.
+
+- Stoppt der Bau wegen Schwund, entscheidet ein Mensch: auf die Quelle warten, bei ihr nachfragen, oder den Schwund als richtig bestätigen.
+- `--previous keiner` baut ohne Vergleich. Das ist für das erste Paket einer Region gedacht und für den Fall, dass ein Mensch den Schwund geprüft hat. Der Bericht sagt dann, dass nicht verglichen wurde.
+- Die Liste „Entfallen“ und „Neu“ im Bericht ist zum Lesen da: Ob ein Sperrgebiet zu Recht fehlt, weiß die Pipeline nicht. Vor dem Veröffentlichen gegen die Karte oder das Luftfahrthandbuch halten.
+
+## Neue Daten holen
+
+Der Export von openAIP für Deutschland steht unter <https://www.openaip.net/data/exports?country=DE> und wird täglich neu erzeugt. Die Seite nennt je Datei eine Adresse, die einen Tag gilt; gebraucht werden `de_asp.json`, `de_apt.json`, `de_nav.json`, `de_obs.json` und `de_rpp.json`. Aus den Navigationsdaten entsteht danach der Luftfahrtlayer mit derselben Version (siehe unten); beide werden zusammen veröffentlicht, sonst meldet die App verschiedene Stände. Navigationsdaten und Luftfahrtlayer gelten in der App nach 28 Tagen als veraltet.
 
 ## Zwei Quellen vergleichen
 
