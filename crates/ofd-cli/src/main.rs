@@ -989,7 +989,8 @@ fn with_core(
             | Outcome::WindsLoaded(_)
             | Outcome::Logbook(_)
             | Outcome::Export(_)
-            | Outcome::PlanPage(_),
+            | Outcome::PlanPage(_)
+            | Outcome::DebriefPage(_),
         )
         | None => {
             return Err(Failure::Failed(

@@ -5,6 +5,11 @@ import SwiftUI
 /// je Checkliste große Zeilen zum Abhaken. Die Haken gehören zum Flug und
 /// überstehen einen Neustart. Die App liefert keine Checklisten mit; jeder
 /// schreibt seine aus dem Flughandbuch ab (CHK-001).
+///
+/// Jede Zeile zeigt, was sich mit ihr tun lässt (UX-020): „Öffnen“ als
+/// Knopf, in der Planung dahinter Ändern und Löschen. Was sie anbietet,
+/// sagt der Kern. „Ändern“ und „Neue Checkliste“ führen zur Seite
+/// „Checkliste“ und von dort hierher zurück.
 struct ChecklistsSheet: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -13,8 +18,9 @@ struct ChecklistsSheet: View {
 
     private var board: ChecklistBoardView? { model.checklists }
     private var aircraftId: UInt64? { model.route?.flight.aircraft?.id }
-    /// Ändern lassen sich Checklisten nur beim Planen.
-    private var editing: Bool { model.hud.phase.content.planningInputs }
+    /// Ändern lassen sich Checklisten nur beim Planen; ob das gerade so
+    /// ist, sagt der Kern.
+    private var editing: Bool { board?.editable ?? false }
 
     var body: some View {
         NavigationStack {
@@ -43,12 +49,15 @@ struct ChecklistsSheet: View {
                 }
                 if editing, let aircraftId {
                     Section {
-                        NavigationLink {
-                            ChecklistManager(model: model, aircraftId: aircraftId)
+                        Button {
+                            edit(aircraftId, nil)
                         } label: {
-                            Label("Checklisten anlegen und ändern", systemImage: "pencil")
+                            Label(Design.words.newChecklist, systemImage: "plus.circle.fill")
+                                .font(.headline)
                                 .frame(minHeight: 48)
                         }
+                    } footer: {
+                        Text("Die Reihenfolge der Checklisten änderst du in den Angaben des Flugzeugs.")
                     }
                 }
             }
@@ -73,9 +82,7 @@ struct ChecklistsSheet: View {
         if !members.isEmpty {
             Section(title) {
                 ForEach(members, id: \.id) { list in
-                    Button {
-                        open = list.id
-                    } label: {
+                    ActionRow(offer: list.offer, name: list.name, perform: { perform($0, list) }) {
                         HStack(spacing: 14) {
                             Image(systemName: symbol(list, kind: kind))
                                 .font(.system(size: 26, weight: .semibold))
@@ -89,18 +96,30 @@ struct ChecklistsSheet: View {
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)
                             }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(.tertiary)
                         }
-                        .frame(minHeight: 60)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
                     .listRowBackground(board.next == list.id ? Color.accentColor.opacity(0.15) : nil)
                 }
             }
         }
+    }
+
+    private func perform(_ action: RowActionKind, _ list: ChecklistView) {
+        switch action {
+        case .open: open = list.id
+        case .edit:
+            if let aircraftId { edit(aircraftId, list.id) }
+        case .delete: model.deleteChecklist(list.id)
+        case .choose, .duplicate, .returnFlight, .moveUp, .moveDown: break
+        }
+    }
+
+    /// Öffnet die Seite „Checkliste“. Das Blatt geht dafür zu und steht
+    /// wieder da, wenn die Seite geschlossen wird.
+    private func edit(_ aircraft: UInt64, _ checklist: UInt64?) {
+        dismiss()
+        model.openPage(.checklistEdit(aircraft: aircraft, checklist: checklist))
+        model.returnsToChecklists = true
     }
 
     private func symbol(_ list: ChecklistView, kind: ChecklistKindView) -> String {
@@ -229,134 +248,98 @@ private struct ChecklistRun: View {
     }
 }
 
-/// Die Checklisten eines Flugzeugs anlegen, ändern, ordnen und löschen
-/// (CHK-001). Jede Änderung geht sofort an den Kern.
-struct ChecklistManager: View {
-    let model: AppModel
-    let aircraftId: UInt64
-
-    private var lists: [ChecklistView] {
-        model.aircraft.first { $0.id == aircraftId }?.checklists ?? []
-    }
-
-    var body: some View {
-        List {
-            Section {
-                if lists.isEmpty {
-                    Text("Noch keine Checkliste. Die App bringt keine mit: Du schreibst deine aus dem Flughandbuch ab.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(lists, id: \.id) { list in
-                    NavigationLink {
-                        ChecklistEditor(model: model, aircraftId: aircraftId, list: list)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(list.name)
-                                .font(.headline)
-                            Text("\(list.kind == .emergency ? "Notfall" : "Normal") · \(list.items.count) \(list.items.count == 1 ? "Punkt" : "Punkte")")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(minHeight: 48)
-                    }
-                }
-                .onMove { source, destination in
-                    guard let from = source.first, lists.indices.contains(from) else { return }
-                    // SwiftUI nennt die Stelle vor dem Herausnehmen.
-                    model.moveChecklist(lists[from].id, to: destination > from ? destination - 1 : destination)
-                }
-                .onDelete { offsets in
-                    guard let index = offsets.first, lists.indices.contains(index) else { return }
-                    model.deleteChecklist(lists[index].id)
-                }
-            } footer: {
-                if !lists.isEmpty {
-                    Text("Tippen ändert eine Checkliste. Reihenfolge: Zeile halten und ziehen. Löschen: nach links wischen. Jede Änderung ist sofort gesichert.")
-                }
-            }
-            Section {
-                NavigationLink {
-                    ChecklistEditor(model: model, aircraftId: aircraftId, list: nil)
-                } label: {
-                    Label("Checkliste anlegen", systemImage: "plus.circle.fill")
-                        .font(.headline)
-                        .frame(minHeight: 48)
-                }
-            }
-        }
-        .navigationTitle("Checklisten ändern")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// Eine Checkliste schreiben: Name, Art und die Punkte als Text, einer je
-/// Zeile. Ob das brauchbar ist, sagt der Kern.
-private struct ChecklistEditor: View {
-    let model: AppModel
+/// Eine Checkliste, solange sie geschrieben wird.
+struct ChecklistDraft: Equatable {
     let aircraftId: UInt64
     /// Die Checkliste im Kern; `nil` für eine neue.
     let checklistId: UInt64?
-    @State private var name: String
-    @State private var kind: ChecklistKindView
-    @State private var text: String
-    @State private var problem: String?
-    @Environment(\.dismiss) private var dismiss
+    var name = ""
+    var kind: ChecklistKindView = .normal
+    var text = ""
 
-    init(model: AppModel, aircraftId: UInt64, list: ChecklistView?) {
-        self.model = model
+    init(aircraftId: UInt64, list: ChecklistView?) {
         self.aircraftId = aircraftId
         checklistId = list?.id
-        _name = State(initialValue: list?.name ?? "")
-        _kind = State(initialValue: list?.kind ?? .normal)
-        _text = State(initialValue: list?.text ?? "")
+        name = list?.name ?? ""
+        kind = list?.kind ?? .normal
+        text = list?.text ?? ""
+    }
+}
+
+/// Die Seite „Checkliste“ (UX-021): Name, Art und die Punkte als Text,
+/// einer je Zeile. Ob das brauchbar ist, sagt der Kern. „Sichern“ gibt die
+/// Checkliste an den Kern und führt zurück.
+struct ChecklistEditPage: View {
+    @Bindable var model: AppModel
+    let frame: PageFrameView
+    let aircraftId: UInt64
+    /// Die Checkliste im Kern; `nil` für eine neue.
+    let checklistId: UInt64?
+    @State private var problem: String?
+
+    private var draft: Binding<ChecklistDraft> {
+        Binding(
+            get: { model.checklistEdit?.value ?? ChecklistDraft(aircraftId: aircraftId, list: nil) },
+            set: { model.checklistEdit?.value = $0 }
+        )
     }
 
     var body: some View {
-        Form {
-            Section {
-                // Ohne Autokorrektur: Sie machte im Simulator aus „Vor“ ein „For“.
-                TextField("Name, z.B. Vor dem Anlassen", text: $name)
-                    .autocorrectionDisabled()
-                Picker("Art", selection: $kind) {
-                    Text("Normal").tag(ChecklistKindView.normal)
-                    Text("Notfall").tag(ChecklistKindView.emergency)
+        PageScaffold(model: model, title: frame.title, subtitle: frame.subtitle, back: { model.pageBack() }) { wide in
+            PageColumns(wide: wide) {
+                if let problem {
+                    Section {
+                        Label(problem, systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .listRowBackground(Design.caution.opacity(0.35))
+                    }
                 }
-                .pickerStyle(.segmented)
-            }
-            if let problem {
+                if model.checklistEdit?.resumed == true {
+                    ResumedNote { model.checklistEdit?.reset() }
+                }
                 Section {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .listRowBackground(Design.caution.opacity(0.35))
+                    // Ohne Autokorrektur: Sie machte im Simulator aus „Vor“ ein „For“.
+                    TextField("Name, z.B. Vor dem Anlassen", text: draft.name)
+                        .autocorrectionDisabled()
+                        .frame(minHeight: 44)
+                    Picker("Art", selection: draft.kind) {
+                        Text("Normal").tag(ChecklistKindView.normal)
+                        Text("Notfall").tag(ChecklistKindView.emergency)
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("Name und Art")
+                } footer: {
+                    Text("Notfall-Checklisten stehen unter „\(Design.words.checklists)“ zuerst.")
+                }
+            } right: {
+                Section {
+                    TextEditor(text: draft.text)
+                        .frame(minHeight: 320)
+                        .autocorrectionDisabled()
+                        .accessibilityLabel("Punkte, einer je Zeile")
+                } header: {
+                    Text("Punkte, einer je Zeile")
+                } footer: {
+                    Text("Was zu prüfen ist und was herauskommen soll, trennt eine Punktreihe, ein Doppelpunkt oder ein Gedankenstrich, zum Beispiel „Kraftstoffhahn .... AUF“. Leere Zeilen zählen nicht. Ändern sich die Punkte, gelten die Haken dieser Checkliste in keinem Flug mehr. Maßgeblich bleibt das Flughandbuch.")
                 }
             }
-            Section {
-                TextEditor(text: $text)
-                    .frame(minHeight: 320)
-                    .autocorrectionDisabled()
-            } header: {
-                Text("Punkte, einer je Zeile")
-            } footer: {
-                Text("Was zu prüfen ist und was herauskommen soll, trennt eine Punktreihe, ein Doppelpunkt oder ein Gedankenstrich, zum Beispiel „Kraftstoffhahn .... AUF“. Leere Zeilen zählen nicht. Ändern sich die Punkte, gelten die Haken dieser Checkliste in keinem Flug mehr. Maßgeblich bleibt das Flughandbuch.")
-            }
+        } primary: {
+            PrimaryButton(label: frame.primary ?? Design.words.save, symbol: "checkmark") { save() }
         }
-        .navigationTitle(checklistId == nil ? "Checkliste anlegen" : "Checkliste ändern")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Sichern") { save() }
-                    .fontWeight(.bold)
-            }
-        }
+        .discardGuard(model, dirty: model.checklistEdit?.dirty ?? false) { model.checklistEdit = nil }
+        .onAppear { model.beginChecklistEdit(aircraft: aircraftId, checklist: checklistId) }
     }
 
     private func save() {
-        let result = checklistId.map {
-            model.updateChecklist($0, name: name, kind: kind, text: text)
-        } ?? model.createChecklist(aircraft: aircraftId, name: name, kind: kind, text: text)
+        let current = draft.wrappedValue
+        let result = current.checklistId.map {
+            model.updateChecklist($0, name: current.name, kind: current.kind, text: current.text)
+        } ?? model.createChecklist(aircraft: aircraftId, name: current.name, kind: current.kind, text: current.text)
         switch result {
         case .success:
-            dismiss()
+            model.checklistEdit = nil
+            model.pageBackNow()
         case .failure(let failure):
             problem = failure.reason.prefix(1).uppercased() + failure.reason.dropFirst() + "."
         }

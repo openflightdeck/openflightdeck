@@ -35,7 +35,7 @@ use crate::focus::{FocusTarget, Highlight, MapFocus};
 use crate::layers::{self, Layer, LayerAvailability, LayerChoice};
 use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES};
 use crate::loading::{LoadingState, loading_state};
-use crate::logbook::{LogEntry, LogEntryId, Logbook};
+use crate::logbook::{LogEntry, LogEntryId, Logbook, log_time};
 use crate::mapstyle::{StyleInputs, hide_layers, map_style, switchable_layers};
 use crate::menu::menu;
 use crate::messages::{MessageInputs, messages};
@@ -53,6 +53,7 @@ use crate::notams::{
     FlightNotams, FlightQuery, NOTAM_FILE, NOTAM_PACKAGE_PREFIX, NotamBook, NotamStatus, NotamView,
 };
 use crate::packages::trusted_package_keys;
+use crate::pages::{DebriefInputs, DebriefPage, Page, PageFrame, PageStack, debrief_page};
 use crate::phase::{Phase, PhaseChange, Session};
 use crate::plan::{
     PlanContext, PlannedWaypoint, Planning, RoutePlan, RouteState, RouteStatus, altitude_plan,
@@ -66,13 +67,14 @@ use crate::profile::{
 };
 use crate::sim::{PathPoint, SimulatedFlight, pattern_at_schoenhagen, whole_flight};
 use crate::sources::{SourceInputs, source_line};
-use crate::time::{Clock, unix_seconds, utc_from_unix};
+use crate::time::{Clock, german_date, unix_seconds, utc_from_unix};
 use crate::traffic::{OwnState, Receiver, traffic_features};
 use crate::weather::{
     AirportWeather, ForecastMoment, MetarView, QnhSource, ROUTE_CORRIDOR_NM, StationQnh,
     WeatherBook,
 };
 use crate::winds::{WindsBook, WindsStatus};
+use crate::wording;
 
 /// Datei mit den Navigationsdaten in einem Paket.
 pub const NAVDATA_FILE: &str = "navdata.sqlite";
@@ -225,6 +227,10 @@ pub struct Core {
     /// hat (UX-010); `None`, solange er nicht gewählt hat. Gehört zu keinem
     /// Flug und wird mit den Ebenen gesichert.
     plan_profile: Option<bool>,
+    /// Die offenen Seiten über dem Bereich (UX-021).
+    pages: PageStack,
+    /// In der Nachbereitung: Seite oder Karte (UX-021).
+    debrief_view: PlanView,
     /// Der Verkehrsempfänger und sein Verkehrsbild.
     receiver: Receiver,
     /// Zeitpunkt des Fixes, bei dem zuletzt geprüft wurde, ob die Route mit
@@ -345,6 +351,8 @@ impl Core {
             layers: LayerChoice::default(),
             plan_place: PlanPlace::default(),
             plan_profile: None,
+            pages: PageStack::default(),
+            debrief_view: PlanView::Page,
             receiver: Receiver::default(),
             qnh_checked_at: None,
             position: PositionTracker::new(),
@@ -715,7 +723,11 @@ impl Core {
             } => {
                 self.last_clock.set(Some(clock));
                 let before = self.session.status(clock.monotonic).last_flight;
+                let phase_before = self.session.phase();
                 let change = self.session.set_phase(phase, confirmed, &clock);
+                if self.session.phase() != phase_before {
+                    self.phase_changed();
+                }
                 // „Flug beenden“: Der Flug, der geplant und geflogen wurde,
                 // steht mit seinen Zeiten in der Liste der Flüge. Ein
                 // simulierter wird nicht festgehalten.
@@ -782,6 +794,11 @@ impl Core {
                 if self.session.phase() == Phase::Plan {
                     self.plan_place.view = PlanView::Map;
                 }
+                // Was eine Zeile zeigt, liegt auf der Karte: Die Seiten
+                // gehen zu, und in der Nachbereitung kommt die Karte hervor
+                // (UX-021).
+                self.pages.clear();
+                self.debrief_view = PlanView::Map;
                 Ok(Outcome::Focus(Box::new(focus)))
             }
             Command::ClearFocus => {
@@ -809,6 +826,7 @@ impl Core {
             }
             Command::DeleteAircraft { id } => {
                 self.book.delete_aircraft(id)?;
+                self.close_missing_pages();
                 if self.flight.aircraft == Some(id) {
                     self.flight.aircraft = None;
                     self.extras = self.extras.for_other_aircraft();
@@ -872,12 +890,14 @@ impl Core {
                 };
                 self.book.add_and_open(setup, None, Some(clock.utc));
                 self.load_current_flight();
+                self.flight_opened(&clock);
                 Ok(Outcome::Route(Box::new(self.route_status())))
             }
             Command::OpenFlight { id, clock } => {
                 self.begin_flight_change(clock);
                 self.book.open(id)?;
                 self.load_current_flight();
+                self.flight_opened(&clock);
                 Ok(Outcome::Route(Box::new(self.route_status())))
             }
             Command::DuplicateFlight { id, clock } => self.copy_flight(id, clock, false),
@@ -912,6 +932,7 @@ impl Core {
                 self.plan_clock = Some(clock);
                 self.book = book;
                 self.load_current_flight();
+                self.close_missing_pages();
                 Ok(Outcome::Route(Box::new(self.route_status())))
             }
             Command::AdoptLegacyPlanning { legacy, clock } => {
@@ -1101,10 +1122,12 @@ impl Core {
             }
             Command::DeleteLogEntry { id } => {
                 self.logbook.delete(id)?;
+                self.close_missing_pages();
                 Ok(Outcome::Logbook(self.logbook.view()))
             }
             Command::RestoreLogbook { snapshot } => {
                 self.logbook = Logbook::restored(&snapshot)?;
+                self.close_missing_pages();
                 Ok(Outcome::Logbook(self.logbook.view()))
             }
             Command::ExportLogbook => Ok(Outcome::Export(self.logbook.csv())),
@@ -1138,6 +1161,31 @@ impl Core {
                     self.plan_page(&clock, local_offset_s),
                 )))
             }
+            Command::OpenPage(page) => {
+                self.check_page(page)?;
+                self.pages.open(page)?;
+                Ok(Outcome::Done)
+            }
+            Command::PageBack => {
+                self.pages.back();
+                Ok(Outcome::Done)
+            }
+            Command::ClosePages => {
+                self.pages.clear();
+                Ok(Outcome::Done)
+            }
+            Command::SetDebriefView(view) => {
+                self.debrief_view = view;
+                // Wie in der Planung: Was die Karte hervorhebt, gehört zur
+                // Karte.
+                if view == PlanView::Page {
+                    self.focus = None;
+                }
+                Ok(Outcome::Done)
+            }
+            Command::DescribeDebrief { local_offset_s } => Ok(Outcome::DebriefPage(Box::new(
+                self.debrief_page(local_offset_s),
+            ))),
             Command::PlanWinds { clock } => {
                 self.last_clock.set(Some(clock));
                 let need = self.winds_need(&clock);
@@ -1270,6 +1318,7 @@ impl Core {
             Command::DeleteChecklist { id, clock } => {
                 self.last_clock.set(Some(clock));
                 let owner = self.book.delete_checklist(id, clock.utc)?;
+                self.close_missing_pages();
                 self.extras.reset_ticks(Some(id));
                 Ok(Outcome::Hangar(self.hangar(Some(owner))))
             }
@@ -1324,7 +1373,11 @@ impl Core {
     /// Die Checklisten des offenen Flugs mit ihrem Stand (CHK-002).
     #[must_use]
     pub fn checklist_board(&self) -> ChecklistBoard {
-        crate::checklists::board(self.flight_aircraft(), &self.extras)
+        crate::checklists::board(
+            self.flight_aircraft(),
+            &self.extras,
+            self.session.phase() == Phase::Plan,
+        )
     }
 
     /// Masse und Schwerpunkt des offenen Flugs (WB-003).
@@ -2050,7 +2103,162 @@ impl Core {
         };
         self.book.add_and_open(setup, route, Some(clock.utc));
         self.load_current_flight();
+        self.flight_opened(&clock);
         Ok(Outcome::Route(Box::new(self.route_status())))
+    }
+
+    /// Ein Flug ist geöffnet oder angelegt: Die Seiten gehen zu, und die
+    /// Planung zeigt ihn (UX-021). Aus der Nachbereitung führt das in die
+    /// Planung; im Flug bleibt der Bereich.
+    fn flight_opened(&mut self, clock: &Clock) {
+        self.pages.clear();
+        if self.session.phase() == Phase::Debrief {
+            self.session.set_phase(Phase::Plan, false, clock);
+            self.plan_place.view = PlanView::Page;
+        }
+    }
+
+    /// Der Bereich hat gewechselt, auf einen Tipp oder von selbst beim
+    /// Losrollen: Keine Seite liegt mehr über ihm (UX-021). Die Planung und
+    /// die Nachbereitung beginnen mit ihrer Seite.
+    fn phase_changed(&mut self) {
+        self.pages.clear();
+        self.debrief_view = PlanView::Page;
+    }
+
+    /// Ob es gibt, wovon eine Seite handelt.
+    fn check_page(&self, page: Page) -> Result<(), CoreError> {
+        match page {
+            Page::AircraftEdit { aircraft: Some(id) } => self
+                .book
+                .aircraft_by_id(id)
+                .map(|_| ())
+                .ok_or(CoreError::UnknownAircraft { id }),
+            Page::ChecklistEdit {
+                aircraft,
+                checklist,
+            } => {
+                self.book
+                    .aircraft_by_id(aircraft)
+                    .ok_or(CoreError::UnknownAircraft { id: aircraft })?;
+                match checklist {
+                    Some(id) => {
+                        let (owner, _) = self.book.checklist(id)?;
+                        if owner.id == aircraft {
+                            Ok(())
+                        } else {
+                            Err(CoreError::UnknownChecklist { id })
+                        }
+                    }
+                    None => Ok(()),
+                }
+            }
+            Page::LogEntry { entry } => self.logbook.entry(entry).map(|_| ()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Schließt Seiten, die von etwas handeln, das es nicht mehr gibt.
+    fn close_missing_pages(&mut self) {
+        let mut pages = std::mem::take(&mut self.pages);
+        pages.keep_while(|page| self.check_page(page).is_ok());
+        self.pages = pages;
+    }
+
+    /// Die offenen Seiten mit dem, was ihr Kopf zeigt (UX-021).
+    fn page_frames(&self) -> Vec<PageFrame> {
+        let count = |number: usize, one: &str, many: &str| match number {
+            1 => format!("1 {one}"),
+            number => format!("{number} {many}"),
+        };
+        let aircraft_title = |id: AircraftId| {
+            self.book
+                .aircraft_by_id(id)
+                .map(|aircraft| aircraft.profile.title())
+                .unwrap_or_default()
+        };
+        // Das Beladeblatt gehört zum Flugzeug der Seite darunter.
+        let mut edited = wording::NEW_AIRCRAFT.to_owned();
+        self.pages
+            .pages()
+            .iter()
+            .map(|page| {
+                let subtitle = match *page {
+                    Page::Flights => count(self.book.flights().len(), "Flug", "Flüge"),
+                    Page::Aircraft => match self.book.aircraft().len() {
+                        0 => "Noch keines angelegt".to_owned(),
+                        number => count(number, "Flugzeug", "Flugzeuge"),
+                    },
+                    Page::AircraftEdit { aircraft } => {
+                        edited = aircraft
+                            .map_or_else(|| wording::NEW_AIRCRAFT.to_owned(), aircraft_title);
+                        edited.clone()
+                    }
+                    Page::LoadSheet => edited.clone(),
+                    Page::ChecklistEdit {
+                        aircraft,
+                        checklist,
+                    } => {
+                        let name = checklist
+                            .and_then(|id| self.book.checklist(id).ok())
+                            .map_or_else(
+                                || wording::NEW_CHECKLIST.to_owned(),
+                                |(_, stored)| stored.checklist.name.clone(),
+                            );
+                        format!("{name} · {}", aircraft_title(aircraft))
+                    }
+                    Page::Logbook => {
+                        let totals = self.logbook.totals();
+                        match totals.flights {
+                            0 => "Noch kein Flug".to_owned(),
+                            number => format!(
+                                "{} · {} h Flugzeit",
+                                count(number, "Flug", "Flüge"),
+                                log_time(totals.flight_time)
+                            ),
+                        }
+                    }
+                    Page::LogEntry { entry } => self
+                        .logbook
+                        .entry(entry)
+                        .map(|entry| {
+                            let mut parts = Vec::new();
+                            parts.extend(entry.moment().map(|moment| german_date(moment.date())));
+                            if let (Some(from), Some(to)) = (&entry.from, &entry.to) {
+                                parts.push(format!("{from} → {to}"));
+                            }
+                            parts.join(" · ")
+                        })
+                        .unwrap_or_default(),
+                    Page::Settings { .. } => String::new(),
+                    Page::Notams | Page::FlightPlan => {
+                        crate::plan_page::title(&self.route_status())
+                    }
+                };
+                let kind = page.kind();
+                PageFrame {
+                    page: *page,
+                    title: kind.title(),
+                    subtitle,
+                    primary: kind.primary(),
+                }
+            })
+            .collect()
+    }
+
+    /// `debrief.page`: die Seite Nachbereitung (UX-021).
+    #[must_use]
+    pub fn debrief_page(&self, local_offset_s: Option<i32>) -> DebriefPage {
+        let report = self.session.last_flight();
+        let entry = report
+            .and_then(|report| report.ended)
+            .and_then(|ended| self.logbook.entry_ended_at(ended));
+        debrief_page(&DebriefInputs {
+            view: self.debrief_view,
+            report: report.as_ref(),
+            entry,
+            local_offset_s,
+        })
     }
 
     /// `flights.adopt-legacy`: Aus den Angaben von vor M7c wird ein
@@ -2349,8 +2557,14 @@ impl Core {
             .and_then(|aircraft| aircraft.profile.stall_speed);
         self.session
             .set_thresholds(ofd_flight::FlightThresholds::for_stall_speed(stall));
+        let phase_before = self.session.phase();
         self.session
             .observe(&fix, ground, self.simulation.is_some(), &utc_at);
+        // Rollt das Flugzeug los, wechselt die App von selbst in den
+        // Bereich Flug: Die Karte steht da, keine Seite darüber.
+        if self.session.phase() != phase_before {
+            self.phase_changed();
+        }
         self.watch_airspace(&fix);
         self.watch_next_zone(&fix);
         // Im Flug wird eine andere Station die nächste; ihr QNH gilt dann
@@ -3090,6 +3304,8 @@ impl Core {
             menu: menu(phase.phase, &self.checklist_board()),
             plan: self.plan_place,
             plan_profile_open: self.plan_profile,
+            pages: self.page_frames(),
+            debrief_view: self.debrief_view,
             layers,
             messages,
             flight_data,

@@ -8,9 +8,14 @@ import SwiftUI
 /// Höhenprofil. Was davon der Bereich zeigt, sagt der Kern; hier wird nur
 /// danach angeordnet.
 ///
-/// Im Bereich Planung liegt die Seite Planung über der Karte (UX-010).
-/// Rechts oben stehen dann „Karte“ und „Menü“ an denselben Plätzen; auf der
-/// Karte steht davor „Plan“ und führt zurück.
+/// Im Bereich Planung liegt die Seite Planung über der Karte (UX-010), im
+/// Bereich Nachbereitung die Seite Nachbereitung (UX-021). Rechts oben
+/// stehen dann „Karte“ und „Menü“ an denselben Plätzen; auf der Karte steht
+/// davor „Plan“ oder „Übersicht“ und führt zurück.
+///
+/// Flüge, Flugzeuge, Logbuch, Einstellungen, NOTAM und Flugplan sind Seiten
+/// über dem Bereich (UX-021). Welche offen ist, hält der Kern; rechts oben
+/// steht dann nur „Menü“, links oben „Zurück“.
 struct ContentView: View {
     @Bindable var model: AppModel
     @State private var qnhText = ""
@@ -25,9 +30,9 @@ struct ContentView: View {
     private var content: PhaseContentView { model.hud.phase.content }
 
     /// Breite der Knöpfe rechts oben mit ihrem Abstand: „Ebenen“ und
-    /// „Menü“, in der Planung davor „Plan“.
+    /// „Menü“, in Planung und Nachbereitung davor „Plan“ oder „Übersicht“.
     private var buttonsWidth: CGFloat {
-        let count: CGFloat = content.planPage ? 3 : 2
+        let count: CGFloat = content.planPage || content.flightSummary ? 3 : 2
         return count * Design.touch + (count - 1) * Design.gap
     }
     /// Unter dieser Breite haben Meldungen und Knöpfe nicht nebeneinander
@@ -52,8 +57,8 @@ struct ContentView: View {
         ZStack {
             MapView(model: model, styleVersion: model.styleVersion)
                 .ignoresSafeArea()
-                // Unter der Seite Planung ist die Karte nicht zu bedienen.
-                .accessibilityHidden(model.showsPlanPage)
+                // Unter einer Seite ist die Karte nicht zu bedienen.
+                .accessibilityHidden(model.coversMap)
 
             // Die Seite bleibt bestehen, solange der Bereich Planung offen
             // ist, auch unter der Karte: So steht sie nach „Karte“ und
@@ -62,10 +67,15 @@ struct ContentView: View {
                 PlanningPage(model: model)
                     .opacity(model.showsPlanPage ? 1 : 0)
                     .allowsHitTesting(model.showsPlanPage)
-                    .accessibilityHidden(!model.showsPlanPage)
+                    .accessibilityHidden(!model.showsPlanPage || model.page != nil || panel != nil)
                     .transition(.opacity)
             }
-            if !model.showsPlanPage {
+            if model.showsDebriefPage {
+                DebriefPage(model: model)
+                    .accessibilityHidden(model.page != nil || panel != nil)
+                    .transition(.opacity)
+            }
+            if !model.coversMap {
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: Design.gap) {
                     if model.showsNavlogPanel {
@@ -73,24 +83,15 @@ struct ContentView: View {
                             .frame(width: Design.planWidth)
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     }
-                    if content.flightSummary {
-                        FlightSummaryPanel(phase: phase) {
-                            model.refreshLogbook()
-                            model.showsLogbook = true
-                        }
-                        .frame(width: Design.planWidth)
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
                     GeometryReader { area in
                         onMap(area.size, middle: middle)
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    // Die Spalte der Planung reicht bis unten; neben ihr
-                    // beginnt die Zeile. Unter dem Feld der Nachbereitung
-                    // ist im Hochformat Platz für sie.
+                    // Die Spalte mit dem Navlog reicht bis unten; neben ihr
+                    // beginnt die Zeile.
                     bottomRow
-                        .padding(.leading, besidePanel(tall: tall) ? Design.planWidth + Design.gap : 0)
+                        .padding(.leading, model.showsNavlogPanel ? Design.planWidth + Design.gap : 0)
                 }
                 .padding(Design.gap)
                 if model.showsProfile {
@@ -106,6 +107,17 @@ struct ContentView: View {
             }
             }
 
+            // Eine Seite über dem Bereich: Welche offen ist, hält der Kern.
+            if let page = model.page {
+                PageHost(model: model, frame: page)
+                    .id(page.page.hostKey)
+                    // Unter einem offenen Feld ist die Seite für VoiceOver
+                    // nicht da: Sonst läge ihr Inhalt unter dem Finger, wo
+                    // das Menü zu sehen ist.
+                    .accessibilityHidden(panel != nil)
+                    .transition(.opacity)
+            }
+
             // Ein Tipp neben ein offenes Feld schließt es.
             if panel != nil {
                 Color.black.opacity(0.001)
@@ -119,6 +131,8 @@ struct ContentView: View {
         }
         .animation(.easeOut(duration: 0.2), value: model.showsPlan)
         .animation(.easeOut(duration: 0.2), value: model.showsPlanPage)
+        .animation(.easeOut(duration: 0.2), value: model.showsDebriefPage)
+        .animation(.easeOut(duration: 0.15), value: model.page?.page.hostKey)
         .animation(.easeOut(duration: 0.2), value: model.showsProfile)
         .animation(.easeOut(duration: 0.2), value: model.profileExpanded)
         .animation(.easeOut(duration: 0.2), value: phase.phase)
@@ -128,8 +142,8 @@ struct ContentView: View {
         // offenes Feld zu.
         .onChange(of: phase.phase) { _, _ in panel = nil }
         // „Ebenen“ gibt es nur auf der Karte.
-        .onChange(of: model.showsPlanPage) { _, page in
-            if page, panel == .layers { panel = nil }
+        .onChange(of: model.coversMap) { _, covered in
+            if covered, panel == .layers { panel = nil }
         }
         #if DEBUG
         // Nur für Bildschirmfotos: mit einem offenen Feld beginnen.
@@ -141,35 +155,8 @@ struct ContentView: View {
             }
         }
         #endif
-        .sheet(isPresented: $model.showsData) {
-            DataScreen(model: model)
-                .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        }
-        .sheet(isPresented: $model.showsNotams) {
-            NotamSheet(model: model)
-                .pageSized()
-                .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        }
-        .sheet(isPresented: $model.showsAircraft) {
-            AircraftSheet(model: model)
-                .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        }
-        .sheet(isPresented: $model.showsFlights) {
-            FlightsSheet(model: model)
-                .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        }
         .sheet(isPresented: $model.showsChecklists) {
             ChecklistsSheet(model: model)
-                .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        }
-        .sheet(isPresented: $model.showsFlightPlan) {
-            FlightPlanSheet(model: model)
-                .pageSized()
-                .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        }
-        .sheet(isPresented: $model.showsLogbook) {
-            LogbookSheet(model: model)
-                .pageSized()
                 .presentationBackground(Color(uiColor: .systemGroupedBackground))
         }
         .sheet(item: $model.nearest) { list in
@@ -272,12 +259,6 @@ struct ContentView: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 
-    /// Ob die Zeile unten neben einem Feld am linken Rand beginnt statt
-    /// darunter.
-    private func besidePanel(tall: Bool) -> Bool {
-        model.showsNavlogPanel || (content.flightSummary && !tall)
-    }
-
     /// Unten: links die Quellenzeile, rechts Zentrieren und Nearest.
     private var bottomRow: some View {
         HStack(alignment: .bottom, spacing: Design.gap) {
@@ -309,22 +290,36 @@ struct ContentView: View {
 
     /// Rechts oben: „Ebenen“ und „Menü“, gleich groß; geöffnet ist der
     /// Knopf dunkel, und sein Feld klappt darunter auf. Auf der Seite
-    /// Planung steht am Platz von „Ebenen“ der Knopf „Karte“; auf der Karte
-    /// steht in der Planung davor „Plan“ und führt zurück in den Schritt,
-    /// der offen war.
+    /// Planung und auf der Seite Nachbereitung steht am Platz von „Ebenen“
+    /// der Knopf „Karte“; auf der Karte steht davor „Plan“ oder „Übersicht“
+    /// und führt zurück. Über einer Seite steht nur „Menü“, am selben
+    /// Platz.
     private var topRight: some View {
         VStack(alignment: .trailing, spacing: Design.gap) {
             HStack(spacing: Design.gap) {
-                if model.showsPlanPage {
+                if model.page != nil {
+                    // „Zurück“ steht links oben auf der Seite.
+                } else if model.showsPlanPage {
                     MapButton(symbol: "map", label: Design.words.map, spoken: "Karte zeigen") {
                         panel = nil
                         model.showPlanMap()
+                    }
+                } else if model.showsDebriefPage {
+                    MapButton(symbol: "map", label: Design.words.map, spoken: "Karte zeigen") {
+                        panel = nil
+                        model.setDebriefView(.map)
                     }
                 } else {
                     if content.planPage {
                         MapButton(symbol: "list.number", label: Design.words.plan, spoken: "Zurück zum Plan") {
                             panel = nil
                             model.setPlanView(.page)
+                        }
+                    }
+                    if content.flightSummary {
+                        MapButton(symbol: "list.bullet.rectangle", label: Design.words.overview, spoken: "Zurück zur Übersicht") {
+                            panel = nil
+                            model.setDebriefView(.page)
                         }
                     }
                     MapButton(symbol: "square.3.layers.3d", label: Design.words.layers, selected: panel == .layers) {
@@ -363,13 +358,15 @@ struct ContentView: View {
         case .menu:
             MenuPanel(
                 menu: model.hud.menu,
-                selectPhase: {
+                // Stehen auf der Seite Eingaben, die nicht gesichert sind,
+                // fragt sie erst nach.
+                selectPhase: { phase in
                     self.panel = nil
-                    model.setPhase($0)
+                    model.leave { model.setPhase(phase) }
                 },
-                open: {
+                open: { entry in
                     self.panel = nil
-                    model.open($0)
+                    model.leave { model.open(entry) }
                 }
             )
         }
@@ -390,103 +387,5 @@ struct ContentView: View {
 
     private var confirmBinding: Binding<Bool> {
         Binding(get: { model.phaseToConfirm != nil }, set: { if !$0 { model.phaseToConfirm = nil } })
-    }
-}
-
-/// Der Bereich „Nachbereitung“ (PHASE-009): Flugzeit und Strecke des
-/// beendeten Flugs. Logbuch und Track füllen ihn später.
-private struct FlightSummaryPanel: View {
-    let phase: PhaseHud
-    /// Öffnet das Logbuch (LOG-001).
-    let openLogbook: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(Design.words.phaseDebrief)
-                .font(.title2.weight(.bold))
-            if let flight = phase.lastFlight {
-                if flight.simulated {
-                    Text("SIMULATION")
-                        .font(.system(size: 15, weight: .heavy))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .foregroundStyle(.black)
-                        .background(Design.caution, in: RoundedRectangle(cornerRadius: 8))
-                }
-                HStack(alignment: .top, spacing: 24) {
-                    value("FLUGZEIT", flight.flightTime, unit: "h")
-                    value("STRECKE", flight.flown, unit: nil)
-                }
-                HStack(alignment: .top, spacing: 24) {
-                    value("BLOCKZEIT", flight.blockTime, unit: "h")
-                    value("LANDUNGEN", "\(flight.landings)", unit: nil)
-                }
-                Divider()
-                VStack(alignment: .leading, spacing: 6) {
-                    row("Losrollen", flight.offBlock)
-                    row("Abheben", flight.takeoff)
-                    row("Aufsetzen", flight.landing)
-                    row("Stillstand", flight.onBlock)
-                    row("Beendet", flight.ended)
-                    row("Strecke mit Rollen", flight.moved)
-                }
-                if flight.takeoffUnseen {
-                    Label("Das Abheben hat die App nicht gesehen. Flugzeit und Strecke zählen erst ab da, wo sie den Flug erkannt hat.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline.weight(.semibold))
-                }
-                Text("Gerechnet aus den Positionen des Empfängers, nicht gemessen. Für das Bordbuch zählt die Uhr im Cockpit.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Noch kein Flug. Sobald das Flugzeug rollt, wechselt die App zu Flug und zählt Block- und Flugzeit mit.")
-                    .foregroundStyle(.secondary)
-            }
-            Button(action: openLogbook) {
-                Label(Design.words.logbook, systemImage: "book.closed")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-            }
-            .buttonStyle(.bordered)
-            Text("Mit „Flug beenden“ schreibt die App den Flug ins Logbuch. Der geflogene Track kommt mit einem späteren Meilenstein hierher.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .systemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
-        .shadow(radius: 8, y: 2)
-    }
-
-    private func value(_ label: String, _ text: String, unit: String?) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(text)
-                    .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                if let unit {
-                    Text(unit)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func row(_ label: String, _ text: String?) -> some View {
-        if let text {
-            HStack {
-                Text(label)
-                Spacer()
-                Text(text)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            .font(.subheadline)
-        }
     }
 }

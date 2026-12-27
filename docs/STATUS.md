@@ -20,6 +20,16 @@ Diese Datei ist der Einstieg für jede Session. Am Ende einer Session aktualisie
 
 **Nachbesserungen an Schritt 2 (27.12.2026), im selben Pull Request:** Der Stand eines Schritts hat drei Stufen: „vollständig“ (Haken), „offen“ (leerer Kreis ohne Warnfarbe: eine Angabe fehlt, oder eine Zeile ist nur ein Hinweis) und „Problem“ (Warnzeichen: etwas steht dem Flug entgegen). Die Stufe kommt aus der Liste „Briefing“; ein neuer, leerer Flug zeigt vier Reiter „offen“ und kein Warnzeichen. Die Liste der offenen Punkte im Schritt nennt Probleme zuerst. Unter „Briefing 4 von 9“ steht, was fehlt („1 Problem, 3 Hinweise, 1 nicht geprüft“ oder „alles in Ordnung“). Jeder Schritt behält die Stelle, bis zu der gerollt wurde, solange der Bereich Planung offen ist; ob das Höhenprofil aus- oder eingeklappt ist, hält der Kern (Command `plan.profile`), und es übersteht einen Neustart.
 
+**Schritt 3 „Listen und Seiten“ ist gebaut (27.12.2026), UX-020 und UX-021:** im Kern (`ofd_core::pages`, Commands `page.open`, `page.back`, `page.close`, `debrief.view`, `debrief.describe`), an der Brücke und in der App (`PageScaffold.swift` und die Seiten daneben). Der Stand liegt auf dem Branch `claude/project-thread-gn1qfr`, **ohne Pull Request, nicht in `main` und nicht auf dem iPad**. `cargo xtask ci` ist lokal grün (27.12.2026, 694 Tests). Flüge, Flugzeuge, Flugzeug, Beladeblatt, Checkliste, Logbuch, Eintrag, Einstellungen, NOTAM und Flugplan sind Seiten mit demselben Kopf (links „Zurück“ und die Überschrift, rechts „Menü“) und ihrer wichtigsten Aktion unten rechts; welche offen ist, hält der Kern. In den Listen steht in jeder Zeile, was sich tun lässt (Knopf mit Wort, dazu drei Punkte); Löschen fragt nach; der offene Flug und das gewählte Flugzeug sind markiert. Was eine Zeile anbietet, sagt der Kern. Die Nachbereitung ist eine Seite mit den Zahlen des Flugs, den Uhrzeiten, dem Eintrag im Logbuch und dem, was daran offen ist; „Karte“ und „Übersicht“ wechseln hin und her. Die Einstellungen haben sieben Abschnitte in fester Reihenfolge, und jede Datenquelle nennt Stand und Alter, jetzt auch der Höhenwind. Wer eine Seite mit ungesicherten Eingaben verlässt, wird gefragt. Wo jede Funktion der bisherigen Bildschirme steht, zählt das Verzeichnis in [bedienung-c3.md](bedienung-c3.md) auf; dort stehen die Bilder (`docs/img/c3-seiten-*.jpg`), die Abweichungen und was auffiel. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert; was die App ablegt, hat dasselbe Format wie vorher. Gesehen im Simulator (iPad Air 11 Zoll), hoch und quer, Tag und Nacht; die Seite NOTAM mit dem erfundenen Paket.
+
+Beim Ansehen gefunden und behoben: Das Startargument `-ofdLogbook YES` (nur Debug) hieß wie der Schlüssel, unter dem das Logbuch abgelegt ist, und verdeckte es für diesen Start; es heißt jetzt `-ofdPage logbook`.
+
+Offen aus Schritt 3, für Rene:
+
+- **Abweichungen und Auslegungen durchsehen** (Liste in bedienung-c3.md), vor allem: über einer Seite steht rechts oben nur „Menü“; jede Seite hat „Zurück“; Einstellungen ohne Hauptaktion und mit dem Abschnitt „Luftraumwarnungen“; „Ins Logbuch“ öffnet den Eintrag des letzten Flugs; Checklisten bleiben bis Schritt 4 ein Blatt; Seiten decken auch im Flug die Karte.
+- **Wortwahl bestätigen:** „Zurück“, „Übersicht“, „Öffnen“, „Ändern“, „Wählen“, „Duplizieren“, „geöffnet“, „gewählt“, „Neues Flugzeug“, „Neue Checkliste“, „Übernehmen“, „Neu einlesen“, „Weitergeben“, „Alle Einträge“, „Änderungen verwerfen?“.
+- **Ansehen auf dem iPad,** auch mit der Bildschirmtastatur.
+
 Offen aus Schritt 2, für Rene:
 
 - **„Reserve unterschritten“ und „Ankunft bei Nacht“:** Beide sind in der Liste „Briefing“ ein Hinweis und zeigen deshalb am Reiter „offen“, kein Warnzeichen. Sollen sie ein Problem sein, ändert sich die Liste „Briefing“ (BRF-001). Die Angabe „Tageslicht“ im Ergebnis folgt derselben Stufe (bei Nacht amber statt rot).
@@ -34,7 +44,7 @@ Offen aus Schritt 1, für Rene:
 - **Abweichungen vom Entwurf durchsehen**, vor allem: Kacheln „NOTAM“ und „Verkehr“ gibt es nur mit Daten; „Automatisch“ behält bei verlorener Position den letzten Ort; lange Rufnamen stehen klein über der Frequenz.
 - „NOTAM“ und „Verkehr“ hat am Bildschirm noch niemand geschaltet (im Simulator gab es dazu keine Daten).
 
-Nächster Schritt: Schritt 3 „Listen und Seiten“ (UX-020 und UX-021), danach die Schritte 4 bis 6 in der Reihenfolge aus bedienung-c3.md.
+Nächster Schritt: Durchsicht von Schritt 3 und sein Pull Request auf Renes Wort; danach Schritt 4 „Blätter über der Karte“ (UX-030 und UX-031) und die Schritte 5 und 6 in der Reihenfolge aus bedienung-c3.md.
 
 ## M11 Höhenwind, Etappen, Flugplan, Logbuch (in `main` seit dem 2.12.2026, Pull Request 30; Aufgeben des Flugplans nicht möglich)
 
@@ -65,7 +75,7 @@ Offen für Rene:
 - **Open-Meteo:** Die kostenlose Schnittstelle ist nur für nicht kommerzielle Nutzung, und die Abfrage nennt die Route. Vor einer Veröffentlichung zu entscheiden: dabei bleiben, bezahlter Zugang, oder ein eigener Dienst aus den offenen Daten des DWD.
 - **Schwellen bestätigen:** 30 NM zwischen den Stützstellen, drei Stunden bis zum Erneuern, sechs Stunden bis „veraltet“, 3 km um einen Flugplatz für den Ort im Logbuch.
 
-Nächster Schritt nach M11: der Umbau der Bedienung nach Entwurf C3 (siehe oben; die Schritte 1 und 2 sind gebaut, Schritt 3 ist der nächste), danach M12 Beta auf Renes Wort.
+Nächster Schritt nach M11: der Umbau der Bedienung nach Entwurf C3 (siehe oben; die Schritte 1 bis 3 sind gebaut, Schritt 4 ist der nächste), danach M12 Beta auf Renes Wort.
 
 ## M10 NOTAMs und aktive Sperrgebiete (in `main` seit dem 2.12.2026, Pull Request 28; Vollständigkeit, Lizenz und TRA offen)
 

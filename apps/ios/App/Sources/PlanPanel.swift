@@ -144,21 +144,20 @@ struct PlanSections {
             } : nil)
             if waypoints.count > 1 {
                 HStack(spacing: 10) {
-                    Button("Zeigen") { model.showRouteOnMap() }
+                    WordButton("Zeigen", spoken: "Route auf der Karte zeigen") { model.showRouteOnMap() }
                     if editing {
-                        Button("Umkehren") { model.reverseRoute() }
+                        WordButton("Umkehren", spoken: "Route umkehren") { model.reverseRoute() }
                         Spacer(minLength: 0)
-                        Button("Leeren", role: .destructive) { model.clearRoute() }
+                        WordButton("Leeren", destructive: true, spoken: "Route leeren") { model.clearRoute() }
+                    } else {
+                        Spacer(minLength: 0)
                     }
                 }
-                .buttonStyle(.bordered)
-                .lineLimit(1)
-                .font(.subheadline.weight(.semibold))
             } else if waypoints.count == 1, editing {
-                Button(role: .destructive) { model.clearRoute() } label: {
-                    Label("Leeren", systemImage: "trash")
+                HStack {
+                    WordButton("Leeren", destructive: true, spoken: "Route leeren") { model.clearRoute() }
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.bordered)
             }
         } header: {
             HStack {
@@ -480,10 +479,9 @@ struct PlanSections {
                     Text("Ohne Geländedaten: \(Format.nauticalMiles(terrain.withoutDataNm)) der Route.")
                         .font(.subheadline)
                 }
-                Button {
-                    showProfile()
-                } label: {
-                    Label("Höhenprofil ausklappen", systemImage: "chart.xyaxis.line")
+                HStack {
+                    WordButton("Höhenprofil ausklappen", symbol: "chart.xyaxis.line") { showProfile() }
+                    Spacer(minLength: 0)
                 }
             } header: {
                 Text("Gelände")
@@ -627,6 +625,8 @@ struct SearchRow: View {
                         .frame(width: 44, height: 52)
                 }
                 .buttonStyle(.borderless)
+                // Zeichen in der Farbe der Schrift: Blau ist in der App keine Farbe für Knöpfe.
+                .tint(Color.primary)
                 .accessibilityLabel("Flugplatzinfos \(hit.title)")
             }
             if let direct {
@@ -636,6 +636,8 @@ struct SearchRow: View {
                         .frame(width: 44, height: 52)
                 }
                 .buttonStyle(.borderless)
+                // Zeichen in der Farbe der Schrift: Blau ist in der App keine Farbe für Knöpfe.
+                .tint(Color.primary)
                 .accessibilityLabel("Direct-To \(hit.title)")
             }
         }
@@ -672,7 +674,7 @@ struct WaypointRow: View {
                         .monospacedDigit()
                         .frame(width: 26, height: 26)
                         .foregroundStyle(isTarget ? Color.white : Color.primary)
-                        .background(isTarget ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Circle())
+                        .background(isTarget ? Design.route : Color(uiColor: .tertiarySystemFill), in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text(waypoint.name)
                             .font(.headline)
@@ -705,6 +707,8 @@ struct WaypointRow: View {
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.borderless)
+                // Zeichen in der Farbe der Schrift: Blau ist in der App keine Farbe für Knöpfe.
+                .tint(Color.primary)
                 .accessibilityLabel(waypoint.stop == nil
                     ? "Zwischenlandung in \(waypoint.name) eintragen"
                     : "Zwischenlandung in \(waypoint.name) ändern")
@@ -716,6 +720,8 @@ struct WaypointRow: View {
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.borderless)
+                // Zeichen in der Farbe der Schrift: Blau ist in der App keine Farbe für Knöpfe.
+                .tint(Color.primary)
                 .accessibilityLabel("Flugplatzinfos \(waypoint.name)")
             }
             if showsMoves {
@@ -729,7 +735,7 @@ struct WaypointRow: View {
                         .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.borderless)
-                .tint(.red)
+                .tint(Design.destructive)
                 .accessibilityLabel("\(waypoint.name) aus der Route entfernen")
             }
         }
@@ -744,6 +750,8 @@ struct WaypointRow: View {
                 .frame(width: 40, height: 44)
         }
         .buttonStyle(.borderless)
+        // Zeichen in der Farbe der Schrift: Blau ist in der App keine Farbe für Knöpfe.
+        .tint(Color.primary)
         .disabled(action == nil)
         .accessibilityLabel(label)
     }
@@ -1339,8 +1347,11 @@ struct StopEditor: View {
                 }
                 if draft.planned {
                     Section {
-                        Button("Zwischenlandung zurücknehmen", role: .destructive) {
-                            if model.setStop(at: draft.index, nil) { dismiss() }
+                        HStack {
+                            WordButton("Zwischenlandung zurücknehmen", destructive: true) {
+                                if model.setStop(at: draft.index, nil) { dismiss() }
+                            }
+                            Spacer(minLength: 0)
                         }
                     }
                 }
@@ -1481,9 +1492,7 @@ private struct QnhRow: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(line.spoken)
-            Button("Ändern", action: change)
-                .buttonStyle(.bordered)
-                .accessibilityLabel("QNH ändern")
+            WordButton("Ändern", spoken: "QNH ändern", action: change)
         }
     }
 }

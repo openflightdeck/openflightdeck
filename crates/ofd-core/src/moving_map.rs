@@ -25,9 +25,10 @@ use crate::mapstyle::label_text;
 use crate::menu::Menu;
 use crate::messages::Message;
 use crate::next_zone::NextZone;
+use crate::pages::PageFrame;
 use crate::phase::PhaseStatus;
 use crate::plan::{PlannedWaypoint, WaypointKind};
-use crate::plan_page::PlanPlace;
+use crate::plan_page::{PlanPlace, PlanView};
 use crate::points::NamedPoint;
 use crate::sources::SourceLine;
 use crate::state::DataStatus;
@@ -434,6 +435,13 @@ pub struct DisplayState {
     /// hat (UX-010); `None`, solange er nicht gewählt hat: Dann richtet
     /// sich die Seite nach dem Format.
     pub plan_profile_open: Option<bool>,
+    /// Die offenen Seiten über dem Bereich (UX-021), die unterste zuerst,
+    /// die sichtbare zuletzt. Leer, solange der Bereich selbst zu sehen
+    /// ist.
+    pub pages: Vec<PageFrame>,
+    /// In der Nachbereitung: ob die Seite oder die Karte zu sehen ist
+    /// (UX-021). Außerhalb ohne Bedeutung.
+    pub debrief_view: PlanView,
     /// Die Meldungen links oben, von oben nach unten (UX-003).
     pub messages: Vec<Message>,
     /// Das Feld Flugdaten (UX-002); `None` in Bereichen ohne es und wenn

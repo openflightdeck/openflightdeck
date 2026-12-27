@@ -239,18 +239,43 @@ impl Logbook {
         Ok(())
     }
 
-    /// Das Logbuch für die Oberfläche, der jüngste Flug zuerst.
-    pub(crate) fn view(&self) -> LogbookView {
-        let mut entries = self.entries.clone();
-        entries.sort_by(|a, b| b.moment().cmp(&a.moment()).then(b.id.cmp(&a.id)));
+    /// Ein Eintrag über seine Kennung.
+    pub(crate) fn entry(&self, id: LogEntryId) -> Result<&LogEntry, CoreError> {
+        self.entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .ok_or(CoreError::UnknownLogEntry { id })
+    }
+
+    /// Der Eintrag zu dem Flug, den der Pilot zu `ended` beendet hat; der
+    /// jüngste, falls es mehrere gibt.
+    pub(crate) fn entry_ended_at(&self, ended: UtcTime) -> Option<&LogEntry> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|entry| entry.ended == Some(ended))
+    }
+
+    /// Die Summen; simulierte Flüge zählen nicht.
+    pub(crate) fn totals(&self) -> LogTotals {
         let mut totals = LogTotals::default();
-        for entry in entries.iter().filter(|entry| !entry.simulated) {
+        for entry in self.entries.iter().filter(|entry| !entry.simulated) {
             totals.flights += 1;
             totals.block_time += entry.block_time;
             totals.flight_time += entry.flight_time;
             totals.landings = totals.landings.saturating_add(entry.landings);
         }
-        LogbookView { entries, totals }
+        totals
+    }
+
+    /// Das Logbuch für die Oberfläche, der jüngste Flug zuerst.
+    pub(crate) fn view(&self) -> LogbookView {
+        let mut entries = self.entries.clone();
+        entries.sort_by(|a, b| b.moment().cmp(&a.moment()).then(b.id.cmp(&a.id)));
+        LogbookView {
+            entries,
+            totals: self.totals(),
+        }
     }
 
     /// `logbook.export`: das Logbuch als Tabelle (CSV mit Semikolon), der

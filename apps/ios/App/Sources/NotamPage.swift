@@ -78,16 +78,18 @@ struct NotamSourceSection: View {
     }
 }
 
-/// Die NOTAMs zum offenen Flug (NTM-004): nach Startplatz, Zielplatz, Route
-/// und Gebiet, am Ende, was voraussichtlich nichts bedeutet.
-struct NotamSheet: View {
+/// Die Seite „NOTAM“ (NTM-004, UX-021): die NOTAM zum offenen Flug nach
+/// Startplatz, Zielplatz, Route und Gebiet, am Ende, was voraussichtlich
+/// nichts bedeutet. Darunter immer Quelle und Alter. Unten rechts liest
+/// „Neu einlesen“ das neueste Paket aus der Paketablage.
+struct NotamPage: View {
     let model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    let frame: PageFrameView
     @State private var notams: FlightNotamsView?
 
     var body: some View {
-        NavigationStack {
-            List {
+        PageScaffold(model: model, title: frame.title, subtitle: frame.subtitle, back: { model.pageBack() }) { _ in
+            PageList {
                 if let notams {
                     Section {
                         Text(notams.window)
@@ -117,22 +119,25 @@ struct NotamSheet: View {
                     NotamSourceSection(status: notams.status)
                 }
             }
-            .navigationTitle("NOTAMs zum Flug")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Fertig") { dismiss() }
-                }
-            }
-            .task {
-                // Solange das Blatt offen ist, altert der Abruf, und es
-                // kann ein neues Paket kommen.
-                while !Task.isCancelled {
-                    model.loadNotams()
-                    notams = model.flightNotams()
-                    try? await Task.sleep(for: .seconds(30))
+        } primary: {
+            if let label = frame.primary {
+                PrimaryButton(label: label, symbol: "arrow.clockwise", spoken: "NOTAM-Paket neu einlesen") {
+                    reload()
                 }
             }
         }
+        .task {
+            // Solange die Seite offen ist, altert der Abruf, und es kann
+            // ein neues Paket kommen.
+            while !Task.isCancelled {
+                reload()
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+
+    private func reload() {
+        model.loadNotams()
+        notams = model.flightNotams()
     }
 }
