@@ -19,9 +19,6 @@ pub enum MenuEntry {
     Aircraft,
     /// Die Checklisten des Flugzeugs.
     Checklists,
-    /// Die Spalte mit Route und Navlog in der Planung. Sie entfällt, sobald
-    /// die Planung eine eigene Seite ist (UX-010).
-    RouteAndNavlog,
     /// Das Navlog im Flug, zum Lesen.
     Navlog,
     /// Das Logbuch.
@@ -38,7 +35,6 @@ impl MenuEntry {
             Self::Flights => "flights",
             Self::Aircraft => "aircraft",
             Self::Checklists => "checklists",
-            Self::RouteAndNavlog => "route",
             Self::Navlog => "navlog",
             Self::Logbook => "logbook",
             Self::Settings => "settings",
@@ -52,7 +48,6 @@ impl MenuEntry {
             Self::Flights => wording::FLIGHTS,
             Self::Aircraft => wording::AIRCRAFT,
             Self::Checklists => wording::CHECKLISTS,
-            Self::RouteAndNavlog => wording::ROUTE_AND_NAVLOG,
             Self::Navlog => wording::NAVLOG,
             Self::Logbook => wording::LOGBOOK,
             Self::Settings => wording::SETTINGS,
@@ -64,11 +59,13 @@ impl Phase {
     /// Was im Menü zu diesem Bereich gehört (UX-007), in der Reihenfolge
     /// der Zeilen. Die drei Bereiche darüber und die Einstellungen darunter
     /// stehen in jedem Bereich da und deshalb nicht in der Tabelle.
+    ///
+    /// Die Planung hat keine Zeile für Route und Navlog: Beides steht auf
+    /// der Seite Planung (UX-010), und von der Karte führt „Plan“ dorthin.
     #[must_use]
     pub fn menu(self) -> &'static [MenuEntry] {
         match self {
             Self::Plan => &[
-                MenuEntry::RouteAndNavlog,
                 MenuEntry::Flights,
                 MenuEntry::Aircraft,
                 MenuEntry::Checklists,
@@ -180,15 +177,12 @@ mod tests {
     }
 
     /// UX-007: Was jeder Bereich im Menü zeigt, nach
-    /// `docs/bedienung-c3.md`. Die Planung führt bis zum zweiten Schritt des
-    /// Umbaus zusätzlich zur Spalte mit Route und Navlog.
+    /// `docs/bedienung-c3.md`. Route und Navlog stehen in der Planung auf
+    /// der Seite (UX-010) und haben keine Zeile im Menü mehr.
     #[test]
     fn ux_007_menu_of_each_phase() {
-        use MenuEntry::{Aircraft, Checklists, Flights, Logbook, Navlog, RouteAndNavlog, Settings};
-        assert_eq!(
-            Phase::Plan.menu(),
-            [RouteAndNavlog, Flights, Aircraft, Checklists]
-        );
+        use MenuEntry::{Aircraft, Checklists, Flights, Logbook, Navlog, Settings};
+        assert_eq!(Phase::Plan.menu(), [Flights, Aircraft, Checklists]);
         assert_eq!(Phase::Fly.menu(), [Navlog, Checklists]);
         assert_eq!(Phase::Debrief.menu(), [Logbook, Flights]);
 
@@ -270,7 +264,6 @@ mod tests {
                 MenuEntry::Flights,
                 MenuEntry::Aircraft,
                 MenuEntry::Checklists,
-                MenuEntry::RouteAndNavlog,
                 MenuEntry::Navlog,
                 MenuEntry::Logbook,
                 MenuEntry::Settings
@@ -280,7 +273,6 @@ mod tests {
                 "Flüge",
                 "Flugzeuge",
                 "Checklisten",
-                "Route und Navlog",
                 "Navlog",
                 "Logbuch",
                 "Einstellungen"

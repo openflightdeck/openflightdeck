@@ -32,6 +32,7 @@ pub mod notams;
 pub mod packages;
 pub mod phase;
 pub mod plan;
+pub mod plan_page;
 pub mod points;
 pub mod profile;
 pub mod sim;
@@ -77,6 +78,10 @@ pub use plan::{
     FuelGap, FuelState, MAX_GROUND_TIME, NavlogState, PlannedStage, PlannedStop, PlannedWaypoint,
     Planning, RouteHit, RoutePlan, RouteStatus, RouteTerrain, WaypointKind, WindBasis,
     calculation_basis, climb_assumption, plan_vertical_lines, vertical_lines,
+};
+pub use plan_page::{
+    OpenPoint, PlanPage, PlanPlace, PlanPrimary, PlanStep, PlanView, PointLevel, ResultCell,
+    ResultTone, StepState, StepStatus,
 };
 pub use points::{NamedPoint, NearbyAirport, PointIndex, PointKey, PointKind, SearchHit};
 pub use profile::{

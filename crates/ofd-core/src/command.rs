@@ -30,6 +30,7 @@ use crate::moving_map::{InspectMap, Inspection, Orientation};
 use crate::notams::{FlightNotams, NotamStatus, NotamView};
 use crate::phase::{Phase, PhaseChange};
 use crate::plan::{PlannedStop, RouteHit, RoutePlan, RouteStatus};
+use crate::plan_page::{PlanPage, PlanStep, PlanView};
 use crate::points::{NearbyAirport, PointKey, SearchHit};
 use crate::profile::{Profile, ProfileRequest};
 use crate::state::DataStatus;
@@ -586,6 +587,27 @@ pub enum Command {
     },
     /// Das Logbuch als Tabelle zum Herausgeben.
     ExportLogbook,
+    /// Wechselt in der Planung zwischen der Seite und der Karte (UX-010).
+    /// Der Schritt bleibt, wie er ist: „Plan“ führt von der Karte in ihn
+    /// zurück.
+    SetPlanView(PlanView),
+    /// Öffnet einen Schritt der Planung (UX-010) und zeigt die Seite.
+    SetPlanStep(PlanStep),
+    /// Klappt das Höhenprofil der Seite Planung aus oder ein (UX-010). Die
+    /// Wahl gilt für jeden Flug und wird mit den Ebenen gesichert.
+    SetPlanProfile {
+        /// Ausgeklappt oder schmal.
+        open: bool,
+    },
+    /// Die Seite Planung (UX-010, UX-011): der Flug als Überschrift, das
+    /// Ergebnis in einem Feld und die vier Schritte mit ihrem Stand.
+    DescribePlanPage {
+        /// Jetzt, für das Alter der Daten.
+        clock: Clock,
+        /// Sekunden östlich von UTC, wenn Uhrzeiten als Ortszeit dastehen
+        /// sollen; sonst stehen sie in UTC da.
+        local_offset_s: Option<i32>,
+    },
 }
 
 /// Ein Schritt beim Bearbeiten der Route.
@@ -681,7 +703,7 @@ impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] und die Ebenen von
     /// [`Command::SetLayer`] stehen an deren Stelle.
-    pub const IDS: [&'static str; 103] = [
+    pub const IDS: [&'static str; 107] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -785,6 +807,10 @@ impl Command {
         "logbook.delete",
         "logbook.restore",
         "logbook.export",
+        "plan.view",
+        "plan.step",
+        "plan.profile",
+        "plan.page",
     ];
 
     /// Feste Kennung des Commands, z.B. für Protokolle und den MCP-Kanal.
@@ -875,6 +901,10 @@ impl Command {
             Self::DeleteLogEntry { .. } => "logbook.delete",
             Self::RestoreLogbook { .. } => "logbook.restore",
             Self::ExportLogbook => "logbook.export",
+            Self::SetPlanView(_) => "plan.view",
+            Self::SetPlanStep(_) => "plan.step",
+            Self::SetPlanProfile { .. } => "plan.profile",
+            Self::DescribePlanPage { .. } => "plan.page",
         }
     }
 }
@@ -1020,6 +1050,8 @@ pub enum Outcome {
     Logbook(LogbookView),
     /// Antwort auf [`Command::ExportLogbook`]: die Tabelle als Text.
     Export(String),
+    /// Antwort auf [`Command::DescribePlanPage`].
+    PlanPage(Box<PlanPage>),
 }
 
 /// Fehler des Kerns.
@@ -1701,6 +1733,13 @@ mod tests {
                 snapshot: String::new(),
             },
             Command::ExportLogbook,
+            Command::SetPlanView(crate::PlanView::Map),
+            Command::SetPlanStep(crate::PlanStep::Navlog),
+            Command::SetPlanProfile { open: true },
+            Command::DescribePlanPage {
+                clock,
+                local_offset_s: None,
+            },
         ];
         let ids: Vec<&str> = commands.iter().map(Command::id).collect();
         assert_eq!(ids, Command::IDS);

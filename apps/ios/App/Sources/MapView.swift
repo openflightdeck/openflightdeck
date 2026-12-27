@@ -54,8 +54,8 @@ struct MapView: UIViewRepresentable {
             let center = mapView?.centerCoordinate ?? CLLocationCoordinate2D(latitude: 51.2, longitude: 10.4)
             return (center.latitude, center.longitude)
         }
-        model.onShowRoute = { [weak coordinator = context.coordinator] waypoints in
-            coordinator?.show(waypoints)
+        model.onShowRoute = { [weak coordinator = context.coordinator] waypoints, gliding in
+            coordinator?.show(waypoints, gliding: gliding)
         }
         model.onFocus = { [weak coordinator = context.coordinator] focus in
             coordinator?.show(focus)
@@ -325,10 +325,12 @@ struct MapView: UIViewRepresentable {
             mapView?.isScrollEnabled = true
         }
 
-        /// Bringt alle Wegpunkte in den sichtbaren Teil der Karte.
-        func show(_ waypoints: [RouteWaypointView]) {
+        /// Bringt alle Wegpunkte in den sichtbaren Teil der Karte: gleitend,
+        /// oder mit einem Sprung, wenn die Karte im selben Augenblick erst
+        /// hinter der Seite Planung hervorkommt.
+        func show(_ waypoints: [RouteWaypointView], gliding: Bool = true) {
             guard let mapView, let first = waypoints.first else { return }
-            model.setFollow(false)
+            endFollow()
             var south = first.lat, north = first.lat, west = first.lon, east = first.lon
             for waypoint in waypoints {
                 south = min(south, waypoint.lat)
@@ -345,7 +347,21 @@ struct MapView: UIViewRepresentable {
             // dazu.
             let camera = mapView.cameraThatFitsCoordinateBounds(bounds, edgePadding: Self.framePadding)
             camera.heading = mapView.camera.heading
-            move(to: camera)
+            move(to: camera, gliding: gliding)
+        }
+
+        /// Die Karte folgt dem Flugzeug nicht mehr, weil sie einen Ort
+        /// zeigen soll. Solange sie mit Kurs oben folgt, liegt ihre Mitte
+        /// unter der Bildschirmmitte; dieser Rand gilt hier sofort nicht
+        /// mehr, nicht erst mit dem nächsten Takt. Sonst rechnete die Karte
+        /// den Ausschnitt für ein Drittel weniger Höhe und zeigte die Route
+        /// zu klein.
+        private func endFollow() {
+            model.setFollow(false)
+            guard let mapView, mapView.contentInset.top > 1 else { return }
+            var inset = mapView.contentInset
+            inset.top = 0
+            mapView.setContentInset(inset, animated: false, completionHandler: nil)
         }
 
         /// Bringt die Karte zu einem Ausschnitt: gleitend, oder mit einem
@@ -367,7 +383,7 @@ struct MapView: UIViewRepresentable {
         /// wird, zeichnet er ins Overlay.
         func show(_ focus: FocusView) {
             guard let mapView else { return }
-            model.setFollow(false)
+            endFollow()
             let bounds = MLNCoordinateBounds(
                 sw: CLLocationCoordinate2D(latitude: focus.south, longitude: focus.west),
                 ne: CLLocationCoordinate2D(latitude: focus.north, longitude: focus.east)
