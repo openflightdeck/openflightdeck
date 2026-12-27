@@ -30,10 +30,12 @@ use crate::alerting::Contact;
 use crate::alerting::{
     AlertDisplay, AlertMonitoring, level_label, minutes_seconds, nautical_miles,
 };
+use crate::arrival::ArrivalOffer;
 use crate::library::PackageKind;
 use crate::moving_map::{DataNotice, Ownship, PositionNotice, RouteDisplay};
 use crate::next_zone::{NextZone, frequency_text};
 use crate::phase::PhaseContent;
+use crate::points::PointKey;
 use crate::sim::SimulationDisplay;
 use crate::traffic::TrafficStatus;
 use crate::wording;
@@ -68,6 +70,8 @@ pub enum MessageKind {
     Highlight,
     /// Das Angebot, den Flug zu beenden.
     EndFlight,
+    /// Das Angebot, das Blatt zum Zielplatz zu öffnen (UX-041).
+    Arrival,
     /// Die Zeile, die die Zahl der übrigen Meldungen nennt.
     More,
 }
@@ -136,6 +140,11 @@ pub enum MessageAction {
     ResumeSimulation,
     /// Beendet die Simulation ([`crate::Command::EndSimulation`]).
     EndSimulation,
+    /// Öffnet das Blatt zu diesem Flugplatz ([`crate::Command::OpenSheet`]).
+    OpenAirport {
+        /// Der Flugplatz.
+        key: PointKey,
+    },
 }
 
 /// Ein zweiter Knopf im Feld einer Meldung, rechts neben dem ersten.
@@ -206,14 +215,15 @@ mod rank {
     pub(super) const MONITORING: u8 = 4;
     pub(super) const ALERT_NOTICE: u8 = 5;
     pub(super) const NEXT_ZONE: u8 = 6;
-    pub(super) const ACCURACY: u8 = 7;
-    pub(super) const DIRECT_TO: u8 = 8;
-    pub(super) const ROUTE_CHANGE: u8 = 9;
-    pub(super) const END_FLIGHT: u8 = 10;
-    pub(super) const ACKNOWLEDGED: u8 = 11;
-    pub(super) const TRAFFIC: u8 = 12;
-    pub(super) const DATA: u8 = 13;
-    pub(super) const HIGHLIGHT: u8 = 14;
+    pub(super) const ARRIVAL: u8 = 7;
+    pub(super) const ACCURACY: u8 = 8;
+    pub(super) const DIRECT_TO: u8 = 9;
+    pub(super) const ROUTE_CHANGE: u8 = 10;
+    pub(super) const END_FLIGHT: u8 = 11;
+    pub(super) const ACKNOWLEDGED: u8 = 12;
+    pub(super) const TRAFFIC: u8 = 13;
+    pub(super) const DATA: u8 = 14;
+    pub(super) const HIGHLIGHT: u8 = 15;
 }
 
 /// Woraus die Meldungen gebaut werden: der Stand, wie der Kern ihn für
@@ -239,6 +249,9 @@ pub(crate) struct MessageInputs<'a> {
     /// „Rückgängig“ bei den Meldungen stehen soll.
     pub route_change: Option<&'a str>,
     pub offer_end: bool,
+    /// Das Angebot, das Blatt zum Zielplatz zu öffnen, wenn es sich nicht
+    /// von selbst öffnen konnte (UX-041).
+    pub arrival: Option<&'a ArrivalOffer>,
 }
 
 /// Alter des letzten Fixes: auf ganze Sekunden, bei längeren Zeiten gröber.
@@ -382,6 +395,26 @@ pub(crate) fn messages(inputs: &MessageInputs<'_>) -> Vec<Message> {
         })
     {
         list.push(zone_message(zone));
+    }
+    // Konnte sich das Blatt zum Zielplatz nicht von selbst öffnen, bietet
+    // eine Meldung es an (UX-041). Sie ist ein eigenes Feld, auch wenn die
+    // Zeile darüber schon diesen Platz als Ziel nennt: Ein Knopf in jener
+    // Zeile nähme der Frequenz des Platzes den Raum.
+    if let Some(offer) = inputs.arrival {
+        list.push(Message {
+            detail: Some(wording::ARRIVAL_DETAIL.to_owned()),
+            action: MessageAction::OpenAirport {
+                key: offer.key.clone(),
+            },
+            action_label: Some(wording::ROW_OPEN),
+            ..plain(
+                MessageKind::Arrival,
+                "arrival",
+                MessageTone::Plain,
+                format!("{} {}", wording::ARRIVAL, offer.name),
+                rank::ARRIVAL,
+            )
+        });
     }
 
     // Am Boden beim Planen ist eine fehlende Position der gewöhnliche
@@ -760,9 +793,130 @@ fn data_lines(notices: &[DataNotice]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{data_lines, fields_over_sheet, fit, fit_over_sheet, rank, rest_title};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use ofd_geo::LatLon;
+    use ofd_navdata::{Airport, AirportKind, CalendarDate, Origin, Source};
+    use ofd_units::Distance;
+
+    use super::{
+        MessageAction, MessageInputs, MessageKind, MessageTone, data_lines, fields_over_sheet, fit,
+        fit_over_sheet, messages, rank, rest_title,
+    };
+    use crate::alerting::AlertMonitoring;
+    use crate::arrival::ArrivalOffer;
     use crate::library::PackageKind;
     use crate::moving_map::DataNotice;
+    use crate::next_zone::NextZone;
+    use crate::phase::Phase;
+    use crate::points::{PointKey, PointKind};
+
+    /// UX-041: Konnte sich das Blatt zum Zielplatz nicht von selbst öffnen,
+    /// bietet eine Meldung „Zielplatz EDDC“ es mit „Öffnen“ an. Die Zeile
+    /// „Ziel …“ zum selben Platz bleibt, wie sie ist, mit ihrer Frequenz;
+    /// das Angebot steht als eigenes Feld gleich darunter. Wichtiger als
+    /// eine Luftraummeldung ist das Angebot nie.
+    #[test]
+    fn ux_041_arrival_offer_is_a_message() {
+        let airport = Arc::new(Airport {
+            name: "DRESDEN".to_owned(),
+            icao: Some("EDDC".to_owned()),
+            kind: AirportKind::InternationalAirport,
+            position: LatLon::new(51.1344, 13.7681).unwrap(),
+            elevation: None,
+            runways: Vec::new(),
+            frequencies: Vec::new(),
+            ppr: false,
+            private_use: false,
+            origin: Origin {
+                source: Source::OpenAip,
+                record_id: "dresden".to_owned(),
+                as_of: CalendarDate::new(2026, 11, 28).unwrap(),
+            },
+        });
+        let key = |record_id: &str| PointKey {
+            kind: PointKind::Airport,
+            source: Source::OpenAip,
+            record_id: record_id.to_owned(),
+        };
+        let offer = ArrivalOffer {
+            key: key("dresden"),
+            name: "EDDC".to_owned(),
+        };
+        let inputs = |next_zone, arrival| MessageInputs {
+            content: Phase::Fly.content(),
+            alerts: &[],
+            next_zone,
+            position_notice: None,
+            last_fix_age: None,
+            ownship: None,
+            monitoring: AlertMonitoring::Active,
+            simulation: None,
+            simulation_ended: false,
+            traffic: None,
+            data: &[],
+            route: None,
+            highlight: None,
+            route_change: None,
+            offer_end: false,
+            arrival,
+        };
+
+        // Ohne Angebot keine Meldung.
+        assert!(messages(&inputs(None, None)).is_empty());
+
+        // Für sich: ein eigenes Feld.
+        let list = messages(&inputs(None, Some(&offer)));
+        let [message] = list.as_slice() else {
+            panic!("{list:?}");
+        };
+        assert_eq!(message.kind, MessageKind::Arrival);
+        assert_eq!(message.title, "Zielplatz EDDC");
+        assert_eq!(
+            message.detail.as_deref(),
+            Some("Pisten, Wind und Frequenzen")
+        );
+        assert_eq!(message.action_label, Some("Öffnen"));
+        assert_eq!(
+            message.action,
+            MessageAction::OpenAirport {
+                key: key("dresden")
+            }
+        );
+        assert_eq!(message.tone, MessageTone::Plain);
+        assert!(!message.is_airspace());
+        // Jede Warnung, jede Vorsicht, jeder Hinweis zu einem Luftraum
+        // geht vor.
+        const {
+            assert!(rank::ARRIVAL > rank::ALERT_NOTICE);
+            assert!(rank::ARRIVAL > rank::NEXT_ZONE);
+        }
+
+        // Die Zeile zum Ziel nennt denselben Platz: Sie bleibt, wie sie
+        // ist, mit ihrer Frequenz, und das Angebot steht darunter.
+        let zone = NextZone::Destination {
+            airport: Arc::clone(&airport),
+            title: "EDDC DRESDEN".to_owned(),
+            distance: Distance::from_nm(8.0).unwrap(),
+            time: Some(Duration::from_secs(288)),
+            contact: None,
+        };
+        let plain = messages(&inputs(Some(&zone), None));
+        let [line] = plain.as_slice() else {
+            panic!("{plain:?}");
+        };
+        assert!(line.title.starts_with("Ziel EDDC DRESDEN"));
+        let list = messages(&inputs(Some(&zone), Some(&offer)));
+        let [first, second] = list.as_slice() else {
+            panic!("{list:?}");
+        };
+        assert_eq!(first, line);
+        assert_eq!(first.action_label, None);
+        assert_eq!(second.kind, MessageKind::Arrival);
+        assert_eq!(second.title, "Zielplatz EDDC");
+        assert_eq!(second.action_label, Some("Öffnen"));
+    }
 
     /// UX-003: Sind Navigationsdaten und Luftfahrtlayer gleich alt, steht
     /// dafür ein Satz da und darunter, wo sich die Daten erneuern lassen.

@@ -149,7 +149,7 @@ Gebaut wird in kleinen Pull Requests, jeder für sich lauffähig. Nach jedem ist
 3. **Listen und Seiten** (UX-020 und UX-021): Flüge, Flugzeuge, Flugzeug ändern, Nachbereitung, Logbuch, Einstellungen, NOTAM, Flugplan nach den Regeln oben.
 4. **Blätter über der Karte** (UX-030 und UX-031): Flugplatz, Nearest, „Was ist hier“, Navlog und Checkliste im Flug; Route im Flug ändern mit „Rückgängig“.
 5. **Simulation** (UX-040): Start aus dem Briefing neben „Flug starten“, gelber Rahmen, Pause, Beenden. Gebaut am 27.12.2026 ohne Tempo; warum, steht unten unter „Stand: Schritt 5 ist gebaut“.
-6. **Zielplatz** (UX-041): Skizze des Platzes aus Pisten und Wind, die sich beim Antippen des Platzes und kurz vor dem Ziel öffnet; Platz für die Sichtanflugkarte der DFS, sobald sie zustimmt.
+6. **Zielplatz** (UX-041): Skizze des Platzes aus Pisten und Wind, die sich beim Antippen des Platzes und kurz vor dem Ziel öffnet; Platz für die Sichtanflugkarte der DFS, sobald sie zustimmt. Gebaut am 27.12.2026; die Skizze steht so im Blatt, dass später eine Karte an ihrer Stelle stehen kann, ein sichtbarer Platzhalter ist es nicht. Siehe unten unter „Stand: Schritt 6 ist gebaut“.
 
 ## Was am Bildschirm geprüft wird
 
@@ -785,7 +785,7 @@ In der Planung liegt ein Blatt über der Seite und ist höher; hier der Flugplat
 | Wetter jetzt (METAR), Wind je Piste, Vorhersage (TAF), Quelle des Wetters | unverändert |
 | Pisten, Frequenzen | unverändert |
 | NOTAMs zum Platz mit Stand und Vorbehalt | unverändert |
-| Platzrunde (Hinweis auf AIP und Sichtanflugkarte) | unverändert |
+| Platzrunde (Hinweis auf AIP und Sichtanflugkarte) | unverändert; mit Schritt 6 entfallen, der Verweis auf AIP und Sichtanflugkarte steht jetzt unter der Skizze |
 | Daten: Herkunft, Stand, „Nicht für die Navigation“ | unverändert |
 
 **Nächste Flugplätze**
@@ -877,7 +877,7 @@ In der Planung liegt ein Blatt über der Seite und ist höher; hier der Flugplat
 - **Mit eingeblendeter Bildschirmtastatur** ist die Suche hinter „Einfügen“ nicht gesehen; der Simulator hatte die Tastatur des Mac.
 - **Im Programm `ofd`** gibt es die Befehle für Blätter nicht (es hat keinen Bildschirm) und „Rückgängig“ auch nicht; `route.insert-ahead` und `route.undo` sind bisher nur über den Kern und die App erreichbar.
 - **Die Wortwahl** der neuen Wörter hat Rene noch nicht bestätigt: „Schließen“, „Höher“, „Niedriger“, „Einfügen“, „Entfernen“, „Rückgängig“, „Route geändert“, „Was ist hier“, „Nächste Flugplätze“, „Dieser Ort“.
-- **Blatt für den Zielplatz** (Skizze mit Pisten und Wind) kommt mit Schritt 6 und nutzt denselben Aufbau.
+- **Blatt für den Zielplatz** (Skizze mit Pisten und Wind) kommt mit Schritt 6 und nutzt denselben Aufbau. Gebaut am 27.12.2026, siehe „Stand: Schritt 6 ist gebaut“.
 
 ## Stand: Schritt 5 ist gebaut (27.12.2026)
 
@@ -988,3 +988,138 @@ Echte Bewegung während der Simulation: Der Simulator bekam eine echte Position,
 - **VoiceOver:** Das Wort am Rahmen ist als Text lesbar; ob VoiceOver es in dem eigenen Fenster erreicht, ist nicht geprüft. Die Meldung mit ihren Knöpfen ist es („Simulation: Anhalten“, „Simulation: Beenden“).
 - **Tempo** (siehe Abweichung 1) und der einfache Schalter (Abweichung 2) sind Entscheidungen für Rene.
 - **Die Wortwahl** der neuen Wörter hat Rene noch nicht bestätigt: „Simulieren“, „Anhalten“, „Fortsetzen“, „Beenden“, „Simulation angehalten“, „Simulation beendet“, „Das Flugzeug bewegt sich: Die Position ist echt“.
+
+## Stand: Schritt 6 ist gebaut (27.12.2026)
+
+Gebaut ist „Zielplatz“ (UX-041), im Kern, an der Brücke und in der App. Der Stand liegt im Branch `claude/project-thread-gn1qfr`; er ist nicht in `main`, in keinem Pull Request und nicht auf dem iPad. Gesehen ist er im Simulator (iPad Air 11 Zoll, iOS 27) mit dem gespeicherten Flug EDAZ → EDOJ und mit dem Wetter aus dem Netz, im Hoch- und im Querformat, im Tag- und im Nachtstil. `ofd-units`, `ofd-geo` und `ofd-alerts` sind unverändert. Neue Daten oder Quellen gibt es nicht. Was die App ablegt, hat dasselbe Format wie vorher; neu ist ein Schalter in ihren Einstellungen (`ofdArrivalSheet`).
+
+### Was jetzt wo steht
+
+- **Das Blatt „Flugplatz“ beginnt mit einer Skizze des Platzes.** Sie zeigt jede Piste mit ihrer Richtung und ihrer Länge im richtigen Verhältnis, Norden oben, in der Farbe ihres Belags (befestigt dunkel mit Mittellinie, Gras grün, Sand, Kies, Erde und sonstiger Belag braun, Wasser blau, unbekannt grau gestrichelt), mit den Bezeichnungen außen an den Enden. Eine geschlossene Piste ist blass und hat ein rotes Kreuz. Die Breite ist überhöht gezeichnet, sonst wäre sie nicht zu sehen.
+- **Der Wind steht als Pfeil am Kreis und in Zahlen daneben.** Der Pfeil zeigt, woher der Wind kommt. Das Ende, auf das man gegen den Wind landet, ist ein dunkles Feld; daneben steht „Piste 24 liegt gegen den Wind“ mit „Gegenwind 6 kt, Seitenwind 1 kt von links“, bei Böen eine Zeile „in Böen …“. Bei parallelen Pisten nennt die Zeile alle („Pisten 24L und 24R liegen gegen den Wind“).
+- **Quelle und Alter stehen dabei:** unter dem Wind „METAR EDDB · 26 min alt · aviationweather.gov (NOAA/NWS)“, unter der Skizze „Pisten: openAIP, Stand 28.11.2026“. Kommt der Wind nicht vom Platz, steht fett und in der Farbe der Stufe „Vorsicht“ „Wind nicht vom Platz: EDDB BERLIN-BRANDENBURG, 15,3 NM entfernt“.
+- **Wann keine Piste genannt wird,** steht der Grund da: Die Meldung ist älter als 90 Minuten („Kein Wind: Die Meldung von … ist veraltet (2 h 15 min alt)“), im Umkreis von 50 NM gibt es keine Station, es ist noch kein Wetter geladen, die Meldung nennt keinen Wind, der Wind ist umlaufend, es ist windstill, oder der Wind steht quer zu allen Pisten. Die Grenzen 90 Minuten und 50 NM sind die aus M8. Die Skizze der Pisten bleibt in allen diesen Fällen stehen.
+- **Ohne Pistendaten gibt es keine Skizze,** sondern einen Satz: „Keine Skizze: Die Daten nennen für diesen Platz keine Piste“ (so bei Hubschrauberlandeplätzen) oder „… keine Richtung der Pisten“.
+- **„Skizze aus Pistendaten, keine Anflugkarte“** steht unter jeder Skizze, dazu „Maßgeblich sind das Luftfahrthandbuch (AIP) und die Sichtanflugkarte“. Eine Platzrunde zeigt das Blatt nicht, weder gezeichnet noch als Text; der Abschnitt „Platzrunde“ aus Schritt 4 ist entfallen.
+- **Unter der Skizze** stehen die Knöpfe zum Ziel („Direct-To“, „Einfügen“ oder „Zur Route“), dann die Frequenzen, dann „Platz“ (Art und Platzhöhe), das Wetter (METAR, Wind je Piste, TAF), die Liste der Pisten, die NOTAMs und die Herkunft der Daten. „Vorherige Genehmigung nötig (PPR)“ und „Privatplatz“ stehen gleich unter der Skizze, wenn sie gelten.
+- **Was die Skizze zeigt, rechnet und formuliert der Kern** (`ofd_core::airfield`, Command `airport.sketch`): die Enden jeder Piste in Metern um die Mitte, welche Enden zu einer Piste gehören, Belag und Zustand, die Zeile je Piste („07/25 · 1510 × 23 m · Asphalt“), Wind, Quelle, die Piste gegen den Wind mit ihren Anteilen, alle Sätze und Hinweise. Die App zeichnet daraus nur (`AirfieldSketch.swift`). Gegenwind und Seitenwind je Piste sind die Zahlen, die es seit M8 unter „Wind je Piste“ gibt (`AirportWeather.runway_winds`); die Skizze rechnet nichts davon neu.
+- **Das Blatt öffnet sich wie bisher beim Antippen eines Platzes** (auf der Karte, in „Nächste Flugplätze“, in der Suche, im Navlog), mit der Skizze für jeden Platz, nicht nur für das Ziel.
+- **Kurz vor dem Ziel öffnet es sich von selbst,** in der niedrigsten Höhe. Dort ist genau die Skizze mit Wind, Piste und Maßen zu sehen. Die Regel steht im Kern (`ofd_core::arrival`, ausgewertet bei jedem Fix):
+  - nur im Bereich Flug und nur in der Luft, auch in der Simulation;
+  - für den letzten Wegpunkt der Route, wenn er ein Flugplatz ist (auch das Ziel eines Direct-To), und für einen Flugplatz mit Zwischenlandung; an einem Flugplatz, der nur Wegpunkt ist, nicht;
+  - ab 10 NM vor dem Platz oder 5 Minuten Flugzeit dorthin, was früher eintritt;
+  - einmal je Anflug. Wer das Blatt schließt, bekommt es für diesen Anflug nicht noch einmal von selbst, auch nicht in der Platzrunde oder nach Aufsetzen und Durchstarten. Ein neuer Anflug beginnt, wenn ein anderer Platz das Ziel wird, wenn das Flugzeug sich wieder weit entfernt hat (anderthalbmal so weit wie beim Auslösen, mindestens 15 NM) oder wenn die App den Bereich Flug verlässt;
+  - ist schon ein Blatt oder eine Seite offen, öffnet sich nichts. Dann bietet eine Meldung das Blatt an: „Zielplatz EDOJ · Pisten, Wind und Frequenzen“ mit dem Knopf „Öffnen“. Sie steht unter der Zeile „Ziel EDOJ LUESSE in 5 min“, die ihre Frequenz behält;
+  - eine Luftraummeldung wird nie verdrängt: Über dem Blatt gilt die Regel aus Schritt 4 unverändert, Meldungen zu Lufträumen werden nicht zusammengefasst.
+- **Abschalten lässt es sich in den Einstellungen** unter „Wetter und NOTAM“, Überschrift „Zielplatz“, Schalter „Zielplatz vor der Ankunft von selbst öffnen“ (Command `arrival.automatic`). Darunter steht in einem Satz, wann sich das Blatt öffnet. Abgeschaltet gibt es auch die Meldung mit „Öffnen“ nicht; das Blatt beim Antippen bleibt.
+- **Von selbst geöffnet merkt sich das Blatt seine Höhe nicht.** Sonst gilt je Art von Blatt die zuletzt gewählte Höhe (Schritt 4). Das von selbst geöffnete steht immer niedrig; wer es höher stellt, ändert nur dieses eine. Von Hand geöffnet steht das Blatt „Flugplatz“ danach wieder so hoch wie zuletzt gewählt.
+
+### Bezugssysteme und Annahmen
+
+Hier treffen drei Richtungen aufeinander, und sie sind im Kern drei Typen:
+
+- **Der Wind aus dem METAR ist rechtweisend** (`TrueCourse`).
+- **Die Richtung einer Piste steht in den Daten von openAIP als rechtweisend** (`Runway::true_heading`, aus dem Feld `trueHeading`). Der Kern nimmt sie als das, was die Quelle sagt. Mit Wind und dieser Richtung rechnet seit M8 `ofd_wx::runway_wind` die Anteile; daran ändert Schritt 6 nichts. Auch die Skizze zeichnet nach dieser Richtung, Norden oben heißt also rechtweisend Nord.
+- **Die Bezeichnung einer Piste ist missweisend,** auf zehn Grad gerundet („25“ heißt ungefähr 250° missweisend).
+
+Die Annahme ist: Die Richtung in den Daten stimmt und ist rechtweisend. Der Kern prüft sie gegen die Bezeichnung, ohne etwas zu ändern: Er rechnet die Richtung aus den Daten mit der Missweisung am Platz (Weltmodell WMM 2025, wie beim Kurs über Grund) in eine missweisende um und vergleicht sie mit der Bezeichnung mal zehn. Liegen beide um mehr als 15 Grad auseinander, steht in der Skizze „Bezeichnung und Richtung der Piste 20 (185° rechtweisend) passen in den Daten nicht zusammen“, die Bezeichnungen der betroffenen Enden sind gelb, und es wird für den ganzen Platz keine Piste gegen den Wind genannt („Keine Piste gegen den Wind genannt: Die Richtung ist fraglich“). Derselbe Hinweis steht dann unter „Wind je Piste“, weil auch diese Zahlen mit der fraglichen Richtung gerechnet sind. Aufgelöst wird der Widerspruch nicht: Die Skizze zeichnet weiter nach den Daten.
+
+Im Export vom 28.11.2026 trifft das drei Plätze mit Ortskennung: EDRC, EDTO (Offenburg, Piste 02/20 mit 016° und 185°) und EDVD (Uslar, Piste 07/25 mit 056° und 236°). Der Test `ux_041_sketch_flags_runways_whose_name_and_direction_disagree` sieht alle Plätze durch und hält diese Liste fest.
+
+Was diese Prüfung nicht findet: Daten, die in sich stimmig, aber falsch sind. **EDDB steht im Export mit den Pisten 06R/24L und 06L/24R und 064° rechtweisend;** bekannt sind die Pisten dort als 07L/25R und 07R/25L (aus dem Gedächtnis des Agenten, nicht im Luftfahrthandbuch nachgeschlagen). Bezeichnung und Richtung passen in den Daten zusammen (060° gegen 064° abzüglich der Missweisung), deshalb gibt es keinen Hinweis, und die Skizze zeigt, was die Daten sagen. Das ist der offene Punkt aus M8 und gehört vor der Beta gegen das Luftfahrthandbuch geprüft. Ein paar Grad Abweichung der Richtung ändern die Anteile um wenig, die Bezeichnung auf dem Bildschirm wäre aber die falsche.
+
+Weitere Annahmen der Skizze:
+
+- **Wo die Pisten zueinander liegen, steht nicht in den Daten.** openAIP nennt je Piste Richtung und Maße, aber keine Schwellen. Die Skizze legt alle Pisten um eine gemeinsame Mitte: kreuzende durch die Mitte, parallele nebeneinander, geordnet nach „L“, „C“ und „R“. Sie sagt das als Hinweis („Wo die Pisten zueinander liegen, steht nicht in den Daten“, bei parallelen ohne L und R dazu „Welche der parallelen Pisten auf welcher Seite liegt, steht nicht in den Daten“). In Hamburg kreuzen sich die Pisten in der Skizze in der Mitte, auf dem Platz nicht.
+- **Welche Enden zu einer Piste gehören,** schließt der Kern aus Bezeichnung, Gegenrichtung, Länge und Belag. So bleiben zwei Pisten mit derselben Bezeichnung getrennt (Gras neben Beton in Großenhain, EDAK). Nennen die Daten für die zwei Enden Richtungen, die einander nicht entgegengesetzt sind, bleibt es eine Piste, gezeichnet nach der ersten Richtung, mit Hinweis.
+- **Fehlt die Länge,** ist die Piste so lang gezeichnet wie die längste des Platzes und gestrichelt, mit Hinweis. **Fehlt die Richtung,** ist sie nicht gezeichnet, mit Hinweis.
+- **„Gegen den Wind“ heißt: größter Gegenwindanteil** unter den Pisten, die nicht geschlossen sind. Das Wort „empfohlen“ oder „bevorzugt“ steht nirgends: Welche Piste in Betrieb ist, bestimmen Platz und Flugleiter, und Länge, Gefälle, Hindernisse oder Lärmschutz kennt die Skizze nicht.
+
+### Die Schwelle für das Öffnen von selbst
+
+10 NM oder 5 Minuten vor dem Platz, was früher eintritt. Zehn Seemeilen sind die Entfernung, ab der die Meldungen seit PHASE-010 die Zeile „Ziel EDxx …“ zeigen; Blatt und Zeile kommen also im selben Augenblick, und die Zeile nennt schon Frequenz, Pisten und Platzhöhe. Bei 120 kt sind 10 NM fünf Minuten. Ein langsameres Flugzeug bekommt das Blatt bei 10 NM und hat mehr Zeit (bei 90 kt knapp 7 Minuten); ein schnelleres bekommt es über die Zeit früher (bei 150 kt bei 12,5 NM). Im Simulator fliegt der Zweisitzer mit 110 kt und war beim Öffnen 5 Minuten vor dem Platz; die Platzrunde war noch weit, die Frequenz zu rasten und die Piste zu wählen aber an der Zeit. Früher (etwa 15 NM) läge das Blatt lange über der Karte, später (5 NM) käme es, wenn der Blick schon draußen sein soll.
+
+### Bilder
+
+Ein Platz mit einer Piste: Schönhagen. Der Platz hat kein METAR; der Wind kommt von Berlin-Brandenburg, und das steht da.
+
+![Schönhagen, eine Piste, Wind von einer anderen Station](img/c3-zielplatz-eine-piste.jpg)
+
+Mehrere Pisten, Wind vom Platz selbst: Berlin-Brandenburg mit zwei parallelen Pisten (Bezeichnungen wie in den Daten, siehe oben) und Hamburg mit zwei kreuzenden, im Hochformat.
+
+![Berlin-Brandenburg, parallele Pisten, Wind vom Platz](img/c3-zielplatz-mehrere-pisten.jpg)
+
+![Hamburg, kreuzende Pisten, Hochformat](img/c3-zielplatz-kreuzend-hoch.jpg)
+
+Ohne Wind: Die App wurde für dieses Bild ohne Wetter gestartet. Die Skizze der Pisten bleibt, statt des Winds steht der Grund.
+
+![Schönhagen ohne Wind](img/c3-zielplatz-ohne-wind.jpg)
+
+Bezeichnung und Richtung passen nicht zusammen: Uslar bei Nacht. Keine Piste ist hervorgehoben, die Bezeichnungen sind gelb.
+
+![Uslar bei Nacht, Richtung fraglich](img/c3-zielplatz-fraglich-nacht.jpg)
+
+Ohne Pistendaten: ein Hubschrauberlandeplatz. Statt der Skizze steht der Satz, was fehlt; der Satz „keine Anflugkarte“ entfällt, weil es keine Skizze gibt.
+
+![Platz ohne Pistendaten](img/c3-zielplatz-keine-piste.jpg)
+
+Das Blatt in voller Höhe, hier in der Planung: unter der Skizze der Knopf „Zur Route“, dann die Frequenzen.
+
+![Blatt in voller Höhe](img/c3-zielplatz-ganz.jpg)
+
+Das Öffnen von selbst im simulierten Anflug auf Lüsse, Querformat, Tag: Bei 10 NM hat sich das Blatt in der niedrigsten Höhe geöffnet (das Bild entstand wenige Sekunden danach). Darüber stehen die Zeile „Ziel EDOJ LUESSE in 5 min“ mit der Frequenz und die Meldung zur Simulation.
+
+![Blatt öffnet sich im Anflug](img/c3-zielplatz-anflug.jpg)
+
+Derselbe Anflug bei Nacht, diesmal mit dem offenen Blatt „Nächste Flugplätze“: Es öffnet sich nichts, die Meldung „Zielplatz EDOJ“ hat den Knopf „Öffnen“ (für das Bild sind die „weiteren Meldungen“ aufgeklappt, siehe „Was beim Ansehen auffiel“). Danach, im Hochformat, das Blatt nach dem Tipp auf „Öffnen“.
+
+![Meldung mit „Öffnen“ über einem offenen Blatt](img/c3-zielplatz-meldung-nacht.jpg)
+
+![Nach „Öffnen“](img/c3-zielplatz-geoeffnet-hoch-nacht.jpg)
+
+Der Schalter in den Einstellungen.
+
+![Schalter in den Einstellungen](img/c3-zielplatz-einstellungen.jpg)
+
+### Abweichungen von der Vorgabe und Auslegungen
+
+1. **Die Lage der Pisten zueinander ist angenommen,** siehe oben. Maßstäblich sind Richtung und Länge jeder Piste, nicht ihr Ort auf dem Platz und nicht ihre Breite.
+2. **„Piste gegen den Wind“ statt „bevorzugte Piste“.** Die Vorgabe spricht von der bevorzugten Piste; die App nennt, welche gegen den Wind liegt, und empfiehlt nichts.
+3. **Zwei Felder zum selben Platz.** Im Anflug stehen mit einem offenen Blatt die Zeile „Ziel EDxx …“ (seit PHASE-010, mit Frequenz, Pisten und Platzhöhe) und die Meldung „Zielplatz EDxx“ mit „Öffnen“ untereinander. Zuerst saß der Knopf in der Zeile zum Ziel; dort nahm er der Frequenz den Platz (siehe „Was beim Ansehen auffiel“).
+4. **Das Angebot bleibt, bis das Blatt geöffnet wird, das Flugzeug aufsetzt oder der Anflug endet.** Wird das andere Blatt geschlossen, öffnet sich das Blatt zum Ziel nicht nachträglich von selbst; der Knopf steht weiter da.
+5. **Auch eine offene Seite zählt wie ein offenes Blatt** (im Flug sind das die Einstellungen): Es öffnet sich nichts darunter, die Meldung bietet es an.
+6. **Abgeschaltet geschieht gar nichts,** auch keine Meldung mit „Öffnen“.
+7. **„Zielplatz“ heißt es auch bei einer Zwischenlandung.** Die Meldung nennt den Platz, an dem als Nächstes gelandet wird.
+8. **Der Schalter steht unter „Wetter und NOTAM“.** Keiner der sechs Abschnitte passt genau; dieser nennt, woher der Wind in der Skizze kommt. Die andere Möglichkeit wäre ein siebter Abschnitt „Im Flug“.
+9. **Der Abschnitt „Platzrunde“ ist aus dem Blatt entfallen** (er sagte nur, dass sie nicht in den Daten steht). Der Verweis auf AIP und Sichtanflugkarte steht jetzt unter der Skizze.
+10. **Die Reihenfolge im Blatt ist neu:** Skizze, Knöpfe, Frequenzen, Platz, Wetter, Pisten, NOTAMs, Daten. Art und Platzhöhe standen vorher ganz oben.
+11. **Der Pfeil zeigt nur die Richtung des Winds.** Seine Länge sagt nichts über die Stärke; die steht in Zahlen daneben.
+12. **Kein sichtbarer Platzhalter für die Sichtanflugkarte.** Die Skizze ist eine eigene Zeile zuoberst im Blatt (`AirfieldSketchBlock`), die nur ihren eigenen Inhalt kennt; eine Karte kann später an derselben Stelle stehen oder die Skizze ersetzen, ohne dass sich der Rest des Blatts oder die Regel zum Öffnen ändert.
+13. **Neues Startargument** `-ofdNoWeather YES`: Die App holt und lädt kein Wetter. Nur für Bilder und zum Ausprobieren.
+
+### Was beim Ansehen auffiel
+
+- **Im niedrigsten Blatt war die Zeichnung zuerst unten abgeschnitten.** Sie ist jetzt 164 Punkte hoch und steht mit Wind, Piste und Maßen ganz im niedrigen Blatt.
+- **Der Nordpfeil saß zuerst oben am Kreis,** wo ihn ein Wind aus Nord verdeckt hätte. Er steht jetzt oben links.
+- **Bei parallelen Pisten lagen die Bezeichnungen aufeinander.** Sie rücken jetzt von der Mitte weg.
+- **Der blaue Pfeil war bei Nacht kaum zu sehen;** im Nachtstil ist er heller.
+- **Der Knopf „Öffnen“ saß zuerst in der Zeile „Ziel EDOJ LUESSE in 5 min“.** Ein Feld zeigt rechts entweder einen Knopf oder Rufname und Frequenz; mit dem Knopf war „LUESSE RADIO 128,755“ verschwunden, gerade wenn man sie braucht. Das Angebot ist deshalb jetzt immer eine eigene Meldung, wie die Vorgabe sie nennt.
+- **Über einem Blatt ist wenig Platz für Meldungen.** In der Simulation steht deren Meldung vor dem Angebot; über dem Blatt „Nächste Flugplätze“ lag „Zielplatz EDOJ“ deshalb hinter „2 weitere Meldungen“ und war erst nach einem Tipp darauf zu sehen. Im echten Flug fehlt die Meldung zur Simulation; dann stehen die Zeile zum Ziel und das Angebot da. Eine Luftraummeldung geht immer vor. Soll das Angebot auch in der Simulation gleich zu sehen sein, müsste es vor der Meldung „Simulation“ stehen; das ist eine Frage an Rene.
+- **Ohne Skizze stand trotzdem „Skizze aus Pistendaten, keine Anflugkarte“ da.** Der Satz kommt jetzt nur, wo es eine Skizze gibt.
+- **Im Anflug auf Lüsse kam der Wind aus Holzdorf, 29 NM entfernt und über eine Stunde alt.** Beides stand da. Für die Wahl der Piste ist das weit; die Grenze von 50 NM stammt aus M8 und war für das Wetter gedacht (siehe „Was fehlt oder offen ist“).
+- **Durchprobiert im Simulator:** das Blatt für EDAZ, EDDB, EDDH, EDVD, EDOJ und einen Hubschrauberlandeplatz, in den drei Höhen, hoch und quer, Tag und Nacht, im Flug und in der Planung; der simulierte Flug EDAZ → EDOJ dreimal: Das Blatt öffnete sich bei 10 NM in der niedrigsten Höhe; nach „Schließen“ kam es bis zur Landung nicht wieder; mit offenem Blatt „Nächste Flugplätze“ öffnete sich nichts, und „Öffnen“ öffnete das Blatt; der Schalter in den Einstellungen aus (bleibt nach einem Neustart aus) und wieder ein. Mit ausgeschaltetem Schalter ist kein Anflug geflogen; das belegt der Test `ux_041_an_open_sheet_gets_a_message_instead`.
+
+### Was fehlt oder offen ist
+
+- **Auf dem iPad** hat den Stand noch niemand gesehen.
+- **Nicht in `main`** und in keinem Pull Request.
+- **Die Pistendaten sind gegen kein Luftfahrthandbuch geprüft.** Die Skizze zeigt, was openAIP nennt. EDDB (06/24 in den Daten) ist der bekannte Fall; ob es weitere gibt, die in sich stimmig und trotzdem falsch sind, weiß niemand.
+- **Dass die App richtig zeichnet, misst kein automatischer Test.** Die Tests `ux_041_…` prüfen, was der Kern liefert (Enden, Maße, Wind, Piste, Sätze) und die Regel zum Öffnen; dass daraus die richtige Zeichnung wird, zeigen die Bilder.
+- **Nur durch Tests belegt, am Bildschirm nicht gesehen:** die Schwelle über die Zeit (5 Minuten) und der neue Anflug nach dem Entfernen (`ux_041_opens_once_at_the_threshold`, `ux_041_a_new_approach_opens_again`), das Öffnen neben einer stehenden Luftraumwarnung (`ux_041_destination_sheet_displaces_no_airspace_message`), die Zwischenlandung (`ux_041_sheet_opens_for_destination_and_stopover_only`).
+- **Im echten Flug** ist nichts davon gesehen, nur in der Simulation.
+- **50 NM für den Wind einer anderen Station** sind für die Wahl der Piste viel. Die Skizze nennt Station, Entfernung und Alter deutlich, zieht aber keine eigene, engere Grenze. Soll es eine geben (etwa 25 NM), ist das eine Zeile im Kern.
+- **Der Zustand des Anflugs wird nicht gesichert.** Nach einem Neustart der App im Anflug öffnet sich das Blatt noch einmal.
+- **Ein kurzer Flug:** Liegt das Ziel beim Abheben schon näher als 10 NM, öffnet sich das Blatt gleich nach dem Abheben.
+- **VoiceOver:** Die Skizze ist als ein Element mit allen Sätzen lesbar, die Zeichnung selbst ist für VoiceOver ausgeblendet. Geprüft ist das nicht.
+- **Was openAIP noch hergäbe** und nicht im Modell ist: verfügbare Start- und Landestrecken, die Seite der Platzrunde je Piste (`turnDirection`) und die Missweisung je Platz. Nichts davon nutzt Schritt 6; eine Platzrunde will Rene ausdrücklich nicht.
+- **Die Wortwahl** der neuen Sätze hat Rene noch nicht bestätigt: „Piste 25 liegt gegen den Wind“, „Wind nicht vom Platz: …“, „Skizze aus Pistendaten, keine Anflugkarte“, „Zielplatz vor der Ankunft von selbst öffnen“, „Zielplatz EDxx · Pisten, Wind und Frequenzen“, „Öffnen“.
