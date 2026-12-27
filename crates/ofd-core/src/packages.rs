@@ -6,7 +6,7 @@
 //! Signatur zu einem dieser Schlüssel passt und jede Datei ihre Prüfsumme
 //! hat.
 //!
-//! Es gibt zwei Arten von Schlüsseln (NAV-016):
+//! Es gibt zwei Arten von Schlüsseln (NAV-017):
 //!
 //! - [`TRUSTED_PACKAGE_KEYS`] gelten für jedes Paket. Ihr geheimer Teil
 //!   liegt beim Maintainer, der Pakete von Hand baut.

@@ -1,4 +1,5 @@
-//! Nachweise für NAV-007 (Paketbau) in `docs/parity.md`.
+//! Nachweise für NAV-007 (Paketbau) und NAV-016 (Vergleich mit dem Paket
+//! davor) in `docs/parity.md`.
 //!
 //! Die Eingabedateien sind erfunden, siehe `tests/data/README.md`. Der
 //! Schlüssel ist ein Testschlüssel aus festen Bytes und schützt nichts.
@@ -21,8 +22,9 @@ use ofd_navdata::{
     CalendarDate, IssueKind, MANIFEST_FILE, NavStore, SIGNATURE_FILE, open_package, public_key,
 };
 use ofd_pipeline::{
-    BuildConfig, DATABASE_FILE, Outcome, PipelineError, build_package, date_from_unix_days,
-    public_key_hex, read_signing_key, report_path, today_utc,
+    BuildConfig, Counts, DATABASE_FILE, MAX_LOSS_PERCENT, Outcome, PipelineError, StockLoss,
+    build_package, date_from_unix_days, public_key_hex, read_signing_key, report_path,
+    stock_losses, today_utc,
 };
 use ofd_units::Distance;
 
@@ -56,7 +58,47 @@ fn config(prefix: &str, workspace: &std::path::Path) -> BuildConfig {
         source_license: "erfunden".to_owned(),
         source_attribution: "Erfundene Beispieldaten".to_owned(),
         output_dir: workspace.join("paket"),
+        previous: None,
         signing_key: TEST_KEY,
+    }
+}
+
+/// Kopiert den sauberen Bestand `gut_*.json` unter dem Kürzel `neu` nach
+/// `<bereich>/eingabe` und lässt `change` eine der Dateien als JSON ändern.
+fn changed_input(
+    workspace: &std::path::Path,
+    kind: &str,
+    change: impl FnOnce(&mut Vec<serde_json::Value>),
+) -> PathBuf {
+    let input = workspace.join("eingabe");
+    fs::create_dir_all(&input).unwrap();
+    for file in ["asp", "apt", "nav", "obs", "rpp"] {
+        fs::copy(
+            data_dir().join(format!("gut_{file}.json")),
+            input.join(format!("neu_{file}.json")),
+        )
+        .unwrap();
+    }
+    let path = input.join(format!("neu_{kind}.json"));
+    let mut records: Vec<serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    change(&mut records);
+    fs::write(&path, serde_json::to_string(&records).unwrap()).unwrap();
+    input
+}
+
+/// Der Bau eines zweiten Pakets aus `input` mit dem Paket in
+/// `<bereich>/paket` als Vorgänger.
+fn follow_up(workspace: &std::path::Path, input: PathBuf) -> BuildConfig {
+    BuildConfig {
+        input_dir: input,
+        prefix: "neu".to_owned(),
+        as_of: date("2026-12-27"),
+        version: "2026-12-27.1".to_owned(),
+        created: date("2026-12-27"),
+        output_dir: workspace.join("folgepaket"),
+        previous: Some(workspace.join("paket")),
+        ..config("gut", workspace)
     }
 }
 
@@ -158,6 +200,7 @@ fn nav_007_blocking_issue_stops_the_build() {
     assert_eq!(left, ["paket-bericht.txt"]);
 
     let text = fs::read_to_string(&report.report_path).unwrap();
+    assert!(text.contains("Kein Paket davor angegeben"), "{text}");
     assert!(text.contains("Mängel: 3 blockierend, 0 Hinweise"), "{text}");
     assert!(text.contains("Ergebnis: GESTOPPT, kein Paket"));
     assert!(text.contains("STOPP: openAIP „BAU OFFEN“ (bau-asp-3)"));
@@ -308,10 +351,17 @@ fn nav_007_command_line() {
         command.output().unwrap()
     };
 
-    let good = run("gut", "gut", &[]);
+    // NAV-016: Ohne die Angabe zum Paket davor baut das Programm nicht.
+    let unsaid = run("gut", "gut", &[]);
+    assert_eq!(unsaid.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&unsaid.stderr).contains("--previous fehlt"));
+    assert!(!workspace.join("gut").exists());
+
+    let good = run("gut", "gut", &["--previous", "keiner"]);
     let stdout = String::from_utf8_lossy(&good.stdout);
     assert_eq!(good.status.code(), Some(0), "{stdout}");
     assert!(stdout.contains("2 Lufträume, 1 Flugplätze"), "{stdout}");
+    assert!(stdout.contains("Ohne Vergleich mit einem Paket davor gebaut."));
     assert!(stdout.contains(&public_key_hex(&TEST_KEY)));
     assert!(!stdout.contains(&"2a".repeat(32)));
     // Ohne --created gilt der heutige Tag.
@@ -319,16 +369,27 @@ fn nav_007_command_line() {
     assert!(manifest.created >= date("2026-11-28"));
     assert!(manifest.created <= today_utc().unwrap());
 
-    let stopped = run("mangel", "mangel", &[]);
+    // NAV-016: Mit dem ersten Paket als Vorgänger entsteht aus demselben
+    // Bestand das nächste, und das Programm nennt den Vergleich.
+    let previous = workspace.join("gut");
+    let next = run("gut", "folge", &["--previous", previous.to_str().unwrap()]);
+    let stdout = String::from_utf8_lossy(&next.stdout);
+    assert_eq!(next.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("Gegenüber 2026-11-29.1: 0 entfallen, 0 neu"),
+        "{stdout}"
+    );
+
+    let stopped = run("mangel", "mangel", &["--previous", "keiner"]);
     assert_eq!(stopped.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&stopped.stdout).contains("GESTOPPT"));
     assert!(!workspace.join("mangel").exists());
 
-    let again = run("gut", "gut", &[]);
+    let again = run("gut", "gut", &["--previous", "keiner"]);
     assert_eq!(again.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&again.stderr).contains("existiert bereits"));
 
-    let unknown = run("gut", "neu", &["--farbe", "blau"]);
+    let unknown = run("gut", "neu", &["--previous", "keiner", "--farbe", "blau"]);
     assert_eq!(unknown.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("--farbe"));
     assert!(!workspace.join("neu").exists());
@@ -353,6 +414,176 @@ fn nav_007_command_line() {
         .unwrap();
     assert_eq!(incomplete.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&incomplete.stderr).contains("fehlt"));
+}
+
+/// NAV-016: Fehlt gegenüber dem Paket davor mehr als ein Zehntel einer
+/// Objektart, entsteht kein Paket, und der Bericht nennt die Zahlen. So war
+/// es am 27.12.2026 mit dem Export von openAIP: 5869 Hindernisse statt
+/// 29 834, und jede andere Prüfung war zufrieden.
+#[test]
+fn nav_016_shrunken_stock_stops_the_build() {
+    let workspace = workspace("nav-016-schwund");
+    build_package(&config("gut", &workspace)).unwrap();
+
+    // Eines von zwei Hindernissen fehlt; sonst ist der Bestand derselbe.
+    let input = changed_input(&workspace, "obs", |records| {
+        records.pop();
+    });
+    let config = follow_up(&workspace, input);
+    let report = build_package(&config).unwrap();
+
+    assert_eq!(report.outcome, Outcome::Stopped);
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+    assert_eq!(report.blocking(), 1);
+    let comparison = report.comparison.as_ref().unwrap();
+    assert_eq!(comparison.previous_version, "2026-11-29.1");
+    assert_eq!(
+        comparison.losses,
+        [StockLoss {
+            kind: "Hindernisse",
+            before: 2,
+            now: 1
+        }]
+    );
+    // Nichts, das wie ein Paket aussieht; das Paket davor ist unberührt.
+    assert!(!config.output_dir.exists());
+    assert!(!workspace.join("folgepaket.unfertig").exists());
+    open_package(&workspace.join("paket"), &[public_key(&TEST_KEY)]).unwrap();
+
+    let text = fs::read_to_string(&report.report_path).unwrap();
+    assert!(text.contains("Mängel: 1 blockierend, 0 Hinweise"), "{text}");
+    assert!(text.contains("Ergebnis: GESTOPPT, kein Paket"), "{text}");
+    assert!(
+        text.contains("Vergleich mit dem Paket davor, DE 2026-11-29.1:"),
+        "{text}"
+    );
+    assert!(text.contains("Hindernisse: 1, davor 2"), "{text}");
+    assert!(
+        text.contains(
+            "STOPP: Hindernisse: 1 statt 2 im Paket davor, 50 % weniger (erlaubt sind höchstens 10 %)"
+        ),
+        "{text}"
+    );
+}
+
+/// NAV-016: Ein Bestand, der gleich groß bleibt, wird ein Paket. Der Bericht
+/// nennt beim Namen, welcher Luftraum entfallen und welcher neu ist, damit
+/// ein Mensch es gegen die Karte halten kann.
+#[test]
+fn nav_016_report_names_what_came_and_went() {
+    let workspace = workspace("nav-016-wechsel");
+    build_package(&config("gut", &workspace)).unwrap();
+
+    let mut gone = String::new();
+    let input = changed_input(&workspace, "asp", |records| {
+        let last = records.last_mut().unwrap();
+        gone = format!(
+            "Entfallen: Luftraum „{}“ ({})",
+            last["name"].as_str().unwrap(),
+            last["_id"].as_str().unwrap()
+        );
+        last["_id"] = "bau-asp-neu".into();
+        last["name"] = "BAU NEU".into();
+    });
+    let config = follow_up(&workspace, input);
+    let report = build_package(&config).unwrap();
+
+    assert!(
+        matches!(report.outcome, Outcome::Published(_)),
+        "{:?}",
+        report.outcome
+    );
+    assert_eq!(report.blocking(), 0);
+    let comparison = report.comparison.as_ref().unwrap();
+    assert!(comparison.losses.is_empty());
+    assert_eq!(comparison.removed.len(), 1);
+    assert_eq!(comparison.added, ["Luftraum „BAU NEU“ (bau-asp-neu)"]);
+    open_package(&config.output_dir, &[public_key(&TEST_KEY)]).unwrap();
+
+    let text = fs::read_to_string(&report.report_path).unwrap();
+    assert!(text.contains("Ergebnis: Paket gebaut"), "{text}");
+    assert!(text.contains("Lufträume: 2, davor 2"), "{text}");
+    assert!(text.contains(&gone), "{text}");
+    assert!(
+        text.contains("Neu: Luftraum „BAU NEU“ (bau-asp-neu)"),
+        "{text}"
+    );
+    assert!(!text.contains("STOPP"), "{text}");
+}
+
+/// NAV-016: Was kein Vorgänger ist, bricht den Bau ab: ein Ordner ohne
+/// Paket, ein Paket mit fremder Signatur, ein Paket einer anderen Region.
+#[test]
+fn nav_016_previous_must_be_a_package_of_ours() {
+    let workspace = workspace("nav-016-vorgaenger");
+    build_package(&config("gut", &workspace)).unwrap();
+    let input = changed_input(&workspace, "obs", |_| {});
+
+    let missing = BuildConfig {
+        previous: Some(workspace.join("gibt-es-nicht")),
+        ..follow_up(&workspace, input.clone())
+    };
+    assert!(build_package(&missing).is_err());
+
+    let foreign = BuildConfig {
+        signing_key: [7; 32],
+        ..follow_up(&workspace, input.clone())
+    };
+    assert!(matches!(
+        build_package(&foreign),
+        Err(PipelineError::Package(_))
+    ));
+
+    let elsewhere = BuildConfig {
+        region: "AT".to_owned(),
+        ..follow_up(&workspace, input)
+    };
+    let Err(PipelineError::Usage(text)) = build_package(&elsewhere) else {
+        panic!("ein Paket für DE ist kein Vorgänger für AT");
+    };
+    assert!(text.contains("Region DE"), "{text}");
+
+    // In keinem der drei Fälle ist etwas entstanden.
+    assert!(!workspace.join("folgepaket").exists());
+    assert!(!workspace.join("folgepaket.unfertig").exists());
+}
+
+/// NAV-016: Die Grenze liegt bei mehr als einem Zehntel, ganzzahlig und ohne
+/// Rundung. Zuwachs und kleiner Schwund sind kein Befund.
+#[test]
+fn nav_016_limit_is_more_than_a_tenth() {
+    assert_eq!(MAX_LOSS_PERCENT, 10);
+    let stock = |airspaces, obstacles| Counts {
+        airspaces,
+        airports: 1369,
+        navaids: 86,
+        obstacles,
+        reporting_points: 336,
+    };
+    // Der Export vom 27.12.2026 gegen das Paket vom 28.11.2026.
+    let real = stock_losses(stock(764, 29_834), stock(769, 5_869));
+    assert_eq!(
+        real,
+        [StockLoss {
+            kind: "Hindernisse",
+            before: 29_834,
+            now: 5_869
+        }]
+    );
+    assert_eq!(real.first().unwrap().percent(), 80);
+
+    // Genau ein Zehntel geht durch, eines mehr nicht.
+    assert!(stock_losses(stock(100, 1000), stock(90, 900)).is_empty());
+    let over = stock_losses(stock(100, 1000), stock(89, 899));
+    let kinds: Vec<&str> = over.iter().map(|loss| loss.kind).collect();
+    assert_eq!(kinds, ["Lufträume", "Hindernisse"]);
+
+    // Zuwachs, Gleichstand und ein leerer Vorgänger.
+    assert!(stock_losses(stock(764, 29_834), stock(764, 40_000)).is_empty());
+    assert!(stock_losses(Counts::default(), stock(1, 1)).is_empty());
+    // Eine Objektart, die ganz verschwindet.
+    let all_gone = stock_losses(stock(764, 29_834), stock(764, 0));
+    assert_eq!(all_gone.first().unwrap().percent(), 100);
 }
 
 /// NAV-007: Der Bautag aus der Systemuhr: Umrechnung von Tagen seit 1970 in

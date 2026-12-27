@@ -1,4 +1,4 @@
-//! Nachweise für NAV-016 (Schlüssel des Laufs) in `docs/parity.md`.
+//! Nachweise für NAV-017 (Schlüssel des Laufs) in `docs/parity.md`.
 //!
 //! Der Lauf ohne Mensch signiert mit einem eigenen Schlüssel, der nur für
 //! Navigationsdaten, Luftfahrtlayer und NOTAMs gilt. Alle Inhalte sind
@@ -80,12 +80,12 @@ fn build(directory: &Path, files: &[&str], key: &[u8; 32]) {
     sign_package(directory, &manifest, key).unwrap();
 }
 
-/// NAV-016: Der Schlüssel des Laufs gilt für Navigationsdaten,
+/// NAV-017: Der Schlüssel des Laufs gilt für Navigationsdaten,
 /// Luftfahrtlayer und NOTAMs, jeweils allein und zusammen.
 #[test]
-fn nav_016_run_key_signs_the_packages_of_the_run() {
+fn nav_017_run_key_signs_the_packages_of_the_run() {
     assert_eq!(RUN_KEY_FILES, [NAVDATA_FILE, AERO_LAYER_FILE, NOTAM_FILE]);
-    let base = fresh_dir("nav_016_erlaubt");
+    let base = fresh_dir("nav_017_erlaubt");
     let cases: [&[&str]; 4] = [
         &[NAVDATA_FILE],
         &[AERO_LAYER_FILE],
@@ -105,12 +105,12 @@ fn nav_016_run_key_signs_the_packages_of_the_run() {
     }
 }
 
-/// NAV-016: Karte, Gelände und Schummerung mit der Signatur des Laufs lehnt
+/// NAV-017: Karte, Gelände und Schummerung mit der Signatur des Laufs lehnt
 /// die Prüfung ab und nennt die Datei, für die der Schlüssel nicht gilt.
 /// Das gilt auch, wenn eine erlaubte Datei daneben liegt.
 #[test]
-fn nav_016_run_key_does_not_sign_map_or_terrain() {
-    let base = fresh_dir("nav_016_verboten");
+fn nav_017_run_key_does_not_sign_map_or_terrain() {
+    let base = fresh_dir("nav_017_verboten");
     let cases: [(&[&str], &str); 5] = [
         (&[BASE_MAP_FILE], BASE_MAP_FILE),
         (&[TERRAIN_FILE], TERRAIN_FILE),
@@ -144,12 +144,12 @@ fn nav_016_run_key_does_not_sign_map_or_terrain() {
     }
 }
 
-/// NAV-016: Ohne eingetragenen Schlüssel des Laufs ist seine Signatur
+/// NAV-017: Ohne eingetragenen Schlüssel des Laufs ist seine Signatur
 /// ungültig, und ein fremder Schlüssel bleibt fremd, mit und ohne Schlüssel
 /// des Laufs.
 #[test]
-fn nav_016_unknown_keys_stay_rejected() {
-    let base = fresh_dir("nav_016_fremd");
+fn nav_017_unknown_keys_stay_rejected() {
+    let base = fresh_dir("nav_017_fremd");
     let by_run = base.join("lauf");
     build(&by_run, &[NOTAM_FILE], &RUN_KEY);
     assert_eq!(
@@ -188,11 +188,11 @@ fn nav_016_unknown_keys_stay_rejected() {
     );
 }
 
-/// NAV-016: Auch ein Paket des Laufs wird Datei für Datei geprüft. Eine
+/// NAV-017: Auch ein Paket des Laufs wird Datei für Datei geprüft. Eine
 /// veränderte Datei und ein verändertes Manifest fallen auf.
 #[test]
-fn nav_016_run_packages_are_checked_like_any_other() {
-    let base = fresh_dir("nav_016_veraendert");
+fn nav_017_run_packages_are_checked_like_any_other() {
+    let base = fresh_dir("nav_017_veraendert");
     let directory = base.join("paket");
     build(&directory, &[NOTAM_FILE], &RUN_KEY);
 
@@ -224,11 +224,11 @@ fn nav_016_run_packages_are_checked_like_any_other() {
     );
 }
 
-/// NAV-016: Die Listen der App sind lesbar, und kein Schlüssel steht in
+/// NAV-017: Die Listen der App sind lesbar, und kein Schlüssel steht in
 /// beiden. Stünde der Schlüssel des Laufs auch bei den Schlüsseln für alles,
 /// gälte die Einschränkung nicht.
 #[test]
-fn nav_016_key_lists_of_the_app_do_not_overlap() {
+fn nav_017_key_lists_of_the_app_do_not_overlap() {
     let trusted = trusted_package_keys().unwrap();
     let run = run_package_keys().unwrap();
     assert_eq!(trusted.len(), TRUSTED_PACKAGE_KEYS.len());
@@ -242,13 +242,13 @@ fn nav_016_key_lists_of_the_app_do_not_overlap() {
     }
 }
 
-/// NAV-016: Ablage und Einrichten der App prüfen mit denselben Regeln. Ein
+/// NAV-017: Ablage und Einrichten der App prüfen mit denselben Regeln. Ein
 /// Paket mit einer Signatur, der die App nicht vertraut, kommt weder beim
 /// Lesen der Ablage noch beim Einrichten durch; mit dem Schlüssel des
 /// Maintainers kommt es durch.
 #[test]
-fn nav_016_library_and_install_use_the_scoped_check() {
-    let base = fresh_dir("nav_016_ablage");
+fn nav_017_library_and_install_use_the_scoped_check() {
+    let base = fresh_dir("nav_017_ablage");
     let root = base.join("Pakete");
     let name = "navdata-de-2026-12-27.1";
     build(&root.join(name), &[NAVDATA_FILE], &RUN_KEY);
