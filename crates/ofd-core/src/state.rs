@@ -17,7 +17,7 @@ use ofd_flight::{
 use ofd_geo::LatLon;
 use ofd_navdata::{
     Airport, Airspace, CalendarDate, FileCheck, Manifest, NavStore, PackageError, PackageSource,
-    TerrainStore, open_package,
+    TerrainStore,
 };
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
 
@@ -55,7 +55,7 @@ use crate::next_zone::{
 use crate::notams::{
     FlightNotams, FlightQuery, NOTAM_FILE, NOTAM_PACKAGE_PREFIX, NotamBook, NotamStatus, NotamView,
 };
-use crate::packages::trusted_package_keys;
+use crate::packages::{open_checked, trusted_package_keys};
 use crate::pages::{DebriefInputs, DebriefPage, Page, PageFrame, PageStack, debrief_page};
 use crate::phase::{FlightReport, Phase, PhaseChange, Session};
 use crate::plan::{
@@ -407,7 +407,7 @@ impl Core {
     pub fn open_trusting(package: &Path, also_trusted: &[[u8; 32]]) -> Result<Self, CoreError> {
         let mut keys = trusted_package_keys()?;
         keys.extend_from_slice(also_trusted);
-        let manifest = open_package(package, &keys)?;
+        let manifest = open_checked(package, &keys, FileCheck::Full)?;
         if !manifest.files.iter().any(|file| file.path == NAVDATA_FILE) {
             return Err(CoreError::NotNavdata);
         }
@@ -422,7 +422,7 @@ impl Core {
     /// passt, dem dieser Kern vertraut, und jede Datei ihre Prüfsumme hat.
     /// Eine Route steht danach mit Gelände neu da.
     pub fn open_terrain(&mut self, package: &Path) -> Result<(), CoreError> {
-        let manifest = open_package(package, &self.trusted_keys)?;
+        let manifest = open_checked(package, &self.trusted_keys, FileCheck::Full)?;
         if !manifest
             .files
             .iter()
@@ -562,7 +562,7 @@ impl Core {
         &self,
         package: &Path,
     ) -> Result<(ofd_notam::NotamFile, Manifest), CoreError> {
-        let manifest = open_package(package, &self.trusted_keys)?;
+        let manifest = open_checked(package, &self.trusted_keys, FileCheck::Full)?;
         if !manifest.files.iter().any(|file| file.path == NOTAM_FILE) {
             return Err(CoreError::NotNotams);
         }

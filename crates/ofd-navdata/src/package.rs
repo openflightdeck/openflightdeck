@@ -63,6 +63,12 @@ pub enum PackageError {
     SignatureInvalid,
     /// Es wurde kein Schlüssel angegeben, dem vertraut wird.
     NoTrustedKey,
+    /// Die Signatur stammt von einem Schlüssel, der nur für bestimmte
+    /// Dateien gilt, und das Paket enthält eine andere.
+    KeyNotAllowed {
+        /// Die Datei, für die der Schlüssel nicht gilt.
+        path: String,
+    },
     /// Ein Schlüssel hat nicht die richtige Form.
     InvalidKey,
     /// Das Manifest ist trotz gültiger Signatur nicht lesbar oder
@@ -110,6 +116,10 @@ impl fmt::Display for PackageError {
             Self::SignatureMalformed => write!(f, "Signaturdatei hat nicht die erwartete Form"),
             Self::SignatureInvalid => write!(f, "Signatur des Pakets ist ungültig"),
             Self::NoTrustedKey => write!(f, "kein vertrauenswürdiger Schlüssel angegeben"),
+            Self::KeyNotAllowed { path } => write!(
+                f,
+                "der Schlüssel dieses Pakets gilt nicht für die Datei „{path}“"
+            ),
             Self::InvalidKey => write!(f, "Schlüssel hat nicht die richtige Form"),
             Self::ManifestMalformed { detail } => write!(f, "Manifest nicht lesbar: {detail}"),
             Self::UnsupportedFormat { found } => write!(

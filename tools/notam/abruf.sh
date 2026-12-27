@@ -13,7 +13,9 @@
 # Zugangsdaten werden nur lokal gelesen und nie gespeichert oder ausgegeben:
 #   ~/.config/openflightdeck/nms.env mit NMS_CLIENT_ID und NMS_CLIENT_SECRET
 #   (chmod 600). Eine andere Datei nennt NMS_ENV_FILE, einen anderen Dienst
-#   NMS_HOST.
+#   NMS_HOST. Stehen NMS_CLIENT_ID und NMS_CLIENT_SECRET schon in der
+#   Umgebung, wie im Lauf ohne Mensch (tools/notam/lauf.sh), wird keine Datei
+#   gelesen.
 #
 # Abgefragt wird dreifach, weil keine einzelne Abfrage nachweislich alles
 # liefert (NTM-002 ist offen):
@@ -28,12 +30,14 @@ set -euo pipefail
 [ $# -eq 1 ] || { echo "Aufruf: $0 <zielordner>" >&2; exit 2; }
 TARGET="$1"
 
-ENV_FILE="${NMS_ENV_FILE:-$HOME/.config/openflightdeck/nms.env}"
-[ -f "$ENV_FILE" ] || { echo "Fehlt: $ENV_FILE (siehe Kopf des Skripts)" >&2; exit 1; }
-# shellcheck disable=SC1090
-source "$ENV_FILE"
-: "${NMS_CLIENT_ID:?NMS_CLIENT_ID fehlt in $ENV_FILE}"
-: "${NMS_CLIENT_SECRET:?NMS_CLIENT_SECRET fehlt in $ENV_FILE}"
+if [ -z "${NMS_CLIENT_ID:-}" ] || [ -z "${NMS_CLIENT_SECRET:-}" ]; then
+  ENV_FILE="${NMS_ENV_FILE:-$HOME/.config/openflightdeck/nms.env}"
+  [ -f "$ENV_FILE" ] || { echo "Fehlt: $ENV_FILE (siehe Kopf des Skripts)" >&2; exit 1; }
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  : "${NMS_CLIENT_ID:?NMS_CLIENT_ID fehlt in $ENV_FILE}"
+  : "${NMS_CLIENT_SECRET:?NMS_CLIENT_SECRET fehlt in $ENV_FILE}"
+fi
 
 HOST="${NMS_HOST:-https://api-staging.cgifederal-aim.com}"
 API="$HOST/nmsapi/v1"
