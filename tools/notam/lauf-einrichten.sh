@@ -7,6 +7,8 @@
 # Das Skript braucht das Programm gh, angemeldet mit einem Konto, das die
 # Repositories der Organisation verwalten darf, und den Zugang zum
 # NOTAM-Dienst in ~/.config/openflightdeck/nms.env (wie tools/notam/abruf.sh).
+# In der Organisation müssen Deploy Keys eingeschaltet sein (Settings, Member
+# privileges, Deploy keys); neue Organisationen haben sie ausgeschaltet.
 #
 # Was es tut, jeder Schritt nur, wenn er noch fehlt:
 #   1. legt das private Repository für die NOTAM-Pakete an,

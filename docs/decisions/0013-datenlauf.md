@@ -1,6 +1,6 @@
 # 0013 Lauf ohne Mensch: Schlüssel des Laufs und NOTAM-Testlauf
 
-Stand: 27.12.2026 · Status: entschieden für den Testlauf (Rene, 27.12.2026: Bau und Ablage bleiben bei GitHub; ein Testlauf für NOTAMs mit privatem Repository und zweitem Schlüssel); die Liste der Schlüssel des Laufs ist noch leer
+Stand: 27.12.2026 · Status: entschieden für den Testlauf (Rene, 27.12.2026: Bau und Ablage bleiben bei GitHub; ein Testlauf für NOTAMs mit privatem Repository und zweitem Schlüssel)
 
 ## Kontext
 
@@ -15,7 +15,7 @@ Für NOTAMs gilt weiter [0011](0011-notams.md): Die Quelle ist die Testumgebung 
 1. Der Lauf bekommt einen eigenen Ed25519-Schlüssel. Der Schlüssel des Maintainers (`pipeline.key`) verlässt dessen Rechner weiterhin nie.
 2. Der geheime Teil des Schlüssels des Laufs entsteht auf dem Rechner des Maintainers (`~/.config/openflightdeck/lauf.key`), wird im Passwortmanager gesichert und liegt sonst nur als Geheimnis `LAUF_SCHLUESSEL` bei GitHub. Er steht nie im Repository, nie in der App und nie in einem Chat. Das ist bewusst weniger streng als bei 0004: Ein Schlüssel, mit dem ein Lauf bei GitHub signiert, liegt bei GitHub.
 3. Weil er dort liegt, gilt er in der App nur für das, was der Lauf baut. Ein Paket mit seiner Signatur nimmt der Kern nur an, wenn es ausschließlich aus `navdata.sqlite`, `luftfahrt.pmtiles` oder `notam.json` besteht (`ofd_core::packages::RUN_KEY_FILES`, NAV-017). Basiskarte, Gelände und Schummerung verlangen den Schlüssel des Maintainers. Alle Wege des Kerns prüfen gleich: Laden, Bibliothek und Installation gehen durch `packages::read_manifest` und `packages::open_checked`.
-4. Der öffentliche Teil steht in `ofd_core::packages::RUN_PACKAGE_KEYS`. **Die Liste ist leer, bis ein Maintainer den Eintrag durchgesehen hat.** Solange nimmt die App kein Paket des Laufs an.
+4. Der öffentliche Teil steht in `ofd_core::packages::RUN_PACKAGE_KEYS`. Eingetragen ist der Schlüssel, den das Einrichten am 27.12.2026 auf Renes Mac erzeugt hat (`de758558…d99c130`). Der Eintrag gilt als durchgesehen, wenn ein Maintainer den Pull Request freigibt, der ihn bringt; nachprüfen lässt er sich mit `ofd-pipeline public-key --key-file ~/.config/openflightdeck/lauf.key`.
 5. Was die Beschränkung nicht leistet: Wer den Schlüssel des Laufs hat, kann falsche Navigationsdaten und falsche NOTAMs signieren. Dagegen stehen nur die Regeln unter „Geheimnisse“ und das Ablösen wie in 0004 (Eintrag mit der nächsten App-Version entfernen).
 
 ### Geheimnisse bei GitHub

@@ -35,10 +35,11 @@ pub const TRUSTED_PACKAGE_KEYS: [&str; 1] =
 
 /// Öffentliche Schlüssel des Laufs ohne Mensch als 64 Hex-Zeichen. Sie
 /// gelten nur für Pakete, die ausschließlich Dateien aus [`RUN_KEY_FILES`]
-/// enthalten. Noch ist keiner eingetragen: Der Schlüssel entsteht auf dem
-/// Rechner des Maintainers (`tools/notam/lauf-einrichten.sh`), und sein
-/// öffentlicher Teil kommt erst nach dessen Durchsicht hierher.
-pub const RUN_PACKAGE_KEYS: [&str; 0] = [];
+/// enthalten. Der zugehörige geheime Schlüssel wurde am 27.12.2026 auf dem
+/// Rechner des Maintainers erzeugt (`tools/notam/lauf-einrichten.sh`) und
+/// liegt als Geheimnis beim Lauf.
+pub const RUN_PACKAGE_KEYS: [&str; 1] =
+    ["de758558024f9850c28d47af0b4c7bd7da37a9023ebbf961d2e4bfca6d99c130"];
 
 /// Die Dateien, für die ein Schlüssel aus [`RUN_PACKAGE_KEYS`] gilt.
 pub const RUN_KEY_FILES: [&str; 3] = [NAVDATA_FILE, AERO_LAYER_FILE, NOTAM_FILE];

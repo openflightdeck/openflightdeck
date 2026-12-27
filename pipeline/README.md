@@ -151,7 +151,7 @@ Das Paket gehört in die Paketablage der App (`Library/Pakete`); die App liest d
 
 Dieselben zwei Schritte laufen als Test jede Stunde bei GitHub (`.github/workflows/notam-lauf.yml`, NTM-005). Der Lauf signiert mit einem eigenen Schlüssel, dem Schlüssel des Laufs, und legt das Paket in das private Repository `openflightdeck/notam-test` (Zweig `aktuell`: das neueste Paket unter `notam-de/`, dazu `protokoll.csv` mit einer Zeile je Lauf). Sein öffentliches Protokoll enthält keinen Wortlaut. Die Festlegungen stehen in [docs/decisions/0013-datenlauf.md](../docs/decisions/0013-datenlauf.md).
 
-Einrichten, einmal auf dem Rechner des Maintainers (braucht `gh`, angemeldet, und `~/.config/openflightdeck/nms.env`):
+Einrichten, einmal auf dem Rechner des Maintainers (braucht `gh`, angemeldet, und `~/.config/openflightdeck/nms.env`; in der Organisation müssen Deploy Keys eingeschaltet sein, unter Settings, Member privileges). Für `openflightdeck/openflightdeck` ist das am 27.12.2026 geschehen:
 
 ```
 tools/notam/lauf-einrichten.sh
