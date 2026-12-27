@@ -979,6 +979,7 @@ fn with_core(
             | Outcome::WeatherPlan(_)
             | Outcome::WeatherLoaded(_)
             | Outcome::Weather(_)
+            | Outcome::Airfield(_)
             | Outcome::Traffic(_)
             | Outcome::Loading(_)
             | Outcome::Checklists(_)

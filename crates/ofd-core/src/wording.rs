@@ -171,6 +171,33 @@ pub const NEAREST: &str = "Nearest";
 /// Die Karte wieder auf das Flugzeug setzen.
 pub const CENTER: &str = "Zentrieren";
 
+/// Unter der Skizze eines Flugplatzes (UX-041): was sie ist und was nicht.
+pub const SKETCH_CAVEAT: &str = "Skizze aus Pistendaten, keine Anflugkarte";
+/// Unter der Skizze eines Flugplatzes: was stattdessen gilt.
+pub const SKETCH_AUTHORITY: &str =
+    "Maßgeblich sind das Luftfahrthandbuch (AIP) und die Sichtanflugkarte";
+/// Hinweis an einer Skizze mit mehreren Pisten.
+pub const SKETCH_LAYOUT: &str = "Wo die Pisten zueinander liegen, steht nicht in den Daten";
+/// Hinweis an einer Skizze mit parallelen Pisten ohne „L“ und „R“.
+pub const SKETCH_PARALLEL_ORDER: &str =
+    "Welche der parallelen Pisten auf welcher Seite liegt, steht nicht in den Daten";
+/// Die Meldung, die kurz vor dem Ziel das Blatt zum Zielplatz anbietet
+/// (UX-041); dahinter steht der Platz.
+pub const ARRIVAL: &str = "Zielplatz";
+/// Die zweite Zeile dieser Meldung.
+pub const ARRIVAL_DETAIL: &str = "Pisten, Wind und Frequenzen";
+/// Der Schalter in den Einstellungen, der das Öffnen von selbst abstellt.
+pub const ARRIVAL_AUTOMATIC: &str = "Zielplatz vor der Ankunft von selbst öffnen";
+/// Die Überschrift über diesem Schalter.
+pub const ARRIVAL_SETTING: &str = "Zielplatz";
+/// Was unter dem Schalter steht: wann sich das Blatt öffnet und wann
+/// nicht. Die Zahlen sind [`crate::arrival::ARRIVAL_REACH_NM`] und
+/// [`crate::arrival::ARRIVAL_REACH_TIME`].
+pub const ARRIVAL_AUTOMATIC_NOTE: &str = "Im Flug öffnet sich 10 NM oder 5 Minuten vor dem \
+    Zielplatz und vor einem Platz mit Zwischenlandung das Blatt „Flugplatz“ in der niedrigsten \
+    Höhe: Pisten, Wind und Frequenzen. Einmal je Anflug; wer es schließt, bekommt es für diesen \
+    Anflug nicht noch einmal. Ist schon ein Blatt offen, bieten die Meldungen es an.";
+
 /// Blatt über der Karte: die Auskunft zu einem Flugplatz, solange sein Name
 /// fehlt.
 pub const SHEET_AIRPORT: &str = "Flugplatz";

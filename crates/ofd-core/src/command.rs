@@ -18,6 +18,7 @@ use ofd_geo::LatLon;
 use ofd_navdata::{Airport, NavdataError, PackageError, Source, UtcTime};
 use ofd_units::{AltitudeAmsl, Distance, Mass, Qnh};
 
+use crate::airfield::AirfieldSketch;
 use crate::briefing::Briefing;
 use crate::checklists::ChecklistBoard;
 use crate::flightplan::{FilingMark, FlightPlanView, PilotInfo};
@@ -683,6 +684,21 @@ pub enum Command {
         /// Jetzt.
         clock: Clock,
     },
+    /// Die Skizze eines Flugplatzes aus seinen Pistendaten (UX-041): die
+    /// Pisten mit Richtung und Länge, der Wind mit Quelle und Alter und die
+    /// Piste, die gegen den Wind liegt. Keine Anflugkarte.
+    DescribeAirfield {
+        /// Der Flugplatz.
+        airport: WaypointRef,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Stellt an oder ab, ob sich das Blatt zum Zielplatz kurz vor dem Ziel
+    /// von selbst öffnet (UX-041). Die Regel steht in [`crate::arrival`].
+    SetArrivalSheet {
+        /// Ob es sich von selbst öffnet.
+        automatic: bool,
+    },
 }
 
 /// Ein Schritt beim Bearbeiten der Route.
@@ -789,7 +805,7 @@ impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] und die Ebenen von
     /// [`Command::SetLayer`] stehen an deren Stelle.
-    pub const IDS: [&'static str; 122] = [
+    pub const IDS: [&'static str; 124] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -912,6 +928,8 @@ impl Command {
         "simulation.pause",
         "simulation.resume",
         "simulation.end",
+        "airport.sketch",
+        "arrival.automatic",
     ];
 
     /// Feste Kennung des Commands, z.B. für Protokolle und den MCP-Kanal.
@@ -1020,6 +1038,8 @@ impl Command {
             Self::PauseSimulation { .. } => "simulation.pause",
             Self::ResumeSimulation { .. } => "simulation.resume",
             Self::EndSimulation { .. } => "simulation.end",
+            Self::DescribeAirfield { .. } => "airport.sketch",
+            Self::SetArrivalSheet { .. } => "arrival.automatic",
         }
     }
 }
@@ -1169,6 +1189,8 @@ pub enum Outcome {
     PlanPage(Box<PlanPage>),
     /// Antwort auf [`Command::DescribeDebrief`].
     DebriefPage(Box<DebriefPage>),
+    /// Antwort auf [`Command::DescribeAirfield`].
+    Airfield(Box<AirfieldSketch>),
 }
 
 /// Fehler des Kerns.
@@ -1943,6 +1965,11 @@ mod tests {
                 time: Duration::ZERO,
             },
             Command::EndSimulation { clock },
+            Command::DescribeAirfield {
+                airport: WaypointRef::Position(LatLon::new(52.0, 13.0).unwrap()),
+                clock,
+            },
+            Command::SetArrivalSheet { automatic: false },
         ];
         let ids: Vec<&str> = commands.iter().map(Command::id).collect();
         assert_eq!(ids, Command::IDS);

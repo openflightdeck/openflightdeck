@@ -21,7 +21,9 @@ use ofd_navdata::{
 };
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
 
+use crate::airfield;
 use crate::alerting::{AlertDisplay, AlertMonitoring, Contact, contact_for, describe};
+use crate::arrival::{Approach, ArrivalStep, ArrivalWatch, Covered};
 use crate::briefing::{Briefing, BriefingInputs, WeatherInputs, briefing};
 use crate::checklists::ChecklistBoard;
 use crate::command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
@@ -61,7 +63,7 @@ use crate::plan::{
     snapshot_reversed, snapshot_title, snapshot_without_stop_fuel,
 };
 use crate::plan_page::{PlanPage, PlanPageInputs, PlanPlace, PlanStep, PlanView, plan_page};
-use crate::points::{PointIndex, landable};
+use crate::points::{PointIndex, PointKey, PointKind, landable};
 use crate::profile::{
     self, DEFAULT_REACH_NM, Profile, ProfileKind, ProfileParts, ProfileRequest, ProfileWaypoint,
     REACH_NM, TerrainSource,
@@ -336,6 +338,9 @@ pub struct Core {
     pages: PageStack,
     /// Die offenen Blätter über der Karte mit ihrer Höhe (UX-030).
     sheets: SheetStack,
+    /// Wacht darüber, wann sich das Blatt zum Zielplatz von selbst öffnet
+    /// (UX-041).
+    arrival: ArrivalWatch,
     /// Der Stand der Route vor jeder Änderung im Flug, die älteste zuerst
     /// (UX-031).
     route_undo: Vec<RouteUndo>,
@@ -467,6 +472,7 @@ impl Core {
             plan_profile: None,
             pages: PageStack::default(),
             sheets: SheetStack::default(),
+            arrival: ArrivalWatch::default(),
             route_undo: Vec::new(),
             debrief_view: PlanView::Page,
             receiver: Receiver::default(),
@@ -1392,6 +1398,11 @@ impl Core {
             }
             Command::OpenSheet(sheet) => {
                 let name = self.check_sheet(&sheet)?;
+                // Wer das Blatt zum Zielplatz selbst öffnet, braucht die
+                // Meldung nicht mehr, die es anbietet (UX-041).
+                if let Sheet::Airport { key } = &sheet {
+                    self.arrival.opened(key);
+                }
                 // Ein Blatt liegt über dem Bereich, nicht über einer Seite.
                 self.pages.clear();
                 self.sheets.open(sheet, name);
@@ -1478,6 +1489,24 @@ impl Core {
                 Ok(Outcome::Weather(Box::new(
                     self.airport_weather(airport, &clock),
                 )))
+            }
+            Command::DescribeAirfield { airport, clock } => {
+                self.last_clock.set(Some(clock));
+                let waypoint = self.resolve(&airport)?;
+                let airport = waypoint.airport.ok_or(CoreError::NotAnAirport)?;
+                // Die Missweisung am Platz, in Platzhöhe: Mit ihr hält die
+                // Skizze Bezeichnung und Richtung der Pisten gegeneinander.
+                let variation = magnetic_variation(airport.position, airport.elevation, &clock);
+                // Der Wind je Piste ist der aus M8; hier wird nichts neu
+                // gerechnet.
+                let weather = self.airport_weather(airport, &clock);
+                Ok(Outcome::Airfield(Box::new(airfield::sketch(
+                    &weather, variation,
+                ))))
+            }
+            Command::SetArrivalSheet { automatic } => {
+                self.arrival.set_automatic(automatic);
+                Ok(Outcome::Done)
             }
             Command::SetLayer { layer, on } => {
                 // Nur was gezeichnet wird: Warnungen, nächste Zone und alle
@@ -2529,6 +2558,13 @@ impl Core {
         }
     }
 
+    /// Ob sich das Blatt zum Zielplatz kurz vor dem Ziel von selbst öffnet
+    /// (UX-041); siehe [`Command::SetArrivalSheet`].
+    #[must_use]
+    pub fn arrival_sheet_automatic(&self) -> bool {
+        self.arrival.automatic()
+    }
+
     /// Die offenen Blätter, das unterste zuerst (UX-030).
     #[must_use]
     pub fn sheets(&self) -> &SheetStack {
@@ -2576,7 +2612,10 @@ impl Core {
                     |list| (list.checklist.name.clone(), list.progress_text()),
                 ),
         };
-        let height = self.sheets.height(kind);
+        let height = self
+            .sheets
+            .top_height()
+            .unwrap_or_else(|| self.sheets.height(kind));
         // Über der Seite Planung und der Seite Nachbereitung gibt es keine
         // Karte, die sichtbar bleiben muss.
         let over_page = match self.session.phase() {
@@ -3162,6 +3201,7 @@ impl Core {
         }
         self.watch_airspace(&fix);
         self.watch_next_zone(&fix);
+        self.watch_arrival(&fix);
         // Im Flug wird eine andere Station die nächste; ihr QNH gilt dann
         // auch für die Route.
         if self
@@ -3241,6 +3281,69 @@ impl Core {
             return Some(destination);
         }
         Some(zone)
+    }
+
+    /// Öffnet kurz vor dem Ziel das Blatt zum Zielplatz, niedrig und einmal
+    /// je Anflug (UX-041). Die Regel steht in [`crate::arrival`].
+    fn watch_arrival(&mut self, fix: &PositionFix) {
+        let in_flight_area = self.session.phase() == Phase::Fly;
+        let airborne = self
+            .session
+            .status(fix.time)
+            .flight
+            .is_some_and(|flight| flight.times.airborne);
+        let approach = self.approach(fix);
+        let covered = match &approach {
+            Some(approach)
+                if self.sheets.sheets().iter().any(
+                    |sheet| matches!(sheet, Sheet::Airport { key } if *key == approach.key),
+                ) =>
+            {
+                Covered::ThisAirport
+            }
+            _ if self.sheets.top().is_some() || self.pages.top().is_some() => Covered::Other,
+            _ => Covered::Free,
+        };
+        let step = self
+            .arrival
+            .observe(in_flight_area, airborne, approach.as_ref(), covered);
+        if let ArrivalStep::Open(key) = step {
+            let sheet = Sheet::Airport { key };
+            if let Ok(name) = self.check_sheet(&sheet) {
+                self.sheets.open_low(sheet, name);
+            }
+        }
+    }
+
+    /// Der Flugplatz, zu dem das Flugzeug unterwegs ist und an dem es
+    /// landet: der letzte Wegpunkt der Route oder ein Flugplatz mit
+    /// Zwischenlandung, wenn er der nächste Wegpunkt ist.
+    fn approach(&self, fix: &PositionFix) -> Option<Approach> {
+        let state = &self.route.state;
+        state.plan.as_ref()?;
+        let last = state.waypoints.len().checked_sub(1)?;
+        let target = self.route.tracker.target().clamp(1, last.max(1));
+        let waypoint = state.waypoints.get(target)?;
+        let airport = waypoint.airport.as_ref()?;
+        if target != last && waypoint.stop.is_none() {
+            return None;
+        }
+        let distance = ofd_geo::distance(fix.position, airport.position).ok()?;
+        let time = reliable_track(fix).and_then(|(_, speed)| speed.time_for(distance).ok());
+        Some(Approach {
+            key: PointKey {
+                kind: PointKind::Airport,
+                source: airport.origin.source,
+                record_id: airport.origin.record_id.clone(),
+            },
+            name: airport
+                .icao
+                .clone()
+                .filter(|icao| !icao.is_empty())
+                .unwrap_or_else(|| airport.name.clone()),
+            distance,
+            time,
+        })
     }
 
     /// Der Zielplatz für die Zeile „Nächste Zone“: wenn der letzte Wegpunkt
@@ -3880,6 +3983,7 @@ impl Core {
             highlight: self.focus.as_ref().map(|focus| focus.title.as_str()),
             route_change: self.route_change_notice(clock.monotonic),
             offer_end: phase.offer_end,
+            arrival: self.arrival.offer(),
         });
         let flight_data = layers.flight_data.then(|| {
             flight_data(

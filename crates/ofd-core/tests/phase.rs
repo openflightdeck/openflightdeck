@@ -29,7 +29,7 @@ use ofd_core::{
     Clock, Command, Core, CoreError, DataCell, DataStatus, DisplayState, FlightReport, Layer,
     LogbookView, MenuEntry, Message, MessageAction, MessageKind, MessageTone, NextZone, Outcome,
     PackageKind, Page, Phase, PhaseChange, PlanPage, PlanPrimary, PlanRoute, PlanStep, PlanView,
-    Sheet, WaypointRef,
+    PlannedStop, RouteEdit, Sheet, SheetHeight, WaypointRef, fields_over_sheet, fit_over_sheet,
 };
 use ofd_flight::PositionFix;
 use ofd_geo::LatLon;
@@ -2519,4 +2519,384 @@ fn ux_040_start_is_refused_while_really_moving() {
     let state = simulate(&mut core, 93, 95);
     assert!(marked_as_simulated(&state));
     assert_eq!(state.phase.phase, Phase::Fly);
+}
+
+/// Das Blatt zum Flugplatz mit der Kennung `code`, wenn es das sichtbare
+/// Blatt ist: seine Höhe.
+fn airport_sheet(core: &Core, state: &DisplayState, code: &str) -> Option<SheetHeight> {
+    let frame = state.sheet.as_ref()?;
+    let Sheet::Airport { key } = &frame.sheet else {
+        return None;
+    };
+    let airport = germany()
+        .airports
+        .iter()
+        .find(|airport| airport.icao.as_deref() == Some(code))
+        .unwrap();
+    let _ = core;
+    (key.record_id == airport.origin.record_id).then_some(frame.height)
+}
+
+/// Ein neuer Kern; für Tests, in denen `core` schon eine Variable ist.
+fn fresh() -> Core {
+    core()
+}
+
+/// Die Meldung, die das Blatt zum Zielplatz anbietet, wenn sie dasteht.
+fn arrival_offer(state: &DisplayState) -> Option<&Message> {
+    state
+        .messages
+        .iter()
+        .find(|message| matches!(message.action, MessageAction::OpenAirport { .. }))
+}
+
+fn position_of(code: &str) -> LatLon {
+    germany()
+        .airports
+        .iter()
+        .find(|airport| airport.icao.as_deref() == Some(code))
+        .unwrap()
+        .position
+}
+
+/// Ein Fix `miles` Seemeilen vor dem Flugplatz `goal`, im Anflug aus
+/// Südwesten mit 100 kt in 2500 ft.
+fn inbound(goal: LatLon, miles: f64, time: f64) -> PositionFix {
+    let position = ofd_geo::direct(
+        goal,
+        TrueCourse::from_degrees(230.0).unwrap(),
+        Distance::from_nm(miles).unwrap(),
+    )
+    .unwrap();
+    PositionFix {
+        position,
+        gnss_altitude: Some(AltitudeAmsl::from_ft(2500.0).unwrap()),
+        track: Some(TrueCourse::from_degrees(50.0).unwrap()),
+        ground_speed: Some(Speed::from_kt(100.0).unwrap()),
+        horizontal_accuracy: Distance::from_m(5.0).unwrap(),
+        time: at(time),
+    }
+}
+
+/// Fliegt im Sekundentakt mit 100 kt von `from_nm` bis `to_nm` vor `goal`
+/// und liefert je Sekunde die Entfernung und den Stand.
+fn fly_inbound(
+    core: &mut Core,
+    goal: LatLon,
+    from_nm: f64,
+    to_nm: f64,
+    start: f64,
+) -> Vec<(f64, DisplayState)> {
+    let seconds = ((from_nm - to_nm) * 36.0).ceil() as u32;
+    (0..=seconds)
+        .map(|second| {
+            let time = start + f64::from(second);
+            let miles = from_nm - f64::from(second) / 36.0;
+            let _ = core.display(clock(time));
+            done(core, Command::ReportPosition(inbound(goal, miles, time)));
+            set_phase(core, Phase::Fly, true, time);
+            (miles, core.display(clock(time)))
+        })
+        .collect()
+}
+
+/// UX-041: Kurz vor dem Ziel öffnet sich das Blatt zum Zielplatz von
+/// selbst, in der Simulation wie im echten Flug: ab 10 NM vor dem Platz,
+/// in der niedrigsten Höhe, einmal. Wer es schließt, bekommt es für diesen
+/// Anflug nicht noch einmal, und die Höhe, die der Pilot für Flugplätze
+/// gestellt hat, bleibt, wie sie war.
+#[test]
+fn ux_041_destination_sheet_opens_before_arrival_in_the_simulation() {
+    let (mut core, truth) = planned_for_simulation("ux-041-open");
+    let goal = position_of("EDAY");
+    done(&mut core, Command::StartSimulation { clock: clock(0.0) });
+    let end = truth.duration().unwrap().as_secs_f64().ceil() as u32;
+    let mut opened = None;
+    for second in 1..=end {
+        let state = simulate(&mut core, second, second);
+        let miles = ofd_geo::distance(state.ownship.unwrap().position, goal)
+            .unwrap()
+            .as_nm();
+        if opened.is_none()
+            && let Some(height) = airport_sheet(&core, &state, "EDAY")
+        {
+            // Im Flug, simuliert, und gerade unter 10 NM.
+            assert_eq!(height, SheetHeight::Low);
+            assert_eq!(state.phase.phase, Phase::Fly);
+            assert!(state.phase.flight.unwrap().times.airborne);
+            assert!(marked_as_simulated(&state));
+            assert!((9.9..=10.0).contains(&miles), "{miles}");
+            assert_eq!(state.sheet.as_ref().unwrap().title, "EDAY  STRAUSBERG");
+            assert!(arrival_offer(&state).is_none());
+            opened = Some(second);
+            // Der Pilot schließt es.
+            done(&mut core, Command::CloseSheets);
+        } else {
+            // Vorher nichts, und danach nie wieder: weder Blatt noch
+            // Meldung.
+            assert!(state.sheet.is_none(), "{second}: {miles}");
+            assert!(arrival_offer(&state).is_none(), "{second}");
+        }
+    }
+    let opened = opened.unwrap();
+    // 100 kt: 10 NM sind sechs Minuten vor dem Platz; die Landung dauert
+    // etwas länger als der Reiseflug.
+    let [_, (landing, false)] = truth.ground_contacts()[..] else {
+        panic!("{:?}", truth.ground_contacts());
+    };
+    let before = landing.as_secs_f64() - f64::from(opened);
+    assert!((300.0..600.0).contains(&before), "{before}");
+
+    // Von Hand geöffnet steht ein Flugplatz in seiner gewohnten Höhe.
+    let key = core.route().unwrap().waypoints[1].key.clone().unwrap();
+    done(&mut core, Command::OpenSheet(Sheet::Airport { key }));
+    let state = core.display(clock(f64::from(end)));
+    assert_eq!(
+        airport_sheet(&core, &state, "EDAY"),
+        Some(SheetHeight::Half)
+    );
+}
+
+/// UX-041: Das Blatt öffnet sich für den Zielplatz der Route und für einen
+/// Flugplatz mit Zwischenlandung, nicht für einen Flugplatz, der nur
+/// Wegpunkt ist, und nicht am Boden oder außerhalb des Bereichs Flug. Auch
+/// das Ziel eines Direct-To zählt.
+#[test]
+fn ux_041_sheet_opens_for_destination_and_stopover_only() {
+    let strausberg = position_of("EDAY");
+    // Strausberg ist nur Wegpunkt: nichts.
+    let mut core = fresh();
+    plan(&mut core, &["EDAZ", "EDAY", "EDAH"]);
+    for (miles, state) in fly_inbound(&mut core, strausberg, 12.0, 8.0, 0.0) {
+        assert!(
+            state
+                .phase
+                .flight
+                .is_some_and(|flight| flight.times.airborne)
+                || miles > 11.8
+        );
+        assert!(state.sheet.is_none(), "{miles}");
+        assert!(arrival_offer(&state).is_none(), "{miles}");
+    }
+
+    // Mit Zwischenlandung dort: Das Blatt öffnet sich bei 10 NM.
+    let mut core = fresh();
+    plan(&mut core, &["EDAZ", "EDAY", "EDAH"]);
+    let stop = PlannedStop {
+        ground_time: Duration::from_secs(1800),
+        fuel_on_departure: None,
+    };
+    core.execute(Command::EditRoute(RouteEdit::SetStop {
+        index: 1,
+        stop: Some(stop),
+    }))
+    .unwrap();
+    let mut seen = false;
+    for (miles, state) in fly_inbound(&mut core, strausberg, 12.0, 8.0, 0.0) {
+        let open = airport_sheet(&core, &state, "EDAY");
+        assert_eq!(open.is_some(), miles <= 10.0, "{miles}");
+        if let Some(height) = open {
+            assert_eq!(height, SheetHeight::Low);
+            seen = true;
+        }
+    }
+    assert!(seen);
+
+    // Der Zielplatz: dasselbe. Außerhalb des Bereichs Flug öffnet sich
+    // nichts, auch nicht in der Luft.
+    let mut core = fresh();
+    plan(&mut core, &["EDAZ", "EDAY"]);
+    // Beim ersten Fix in Bewegung wechselt die App von selbst in den
+    // Bereich Flug; der Pilot geht hier jedes Mal zurück in die Planung.
+    for second in 0..=180 {
+        let time = f64::from(second);
+        let miles = 13.0 - time / 36.0;
+        done(
+            &mut core,
+            Command::ReportPosition(inbound(strausberg, miles, time)),
+        );
+        set_phase(&mut core, Phase::Plan, true, time);
+        let state = core.display(clock(time));
+        assert_eq!(state.phase.phase, Phase::Plan);
+        assert!(state.sheet.is_none() && arrival_offer(&state).is_none());
+    }
+    // Im Bereich Flug ist es dann gleich da.
+    let states = fly_inbound(&mut core, strausberg, 7.9, 7.8, 181.0);
+    let (_, last) = states.last().unwrap();
+    assert_eq!(airport_sheet(&core, last, "EDAY"), Some(SheetHeight::Low));
+
+    // Direct-To zu einem Flugplatz.
+    let mut core = fresh();
+    let states = fly_inbound(&mut core, strausberg, 13.0, 12.5, 0.0);
+    assert!(states.iter().all(|(_, state)| state.sheet.is_none()));
+    core.execute(Command::EditRoute(RouteEdit::DirectTo {
+        target: WaypointRef::parse("EDAY").unwrap(),
+        clock: clock(18.0),
+    }))
+    .unwrap();
+    for (miles, state) in fly_inbound(&mut core, strausberg, 12.5, 9.5, 19.0) {
+        assert_eq!(
+            airport_sheet(&core, &state, "EDAY").is_some(),
+            miles <= 10.0,
+            "{miles}"
+        );
+    }
+
+    // Am Boden: Rollen neben dem Zielplatz öffnet nichts.
+    let mut core = start(&library("ux-041-ground"));
+    plan(&mut core, &["EDAY", "EDAZ"]);
+    let mut way = 0.0;
+    let state = drive(&mut core, &mut way, 0, 60, 12.0, 0.0);
+    assert_eq!(state.phase.phase, Phase::Fly);
+    assert!(!state.phase.flight.unwrap().times.airborne);
+    assert!(state.sheet.is_none() && arrival_offer(&state).is_none());
+}
+
+/// Die Route für den Anflug auf Leipzig von Westen: Die CTR liegt davor.
+fn planned_into_leipzig(core: &mut Core) {
+    plan(core, &["51.42,11.40", "EDDP"]);
+}
+
+/// Fliegt wie [`into_leipzig`] auf Leipzig zu, von `from` bis `to`
+/// Sekunden, und liefert die Stände.
+fn approach_leipzig(core: &mut Core, from: u32, to: u32) -> Vec<DisplayState> {
+    (from..=to)
+        .map(|second| {
+            let time = f64::from(second);
+            let before = 20_000.0 - time * 100.0 * 1852.0 / 3600.0;
+            done(
+                core,
+                Command::ReportPosition(towards_leipzig(before, time, Some(2000.0))),
+            );
+            set_phase(core, Phase::Fly, true, time);
+            core.display(clock(time))
+        })
+        .collect()
+}
+
+/// UX-041: Das Blatt zum Zielplatz verdrängt nie eine Luftraummeldung. Es
+/// öffnet sich niedrig, und über ihm bleibt jede Luftraummeldung stehen,
+/// so wie über jedem Blatt (UX-030).
+#[test]
+fn ux_041_destination_sheet_displaces_no_airspace_message() {
+    let mut core = fresh();
+    planned_into_leipzig(&mut core);
+    let states = approach_leipzig(&mut core, 0, 420);
+    let opened = states
+        .iter()
+        .position(|state| airport_sheet(&core, state, "EDDP").is_some())
+        .unwrap();
+    let state = &states[opened];
+    assert_eq!(airport_sheet(&core, state, "EDDP"), Some(SheetHeight::Low));
+    let miles = ofd_geo::distance(state.ownship.unwrap().position, position_of("EDDP"))
+        .unwrap()
+        .as_nm();
+    assert!((9.9..=10.0).contains(&miles), "{miles}");
+    // Die Warnung zur CTR Leipzig steht da, vorher wie nachher.
+    let alerts = |state: &DisplayState| {
+        state
+            .messages
+            .iter()
+            .filter(|message| message.is_airspace())
+            .map(|message| message.key.clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(!alerts(state).is_empty());
+    assert_eq!(alerts(state), alerts(&states[opened - 1]));
+    // Mit dem Platz, den der Kern über einem Blatt verlangt, wird keine
+    // von ihnen zusammengefasst.
+    for state in &states[opened..] {
+        assert!(airport_sheet(&core, state, "EDDP").is_some());
+        let ranks: Vec<u8> = state.messages.iter().map(|message| message.rank).collect();
+        let airspace: Vec<bool> = state.messages.iter().map(Message::is_airspace).collect();
+        let fit = fit_over_sheet(&ranks, &airspace, fields_over_sheet(&airspace));
+        for (index, is_airspace) in airspace.iter().enumerate() {
+            assert!(!is_airspace || fit.shown.contains(&index));
+        }
+    }
+}
+
+/// UX-041: Ist schon ein Blatt offen, öffnet sich nichts. Die Meldungen
+/// bieten das Blatt mit „Öffnen“ an; geöffnet steht es in der gewohnten
+/// Höhe, und der Knopf ist weg. Abgestellt geschieht nichts, auch keine
+/// Meldung. Die Zeile „Ziel EDDP …“ behält dabei ihre Frequenz; das
+/// Angebot ist ein eigenes Feld.
+#[test]
+fn ux_041_an_open_sheet_gets_a_message_instead() {
+    let mut core = fresh();
+    planned_into_leipzig(&mut core);
+    let before = approach_leipzig(&mut core, 0, 300);
+    assert!(before.iter().all(|state| arrival_offer(state).is_none()));
+    done(&mut core, Command::OpenSheet(Sheet::Nearest));
+    let states = approach_leipzig(&mut core, 301, 420);
+    // Das offene Blatt bleibt, wie es ist.
+    for state in &states {
+        assert_eq!(state.sheet.as_ref().unwrap().sheet, Sheet::Nearest);
+    }
+    let last = states.last().unwrap();
+    // Die CTR steht als Warnung da, die Zeile darunter nennt den
+    // Zielplatz mit seiner Frequenz, und das Angebot ist ein eigenes Feld.
+    let offer = arrival_offer(last).unwrap();
+    assert_eq!(offer.kind, MessageKind::Arrival);
+    assert_eq!(offer.title, "Zielplatz EDDP");
+    assert_eq!(offer.detail.as_deref(), Some("Pisten, Wind und Frequenzen"));
+    assert_eq!(offer.action_label, Some("Öffnen"));
+    assert_eq!(offer.tone, MessageTone::Plain);
+    let line = last
+        .messages
+        .iter()
+        .find(|message| message.kind == MessageKind::NextZone)
+        .unwrap();
+    assert!(
+        line.title.starts_with("Ziel EDDP LEIPZIG"),
+        "{}",
+        line.title
+    );
+    assert_eq!(line.action_label, None);
+    assert!(line.frequency.is_some(), "{line:?}");
+    // Sie kommt mit den 10 NM, nicht früher.
+    let first = states
+        .iter()
+        .position(|state| arrival_offer(state).is_some())
+        .unwrap();
+    let miles = ofd_geo::distance(states[first].ownship.unwrap().position, position_of("EDDP"))
+        .unwrap()
+        .as_nm();
+    assert!((9.9..=10.0).contains(&miles), "{miles}");
+    // Schließt der Pilot das andere Blatt, bleibt die Meldung; von selbst
+    // öffnet sich nichts mehr.
+    done(&mut core, Command::CloseSheets);
+    let states = approach_leipzig(&mut core, 421, 430);
+    let last = states.last().unwrap();
+    assert!(last.sheet.is_none());
+    let MessageAction::OpenAirport { key } = arrival_offer(last).unwrap().action.clone() else {
+        panic!();
+    };
+    // „Öffnen“.
+    done(&mut core, Command::OpenSheet(Sheet::Airport { key }));
+    let state = core.display(clock(430.0));
+    assert_eq!(
+        airport_sheet(&core, &state, "EDDP"),
+        Some(SheetHeight::Half)
+    );
+    assert!(arrival_offer(&state).is_none());
+    done(&mut core, Command::CloseSheets);
+    for state in approach_leipzig(&mut core, 431, 460) {
+        assert!(state.sheet.is_none() && arrival_offer(&state).is_none());
+    }
+
+    // Abgestellt: nichts.
+    let mut core = fresh();
+    assert!(core.arrival_sheet_automatic());
+    done(&mut core, Command::SetArrivalSheet { automatic: false });
+    assert!(!core.arrival_sheet_automatic());
+    planned_into_leipzig(&mut core);
+    for state in approach_leipzig(&mut core, 0, 420) {
+        assert!(state.sheet.is_none() && arrival_offer(&state).is_none());
+    }
+    // Mit offenem Blatt ebenso.
+    done(&mut core, Command::OpenSheet(Sheet::Nearest));
+    for state in approach_leipzig(&mut core, 421, 440) {
+        assert!(arrival_offer(&state).is_none());
+    }
 }

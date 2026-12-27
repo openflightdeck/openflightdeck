@@ -28,9 +28,9 @@ use flate2::read::GzDecoder;
 use ofd_core::mapstyle::{LAYER_RADAR_ANCHOR, SOURCE_WEATHER};
 use ofd_core::time::unix_seconds;
 use ofd_core::{
-    AirportWeather, Briefing, BriefingState, BriefingTarget, BriefingTopic, Clock, Command, Core,
-    CoreError, DataStatus, ForecastMoment, Layer, Outcome, QnhSource, RouteEdit, RouteStatus,
-    WaypointRef, WeatherKind,
+    AirfieldSketch, AirportWeather, Briefing, BriefingState, BriefingTarget, BriefingTopic, Clock,
+    Command, Core, CoreError, DataStatus, ForecastMoment, Layer, Outcome, QnhSource, RouteEdit,
+    RouteStatus, WaypointRef, WeatherKind,
 };
 use ofd_flight::{AircraftKind, AircraftProfile, FuelFlow, FuelVolume, PositionFix, SpeedUnit};
 use ofd_geo::LatLon;
@@ -936,4 +936,209 @@ fn ux_009_weather_and_radar_name_source_and_age() {
             .main
             .ends_with("· Entwicklungsstand, nicht für die Navigation")
     );
+}
+
+fn sketch(core: &mut Core, code: &str, at: Clock) -> AirfieldSketch {
+    let command = Command::DescribeAirfield {
+        airport: WaypointRef::parse(code).unwrap(),
+        clock: at,
+    };
+    match core.execute(command).unwrap() {
+        Outcome::Airfield(sketch) => *sketch,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// UX-041: Die Skizze eines Flugplatzes nennt die Pisten aus den Daten mit
+/// Quelle und Stand, den Wind mit Station und Alter und die Piste gegen den
+/// Wind mit denselben Anteilen, die „Wind je Piste“ seit M8 nennt. Die
+/// Daten von openAIP führen EDDB als 06R/24L und 06L/24R mit rechtweisend
+/// 064° und 244°; die Skizze zeichnet, was dort steht.
+#[test]
+fn ux_041_sketch_with_the_wind_of_the_field() {
+    let mut core = with_weather();
+    let berlin = sketch(&mut core, "EDDB", clock(0.0));
+    let names: Vec<String> = berlin.strips.iter().map(|strip| strip.name()).collect();
+    assert_eq!(names, ["06R/24L", "06L/24R"]);
+    assert_eq!(berlin.strips[0].line(), "06R/24L · 4000 × 60 m · Beton");
+    assert_eq!(berlin.runway_source, "Pisten: openAIP, Stand 28.11.2026");
+    assert_eq!(
+        berlin.caveat,
+        Some("Skizze aus Pistendaten, keine Anflugkarte")
+    );
+    assert!(berlin.missing.is_none() && berlin.doubt.is_none());
+    // Zwei Pisten: Wo sie zueinander liegen, steht nicht in den Daten.
+    assert_eq!(
+        berlin.hints,
+        ["Wo die Pisten zueinander liegen, steht nicht in den Daten"]
+    );
+
+    // EDDB meldet 170° mit 7 kt; die Meldung ist von 06:50 UTC.
+    let wind = berlin.wind.as_ref().unwrap();
+    assert_eq!(wind.text, "Wind aus 170° mit 7 kt");
+    assert_eq!(wind.from.unwrap().as_degrees(), 170.0);
+    assert_eq!(
+        wind.source,
+        "METAR EDDB · 15 min alt · aviationweather.gov (NOAA/NWS)"
+    );
+    assert!(wind.elsewhere.is_none());
+    // Auf der 24 kommt der Wind 74° von links: 1,9 kt von vorn und 6,7 kt
+    // von links, dieselben Zahlen wie in WX-009.
+    let into = berlin.into_wind.as_ref().unwrap();
+    assert_eq!(into.title(), "Pisten 24L und 24R liegen gegen den Wind");
+    assert_eq!(
+        into.components(),
+        "Gegenwind 2 kt, Seitenwind 7 kt von links"
+    );
+    let m8 = weather(&mut core, "EDDB", clock(0.0));
+    for strip in &berlin.strips {
+        for end in &strip.ends {
+            let line = m8
+                .runway_winds
+                .iter()
+                .find(|line| line.designator == end.designator)
+                .unwrap();
+            assert_eq!(end.wind, Some(line.wind));
+            assert_eq!(end.into_wind, end.designator.starts_with("24"));
+        }
+    }
+
+    // Kreuzende Pisten in Hamburg: 160° mit 8 kt liegt fast auf der 15.
+    let hamburg = sketch(&mut core, "EDDH", clock(0.0));
+    let names: Vec<String> = hamburg.strips.iter().map(|strip| strip.name()).collect();
+    assert_eq!(names, ["15/33", "05/23"]);
+    assert_eq!(
+        hamburg.into_wind.as_ref().unwrap().title(),
+        "Piste 15 liegt gegen den Wind"
+    );
+}
+
+/// UX-041: Hat der Platz keine eigene Meldung, stammt der Wind von der
+/// nächsten Station, und die Skizze sagt das deutlich, mit Station und
+/// Entfernung. Ist die Meldung zu alt oder keine Station nah genug (die
+/// Grenzen von M8: 90 Minuten und 50 NM), gibt es keinen Wind und keine
+/// Piste gegen den Wind, nur die Skizze und den Grund.
+#[test]
+fn ux_041_sketch_with_wind_from_elsewhere_or_none() {
+    let mut loaded = with_weather();
+    let field = sketch(&mut loaded, "EDAZ", clock(0.0));
+    let names: Vec<String> = field.strips.iter().map(|strip| strip.name()).collect();
+    assert_eq!(names, ["07/25"]);
+    assert!(field.hints.is_empty());
+    let wind = field.wind.as_ref().unwrap();
+    assert_eq!(
+        wind.elsewhere.as_deref().unwrap(),
+        "Wind nicht vom Platz: EDDB BERLIN-BRANDENBURG, 15,3 NM entfernt"
+    );
+    assert_eq!(
+        wind.source,
+        "METAR EDDB · 15 min alt · aviationweather.gov (NOAA/NWS)"
+    );
+    // 170° auf der 25 (252°): 82° von links.
+    let into = field.into_wind.as_ref().unwrap();
+    assert_eq!(into.title(), "Piste 25 liegt gegen den Wind");
+    assert_eq!(
+        into.components(),
+        "Gegenwind 1 kt, Seitenwind 7 kt von links"
+    );
+
+    // Zwei Stunden später ist die Meldung veraltet.
+    let later = sketch(&mut loaded, "EDAZ", clock(120.0));
+    assert_eq!(later.strips.len(), 1);
+    assert!(later.wind.is_none() && later.into_wind.is_none());
+    assert_eq!(
+        later.wind_missing.as_deref().unwrap(),
+        "Kein Wind: Die Meldung von EDDB ist veraltet (2 h 15 min alt)"
+    );
+    assert!(later.strips[0].ends.iter().all(|end| end.wind.is_none()));
+
+    // Ohne geladenes Wetter.
+    let mut empty = core();
+    let nothing = sketch(&mut empty, "EDAZ", clock(0.0));
+    assert_eq!(nothing.strips.len(), 1);
+    assert_eq!(
+        nothing.wind_missing.as_deref().unwrap(),
+        "Kein Wind: noch kein Wetter geladen"
+    );
+
+    // Geladen, aber keine Station im Umkreis von 50 NM.
+    ingest(
+        &mut empty,
+        WeatherKind::Metar,
+        "METAR EDDM 010650Z 24010KT 9999 FEW030 05/02 Q1021",
+        clock(0.0),
+    );
+    let far = sketch(&mut empty, "EDAZ", clock(0.0));
+    assert_eq!(
+        far.wind_missing.as_deref().unwrap(),
+        "Kein Wind: keine Station mit METAR im Umkreis von 50 NM"
+    );
+    assert!(far.into_wind.is_none() && far.into_wind_missing.is_none());
+}
+
+/// UX-041: Die Bezeichnung einer Piste ist missweisend, die Richtung in den
+/// Daten rechtweisend, der Wind aus dem METAR rechtweisend. Liegen
+/// Bezeichnung und Richtung, mit der Missweisung am Platz umgerechnet,
+/// mehr als 15 Grad auseinander, sagt die Skizze das und nennt keine Piste
+/// gegen den Wind. Zwei Plätze aus dem echten Export von openAIP: Uslar
+/// (EDVD, 07/25 mit 056° und 236°) und Offenburg (EDTO, 02/20 mit 016° und
+/// 185°). Welche Angabe stimmt, entscheidet der Kern nicht.
+#[test]
+fn ux_041_sketch_flags_runways_whose_name_and_direction_disagree() {
+    let mut core = with_weather();
+    // Uslar bekommt den Wind von Kassel-Calden.
+    let uslar = sketch(&mut core, "EDVD", clock(0.0));
+    assert_eq!(
+        uslar.doubt.as_deref().unwrap(),
+        "Bezeichnung und Richtung der Pisten 07 (056° rechtweisend) und 25 (236° \
+         rechtweisend) passen in den Daten nicht zusammen"
+    );
+    let wind = uslar.wind.as_ref().unwrap();
+    assert_eq!(wind.text, "Wind aus 150° mit 6 kt");
+    assert!(wind.elsewhere.as_deref().unwrap().contains("EDVK"));
+    assert!(uslar.into_wind.is_none());
+    assert_eq!(
+        uslar.into_wind_missing.as_deref().unwrap(),
+        "Keine Piste gegen den Wind genannt: Die Richtung ist fraglich"
+    );
+    // Gezeichnet ist die Richtung aus den Daten, und keine ist
+    // hervorgehoben.
+    let ends = &uslar.strips[0].ends;
+    assert_eq!(ends[0].heading.as_degrees(), 56.0);
+    assert!(ends.iter().all(|end| end.doubtful && !end.into_wind));
+
+    // Offenburg: Die Richtungen der beiden Enden sind einander nicht
+    // entgegengesetzt. Es bleibt eine Piste, und beides steht da.
+    let offenburg = sketch(&mut core, "EDTO", clock(0.0));
+    let names: Vec<String> = offenburg.strips.iter().map(|strip| strip.name()).collect();
+    assert_eq!(names, ["02/20"]);
+    assert_eq!(
+        offenburg.doubt.as_deref().unwrap(),
+        "Bezeichnung und Richtung der Piste 20 (185° rechtweisend) passen in den Daten nicht \
+         zusammen"
+    );
+    assert_eq!(
+        offenburg.hints,
+        [
+            "Piste 02/20: Die Richtungen der beiden Enden passen in den Daten nicht zusammen \
+          (016° und 185°); gezeichnet ist die erste"
+        ]
+    );
+
+    // Im ganzen Export sind es wenige Plätze, und die großen sind nicht
+    // darunter. Die Zahl hält fest, was die Schwelle von 15 Grad fängt.
+    let mut flagged = Vec::new();
+    for airport in &germany().airports {
+        let Some(code) = airport.icao.as_deref() else {
+            continue;
+        };
+        if sketch(&mut core, code, clock(0.0)).doubt.is_some() {
+            flagged.push(code.to_owned());
+        }
+    }
+    // Im Export vom 28.11.2026 sind es genau diese drei. EDDB ist nicht
+    // dabei: Dort passen Bezeichnung (06, 24) und Richtung in den Daten
+    // zusammen, auch wenn beide gegen das Luftfahrthandbuch zu prüfen sind.
+    flagged.sort();
+    assert_eq!(flagged, ["EDRC", "EDTO", "EDVD"]);
 }

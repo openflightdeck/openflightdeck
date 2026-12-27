@@ -40,6 +40,7 @@ use ofd_core::{
     RouteHit, RoutePlan, RouteStatus, SearchHit, StoredAircraft, Theme, WaypointKind, WaypointRef,
     calculation_basis, labels, plan_vertical_lines, vertical_lines,
 };
+use ofd_core::{AirfieldSketch, SketchPoint, Strip};
 use ofd_core::{
     AirportWeather, FetchStatus, MetarView, ReadLine, TafView, TrafficPicture, TrafficStatus,
     WeatherKind, WeatherStatus, age_text, category_label, conditions_lines, deviation_label,
@@ -71,7 +72,7 @@ use ofd_flight::{
     VerticalPerformance, WakeCategory, Wind,
 };
 use ofd_geo::LatLon;
-use ofd_navdata::{Airport, AirspaceCrossing, FileCheck, Origin, Source, UtcTime};
+use ofd_navdata::{Airport, AirspaceCrossing, FileCheck, Origin, Source, Surface, UtcTime};
 use ofd_traffic::{Target, TargetSource};
 use ofd_units::{AltitudeAmsl, Distance, Qnh, Speed, TrueCourse};
 use ofd_wx::{Conditions, FlightCategory};
@@ -1360,6 +1361,8 @@ pub enum MessageKindView {
     /// Die Simulation hat von selbst geendet, weil sich das Flugzeug
     /// wirklich bewegt (UX-040).
     SimulationEnded,
+    /// Das Angebot, das Blatt zum Zielplatz zu öffnen (UX-041).
+    Arrival,
 }
 
 impl From<MessageKind> for MessageKindView {
@@ -1379,6 +1382,7 @@ impl From<MessageKind> for MessageKindView {
             MessageKind::EndFlight => Self::EndFlight,
             MessageKind::More => Self::More,
             MessageKind::SimulationEnded => Self::SimulationEnded,
+            MessageKind::Arrival => Self::Arrival,
         }
     }
 }
@@ -1444,6 +1448,12 @@ pub enum MessageActionView {
     ResumeSimulation,
     /// Beendet die Simulation ([`FlightDeck::end_simulation`]).
     EndSimulation,
+    /// Öffnet das Blatt zu diesem Flugplatz ([`FlightDeck::open_sheet`]):
+    /// das Angebot kurz vor dem Ziel (UX-041).
+    OpenAirport {
+        /// Der Flugplatz.
+        key: PointKeyView,
+    },
 }
 
 impl From<&MessageAction> for MessageActionView {
@@ -1467,6 +1477,7 @@ impl From<&MessageAction> for MessageActionView {
             MessageAction::PauseSimulation => Self::PauseSimulation,
             MessageAction::ResumeSimulation => Self::ResumeSimulation,
             MessageAction::EndSimulation => Self::EndSimulation,
+            MessageAction::OpenAirport { key } => Self::OpenAirport { key: key.into() },
         }
     }
 }
@@ -5527,6 +5538,220 @@ impl From<&AirportWeather> for AirportWeatherView {
     }
 }
 
+/// Der Schalter in den Einstellungen, der das Öffnen des Blatts zum
+/// Zielplatz von selbst anstellt oder abstellt (UX-041).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ArrivalSettingView {
+    /// Ob sich das Blatt von selbst öffnet.
+    pub automatic: bool,
+    /// Die Überschrift über dem Schalter.
+    pub header: String,
+    /// Die Beschriftung des Schalters.
+    pub label: String,
+    /// Der Satz darunter: wann sich das Blatt öffnet und wann nicht.
+    pub note: String,
+}
+
+/// Ein Punkt der Skizze eines Flugplatzes: Meter nach Osten und nach
+/// Norden von ihrer Mitte.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct SketchPointView {
+    /// Meter nach Osten; nach Westen negativ.
+    pub east_m: f64,
+    /// Meter nach Norden; nach Süden negativ.
+    pub north_m: f64,
+}
+
+impl From<SketchPoint> for SketchPointView {
+    fn from(point: SketchPoint) -> Self {
+        Self {
+            east_m: point.east_m,
+            north_m: point.north_m,
+        }
+    }
+}
+
+/// Wie die Skizze eine Piste zeichnet: nach ihrem Belag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SketchSurfaceKind {
+    /// Asphalt oder Beton: eine feste Fläche.
+    Paved,
+    /// Gras.
+    Grass,
+    /// Sand, Schotter, Erde oder ein anderer loser Belag.
+    Loose,
+    /// Wasser.
+    Water,
+    /// Der Belag steht nicht in den Daten.
+    Unknown,
+}
+
+impl From<Surface> for SketchSurfaceKind {
+    fn from(surface: Surface) -> Self {
+        match surface {
+            Surface::Asphalt | Surface::Concrete => Self::Paved,
+            Surface::Grass => Self::Grass,
+            Surface::Sand | Surface::Gravel | Surface::Earth | Surface::Other => Self::Loose,
+            Surface::Water => Self::Water,
+            Surface::Unknown => Self::Unknown,
+        }
+    }
+}
+
+/// Ein Ende einer Piste in der Skizze.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SketchEndView {
+    /// Bezeichnung, z.B. `07` oder `25L`.
+    pub designator: String,
+    /// Die Richtung aus den Daten, rechtweisend.
+    pub heading_true_deg: f64,
+    /// Wo die Piste in dieser Richtung beginnt; dort steht die Bezeichnung.
+    pub threshold: SketchPointView,
+    /// Gegen- und Seitenwind dort, z.B. `Gegenwind 2 kt, Seitenwind 7 kt
+    /// von links`; `None`, wenn die Skizze keinen Wind zeigt.
+    pub wind: Option<String>,
+    /// Ob dieses Ende gegen den Wind liegt: Die Oberfläche hebt es hervor.
+    pub into_wind: bool,
+    /// Ob Bezeichnung und Richtung in den Daten nicht zusammenpassen.
+    pub doubtful: bool,
+}
+
+/// Eine Piste der Skizze.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SketchStripView {
+    /// Die Bezeichnung, z.B. `07/25`.
+    pub name: String,
+    /// Maße und Belag in einer Zeile, z.B. `07/25 · 1510 × 23 m · Asphalt`.
+    pub line: String,
+    /// Das eine Ende der Piste.
+    pub from: SketchPointView,
+    /// Das andere Ende.
+    pub to: SketchPointView,
+    /// Die Breite aus den Daten in Metern.
+    pub width_m: Option<f64>,
+    /// Der Belag, für die Art der Zeichnung.
+    pub surface: SketchSurfaceKind,
+    /// Ob die Piste nach den Daten geschlossen ist.
+    pub closed: bool,
+    /// Ob die Länge in den Daten fehlt und die Piste in angenommener Länge
+    /// gezeichnet ist.
+    pub length_assumed: bool,
+    /// Die Enden, ein oder zwei.
+    pub ends: Vec<SketchEndView>,
+}
+
+/// Der Wind in der Skizze.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SketchWindView {
+    /// In Zahlen, z.B. `Wind aus 170° mit 7 kt`.
+    pub text: String,
+    /// Woher der Wind weht, rechtweisend, für den Pfeil; `None` bei
+    /// Windstille, umlaufendem Wind und ohne Richtung in der Meldung.
+    pub from_true_deg: Option<f64>,
+    /// Quelle und Alter, z.B. `METAR EDDB · 15 min alt · aviationweather.gov
+    /// (NOAA/NWS)`.
+    pub source: String,
+    /// Der Satz, dass der Wind nicht vom Platz stammt, mit Station und
+    /// Entfernung; `None`, wenn es die Meldung des Platzes ist.
+    pub elsewhere: Option<String>,
+}
+
+/// Die Piste gegen den Wind.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct IntoWindView {
+    /// Die Überschrift, z.B. `Piste 25 liegt gegen den Wind`.
+    pub title: String,
+    /// Die Anteile, z.B. `Gegenwind 10 kt, Seitenwind 1 kt von links`.
+    pub components: String,
+    /// Die Anteile in Böen, wenn die Meldung Böen nennt.
+    pub gust: Option<String>,
+}
+
+/// Die Skizze eines Flugplatzes aus seinen Pistendaten (UX-041). Alles,
+/// was sie zeigt, kommt aus dem Kern; die Oberfläche zeichnet nur. Sie ist
+/// keine Anflugkarte.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AirfieldSketchView {
+    /// Die Pisten; leer, wenn die Daten keine mit Richtung nennen.
+    pub strips: Vec<SketchStripView>,
+    /// Der größte Abstand eines Pistenendes von der Mitte in Metern; danach
+    /// richtet sich der Maßstab.
+    pub reach_m: f64,
+    /// Was fehlt, wenn es keine Skizze gibt.
+    pub missing: Option<String>,
+    /// Der Wind, wenn es eine aktuelle Meldung mit Wind gibt.
+    pub wind: Option<SketchWindView>,
+    /// Warum die Skizze keinen Wind zeigt.
+    pub wind_missing: Option<String>,
+    /// Die Piste gegen den Wind.
+    pub into_wind: Option<IntoWindView>,
+    /// Warum keine Piste gegen den Wind genannt ist, obwohl es einen Wind
+    /// gibt.
+    pub into_wind_missing: Option<String>,
+    /// Der Hinweis, dass Bezeichnung und Richtung einer Piste in den Daten
+    /// nicht zusammenpassen.
+    pub doubt: Option<String>,
+    /// Weitere Hinweise zur Skizze.
+    pub hints: Vec<String>,
+    /// Quelle und Stand der Pistendaten.
+    pub runway_source: String,
+    /// Der Satz, dass die Skizze keine Anflugkarte ist. Fehlt, wo es keine
+    /// Skizze gibt.
+    pub caveat: Option<String>,
+    /// Was stattdessen maßgeblich ist.
+    pub authority: String,
+}
+
+impl From<&AirfieldSketch> for AirfieldSketchView {
+    fn from(sketch: &AirfieldSketch) -> Self {
+        let strip = |strip: &Strip| SketchStripView {
+            name: strip.name(),
+            line: strip.line(),
+            from: strip.from.into(),
+            to: strip.to.into(),
+            width_m: strip.width.map(Distance::as_m),
+            surface: strip.surface.into(),
+            closed: strip.closed(),
+            length_assumed: strip.length.is_none(),
+            ends: strip
+                .ends
+                .iter()
+                .map(|end| SketchEndView {
+                    designator: end.designator.clone(),
+                    heading_true_deg: end.heading.as_degrees(),
+                    threshold: end.threshold.into(),
+                    wind: end.wind.map(runway_wind_text),
+                    into_wind: end.into_wind,
+                    doubtful: end.doubtful,
+                })
+                .collect(),
+        };
+        Self {
+            strips: sketch.strips.iter().map(strip).collect(),
+            reach_m: sketch.reach_m,
+            missing: sketch.missing.clone(),
+            wind: sketch.wind.as_ref().map(|wind| SketchWindView {
+                text: wind.text.clone(),
+                from_true_deg: wind.from.map(TrueCourse::as_degrees),
+                source: wind.source.clone(),
+                elsewhere: wind.elsewhere.clone(),
+            }),
+            wind_missing: sketch.wind_missing.clone(),
+            into_wind: sketch.into_wind.as_ref().map(|into| IntoWindView {
+                title: into.title(),
+                components: into.components(),
+                gust: into.gust_components(),
+            }),
+            into_wind_missing: sketch.into_wind_missing.clone(),
+            doubt: sketch.doubt.clone(),
+            hints: sketch.hints.clone(),
+            runway_source: sketch.runway_source.clone(),
+            caveat: sketch.caveat.map(str::to_owned),
+            authority: sketch.authority.to_owned(),
+        }
+    }
+}
+
 /// Ein NOTAM für die Anzeige (NTM-003): der Klartext als Lesehilfe und
 /// immer der Wortlaut.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -7452,6 +7677,50 @@ impl FlightDeck {
         }
     }
 
+    /// Die Skizze eines Flugplatzes aus seinen Pistendaten, mit Wind und
+    /// der Piste gegen den Wind (UX-041). Keine Anflugkarte.
+    pub fn airfield_sketch(
+        &self,
+        key: PointKeyView,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<AirfieldSketchView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        let command = Command::DescribeAirfield {
+            airport: WaypointRef::Record(key.try_into()?),
+            clock,
+        };
+        match self.execute(command)? {
+            Outcome::Airfield(sketch) => Ok((&*sketch).into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Ob sich das Blatt zum Zielplatz kurz vor dem Ziel von selbst öffnet
+    /// (UX-041).
+    pub fn arrival_sheet_automatic(&self) -> bool {
+        self.core().arrival_sheet_automatic()
+    }
+
+    /// Stellt an oder ab, ob sich das Blatt zum Zielplatz kurz vor dem
+    /// Ziel von selbst öffnet (UX-041). Die App merkt sich die Wahl und
+    /// nennt sie dem Kern bei jedem Start.
+    pub fn set_arrival_sheet_automatic(&self, automatic: bool) -> Result<(), AppError> {
+        self.execute(Command::SetArrivalSheet { automatic })
+            .map(|_| ())
+    }
+
+    /// Der Schalter dazu in den Einstellungen: Überschrift, Beschriftung
+    /// und der Satz darunter.
+    pub fn arrival_sheet_setting(&self) -> ArrivalSettingView {
+        ArrivalSettingView {
+            automatic: self.core().arrival_sheet_automatic(),
+            header: wording::ARRIVAL_SETTING.to_owned(),
+            label: wording::ARRIVAL_AUTOMATIC.to_owned(),
+            note: wording::ARRIVAL_AUTOMATIC_NOTE.to_owned(),
+        }
+    }
+
     /// Liest das neueste geprüfte NOTAM-Paket aus der Paketablage
     /// (NTM-001) und liefert den Stand danach.
     pub fn load_notams(&self, monotonic_s: f64, unix_s: f64) -> Result<NotamStatusView, AppError> {
@@ -8941,6 +9210,163 @@ mod tests {
 
     /// Hängt den Flugplatz mit der Ortskennung `code` an die Route an, wie
     /// die App es über die Suche tut.
+    /// UX-041 durch die Brücke: Die Skizze eines Flugplatzes kommt fertig
+    /// aus dem Kern (Pisten, Wind mit Quelle und Alter, die Piste gegen den
+    /// Wind), das Blatt zum Zielplatz öffnet sich in der Simulation kurz
+    /// vor dem Ziel von selbst und niedrig, und der Schalter stellt das ab.
+    #[test]
+    fn ux_041_destination_through_the_bridge() {
+        let app = app_over_germany();
+        let metar = fixture("wx/aviationweather-2026-12-01/metar.txt");
+        app.weather_ingest("metar".to_owned(), metar, 0.0, WX_UNIX)
+            .unwrap();
+        let key = |code: &str| {
+            app.search(code.to_owned(), None, None, 0.0, WX_UNIX)
+                .unwrap()[0]
+                .key
+                .clone()
+        };
+
+        // EDDB: zwei parallele Pisten, Wind vom Platz.
+        let berlin = app
+            .airfield_sketch(key("EDDB"), 1.0, WX_UNIX + 1.0)
+            .unwrap();
+        let names: Vec<&str> = berlin.strips.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["06R/24L", "06L/24R"]);
+        assert_eq!(berlin.strips[0].line, "06R/24L · 4000 × 60 m · Beton");
+        assert_eq!(berlin.strips[0].surface, SketchSurfaceKind::Paved);
+        assert_eq!(berlin.strips[0].width_m, Some(60.0));
+        assert!(!berlin.strips[0].closed && !berlin.strips[0].length_assumed);
+        // Die Zeichnung passt in den Kreis um die Mitte.
+        assert!(berlin.reach_m > 2000.0);
+        for strip in &berlin.strips {
+            for point in [strip.from, strip.to] {
+                assert!(point.east_m.hypot(point.north_m) <= berlin.reach_m + 0.01);
+            }
+            assert_eq!(strip.ends.len(), 2);
+            assert_eq!(strip.ends[0].threshold, strip.from);
+            assert_eq!(strip.ends[1].threshold, strip.to);
+        }
+        let wind = berlin.wind.as_ref().unwrap();
+        assert_eq!(wind.text, "Wind aus 170° mit 7 kt");
+        assert_eq!(wind.from_true_deg, Some(170.0));
+        assert_eq!(
+            wind.source,
+            "METAR EDDB · 15 min alt · aviationweather.gov (NOAA/NWS)"
+        );
+        assert_eq!(wind.elsewhere, None);
+        let into = berlin.into_wind.as_ref().unwrap();
+        assert_eq!(into.title, "Pisten 24L und 24R liegen gegen den Wind");
+        assert_eq!(into.components, "Gegenwind 2 kt, Seitenwind 7 kt von links");
+        assert_eq!(into.gust, None);
+        let highlighted: Vec<&str> = berlin
+            .strips
+            .iter()
+            .flat_map(|strip| &strip.ends)
+            .filter(|end| end.into_wind)
+            .map(|end| end.designator.as_str())
+            .collect();
+        assert_eq!(highlighted, ["24L", "24R"]);
+        assert_eq!(
+            berlin.strips[0].ends[1].wind.as_deref(),
+            Some("Gegenwind 2 kt, Seitenwind 7 kt von links")
+        );
+        assert_eq!(berlin.runway_source, "Pisten: openAIP, Stand 28.11.2026");
+        assert_eq!(
+            berlin.caveat.as_deref(),
+            Some("Skizze aus Pistendaten, keine Anflugkarte")
+        );
+        assert_eq!(
+            berlin.authority,
+            "Maßgeblich sind das Luftfahrthandbuch (AIP) und die Sichtanflugkarte"
+        );
+        assert_eq!(
+            berlin.hints,
+            ["Wo die Pisten zueinander liegen, steht nicht in den Daten"]
+        );
+        assert_eq!((&berlin.missing, &berlin.doubt), (&None, &None));
+
+        // Schönhagen hat keine eigene Meldung: Der Wind stammt aus Berlin,
+        // und das steht da.
+        let field = app
+            .airfield_sketch(key("EDAZ"), 1.0, WX_UNIX + 1.0)
+            .unwrap();
+        assert_eq!(
+            field.wind.as_ref().unwrap().elsewhere.as_deref(),
+            Some("Wind nicht vom Platz: EDDB BERLIN-BRANDENBURG, 15,3 NM entfernt")
+        );
+        // Uslar: Bezeichnung und Richtung passen nicht zusammen.
+        let uslar = app
+            .airfield_sketch(key("EDVD"), 1.0, WX_UNIX + 1.0)
+            .unwrap();
+        assert!(uslar.doubt.is_some() && uslar.into_wind.is_none());
+        assert_eq!(
+            uslar.into_wind_missing.as_deref(),
+            Some("Keine Piste gegen den Wind genannt: Die Richtung ist fraglich")
+        );
+        // Zwei Stunden später ist die Meldung veraltet: kein Wind.
+        let later = app
+            .airfield_sketch(key("EDAZ"), 7200.0, WX_UNIX + 7200.0)
+            .unwrap();
+        assert_eq!(later.wind, None);
+        assert_eq!(
+            later.wind_missing.as_deref(),
+            Some("Kein Wind: Die Meldung von EDDB ist veraltet (2 h 15 min alt)")
+        );
+        assert_eq!(later.strips.len(), 1);
+
+        // Der Schalter.
+        let setting = app.arrival_sheet_setting();
+        assert!(setting.automatic && app.arrival_sheet_automatic());
+        assert_eq!(setting.header, "Zielplatz");
+        assert_eq!(setting.label, "Zielplatz vor der Ankunft von selbst öffnen");
+        assert!(
+            setting
+                .note
+                .starts_with("Im Flug öffnet sich 10 NM oder 5 Minuten vor")
+        );
+        app.set_arrival_sheet_automatic(false).unwrap();
+        assert!(!app.arrival_sheet_setting().automatic);
+        app.set_arrival_sheet_automatic(true).unwrap();
+
+        // In der Simulation von Schönhagen nach Strausberg öffnet sich das
+        // Blatt zu Strausberg von selbst, niedrig, und nur einmal.
+        for code in ["EDAZ", "EDAY"] {
+            append_airport(&app, code);
+        }
+        app.set_plan_step(PlanStepKind::Briefing).unwrap();
+        assert!(app.start_simulation(0.0, WX_UNIX).unwrap());
+        let goal = SheetRef::Airport { key: key("EDAY") };
+        let mut opened = 0;
+        let mut closed = false;
+        for second in 1..=2400 {
+            let time = f64::from(second);
+            let frame = app.frame(time, WX_UNIX + time).unwrap();
+            assert!(
+                frame
+                    .messages
+                    .iter()
+                    .all(|message| message.kind != MessageKindView::Arrival
+                        && !matches!(message.action, MessageActionView::OpenAirport { .. }))
+            );
+            let Some(sheet) = frame.sheet else {
+                continue;
+            };
+            assert!(!closed, "nach dem Schließen wieder offen");
+            assert_eq!(sheet.sheet, goal);
+            assert_eq!(sheet.height, SheetHeightKind::Low);
+            assert_eq!(sheet.title, "EDAY  STRAUSBERG");
+            assert!(frame.simulating && frame.phase.phase == PhaseKind::Fly);
+            opened += 1;
+            // Zehn Sekunden steht es da, dann schließt der Pilot es.
+            if opened == 10 {
+                app.close_sheets().unwrap();
+                closed = true;
+            }
+        }
+        assert_eq!(opened, 10);
+    }
+
     fn append_airport(app: &FlightDeck, code: &str) {
         let key = app
             .search(code.to_owned(), None, None, 0.0, 1_795_948_432.0)
