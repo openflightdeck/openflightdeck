@@ -2,13 +2,19 @@ import OFDCore
 import SwiftUI
 import UIKit
 
-/// Der VFR-Flugplan zum offenen Flug (FPL-001): je Etappe die Felder des
-/// ICAO-Formulars, was noch fehlt, und die fertige Meldung zum Kopieren.
-/// Zusammengestellt hat ihn der Kern. Aufgeben kann die App ihn nicht; der
-/// Pilot hält hier fest, ob er aufgegeben und bestätigt ist.
-struct FlightPlanSheet: View {
+/// Die Seite „Flugplan“ (FPL-001, UX-021): je Etappe die Felder des
+/// ICAO-Formulars, was noch fehlt, und die fertige Meldung. Zusammengestellt
+/// hat ihn der Kern. Aufgeben kann die App ihn nicht; der Pilot hält hier
+/// fest, ob er aufgegeben und bestätigt ist.
+///
+/// Unten rechts kopiert „Flugplan kopieren“ die Meldung der ersten Etappe,
+/// die noch nicht aufgegeben ist. Wer die Seite verlässt, gibt dem Kern, was
+/// in den Feldern steht; lehnt er etwas ab, bleibt die Seite offen und sagt
+/// warum.
+struct FlightPlanPage: View {
     let model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    let frame: PageFrameView
+    @State private var guardId = UUID()
     @State private var plan: FlightPlanScreenView?
     @State private var persons = ""
     @State private var alternates = ""
@@ -28,9 +34,16 @@ struct FlightPlanSheet: View {
     )
 
     var body: some View {
-        NavigationStack {
-            Form {
+        PageScaffold(model: model, title: frame.title, subtitle: frame.subtitle, back: { model.pageBack() }) { wide in
+            PageColumns(wide: wide) {
                 if let plan {
+                    if let problem {
+                        Section {
+                            Label(problem, systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .listRowBackground(Design.caution.opacity(0.35))
+                        }
+                    }
                     if plan.stages.isEmpty {
                         Section {
                             Text("Ohne Route gibt es keinen Flug, zu dem ein Flugplan zusammenzustellen wäre.")
@@ -40,13 +53,10 @@ struct FlightPlanSheet: View {
                     ForEach(plan.stages, id: \.stage) { stage in
                         stageSection(stage, alone: plan.stages.count == 1)
                     }
-                    if let problem {
-                        Section {
-                            Label(problem, systemImage: "exclamationmark.triangle.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.red)
-                        }
-                    }
+                    hintsSection(plan)
+                }
+            } right: {
+                if let plan {
                     detailsSection
                     pilotSection
                     aircraftSection(plan)
@@ -54,21 +64,48 @@ struct FlightPlanSheet: View {
                         Button("Angaben übernehmen") { apply() }
                             .font(.headline)
                             .frame(minHeight: 44)
+                    } footer: {
+                        Text("Die Meldung links rechnet der Kern mit den Angaben neu. Auch „Zurück“ übernimmt sie.")
                     }
-                    hintsSection(plan)
                 }
             }
-            .navigationTitle("Flugplan")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    // Was getippt ist, soll nicht verloren gehen: Lehnt der
-                    // Kern etwas ab, bleibt das Blatt offen und sagt warum.
-                    Button("Fertig") { if apply() { dismiss() } }
+        } primary: {
+            if let label = frame.primary {
+                let stage = copyStage
+                PrimaryButton(
+                    label: stage != nil && copied == stage?.stage ? "Kopiert" : label,
+                    symbol: stage != nil && copied == stage?.stage ? "checkmark" : "doc.on.doc",
+                    enabled: stage != nil,
+                    spoken: stage == nil ? "\(label), die Meldung gibt es, sobald nichts mehr fehlt" : nil
+                ) {
+                    copy()
                 }
             }
-            .onAppear { load() }
         }
+        .onAppear {
+            load()
+            // Was getippt ist, soll nicht verloren gehen: Wer die Seite
+            // verlässt, gibt es dem Kern. Lehnt er etwas ab, bleibt die
+            // Seite offen und sagt warum.
+            model.setPageGuard(guardId) { _ in apply() }
+        }
+        .onDisappear { model.clearPageGuard(guardId) }
+    }
+
+    /// Die Etappe, deren Meldung der Knopf unten rechts kopiert: die
+    /// erste, die noch nicht aufgegeben ist oder sich seither geändert
+    /// hat, sonst die erste mit einer Meldung.
+    private var copyStage: StageFlightPlanView? {
+        let ready = (plan?.stages ?? []).filter { $0.message != nil }
+        return ready.first { $0.filing == "not-filed" || $0.filing == "changed" } ?? ready.first
+    }
+
+    /// Kopiert die Meldung. Vorher bekommt der Kern, was in den Feldern
+    /// steht, damit die Meldung dazu passt.
+    private func copy() {
+        guard apply(), let stage = copyStage, let message = stage.message else { return }
+        UIPasteboard.general.string = message
+        copied = stage.stage
     }
 
     // MARK: Etappe
@@ -316,7 +353,7 @@ struct FlightPlanSheet: View {
     }
 
     /// Gibt dem Kern, was sich in den Feldern geändert hat. `false`, wenn er
-    /// etwas ablehnt; der Grund steht dann im Blatt.
+    /// etwas ablehnt; der Grund steht dann oben auf der Seite.
     @discardableResult
     private func apply() -> Bool {
         guard let plan else { return true }

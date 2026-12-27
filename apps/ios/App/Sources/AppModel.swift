@@ -50,6 +50,10 @@ struct Hud: Equatable {
     /// Ob der Pilot das Höhenprofil der Seite Planung aus- oder eingeklappt
     /// hat; ohne Wahl richtet sich die Seite nach dem Format.
     var planProfileOpen: Bool?
+    /// Die offenen Seiten über dem Bereich (UX-021), die sichtbare zuletzt.
+    var pages: [PageFrameView] = []
+    /// In der Nachbereitung: ob die Seite oder die Karte zu sehen ist.
+    var debriefView: PlanViewKind = .page
 }
 
 /// Kraftstoff im Flug: gerechnet, nicht gemessen.
@@ -149,9 +153,6 @@ final class AppModel {
     /// Meldung, wenn der Kern nicht starten konnte oder eine Aktion scheitert.
     var message: String?
     var inspection: InspectionView?
-    var showsData = false
-    /// Ob die NOTAMs zum offenen Flug offen sind.
-    var showsNotams = false
     /// Die Route, wie der Kern sie nach dem letzten Schritt gemeldet hat.
     private(set) var route: RouteView?
     /// Die angelegten Flugzeuge.
@@ -160,20 +161,15 @@ final class AppModel {
     private(set) var flights: [FlightEntryView] = []
     /// Die Liste „Briefing“ für den offenen Flug.
     private(set) var briefing: [BriefingRowView] = []
-    /// Ob die Liste der Flugzeuge offen ist.
-    var showsAircraft = false
-    /// Ob die Liste „Flüge“ offen ist.
-    var showsFlights = false
     /// Masse und Schwerpunkt des offenen Flugs (WB-003).
     private(set) var loading: LoadingView?
     /// Die Checklisten des offenen Flugs mit ihrem Stand (CHK-002).
     private(set) var checklists: ChecklistBoardView?
     /// Ob die Checklisten offen sind.
     var showsChecklists = false
-    /// Ob der Flugplan zum offenen Flug offen ist (FPL-001).
-    var showsFlightPlan = false
-    /// Ob das Logbuch offen ist (LOG-001).
-    var showsLogbook = false
+    /// Ob nach der Seite „Checkliste“ wieder die Checklisten dastehen
+    /// sollen: wenn die Seite von dort aus geöffnet wurde.
+    @ObservationIgnored var returnsToChecklists = false
     /// Das Logbuch, wie der Kern es zuletzt genannt hat.
     private(set) var logbook: LogbookScreenView?
     /// Die Route, wie „Karte“ sie zuletzt auf der Karte gezeigt hat.
@@ -191,11 +187,29 @@ final class AppModel {
     var showsNavlogPanel: Bool {
         showsPlan && hud.phase.content.navlog && !hud.phase.content.planPage
     }
-    /// Ob links neben der Karte eine Spalte steht: das Navlog oder die
-    /// Zusammenfassung nach dem Flug. Die Karte rückt ihre Mitte danach.
-    var showsSidePanel: Bool {
-        showsNavlogPanel || hud.phase.content.flightSummary
-    }
+    /// Ob links neben der Karte eine Spalte steht: das Navlog. Die Karte
+    /// rückt ihre Mitte danach.
+    var showsSidePanel: Bool { showsNavlogPanel }
+    /// Die Seite, die über dem Bereich liegt (UX-021); `nil`, solange der
+    /// Bereich selbst zu sehen ist. Welche Seiten offen sind, hält der Kern.
+    var page: PageFrameView? { hud.pages.last }
+    /// Die Seite Nachbereitung, wie der Kern sie zuletzt genannt hat.
+    private(set) var debriefPage: DebriefPageView?
+    /// Ob die Seite Nachbereitung über der Karte liegt.
+    var showsDebriefPage: Bool { hud.phase.content.flightSummary && hud.debriefView == .page }
+    /// Ob die Karte gerade verdeckt ist: von einer Seite, von der Planung
+    /// oder von der Nachbereitung.
+    var coversMap: Bool { page != nil || showsPlanPage || showsDebriefPage }
+    /// Das Flugzeug, dessen Angaben gerade getippt werden. Die Eingabe
+    /// liegt hier und nicht in der Seite, damit sie den Weg zum Beladeblatt
+    /// und zu einer Checkliste und zurück übersteht.
+    var aircraftEdit: Editing<AircraftDraft>?
+    /// Die Checkliste, die gerade geschrieben wird.
+    var checklistEdit: Editing<ChecklistDraft>?
+    /// Der Eintrag des Logbuchs, der gerade geändert wird.
+    var logEdit: Editing<LogDraft>?
+    /// Fragt die sichtbare Seite, bevor sie verlassen wird.
+    @ObservationIgnored private var pageGuard: (id: UUID, ask: (@escaping () -> Void) -> Bool)?
     /// Die Liste der nächsten Flugplätze, solange sie offen ist.
     var nearest: NearestList?
     /// Die Auskunft zu einem Flugplatz, solange sie offen ist.
@@ -210,9 +224,6 @@ final class AppModel {
         guard showsProfile else { return 0 }
         return (profileExpanded ? Design.bandOpenHeight : Design.bandHeight) + Design.gap
     }
-    /// Ob die Einstellungen beim Öffnen gleich die Quellen zeigen: nach
-    /// einem Tipp auf die Quellenzeile der Karte.
-    var settingsShowSources = false
     /// Das Profil, wie der Kern es zuletzt gerechnet hat.
     private(set) var profile: ProfileView?
     /// Warum es gerade kein Profil gibt.
@@ -370,10 +381,35 @@ final class AppModel {
         if arguments.string(forKey: "ofdPlanView") == "map" { setPlanView(.map) }
         // Nur für Bildschirmfotos: den Bildschirm „Einstellungen“ oder das Blatt
         // eines Flugplatzes öffnen, dieses erst, wenn das Wetter da ist.
-        if arguments.bool(forKey: "ofdData") { showsData = true }
-        if arguments.bool(forKey: "ofdNotams") { showsNotams = true }
-        if arguments.bool(forKey: "ofdFlightPlan") { showsFlightPlan = true }
-        if arguments.bool(forKey: "ofdLogbook") { showsLogbook = true }
+        if arguments.bool(forKey: "ofdData") { openPage(.settings(section: nil)) }
+        if arguments.bool(forKey: "ofdNotams") { openPage(.notams) }
+        if arguments.bool(forKey: "ofdFlightPlan") { openPage(.flightPlan) }
+        // Nur für Bildschirmfotos: eine Seite öffnen, die Einstellungen bei
+        // einem Abschnitt, die Nachbereitung auf der Karte. Das Logbuch
+        // öffnet `-ofdPage logbook`: Ein Startargument `-ofdLogbook` hieße
+        // wie der Schlüssel, unter dem das Logbuch abgelegt ist, und
+        // verdeckte es für diesen Start.
+        switch arguments.string(forKey: "ofdPage") {
+        case "flights": open(.flights)
+        case "logbook": open(.logbook)
+        case "aircraft": open(.aircraft)
+        case "aircraft-edit":
+            if let id = route?.flight.aircraft?.id { openPage(.aircraftEdit(aircraft: id)) }
+        case "load-sheet":
+            if let id = route?.flight.aircraft?.id {
+                openPage(.aircraftEdit(aircraft: id))
+                openPage(.loadSheet)
+            }
+        case "debrief-map": setDebriefView(.map)
+        default: break
+        }
+        if let wanted = arguments.string(forKey: "ofdSettings") {
+            let section: SettingsSectionKind? = [
+                "data": .data, "weather": .weather, "traffic": .traffic, "alerts": .alerts,
+                "simulation": .simulation, "sources": .sources, "about": .about,
+            ][wanted]
+            if let section { openPage(.settings(section: section)) }
+        }
         if let code = arguments.string(forKey: "ofdAirport") {
             Task { [weak self] in
                 for _ in 0..<60 {
@@ -400,7 +436,7 @@ final class AppModel {
             try? core.verifyPackages()
             await self?.dataChanged()
         }
-        if hudNeedsData(core) { showsData = true }
+        if hudNeedsData(core) { openPage(.settings(section: .data)) }
     }
 
     private func hudNeedsData(_ core: FlightDeck) -> Bool {
@@ -429,7 +465,9 @@ final class AppModel {
             // Wechselt das Farbschema, von Hand oder weil die Sonne unter-
             // oder aufgeht, lädt die Karte ihren Stil neu (UX-006).
             if next.night != hud.night { styleVersion += 1 }
+            let pagesChanged = next.pages != hud.pages
             if next != hud { hud = next }
+            if pagesChanged { tidyDrafts() }
             ring(frame)
             keepSession(frame)
             ticks += 1
@@ -438,6 +476,9 @@ final class AppModel {
             // Die Seite Planung alle zehn Sekunden: Das Alter der Daten und
             // die Zeit bis zum Abflug ändern sich auch ohne Eingabe.
             if showsPlanPage, ticks % (10 * Self.ticksPerSecond) == 0 { refreshBriefing() }
+            // Die Seite Nachbereitung einmal je Sekunde: Sie nennt, wie
+            // lange der Flug her ist.
+            if hud.phase.content.flightSummary, ticks % Self.ticksPerSecond == 0 { refreshDebrief() }
         } catch {
             message = Format.reason(error)
         }
@@ -505,6 +546,8 @@ final class AppModel {
         hud.planView = frame.planView
         hud.planStep = frame.planStep
         hud.planProfileOpen = frame.planProfileOpen
+        hud.pages = frame.pages
+        hud.debriefView = frame.debriefView
         return hud
     }
 
@@ -603,26 +646,145 @@ final class AppModel {
         switch entry {
         case .flights:
             refreshFlights()
-            showsFlights = true
+            openPage(.flights)
         case .aircraft:
-            showsAircraft = true
+            refreshAircraft()
+            openPage(.aircraft)
         case .checklists:
             showsChecklists = true
         case .navlog:
+            // Das Navlog steht neben der Karte: Eine Seite davor geht zu.
+            if page != nil { closePages() }
             showsPlan.toggle()
         case .logbook:
             refreshLogbook()
-            showsLogbook = true
+            openPage(.logbook)
         case .settings:
-            settingsShowSources = false
-            showsData = true
+            openPage(.settings(section: nil))
         }
     }
 
     /// Öffnet die Einstellungen bei den Quellen (UX-009).
     func openSources() {
-        settingsShowSources = true
-        showsData = true
+        openPage(.settings(section: .sources))
+    }
+
+    // MARK: Seiten
+
+    /// Öffnet eine Seite über dem Bereich (UX-021). Welche Seiten offen
+    /// sind, hält der Kern; der Stand steht sofort da.
+    func openPage(_ page: PageRef) {
+        switch page {
+        case .aircraftEdit(let aircraft): beginAircraftEdit(aircraft)
+        case .checklistEdit(let aircraft, let checklist): beginChecklistEdit(aircraft: aircraft, checklist: checklist)
+        case .logEntry(let entry): beginLogEdit(entry)
+        default: break
+        }
+        // Nur das Blatt „Checklisten“ merkt sich, dass es wieder
+        // erscheinen soll; es setzt das nach dem Öffnen.
+        returnsToChecklists = false
+        run { try $0.openPage(page: page) }
+        tick()
+    }
+
+    /// „Zurück“: schließt die sichtbare Seite. Stehen auf ihr Eingaben, die
+    /// nicht gesichert sind, fragt sie vorher nach.
+    func pageBack() {
+        leave { self.pageBackNow() }
+    }
+
+    /// Schließt die sichtbare Seite, ohne nachzufragen: nach dem Sichern.
+    func pageBackNow() {
+        let closing = page?.page
+        run { try $0.pageBack() }
+        tick()
+        // Von den Checklisten aus geöffnet, führt die Seite „Checkliste“
+        // dorthin zurück.
+        if case .checklistEdit = closing, returnsToChecklists {
+            showsChecklists = true
+        }
+        returnsToChecklists = false
+    }
+
+    /// Schließt alle Seiten: Der Bereich ist zu sehen.
+    func closePages() {
+        run { try $0.closePages() }
+        returnsToChecklists = false
+        tick()
+    }
+
+    /// Wechselt in der Nachbereitung zwischen der Seite und der Karte.
+    func setDebriefView(_ view: PlanViewKind) {
+        run { try $0.setDebriefView(view: view) }
+        hud.debriefView = view
+        if view == .page { refreshDebrief() }
+    }
+
+    /// Holt die Seite Nachbereitung neu vom Kern.
+    func refreshDebrief() {
+        guard let core else { return }
+        let next = try? core.debriefPage()
+        if next != debriefPage { debriefPage = next }
+    }
+
+    /// Eine Seite mit Eingaben meldet sich an: Bevor sie verlassen wird,
+    /// wird `ask` gefragt. Es bekommt mit, wohin es gehen soll, und sagt,
+    /// ob es gleich weitergehen darf.
+    func setPageGuard(_ id: UUID, _ ask: @escaping (@escaping () -> Void) -> Bool) {
+        pageGuard = (id, ask)
+    }
+
+    func clearPageGuard(_ id: UUID) {
+        if pageGuard?.id == id { pageGuard = nil }
+    }
+
+    /// Führt aus, was von der sichtbaren Seite wegführt: das Menü, die
+    /// Quellenzeile, „Zurück“. Stehen auf der Seite Eingaben, die nicht
+    /// gesichert sind, fragt sie erst nach.
+    func leave(_ action: @escaping () -> Void) {
+        if page != nil, let pageGuard, !pageGuard.ask(action) { return }
+        action()
+    }
+
+    /// Beginnt die Eingabe zu einem Flugzeug; `nil` ist ein neues. Steht
+    /// für dasselbe Flugzeug schon eine Eingabe da, bleibt sie.
+    func beginAircraftEdit(_ id: UInt64?) {
+        if let kept = aircraftEdit, kept.value.aircraftId == id { return }
+        let known = id.flatMap { id in aircraft.first { $0.id == id } }
+        aircraftEdit = Editing(known.map(AircraftDraft.init) ?? AircraftDraft())
+    }
+
+    /// Beginnt die Eingabe zu einer Checkliste; ohne Kennung eine neue.
+    func beginChecklistEdit(aircraft id: UInt64, checklist: UInt64?) {
+        if let kept = checklistEdit, kept.value.aircraftId == id, kept.value.checklistId == checklist { return }
+        let known = aircraft.first { $0.id == id }?.checklists.first { $0.id == checklist }
+        checklistEdit = Editing(ChecklistDraft(aircraftId: id, list: checklist == nil ? nil : known))
+    }
+
+    /// Beginnt die Eingabe zu einem Eintrag des Logbuchs.
+    func beginLogEdit(_ id: UInt64) {
+        if let kept = logEdit, kept.value.id == id { return }
+        if logbook == nil { refreshLogbook() }
+        logEdit = logbook?.entries.first { $0.id == id }.map { Editing(LogDraft($0)) }
+    }
+
+    /// Die offenen Seiten haben sich geändert. Eine Eingabe, deren Seite
+    /// nicht mehr offen ist, bleibt nur, wenn an ihr etwas geändert ist:
+    /// Schließt der Kern die Seiten von selbst, beim Losrollen etwa, steht
+    /// sie beim nächsten Öffnen wieder da.
+    private func tidyDrafts() {
+        let open = hud.pages.map(\.page)
+        func keep<Draft>(_ edit: inout Editing<Draft>?, _ isOpen: Bool) {
+            guard let current = edit, !isOpen else { return }
+            if current.dirty {
+                edit?.resumed = true
+            } else {
+                edit = nil
+            }
+        }
+        keep(&aircraftEdit, open.contains { if case .aircraftEdit = $0 { true } else { false } })
+        keep(&checklistEdit, open.contains { if case .checklistEdit = $0 { true } else { false } })
+        keep(&logEdit, open.contains { if case .logEntry = $0 { true } else { false } })
     }
 
     func setFollow(_ follow: Bool) {
@@ -645,7 +807,11 @@ final class AppModel {
     /// Wechselt den Bereich. Verlangt der Kern eine Bestätigung, weil sich
     /// das Flugzeug bewegt, fragt die Oberfläche nach.
     func setPhase(_ phase: PhaseKind) {
-        guard phase != hud.phase.phase else { return }
+        guard phase != hud.phase.phase else {
+            // Der Bereich ist schon gewählt: Eine Seite davor geht zu.
+            if page != nil { closePages() }
+            return
+        }
         run {
             let changed = try $0.setPhase(
                 phase: phase,
@@ -681,11 +847,10 @@ final class AppModel {
             refreshBriefing()
         case .fly:
             showsPlan = false
-            showsData = false
-            showsNotams = false
         case .debrief:
             showsPlan = false
             nearest = nil
+            refreshDebrief()
         }
         phaseToConfirm = nil
         refreshProfile(force: true)
@@ -1090,6 +1255,15 @@ final class AppModel {
     /// sofort neu da.
     func chooseAircraft(_ id: UInt64?) {
         changeFlight { try $0.flightSetAircraft(id: id, unixS: unixNow) }
+        // Welches Flugzeug gewählt ist, steht in der Liste.
+        refreshAircraft()
+    }
+
+    /// Holt die Liste der Flugzeuge neu: mit dem, was jede Zeile anbietet,
+    /// und der Marke am gewählten.
+    func refreshAircraft() {
+        guard let core else { return }
+        aircraft = (try? core.aircraft()) ?? aircraft
     }
 
     /// Legt ein Flugzeug an; lehnt der Kern die Angaben ab, nennt das
@@ -1260,26 +1434,37 @@ final class AppModel {
         flights = (try? core.flights()) ?? []
     }
 
+    /// Ein anderer Flug ist offen: Der Kern hat die Seiten geschlossen und
+    /// steht in der Planung. Listen und Stand stehen sofort neu da.
+    private func flightOpened() {
+        refreshFlights()
+        refreshAircraft()
+        tick()
+    }
+
     func newFlight() {
-        if changeFlight({ try $0.flightNew(unixS: unixNow) }) { refreshFlights() }
+        if changeFlight({ try $0.flightNew(unixS: unixNow) }) { flightOpened() }
     }
 
     func openFlight(_ id: UInt64) {
-        if changeFlight({ try $0.flightOpen(id: id, unixS: unixNow) }) { refreshFlights() }
+        if changeFlight({ try $0.flightOpen(id: id, unixS: unixNow) }) { flightOpened() }
     }
 
-    /// „Noch einmal fliegen“.
+    /// „Duplizieren“: derselbe Flug noch einmal.
     func duplicateFlight(_ id: UInt64) {
-        if changeFlight({ try $0.flightDuplicate(id: id, unixS: unixNow) }) { refreshFlights() }
+        if changeFlight({ try $0.flightDuplicate(id: id, unixS: unixNow) }) { flightOpened() }
     }
 
     /// „Rückflug“.
     func returnFlight(_ id: UInt64) {
-        if changeFlight({ try $0.flightReturn(id: id, unixS: unixNow) }) { refreshFlights() }
+        if changeFlight({ try $0.flightReturn(id: id, unixS: unixNow) }) { flightOpened() }
     }
 
     func deleteFlight(_ id: UInt64) {
-        if changeFlight({ try $0.flightDelete(id: id, unixS: unixNow) }) { refreshFlights() }
+        if changeFlight({ try $0.flightDelete(id: id, unixS: unixNow) }) {
+            refreshFlights()
+            refreshAircraft()
+        }
     }
 
     // MARK: Höhenwind, Zwischenlandung, Flugplan, Logbuch
@@ -1396,6 +1581,7 @@ final class AppModel {
         do {
             logbook = try core.logbookUpdate(id: id, edit: edit)
             saveLogbook()
+            refreshDebrief()
             return .success(())
         } catch {
             return .failure(.init(reason: Format.reason(error)))
@@ -1407,6 +1593,7 @@ final class AppModel {
         do {
             logbook = try core.logbookDelete(id: id)
             saveLogbook()
+            refreshDebrief()
         } catch {
             message = Format.reason(error)
         }

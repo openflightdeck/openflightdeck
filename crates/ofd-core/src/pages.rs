@@ -504,13 +504,7 @@ impl ListKind {
                 RowAction::Duplicate,
                 RowAction::Delete,
             ],
-            Self::Checklists => &[
-                RowAction::Open,
-                RowAction::Edit,
-                RowAction::MoveUp,
-                RowAction::MoveDown,
-                RowAction::Delete,
-            ],
+            Self::Checklists => &[RowAction::Open, RowAction::Edit, RowAction::Delete],
             Self::AircraftChecklists => &[
                 RowAction::Edit,
                 RowAction::MoveUp,
@@ -592,16 +586,19 @@ fn checklist_delete(name: &str) -> DeleteQuestion {
 }
 
 /// Was die Zeile einer Checkliste des offenen Flugs anbietet: „Öffnen“
-/// zum Abhaken. In der Planung (`editable`) stehen dahinter Ändern, Nach
-/// oben, Nach unten und Löschen; im Flug und danach bietet die Zeile nur
-/// das Öffnen an. `position` zählt ab 0, `count` ist die Zahl der
-/// Checklisten des Flugzeugs.
+/// zum Abhaken. In der Planung (`editable`) stehen dahinter Ändern und
+/// Löschen; im Flug und danach bietet die Zeile nur das Öffnen an.
+///
+/// Die Reihenfolge ändert sich hier nicht: Unter „Checklisten“ stehen
+/// Notfall und Normal getrennt, und „Nach oben“ über die Grenze hinweg
+/// bewegte dort nichts Sichtbares. Geordnet wird in den Angaben des
+/// Flugzeugs, wo alle Checklisten in einer Reihe stehen
+/// ([`checklist_edit_row`]).
 #[must_use]
-pub fn checklist_run_row(name: &str, position: usize, count: usize, editable: bool) -> RowOffer {
+pub fn checklist_run_row(name: &str, editable: bool) -> RowOffer {
     let mut more = Vec::new();
     if editable {
         more.push(RowAction::Edit);
-        more.extend(checklist_moves(position, count));
         more.push(RowAction::Delete);
     }
     RowOffer {
@@ -1079,7 +1076,7 @@ mod tests {
         );
         assert_eq!(
             labels(ListKind::Checklists),
-            ["Öffnen", "Ändern", "Nach oben", "Nach unten", "Löschen"]
+            ["Öffnen", "Ändern", "Löschen"]
         );
         assert_eq!(
             labels(ListKind::AircraftChecklists),

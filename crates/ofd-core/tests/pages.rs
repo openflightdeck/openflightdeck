@@ -367,27 +367,27 @@ fn ux_020_checklist_rows() {
     let offers: Vec<_> = planning
         .lists
         .iter()
-        .enumerate()
-        .map(|(position, list)| {
-            checklist_run_row(&list.checklist.name, position, count, planning.editable)
-        })
+        .map(|list| checklist_run_row(&list.checklist.name, planning.editable))
         .collect();
     assert!(offers.iter().all(|offer| offer.main == RowAction::Open));
-    assert_eq!(labels(&offers[0].more), ["Ändern", "Nach unten", "Löschen"]);
-    assert_eq!(
-        labels(&offers[1].more),
-        ["Ändern", "Nach oben", "Nach unten", "Löschen"]
-    );
-    assert_eq!(labels(&offers[2].more), ["Ändern", "Nach oben", "Löschen"]);
+    // Unter „Checklisten“ stehen Notfall und Normal getrennt: Geordnet
+    // wird dort nicht.
+    for offer in &offers {
+        assert_eq!(labels(&offer.more), ["Ändern", "Löschen"]);
+    }
     assert_eq!(
         offers[1].delete.clone().unwrap().question,
         "Checkliste „Vor dem Start“ löschen?"
     );
 
-    // In den Angaben des Flugzeugs.
+    // In den Angaben des Flugzeugs stehen alle in einer Reihe: Dort lässt
+    // sich die Reihenfolge ändern, außer über die Enden hinaus.
+    let moves = |position| labels(&checklist_edit_row("Vor dem Start", position, count).more);
+    assert_eq!(moves(0), ["Nach unten", "Löschen"]);
+    assert_eq!(moves(1), ["Nach oben", "Nach unten", "Löschen"]);
+    assert_eq!(moves(2), ["Nach oben", "Löschen"]);
     let edit = checklist_edit_row("Vor dem Start", 1, count);
     assert_eq!(edit.main.label(), "Ändern");
-    assert_eq!(labels(&edit.more), ["Nach oben", "Nach unten", "Löschen"]);
     assert_eq!(
         labels(&checklist_edit_row("Allein", 0, 1).more),
         ["Löschen"]
@@ -397,7 +397,7 @@ fn ux_020_checklist_rows() {
     set_phase(&mut core, Phase::Fly, 10.0);
     let flying = board(&mut core);
     assert!(!flying.editable);
-    let offer = checklist_run_row("Vor dem Start", 1, count, flying.editable);
+    let offer = checklist_run_row("Vor dem Start", flying.editable);
     assert_eq!(offer.actions(), [RowAction::Open]);
     assert_eq!(offer.delete, None);
 }

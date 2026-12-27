@@ -3279,19 +3279,17 @@ pub struct ChecklistBoardView {
 
 impl From<&ChecklistBoard> for ChecklistBoardView {
     fn from(board: &ChecklistBoard) -> Self {
-        let count = board.lists.len();
         Self {
             aircraft: board.aircraft.clone(),
             lists: board
                 .lists
                 .iter()
-                .enumerate()
-                .map(|(position, list)| {
+                .map(|list| {
                     checklist_view(
                         list.id,
                         &list.checklist,
                         &list.done,
-                        checklist_run_row(&list.checklist.name, position, count, board.editable),
+                        checklist_run_row(&list.checklist.name, board.editable),
                     )
                 })
                 .collect(),

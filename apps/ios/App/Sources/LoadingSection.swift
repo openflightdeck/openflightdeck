@@ -45,7 +45,12 @@ struct LoadingSection: View {
             }
             if !loading.hasSheet {
                 Button {
-                    model.showsAircraft = true
+                    // Das Beladeblatt gehört zu den Angaben des Flugzeugs.
+                    if let id = model.route?.flight.aircraft?.id {
+                        model.openPage(.aircraftEdit(aircraft: id))
+                    } else {
+                        model.open(.aircraft)
+                    }
                 } label: {
                     Label("Beladeblatt im Flugzeug anlegen", systemImage: "scalemass")
                         .frame(minHeight: 44)
