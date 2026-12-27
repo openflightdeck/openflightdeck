@@ -221,6 +221,9 @@ pub struct Frame {
     pub qnh_source: Option<String>,
     /// Die Station, von der das QNH stammt, wenn es nicht eingegeben ist.
     pub qnh_station: Option<String>,
+    /// Das QNH, mit dem gerechnet wird, in Worten, wie es im Navlog im
+    /// Flug unter „Laufender Flug“ steht (UX-002).
+    pub qnh_line: QnhLineView,
     /// Quelle und Alter des Wetters, wie sie auf der Karte stehen, solange
     /// Stationen darauf zu sehen sind; fehlt ohne geladenes Wetter.
     pub weather_label: Option<String>,
@@ -337,6 +340,20 @@ impl From<ThemeChoiceKind> for ThemeChoice {
             ThemeChoiceKind::Auto => Self::Auto,
         }
     }
+}
+
+/// Das QNH, mit dem gerechnet wird, als Zeile im Navlog im Flug.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct QnhLineView {
+    /// Der Wert mit Einheit: `1016 hPa`, ohne QNH `nicht gesetzt`.
+    pub value: String,
+    /// Woher er stammt: `eingegeben` oder `von EDDB, 15 NM entfernt,
+    /// Meldung 12 min alt`; ohne QNH, was dann gilt.
+    pub origin: String,
+    /// Ob der Pilot es eingegeben hat und es sich zurücknehmen lässt.
+    pub entered: bool,
+    /// Wert und Herkunft als ein Satz für die Sprachausgabe.
+    pub spoken: String,
 }
 
 /// Eine Kachel, wie die App sie zeichnet.
@@ -1365,6 +1382,12 @@ impl From<DisplayState> for Frame {
             qnh_station: match &state.qnh_source {
                 Some(ofd_core::QnhSource::Station { station, .. }) => Some(station.clone()),
                 _ => None,
+            },
+            qnh_line: QnhLineView {
+                spoken: state.qnh_line.spoken(),
+                value: state.qnh_line.value,
+                origin: state.qnh_line.origin,
+                entered: state.qnh_line.entered,
             },
             // Den Stand des Wetters kennt nur der Kern; `frame` trägt ihn nach.
             weather_label: None,
@@ -8532,6 +8555,14 @@ mod tests {
             Some("von EDDB, 15 NM entfernt, Meldung 17 min alt")
         );
         assert_eq!(frame.qnh_station.as_deref(), Some("EDDB"));
+        // Dasselbe als Zeile für das Navlog im Flug (UX-002).
+        assert_eq!(frame.qnh_line.value, "1030 hPa");
+        assert_eq!(Some(&frame.qnh_line.origin), frame.qnh_source.as_ref());
+        assert!(!frame.qnh_line.entered);
+        assert_eq!(
+            frame.qnh_line.spoken,
+            "QNH 1030 hPa, von EDDB, 15 NM entfernt, Meldung 17 min alt"
+        );
         // Solange Stationen auf der Karte stehen, stehen Quelle und Alter
         // des Wetters dabei.
         assert_eq!(
@@ -8543,6 +8574,14 @@ mod tests {
         assert_eq!(frame.qnh_hpa, Some(1013.0));
         assert_eq!(frame.qnh_source.as_deref(), Some("eingegeben"));
         assert_eq!(frame.qnh_station, None);
+        assert_eq!(
+            (
+                frame.qnh_line.value.as_str(),
+                frame.qnh_line.origin.as_str()
+            ),
+            ("1013 hPa", "eingegeben")
+        );
+        assert!(frame.qnh_line.entered);
         app.set_qnh(None).unwrap();
 
         // Das Radar: das Bild von 06:55, zwölf Minuten alt, mit Quelle.

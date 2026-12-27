@@ -48,7 +48,7 @@ pub use briefing::{Briefing, BriefingRow, BriefingState, BriefingTarget, Briefin
 pub use checklists::{ChecklistBoard, ChecklistProgress};
 pub use command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
 pub use daylight::FlightDaylight;
-pub use flight_data::{DataCell, FlightDataField};
+pub use flight_data::{DataCell, FlightDataField, QnhLine};
 pub use flights::{
     AircraftId, ChecklistId, ChecklistTicks, FlightEntry, FlightExtras, FlightId, FlightList,
     FlightSetup, FlightStatus, FlownSummary, Hangar, LegacyPlanning, StoredAircraft,

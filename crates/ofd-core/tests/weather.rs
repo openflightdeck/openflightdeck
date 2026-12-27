@@ -581,6 +581,55 @@ fn wx_007_stations_on_the_map() {
 // WX-008 QNH aus dem METAR
 // ---------------------------------------------------------------------------
 
+/// UX-002: Das QNH, mit dem der Kern rechnet, steht in jedem Zustand als
+/// Zeile bereit (im Navlog im Flug unter „Laufender Flug“): mit Wert und
+/// Herkunft, und es folgt der Eingabe, der Station und dem Veralten wie
+/// das QNH selbst. Die Ebenen ändern daran nichts.
+#[test]
+fn ux_002_qnh_line_says_what_the_core_calculates_with() {
+    let hpa = |value: f64| Some(Qnh::from_hpa(value).unwrap());
+    let mut core = with_weather();
+    // Ohne QNH sagt die Zeile das.
+    let line = core.display(clock(0.0)).qnh_line;
+    assert_eq!(line.value, "nicht gesetzt");
+    assert!(!line.entered);
+
+    // Aus dem METAR der nächsten Station, mit Station, Entfernung und Alter.
+    append(&mut core, "EDAZ");
+    append(&mut core, "EDDH");
+    let display = core.display(clock(0.0));
+    assert_eq!(display.qnh_line.value, "1030 hPa");
+    assert_eq!(
+        display.qnh_line.origin,
+        display.qnh_source.as_ref().unwrap().label()
+    );
+    assert!(display.qnh_line.origin.starts_with("von EDDB, "));
+    assert!(display.qnh_line.origin.ends_with("Meldung 15 min alt"));
+    assert!(!display.qnh_line.entered);
+
+    // Auch mit ausgeblendeten Flugdaten steht die Zeile da.
+    core.execute(Command::SetLayer {
+        layer: Layer::FlightData,
+        on: false,
+    })
+    .unwrap();
+    assert_eq!(core.display(clock(0.0)).qnh_line, display.qnh_line);
+
+    // Eine Eingabe geht vor und lässt sich zurücknehmen.
+    route(&mut core, Command::SetQnh(hpa(1013.0)));
+    let line = core.display(clock(0.0)).qnh_line;
+    assert_eq!(
+        (line.value.as_str(), line.origin.as_str()),
+        ("1013 hPa", "eingegeben")
+    );
+    assert!(line.entered);
+    route(&mut core, Command::SetQnh(None));
+    assert_eq!(core.display(clock(0.0)).qnh_line, display.qnh_line);
+
+    // Veraltet die Meldung, gibt es kein QNH mehr, und die Zeile sagt es.
+    assert_eq!(core.display(clock(120.0)).qnh_line.value, "nicht gesetzt");
+}
+
 /// WX-008: Ohne Eingabe gilt das QNH der nächsten Station mit Station,
 /// Entfernung und Alter; eine Eingabe geht vor; ist die Meldung veraltet
 /// oder keine Station nah genug, bleibt es ohne QNH.

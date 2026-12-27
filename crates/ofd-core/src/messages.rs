@@ -29,6 +29,7 @@ use crate::alerting::Contact;
 use crate::alerting::{
     AlertDisplay, AlertMonitoring, level_label, minutes_seconds, nautical_miles,
 };
+use crate::library::PackageKind;
 use crate::moving_map::{DataNotice, Ownship, PositionNotice, RouteDisplay};
 use crate::next_zone::{NextZone, frequency_text};
 use crate::phase::PhaseContent;
@@ -431,7 +432,7 @@ pub(crate) fn messages(inputs: &MessageInputs<'_>) -> Vec<Message> {
     // Die Hinweise zu den Daten stehen zusammen in einem Feld: der erste
     // als Zeile, die übrigen darunter. So decken fehlende oder veraltete
     // Pakete die Karte nicht mit einem Feld je Paket zu.
-    let mut notices = inputs.data.iter().map(ToString::to_string);
+    let mut notices = data_lines(inputs.data).into_iter();
     if let Some(first) = notices.next() {
         let second = notices.next();
         let rest: Vec<String> = notices.collect();
@@ -557,9 +558,119 @@ pub fn rest_title(rest: usize) -> String {
     }
 }
 
+/// Die Hinweise zu den Daten als Zeilen eines Felds. Navigationsdaten und
+/// Luftfahrtlayer stammen aus demselben Export: Sind beide gleich alt,
+/// steht dafür ein Satz da („Luftfahrtdaten sind 29 Tage alt“) statt
+/// zweimal derselbe mit einem Wort aus dem Paketbau. Sind sie verschieden
+/// alt, oder fehlt eines, bleiben die genauen Sätze je Paket. Steht der
+/// zusammengefasste Satz allein, sagt die zweite Zeile, wo sich die Daten
+/// erneuern lassen; in den Einstellungen sind die Pakete einzeln benannt.
+fn data_lines(notices: &[DataNotice]) -> Vec<String> {
+    let age_of = |wanted: PackageKind| {
+        notices.iter().find_map(|notice| match notice {
+            DataNotice::Outdated { kind, age_days } if *kind == wanted => Some(*age_days),
+            _ => None,
+        })
+    };
+    let shared_age = match (age_of(PackageKind::Navdata), age_of(PackageKind::AeroLayer)) {
+        (Some(navdata), Some(layer)) if navdata == layer => Some(navdata),
+        _ => None,
+    };
+    let Some(age_days) = shared_age else {
+        return notices.iter().map(ToString::to_string).collect();
+    };
+    let mut lines = Vec::with_capacity(notices.len());
+    for notice in notices {
+        match notice {
+            // Der Satz steht dort, wo der erste der beiden stand.
+            DataNotice::Outdated {
+                kind: PackageKind::Navdata,
+                ..
+            } => lines.push(format!("Luftfahrtdaten sind {age_days} Tage alt")),
+            DataNotice::Outdated {
+                kind: PackageKind::AeroLayer,
+                ..
+            } => {}
+            other => lines.push(other.to_string()),
+        }
+    }
+    if lines.len() == 1 {
+        lines.push(format!("Aktualisieren unter {}", wording::SETTINGS));
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{fit, rank, rest_title};
+    use super::{data_lines, fit, rank, rest_title};
+    use crate::library::PackageKind;
+    use crate::moving_map::DataNotice;
+
+    /// UX-003: Sind Navigationsdaten und Luftfahrtlayer gleich alt, steht
+    /// dafür ein Satz da und darunter, wo sich die Daten erneuern lassen.
+    /// Sind sie verschieden alt oder fehlt eines, bleiben die genauen Sätze.
+    #[test]
+    fn ux_003_equally_old_data_is_one_sentence() {
+        let old = |kind, age_days| DataNotice::Outdated { kind, age_days };
+        // Gleich alt: ein Satz, ohne das Wort aus dem Paketbau.
+        let same = data_lines(&[
+            old(PackageKind::Navdata, 29),
+            old(PackageKind::AeroLayer, 29),
+        ]);
+        assert_eq!(
+            same,
+            [
+                "Luftfahrtdaten sind 29 Tage alt",
+                "Aktualisieren unter Einstellungen"
+            ]
+        );
+        // Die Reihenfolge der beiden ändert daran nichts.
+        let swapped = data_lines(&[
+            old(PackageKind::AeroLayer, 29),
+            old(PackageKind::Navdata, 29),
+        ]);
+        assert_eq!(swapped, same);
+        // Verschieden alt: jeder Satz genau.
+        let different = data_lines(&[
+            old(PackageKind::Navdata, 31),
+            old(PackageKind::AeroLayer, 29),
+        ]);
+        assert_eq!(
+            different,
+            [
+                "Navigationsdaten sind 31 Tage alt",
+                "Luftfahrtlayer sind 29 Tage alt"
+            ]
+        );
+        // Nur eines ist alt, oder eines fehlt: die genauen Sätze.
+        assert_eq!(
+            data_lines(&[old(PackageKind::Navdata, 29)]),
+            ["Navigationsdaten sind 29 Tage alt"]
+        );
+        assert_eq!(
+            data_lines(&[
+                DataNotice::Missing(PackageKind::AeroLayer),
+                old(PackageKind::Navdata, 29),
+            ]),
+            [
+                "Luftfahrtlayer nicht geladen",
+                "Navigationsdaten sind 29 Tage alt"
+            ]
+        );
+        // Kommt etwas anderes dazu, geht es nicht verloren; für den Verweis
+        // auf die Einstellungen ist dann kein Platz, die Zeilen zählen.
+        let with_more = data_lines(&[
+            DataNotice::Missing(PackageKind::Terrain),
+            old(PackageKind::Navdata, 40),
+            old(PackageKind::AeroLayer, 40),
+        ]);
+        assert_eq!(
+            with_more,
+            ["Gelände nicht geladen", "Luftfahrtdaten sind 40 Tage alt"]
+        );
+        // Ohne Hinweise steht nichts da.
+        assert!(data_lines(&[]).is_empty());
+    }
 
     /// UX-003: Haben nicht alle Meldungen Platz, bleiben die wichtigsten
     /// stehen, in ihrer Reihenfolge, und die letzte Zeile zählt den Rest.

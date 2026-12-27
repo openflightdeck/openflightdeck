@@ -194,6 +194,11 @@ struct ContentView: View {
         } message: {
             Text(qnhMessage)
         }
+        // Die Eingabe öffnet sich vom Feld Flugdaten und aus dem Navlog;
+        // in beiden Fällen steht das geltende QNH schon im Feld.
+        .onChange(of: model.asksQnh) { _, asks in
+            if asks { qnhText = model.hud.qnh == "–" ? "" : model.hud.qnh }
+        }
     }
 
     /// Was die Eingabe des QNH erklärt, und woher das jetzige stammt, wenn
@@ -228,10 +233,7 @@ struct ContentView: View {
         return ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: Design.gap) {
                 if let data = model.hud.flightData {
-                    FlightDataField(data: data) {
-                        qnhText = model.hud.qnh == "–" ? "" : model.hud.qnh
-                        model.asksQnh = true
-                    }
+                    FlightDataField(data: data) { model.asksQnh = true }
                 }
                 MessageColumn(messages: model.hud.messages, capacity: capacity, narrow: width < 440) {
                     model.perform($0)

@@ -17,7 +17,7 @@ Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen
 | `App/Sources/MessageFields.swift` | Die Meldungen unter den Flugdaten als gleich große Felder: Warnungen in drei Stufen, nächste Zone, Hinweise, Direct-To, „Flug beenden“; ein Tipp bestätigt |
 | `App/Sources/FramePanels.swift` | Die Felder „Ebenen“ und „Menü“ und die Quellenzeile |
 | `App/Sources/InspectionSheet.swift` | Die Auskunft „Was ist hier“ mit Direct-To und „Zur Route“, dazu die NOTAMs an diesem Ort |
-| `App/Sources/PlanPanel.swift` | Die Spalte neben der Karte: beim Planen Flugzeug und Flug, Suche, Route, Angaben zum Flug, Navlog, Kraftstoff, Tageslicht, Gelände, Frequenzen in Flugreihenfolge, Lufträume entlang der Route, „Briefing“ und „Flug starten“; im Flug dieselbe Spalte nur zum Lesen. Ein Tipp auf eine Zeile zeigt ihren Ort auf der Karte |
+| `App/Sources/PlanPanel.swift` | Die Spalte neben der Karte: beim Planen Flugzeug und Flug, Suche, Route, Angaben zum Flug, Navlog, Kraftstoff, Tageslicht, Gelände, Frequenzen in Flugreihenfolge, Lufträume entlang der Route, „Briefing“ und „Flug starten“; im Flug dieselbe Spalte nur zum Lesen, oben unter „Laufender Flug“ das QNH, mit dem gerechnet wird, mit „Ändern“ und die Zeiten des Flugs. Ein Tipp auf eine Zeile zeigt ihren Ort auf der Karte |
 | `App/Sources/FlightSheets.swift` | Die Liste der Flugzeuge mit Anlegen und Ändern, und die Liste „Flüge“ |
 | `App/Sources/LoadSheetEditor.swift` | Das Beladeblatt eines Flugzeugs: Einheiten, Leermasse, Höchstmassen, Stationen, Kraftstoff, Punkte der Hüllkurve |
 | `App/Sources/LoadingSection.swift` | Der Abschnitt „Masse und Schwerpunkt“ der Spalte: Beladung je Station, Beladeplan, Urteil und die Zeichnung der Hüllkurve. Gerechnet wird im Kern |

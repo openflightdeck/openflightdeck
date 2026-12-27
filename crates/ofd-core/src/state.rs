@@ -24,7 +24,7 @@ use crate::alerting::{AlertDisplay, AlertMonitoring, Contact, contact_for, descr
 use crate::briefing::{Briefing, BriefingInputs, WeatherInputs, briefing};
 use crate::checklists::ChecklistBoard;
 use crate::command::{Command, CoreError, Outcome, PlanRoute, RouteEdit, WaypointRef};
-use crate::flight_data::flight_data;
+use crate::flight_data::{flight_data, qnh_line};
 use crate::flightplan::{FiledPlan, FilingMark, FlightPlanView, flight_plans};
 use crate::flights::{
     AircraftId, ChecklistId, FlightBook, FlightEntry, FlightExtras, FlightId, FlightList,
@@ -3021,13 +3021,15 @@ impl Core {
             radar: radar.as_ref(),
             traffic: traffic.as_ref(),
         });
+        let qnh_source = self.qnh_source(&clock);
         DisplayState {
             menu: menu(phase.phase, &self.checklist_board()),
             layers,
             messages,
             flight_data,
             sources,
-            qnh_source: self.qnh_source(&clock),
+            qnh_line: qnh_line(self.effective_qnh(), qnh_source.as_ref()),
+            qnh_source,
             // Der Bestand zählt mit jeder Änderung hoch; dazu kommt die
             // Minute, weil eine Meldung mit der Zeit veraltet.
             weather_stamp: self

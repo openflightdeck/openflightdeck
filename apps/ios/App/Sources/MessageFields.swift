@@ -151,9 +151,15 @@ private struct MessageField: View {
                     .font(.system(size: 19, weight: .bold))
                     .monospacedDigit()
                 if let detail = message.detail {
+                    // Neben einer offenen Spalte ist das Feld schmal: Dann
+                    // bricht die Zeile mit Stufe und „bestätigt“ um, statt
+                    // am Ende abgeschnitten zu werden.
                     Text(detail)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: narrow ? 13 : 14, weight: .semibold))
                         .monospacedDigit()
+                        .lineLimit(narrow ? 2 : 1)
+                        .multilineTextAlignment(.leading)
+                        .minimumScaleFactor(narrow ? 0.85 : 0.6)
                 }
                 if let note = message.note {
                     Text(note)
