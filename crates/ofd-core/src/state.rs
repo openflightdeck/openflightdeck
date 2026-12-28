@@ -2583,6 +2583,12 @@ impl Core {
             .keep_while(|sheet| sheet.kind().available(&content));
         // „Rückgängig“ gilt für Änderungen in diesem Flug (UX-031).
         self.route_undo.clear();
+        // Im Flug folgt die Karte wieder dem Flugzeug, auch wenn der Pilot
+        // sie in der Planung verschoben oder sich die Route angesehen hat
+        // (UX-045).
+        if self.session.phase() == Phase::Fly {
+            self.follow = true;
+        }
     }
 
     /// Ob sich ein Blatt hier öffnen lässt, und der Name, mit dem es

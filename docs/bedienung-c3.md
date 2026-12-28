@@ -1274,6 +1274,12 @@ Rene: „Dass die Luftfahrtdaten 30 Tage alt sind, muss auch nicht auf jeder Sei
 Rene: „Karte sollte auch immer der Default sein, wenn man die App öffnet.“
 
 - **Nach dem Start ist die Karte zu sehen, in jedem Bereich.** In der Planung führt „Plan“ auf die Seite, in den Schritt Route; in der Nachbereitung führt derselbe Knopf auf ihre Seite.
+- **Die Karte beginnt, wie sie bisher begann:** Sie folgt der eigenen Position im Maßstab zum Fliegen; ohne Position zeigt sie Deutschland im Überblick. Die Route ist als Linie zu sehen. Die ganze Route zeigt weiter „Karte“ auf der Seite Planung; das beim Start zu tun, hätte das Folgen beendet.
 - **Danach bleibt alles wie bisher:** Wer im Menü in die Planung wechselt, einen Flug anlegt oder öffnet, steht auf der Seite; die Nachbereitung beginnt nach einem Wechsel des Bereichs mit ihrer Seite.
 - **Ohne Daten öffnen sich beim ersten Start weiter die Einstellungen** im Abschnitt „Daten“, über der Karte.
 - **Fünf bestehende Tests nannten die Seite als Beginn** und sind an den neuen Beginn angepasst (`ux_010_empty_flight_is_a_new_flight`, `ux_010_place_is_state_in_the_core`, `ux_030_over_the_planning_page_a_sheet_is_higher`, an der Brücke `ux_010_plan_page_through_the_bridge` und `ux_021_pages_through_the_bridge`). Das ist die gewollte Änderung, kein Test ist schwächer geworden.
+
+### Im Flug folgt die Karte wieder (UX-045)
+
+Beim Bau von UX-044 gefunden: Das Folgen schaltete nur „Zentrieren“ wieder ein. Wer sich in der Planung mit „Karte“ die Route ansah oder die Karte verschob und dann losrollte, sah im Flug die Route und nicht das eigene Flugzeug. Jetzt gilt: Wechselt die App in den Bereich Flug, im Menü, mit „Flug starten“ oder von selbst beim Losrollen, folgt die Karte dem Flugzeug. Verschiebt der Pilot sie im Flug, bleibt sie stehen, bis er „Zentrieren“ tippt. Das stand auf keiner Liste von Rene; es ist eine Fehlerbehebung mit Test (`ux_045_the_map_follows_again_when_the_flight_begins`, vorher rot).
+
