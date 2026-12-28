@@ -52,6 +52,7 @@ use crate::moving_map::{
 use crate::next_zone::{
     NEXT_ZONE_INTERVAL, NEXT_ZONE_SETTLE, NextZone, ZoneInput, destination_zone, next_zone,
 };
+use crate::notam_feed::{self, FeedPlan, FeedProgress, FeedStatus, NotamFeed};
 use crate::notams::{
     FlightNotams, FlightQuery, NOTAM_FILE, NOTAM_PACKAGE_PREFIX, NotamBook, NotamStatus, NotamView,
 };
@@ -325,6 +326,8 @@ pub struct Core {
     logbook: Logbook,
     /// Die NOTAMs.
     notams: NotamBook,
+    /// Das Holen des NOTAM-Pakets von der Ablage des Laufs (NTM-006).
+    notam_feed: NotamFeed,
     /// Was der Pilot unter „Ebenen“ gewählt hat, samt Farbschema (UX-004).
     layers: LayerChoice,
     /// Wo der Pilot in der Planung steht: Seite oder Karte, und welcher
@@ -472,6 +475,7 @@ impl Core {
             winds: WindsBook::default(),
             logbook: Logbook::default(),
             notams: NotamBook::default(),
+            notam_feed: NotamFeed::default(),
             layers: LayerChoice::default(),
             // Die App öffnet mit der Karte (UX-044).
             plan_place: PlanPlace {
@@ -1537,6 +1541,48 @@ impl Core {
                 self.load_notams();
                 Ok(Outcome::NotamsLoaded(self.notam_status(clock)))
             }
+            Command::PlanNotamFeed {
+                staging,
+                eager,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                if self.library_root.is_none() {
+                    // Ohne Paketablage hätte ein geholtes Paket keinen
+                    // Platz; dann wird auch nichts verlangt.
+                    return Ok(Outcome::NotamFeedPlan(FeedPlan {
+                        requests: Vec::new(),
+                        next_check: notam_feed::CHECK_EVERY,
+                    }));
+                }
+                let plan = self.notam_feed.plan(clock.monotonic, &staging, eager)?;
+                Ok(Outcome::NotamFeedPlan(plan))
+            }
+            Command::AdvanceNotamFeed { staging, clock } => {
+                self.last_clock.set(Some(clock));
+                let root = self.library_root.clone().ok_or(CoreError::NoLibrary)?;
+                let current = self.notams.package().map(str::to_owned);
+                let progress = self.notam_feed.advance(
+                    clock.monotonic,
+                    &staging,
+                    &root,
+                    &self.trusted_keys,
+                    current.as_deref(),
+                )?;
+                if matches!(progress, FeedProgress::Installed { .. }) {
+                    self.load_notams();
+                }
+                Ok(Outcome::NotamFeedProgress(progress))
+            }
+            Command::NotamFeedFailed {
+                status,
+                retry_after,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                self.notam_feed.failed(status, retry_after, clock.monotonic);
+                Ok(Outcome::Done)
+            }
             Command::DescribeFlightNotams { clock } => {
                 self.last_clock.set(Some(clock));
                 Ok(Outcome::FlightNotams(Box::new(self.flight_notams(&clock))))
@@ -1990,10 +2036,19 @@ impl Core {
         )
     }
 
+    /// Stand des Holens der NOTAMs von der Ablage (NTM-006).
+    #[must_use]
+    pub fn notam_feed_status(&self, clock: Clock) -> FeedStatus {
+        self.notam_feed.status(clock.monotonic)
+    }
+
     /// Stand der NOTAMs: Quelle, Alter des Abrufs, Zahl.
     #[must_use]
     pub fn notam_status(&self, clock: Clock) -> NotamStatus {
-        self.notams.status(unix_time(&clock))
+        let mut status = self.notams.status(unix_time(&clock));
+        status.feed = self.notam_feed.status(clock.monotonic).line();
+        status.fetches = self.notam_feed.asked();
+        status
     }
 
     /// Die Gebiete und Punkte der NOTAMs als GeoJSON für die Karte

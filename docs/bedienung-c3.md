@@ -1249,6 +1249,8 @@ Rene hat den Stand `52b72ed` am 28.12.2026 auf dem iPad gesehen (Flugplan, „Vo
 
 ### „Voll getankt“ ist wieder weg
 
+Seit dem 28.12.2026 gibt es einen neuen Platz dafür, siehe „Voll getankt in der Zeile“ am Ende.
+
 Der Knopf stand als einzelner grauer Knopf in einer eigenen Zeile unter dem Feld „Kraftstoff an Bord“. Rene: „Der sieht einfach nicht gut aus da unten, wo er jetzt ist.“ Er ist aus der App entfernt; Command und Brücke bleiben (FUEL-004). Daraus ist Regel 7 geworden: Neues fügt sich ein.
 
 | Bild | Was es zeigt |
@@ -1279,7 +1281,51 @@ Rene: „Karte sollte auch immer der Default sein, wenn man die App öffnet.“
 - **Ohne Daten öffnen sich beim ersten Start weiter die Einstellungen** im Abschnitt „Daten“, über der Karte.
 - **Fünf bestehende Tests nannten die Seite als Beginn** und sind an den neuen Beginn angepasst (`ux_010_empty_flight_is_a_new_flight`, `ux_010_place_is_state_in_the_core`, `ux_030_over_the_planning_page_a_sheet_is_higher`, an der Brücke `ux_010_plan_page_through_the_bridge` und `ux_021_pages_through_the_bridge`). Das ist die gewollte Änderung, kein Test ist schwächer geworden.
 
+### In der App und im Simulator (zweite Runde)
+
+Gesehen im Simulator (iPad Air 11 Zoll), nicht auf dem iPad.
+
+| Bild | Was es zeigt |
+| --- | --- |
+| ![](img/c3-start-karte.jpg) | Die App gleich nach dem Start, quer: die Karte, links oben die Meldung zum Alter der Daten, rechts „Plan“, „Ebenen“, „Menü“ |
+| ![](img/c3-start-karte-hoch.jpg) | Dasselbe im Hochformat; ohne Position zeigt die Karte Deutschland mit der Route als Linie |
+| ![](img/c3-planung-ohne-datenalter.jpg) | Nach „Plan“: die Seite Planung, Schritt Route, ohne die Meldung und ohne leeren Platz |
+| ![](img/c3-planung-ohne-datenalter-hoch.jpg) | Dasselbe im Hochformat; die Zeile der Quellen unten nennt „30 Tage alt“ |
+| ![](img/c3-einstellungen-ohne-datenalter-hoch.jpg) | Einstellungen: ohne die Meldung, das Alter steht je Paket und in der Zeile der Quellen |
+
+- **Die Seite erscheint gleich mit ihrem Stand.** „Plan“, „Karte“, ein Schritt und der Tipp auf eine Zeile mit Ort holen den Stand des Kerns sofort; vorher kamen die Meldungen erst mit dem nächsten Takt. Erscheint die Seite Planung wieder, misst sie den Platz der Meldungen neu (UX-042); vorher nahm sie die Höhe von eben, und die gehörte zu den Meldungen der Karte.
+- **Beim Start blitzt die Seite nicht auf:** Die Vorgabe der Ansicht ist in der App wie im Kern die Karte.
+- **Gesehen:** Start und Neustart in Planung und Nachbereitung, hoch und quer, Tag und Nacht. „Plan“ und zurück; zwischen den vier Schritten bewegt sich oberhalb der Reiter nichts (Bildvergleich). Flüge, Flugplan, Einstellungen ohne die Meldung. Im Flug die Karte mit der Meldung, die Einstellungen darüber ohne. Nachbereitung: Seite ohne, Karte mit. Menü → „Planung“ aus dem Flug, neuer und geöffneter Flug: Seite.
+- **Nicht gesehen:** der erste Start ohne Daten (der Weg im Code ist unverändert), der Start mit echter Position (im Simulator ist die Ortung aus), eine Meldung, die auf Karte und Seite zugleich steht, beim Wechsel.
+- **Startargumente für Bildschirmfotos:** neu `-ofdPlanView page` und `-ofdPage debrief`; `-ofdPlanStep …` führt weiter auf die Seite.
+
+Aufgefallen, nichts dazu gebaut:
+
+- **Im Menü der Planung gibt es keinen Eintrag „Flugplan“;** er liegt im Schritt Briefing unter „Zum Flug“. Von der Karte nach dem Start sind es drei Tipps (Plan, Briefing, Flugplan).
+- **Im Hochformat bleibt beim Start ohne Position oben ein heller Streifen ohne Karte,** weil der Ausschnitt Deutschland über den Rand der Basiskarte reicht. Das war schon so, ist jetzt aber das erste Bild der App.
+- **Im Flug steht die Meldung zum Alter dauerhaft als Feld unter den Flugdaten.** Das entspricht der Vorgabe; ob Rene sie im Flug immer sehen will, ist eine Frage an ihn.
+
 ### Im Flug folgt die Karte wieder (UX-045)
 
 Beim Bau von UX-044 gefunden: Das Folgen schaltete nur „Zentrieren“ wieder ein. Wer sich in der Planung mit „Karte“ die Route ansah oder die Karte verschob und dann losrollte, sah im Flug die Route und nicht das eigene Flugzeug. Jetzt gilt: Wechselt die App in den Bereich Flug, im Menü, mit „Flug starten“ oder von selbst beim Losrollen, folgt die Karte dem Flugzeug. Verschiebt der Pilot sie im Flug, bleibt sie stehen, bis er „Zentrieren“ tippt. Das stand auf keiner Liste von Rene; es ist eine Fehlerbehebung mit Test (`ux_045_the_map_follows_again_when_the_flight_begins`, vorher rot).
+
+## „Voll getankt“ in der Zeile (28.12.2026)
+
+Nachdem der erste Knopf entfernt war, hat Rene einen Entwurf verlangt: „Mach für die Funktion mal einen Vorschlag, erst mal nur grafisch, und zeig mir das, und wenn mir das gefällt, dann können wir das wieder einbauen.“ Gezeichnet waren drei Stellen (Leinwand, Runde 4): in der Zeile vor dem Feld, als offener Punkt oben im Schritt, über der Tastatur. Rene hat am 28.12.2026 „In der Zeile vor dem Feld“ gewählt.
+
+| Entwurf | Was er zeigt |
+| --- | --- |
+| ![](img/entwurf-c3-voll-getankt.jpg) | Nichts angegeben: Der Knopf steht in der Zeile „Kraftstoff an Bord“ vor dem Feld, im Feld die Vorgabe „voll 100“, oben „mit vollem Tank gerechnet“ |
+| ![](img/entwurf-c3-voll-getankt-an.jpg) | Nach dem Tipp: Der Knopf ist dunkel mit Haken, im Feld steht die Menge, der Hinweis oben ist weg |
+
+Was gilt:
+
+- **Der Platz:** in der Zeile „Kraftstoff an Bord“, direkt vor dem Feld. Keine eigene Zeile, nichts verschiebt sich (Regel 7).
+- **Das Maß:** so hoch wie das Feld daneben, im Aussehen der Wortknöpfe „Wechseln“ und „Ändern“ (Regel 2).
+- **Der Knopf bleibt stehen** und zeigt seinen Zustand, wie jede Kachel unter „Ebenen“: aus ist grau, an ist dunkel mit Haken. Die Beschriftung ist „Voll getankt“ ohne Menge; die Menge steht im Feld daneben.
+- **An ist er, wenn genau der volle Tank angegeben ist,** mit dem Knopf oder von Hand. Ein voller Tank, den die Planung ohne Angabe nur annimmt, schaltet ihn nicht ein. Das sagt der Kern (`FlightStatus::full_tank`, an der Brücke `FlightView.full_tank`).
+- **Ein Tipp auf den eingeschalteten Knopf nimmt die Angabe zurück** (Auslegung: Im Entwurf stand nur, dass eine andere Menge ihn ausschaltet. Ein Knopf, der an ist und auf einen Tipp nichts tut, wäre nicht zu verstehen, und ein versehentlicher Tipp muss sich zurücknehmen lassen).
+- **Ohne Flugzeug und ohne Tankinhalt im Profil gibt es den Knopf nicht;** die Zeile sieht dann aus wie bisher.
+- **Nur für den Abflug,** nicht für „getankt“ an einer Zwischenlandung (wie am 27.12.2026).
+- **Sprachausgabe:** „Voll getankt, 100 Liter“, dazu der Zustand als gewählt oder nicht gewählt.
 

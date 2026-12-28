@@ -30,6 +30,7 @@ pub mod menu;
 pub mod messages;
 pub mod moving_map;
 pub mod next_zone;
+pub mod notam_feed;
 pub mod notams;
 pub mod packages;
 pub mod pages;
@@ -59,8 +60,8 @@ pub use daylight::FlightDaylight;
 pub use flight_data::{DataCell, FlightDataField, QnhLine};
 pub use flights::{
     AircraftId, ChecklistId, ChecklistTicks, FlightEntry, FlightExtras, FlightId, FlightList,
-    FlightSetup, FlightStatus, FlownSummary, FullTankOffer, Hangar, LegacyPlanning, StoredAircraft,
-    StoredChecklist,
+    FlightSetup, FlightStatus, FlownSummary, FullTank, FullTankOffer, Hangar, LegacyPlanning,
+    StoredAircraft, StoredChecklist,
 };
 pub use focus::{FocusTarget, Highlight, MapFocus};
 pub use frequencies::{FrequencyEntry, FrequencyRole};

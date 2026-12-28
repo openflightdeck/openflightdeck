@@ -278,7 +278,37 @@ pub struct FullTankOffer {
     pub label: String,
 }
 
+/// Der Knopf „Voll getankt“ in der Zeile „Kraftstoff an Bord“ (FUEL-004):
+/// Er steht da, solange das gewählte Flugzeug seinen Tankinhalt nennt, und
+/// zeigt, ob der volle Tank die Angabe des Piloten ist.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FullTank {
+    /// Der ausfliegbare Tankinhalt des gewählten Flugzeugs.
+    pub fuel: FuelVolume,
+    /// Die Beschriftung des Knopfs; die Menge steht im Feld daneben.
+    pub label: String,
+    /// Ob der Pilot genau den vollen Tank angegeben hat, mit dem Knopf oder
+    /// von Hand. Ein voller Tank, den die Planung ohne Angabe nur annimmt,
+    /// ist keine Angabe.
+    pub stated: bool,
+}
+
 impl FlightStatus {
+    /// Der Knopf „Voll getankt“ mit seinem Zustand (FUEL-004). Ohne
+    /// Flugzeug und ohne Tankinhalt im Profil gibt es ihn nicht. Ist er an,
+    /// nimmt ein Tipp die Angabe zurück ([`crate::Command::SetFuelOnBoard`]
+    /// ohne Menge), sonst trägt er den vollen Tank ein
+    /// ([`crate::Command::FillTank`]).
+    #[must_use]
+    pub fn full_tank(&self) -> Option<FullTank> {
+        let fuel = self.aircraft.as_ref()?.profile.usable_fuel?;
+        Some(FullTank {
+            fuel,
+            label: crate::wording::FULL_TANK.to_owned(),
+            stated: self.setup.fuel_on_board == Some(fuel),
+        })
+    }
+
     /// „Voll getankt“ (FUEL-004): Das Angebot gibt es, wenn das gewählte
     /// Flugzeug seinen ausfliegbaren Tankinhalt nennt und der Pilot nicht
     /// schon genau diese Menge angegeben hat. Ein voller Tank, den die
