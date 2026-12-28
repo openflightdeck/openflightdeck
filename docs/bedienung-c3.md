@@ -1249,6 +1249,8 @@ Rene hat den Stand `52b72ed` am 28.12.2026 auf dem iPad gesehen (Flugplan, „Vo
 
 ### „Voll getankt“ ist wieder weg
 
+Seit dem 28.12.2026 gibt es einen neuen Platz dafür, siehe „Voll getankt in der Zeile“ am Ende.
+
 Der Knopf stand als einzelner grauer Knopf in einer eigenen Zeile unter dem Feld „Kraftstoff an Bord“. Rene: „Der sieht einfach nicht gut aus da unten, wo er jetzt ist.“ Er ist aus der App entfernt; Command und Brücke bleiben (FUEL-004). Daraus ist Regel 7 geworden: Neues fügt sich ein.
 
 | Bild | Was es zeigt |
@@ -1306,4 +1308,24 @@ Aufgefallen, nichts dazu gebaut:
 ### Im Flug folgt die Karte wieder (UX-045)
 
 Beim Bau von UX-044 gefunden: Das Folgen schaltete nur „Zentrieren“ wieder ein. Wer sich in der Planung mit „Karte“ die Route ansah oder die Karte verschob und dann losrollte, sah im Flug die Route und nicht das eigene Flugzeug. Jetzt gilt: Wechselt die App in den Bereich Flug, im Menü, mit „Flug starten“ oder von selbst beim Losrollen, folgt die Karte dem Flugzeug. Verschiebt der Pilot sie im Flug, bleibt sie stehen, bis er „Zentrieren“ tippt. Das stand auf keiner Liste von Rene; es ist eine Fehlerbehebung mit Test (`ux_045_the_map_follows_again_when_the_flight_begins`, vorher rot).
+
+## „Voll getankt“ in der Zeile (28.12.2026)
+
+Nachdem der erste Knopf entfernt war, hat Rene einen Entwurf verlangt: „Mach für die Funktion mal einen Vorschlag, erst mal nur grafisch, und zeig mir das, und wenn mir das gefällt, dann können wir das wieder einbauen.“ Gezeichnet waren drei Stellen (Leinwand, Runde 4): in der Zeile vor dem Feld, als offener Punkt oben im Schritt, über der Tastatur. Rene hat am 28.12.2026 „In der Zeile vor dem Feld“ gewählt.
+
+| Entwurf | Was er zeigt |
+| --- | --- |
+| ![](img/entwurf-c3-voll-getankt.jpg) | Nichts angegeben: Der Knopf steht in der Zeile „Kraftstoff an Bord“ vor dem Feld, im Feld die Vorgabe „voll 100“, oben „mit vollem Tank gerechnet“ |
+| ![](img/entwurf-c3-voll-getankt-an.jpg) | Nach dem Tipp: Der Knopf ist dunkel mit Haken, im Feld steht die Menge, der Hinweis oben ist weg |
+
+Was gilt:
+
+- **Der Platz:** in der Zeile „Kraftstoff an Bord“, direkt vor dem Feld. Keine eigene Zeile, nichts verschiebt sich (Regel 7).
+- **Das Maß:** so hoch wie das Feld daneben, im Aussehen der Wortknöpfe „Wechseln“ und „Ändern“ (Regel 2).
+- **Der Knopf bleibt stehen** und zeigt seinen Zustand, wie jede Kachel unter „Ebenen“: aus ist grau, an ist dunkel mit Haken. Die Beschriftung ist „Voll getankt“ ohne Menge; die Menge steht im Feld daneben.
+- **An ist er, wenn genau der volle Tank angegeben ist,** mit dem Knopf oder von Hand. Ein voller Tank, den die Planung ohne Angabe nur annimmt, schaltet ihn nicht ein. Das sagt der Kern (`FlightStatus::full_tank`, an der Brücke `FlightView.full_tank`).
+- **Ein Tipp auf den eingeschalteten Knopf nimmt die Angabe zurück** (Auslegung: Im Entwurf stand nur, dass eine andere Menge ihn ausschaltet. Ein Knopf, der an ist und auf einen Tipp nichts tut, wäre nicht zu verstehen, und ein versehentlicher Tipp muss sich zurücknehmen lassen).
+- **Ohne Flugzeug und ohne Tankinhalt im Profil gibt es den Knopf nicht;** die Zeile sieht dann aus wie bisher.
+- **Nur für den Abflug,** nicht für „getankt“ an einer Zwischenlandung (wie am 27.12.2026).
+- **Sprachausgabe:** „Voll getankt, 100 Liter“, dazu der Zustand als gewählt oder nicht gewählt.
 

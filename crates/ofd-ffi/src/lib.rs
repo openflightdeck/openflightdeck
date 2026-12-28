@@ -4133,6 +4133,23 @@ pub struct FlightView {
     /// ohne Flugzeug, ohne Tankinhalt im Profil und wenn genau diese Menge
     /// schon angegeben ist. Der Knopf ruft `flight_fill_tank`.
     pub full_tank_label: Option<String>,
+    /// Der Knopf „Voll getankt“ in der Zeile „Kraftstoff an Bord“ mit
+    /// seinem Zustand (FUEL-004); fehlt ohne Flugzeug und ohne Tankinhalt
+    /// im Profil. Die App zeichnet diesen Knopf.
+    pub full_tank: Option<FullTankView>,
+}
+
+/// Der Knopf „Voll getankt“ (FUEL-004).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FullTankView {
+    /// Die Beschriftung, `Voll getankt`.
+    pub label: String,
+    /// Der ausfliegbare Tankinhalt in Litern, für die Sprachausgabe.
+    pub liters: f64,
+    /// Ob der volle Tank die Angabe des Piloten ist: Dann ist der Knopf an,
+    /// und ein Tipp nimmt die Angabe zurück (`flight_set_fuel` ohne Menge).
+    /// Sonst trägt ein Tipp den vollen Tank ein (`flight_fill_tank`).
+    pub stated: bool,
 }
 
 impl From<&FlightStatus> for FlightView {
@@ -4158,6 +4175,11 @@ impl From<&FlightStatus> for FlightView {
             speed_unit_label: flight.speed_unit.label().to_owned(),
             flown_time_s: flight.flown.map(|flown| flown.flight_time.as_secs_f64()),
             full_tank_label: flight.full_tank_offer().map(|offer| offer.label),
+            full_tank: flight.full_tank().map(|button| FullTankView {
+                label: button.label,
+                liters: button.fuel.as_liters(),
+                stated: button.stated,
+            }),
         }
     }
 }
@@ -11444,6 +11466,14 @@ mod tests {
             route.flight.full_tank_label.as_deref(),
             Some("Voll getankt (150 l)")
         );
+        assert_eq!(
+            route.flight.full_tank,
+            Some(FullTankView {
+                label: "Voll getankt".to_owned(),
+                liters: 150.0,
+                stated: false,
+            })
+        );
         app.flight_set_departure(Some(now + 73_200.0), now).unwrap();
         app.open_page(PageRef::FlightPlan).unwrap();
         assert_eq!(app.plan_page(now).unwrap().back_to, None);
@@ -11539,6 +11569,14 @@ mod tests {
         let filled = app.flight_fill_tank(now).unwrap();
         assert_eq!(filled.flight.fuel_on_board_l, Some(150.0));
         assert_eq!(filled.flight.full_tank_label, None);
+        // Der Knopf bleibt stehen und ist an; ein zweiter Tipp nimmt die
+        // Angabe zurück, die Angabe von Hand schaltet ihn wieder ein.
+        assert!(filled.flight.full_tank.as_ref().unwrap().stated);
+        let cleared = app.flight_set_fuel(None, now).unwrap();
+        assert_eq!(cleared.flight.fuel_on_board_l, None);
+        assert!(!cleared.flight.full_tank.as_ref().unwrap().stated);
+        let typed = app.flight_set_fuel(Some(150.0), now).unwrap();
+        assert!(typed.flight.full_tank.as_ref().unwrap().stated);
         app.open_page(back.page).unwrap();
         assert_eq!(app.plan_page(now).unwrap().back_to, None);
         let plan = app.flight_plan().unwrap();
