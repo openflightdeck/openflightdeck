@@ -140,7 +140,7 @@ final class PackageDownloads {
     }
 
     private func load(_ name: String) async {
-        guard let core else { return }
+        guard core != nil else { return }
         let total = progress[name]?.totalBytes ?? 0
         progress[name] = Progress(totalBytes: total, phase: .loading)
         do {
