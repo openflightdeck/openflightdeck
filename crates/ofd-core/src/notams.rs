@@ -84,6 +84,16 @@ pub const NO_NOTAM_BRIEFING: &str = "Ersetzt keine Flugberatung";
 pub const NOTAM_CAVEAT: &str = "Ersetzt keine Flugberatung. Ob die Quelle alle NOTAMs liefert, \
      ist nicht nachgewiesen; Gebiete, die nicht per NOTAM aktiviert werden, kennt der Kern nicht.";
 
+/// Woher die NOTAMs kommen, wenn die App sie nicht selbst holt.
+pub const NOTAM_NOTE_BY_HAND: &str = "Die App holt NOTAMs nicht selbst. Sie liest das neueste \
+     signierte NOTAM-Paket aus ihrer Paketablage und nennt, wann es abgerufen wurde; nach zwölf \
+     Stunden gilt es als veraltet.";
+
+/// Woher die NOTAMs kommen, wenn die App sie selbst holt (NTM-006).
+pub const NOTAM_NOTE_FETCHED: &str = "Die App sieht selbst nach einem neuen signierten \
+     NOTAM-Paket: beim Start, alle 15 Minuten und wenn sie wieder nach vorn kommt. Sie nennt, \
+     wann es abgerufen wurde; nach zwölf Stunden gilt es als veraltet.";
+
 /// Überschrift der NOTAMs, die für den Flug voraussichtlich nichts bedeuten.
 pub const NOTAM_MINOR_LABEL: &str = "Voraussichtlich ohne Bedeutung für diesen Flug";
 
@@ -120,6 +130,9 @@ pub struct NotamStatus {
     /// Wann die App zuletzt selbst nach einem neuen Paket gesehen hat oder
     /// warum das scheiterte (NTM-006); `None`, solange sie es nie tat.
     pub feed: Option<String>,
+    /// Ob die App das Paket selbst von der Ablage des Laufs holt
+    /// (NTM-006). Das tut nur ein Bau, der den Zugang dazu mitbringt.
+    pub fetches: bool,
 }
 
 impl NotamStatus {
@@ -138,6 +151,17 @@ impl NotamStatus {
                 Some(problem) => format!("Keine NOTAMs geladen: {problem}"),
                 None => "Keine NOTAMs geladen".to_owned(),
             },
+        }
+    }
+
+    /// Woher die NOTAMs auf das Gerät kommen und wann sie als veraltet
+    /// gelten, in ganzen Sätzen.
+    #[must_use]
+    pub fn note(&self) -> &'static str {
+        if self.fetches {
+            NOTAM_NOTE_FETCHED
+        } else {
+            NOTAM_NOTE_BY_HAND
         }
     }
 
@@ -819,6 +843,7 @@ impl NotamBook {
             rejected: self.rejected,
             problem: self.problem.clone(),
             feed: None,
+            fetches: false,
         }
     }
 

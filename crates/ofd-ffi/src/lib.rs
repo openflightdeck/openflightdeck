@@ -5880,6 +5880,9 @@ pub struct NotamStatusView {
     pub lines: Vec<String>,
     /// Warum das letzte Laden scheiterte, wenn es scheiterte.
     pub problem: Option<String>,
+    /// Woher die NOTAMs auf das Gerät kommen und wann sie als veraltet
+    /// gelten, in ganzen Sätzen.
+    pub note: String,
     /// Was eine Liste von NOTAMs nicht leistet, in ganzen Sätzen.
     pub caveat: String,
 }
@@ -5892,6 +5895,7 @@ impl From<&NotamStatus> for NotamStatusView {
             label: status.label(),
             lines: status.detail_lines(),
             problem: status.problem.clone(),
+            note: status.note().to_owned(),
             caveat: NOTAM_CAVEAT.to_owned(),
         }
     }
@@ -11945,7 +11949,10 @@ mod tests {
             local_offset_s: AtomicI32::new(NO_LOCAL_OFFSET),
         };
         let now = NOTAM_UNIX + 1800.0;
-        assert_eq!(app.notam_status(0.0, now).unwrap().lines, [] as [&str; 0]);
+        // Solange die App nicht fragt, sagt der Stand, dass sie nicht holt.
+        let before = app.notam_status(0.0, now).unwrap();
+        assert_eq!(before.lines, [] as [&str; 0]);
+        assert!(before.note.starts_with("Die App holt NOTAMs nicht selbst."));
 
         // Scheitert der erste Abruf, steht der Grund im Stand.
         let plan = app.notam_feed_plan(false, 0.0, now).unwrap();
@@ -12000,6 +12007,7 @@ mod tests {
             .notam_status(later + 120.0, now + later + 120.0)
             .unwrap();
         assert!(status.loaded);
+        assert!(status.note.starts_with("Die App sieht selbst nach"));
         assert_eq!(status.label, "Nachgestellt, Abruf vor 1 h 32 min");
         assert_eq!(
             status.lines,

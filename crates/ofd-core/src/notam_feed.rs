@@ -170,6 +170,9 @@ pub struct NotamFeed {
     /// Der Stand der Ablage, der auf dem Gerät ist oder nichts Neueres
     /// brachte.
     seen_head: Option<String>,
+    /// Ob die App je gefragt hat, was zu laden ist. Eine App ohne Zugang
+    /// zur Ablage fragt nie.
+    asked: bool,
 }
 
 fn io_error(path: &Path, err: &std::io::Error) -> CoreError {
@@ -235,6 +238,7 @@ impl NotamFeed {
         staging: &Path,
         eager: bool,
     ) -> Result<FeedPlan, CoreError> {
+        self.asked = true;
         if self.stage == Stage::Idle {
             let skip_wait = eager
                 && self.failures == 0
@@ -434,6 +438,13 @@ impl NotamFeed {
         self.problem = None;
         self.checked_at = Some(now);
         self.not_before = Some(now.saturating_add(CHECK_EVERY));
+    }
+
+    /// Ob die App das Paket selbst holt: ob sie je gefragt hat, was zu
+    /// laden ist.
+    #[must_use]
+    pub fn asked(&self) -> bool {
+        self.asked
     }
 
     /// Der Stand für die Anzeige.

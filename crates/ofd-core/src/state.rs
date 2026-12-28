@@ -2037,6 +2037,7 @@ impl Core {
     pub fn notam_status(&self, clock: Clock) -> NotamStatus {
         let mut status = self.notams.status(unix_time(&clock));
         status.feed = self.notam_feed.status(clock.monotonic).line();
+        status.fetches = self.notam_feed.asked();
         status
     }
 
