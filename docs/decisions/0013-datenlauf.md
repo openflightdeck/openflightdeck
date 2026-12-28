@@ -27,7 +27,7 @@ Für NOTAMs gilt weiter [0011](0011-notams.md): Die Quelle ist die Testumgebung 
 
 ### NOTAM-Testlauf
 
-10. `.github/workflows/notam-lauf.yml` startet jede Stunde zur Minute 23 und auf Knopfdruck. Er ruft den Dienst ab (`tools/notam/abruf.sh`, weiter die Testumgebung), baut das Paket mit dem Schlüssel des Laufs und legt es ab (`tools/notam/lauf.sh`, `tools/notam/ablegen.sh`).
+10. `.github/workflows/notam-lauf.yml` startet nach Zeitplan und auf Knopfdruck; der Zeitplan hatte zuerst eine Startzeit je Stunde (Minute 23), seit dem 28.12.2026 vier (Punkt 23). Er ruft den Dienst ab (`tools/notam/abruf.sh`, weiter die Testumgebung), baut das Paket mit dem Schlüssel des Laufs und legt es ab (`tools/notam/lauf.sh`, `tools/notam/ablegen.sh`).
 11. **Die Ablage ist ein privates Repository** (`openflightdeck/notam-test`), kein Release. Der Zweig `aktuell` besteht immer aus genau einem Stand, den jeder Lauf überschreibt: das neueste Paket unter `notam-de/`, dazu `protokoll.csv` mit einer Zeile je Lauf und die Ausgabe der Pipeline mit ihrem Bericht (`bau.log`). Der Stand wechselt in einem Schritt; ältere Pakete bleiben nicht liegen. Der Lauf schreibt dort mit einem eigenen SSH-Schlüssel, der nur für dieses eine Repository gilt.
 12. **Das Protokoll des Laufs bei GitHub ist öffentlich und enthält keinen Wortlaut.** Der Lauf zeigt von der Ausgabe der Pipeline nur die Zeilen mit Zahlen; Einzelheiten zu einem NOTAM stehen nur in der privaten Ablage. Daten werden nicht als Artefakt des Laufs abgelegt. Der Test `ntm_005_public_log_has_no_wording` hält das fest.
 13. Scheitert ein Lauf, bleibt das letzte Paket in der Ablage, wie es war; die App zeigt dann sein Alter und nach zwölf Stunden „veraltet“ (NTM-001). Der Fehlerbericht kommt in den Zweig `fehler` der Ablage, und im öffentlichen Repository entsteht ein Issue „NOTAM-Lauf gescheitert“ mit dem Link zum Lauf, bei anhaltendem Ausfall höchstens alle sechs Stunden mit einem Kommentar.
@@ -45,6 +45,13 @@ Rene hat am 27.12.2026 bestellt, dass die App das Paket des Testlaufs selbst hol
 20. Die App schickt das Token nur verschlüsselt und nur an `api.github.com` und folgt dabei keiner Weiterleitung. Was der Kern als Höchstgröße nennt, hält sie ein.
 21. Der Stand der NOTAMs nennt unter Paket und Umfang, wann die App zuletzt nachgesehen hat oder warum das Holen scheiterte. Der Satz darunter sagt, ob die App selbst holt oder nur liest, was in der Paketablage liegt; das weiß der Kern daran, ob die App ihn je gefragt hat.
 
+### Mehrere Startzeiten je Stunde (Nachtrag vom 28.12.2026, NTM-005)
+
+22. **Befund nach zwölf Stunden:** Mit einer Startzeit je Stunde kam von zwölf geplanten Starts einer (28.12.2026, 00:00 bis 12:00 UTC: nur 07:00 UTC). Läufe von Hand liefen jedes Mal, und an der Einrichtung fand sich kein Fehler (Datei auf `main`, Workflow aktiv, öffentliches Repository). GitHub sagt für Zeitpläne nichts fest zu.
+23. **Der Lauf hat deshalb vier Startzeiten je Stunde** (Minute 7, 23, 37 und 53), und jeder Start fragt zuerst, ob ein Abruf fällig ist (Job `faellig`). Fällig ist er, wenn der letzte erfolgreiche Lauf mindestens 50 Minuten zurückliegt, wenn keiner bekannt ist oder wenn sich das nicht feststellen lässt: lieber ein Abruf zu viel als veraltete NOTAMs. Ist er nicht fällig, endet der Start nach wenigen Sekunden, ohne die Pipeline zu bauen und ohne den Dienst abzurufen. Ein Start von Hand ruft immer ab.
+24. **Die Prüfung braucht kein Geheimnis.** Sie liest die Liste der Läufe des öffentlichen Repositorys (`tools/notam/letzter-lauf.sh`) und sucht den Job, der abruft und ablegt; der Stand des ganzen Laufs reicht nicht, weil auch ein übersprungener Start „erfolgreich“ endet. Die Entscheidung trifft `tools/notam/faellig.sh`, der Test `ntm_005_fetch_is_due_only_after_the_gap` hält sie fest.
+25. Das bleibt ein Versuch innerhalb von GitHub. Ob vier Startzeiten reichen, zeigt das Protokoll der Ablage; reichen sie nicht, braucht der Lauf einen Anstoß von außen, und das ist eine eigene Entscheidung.
+
 ## Nicht entschieden und nicht gebaut
 
 - **NOTAMs für alle Nutzer ohne Token.** Der Weg über ein Token im Bau ist nur für den Testlauf. Für alle Nutzer muss die Ablage öffentlich lesbar sein; das geht erst, wenn die Lizenz geklärt ist (0011). Der Kern braucht dann nur eine andere Adresse.
@@ -55,6 +62,6 @@ Rene hat am 27.12.2026 bestellt, dass die App das Paket des Testlaufs selbst hol
 ## Folgen
 
 - Kosten entstehen nicht: Läufe in einem öffentlichen Repository sind bei GitHub frei, und das private Repository hält nur den einen neuesten Stand.
-- Auf den Zeitplan von GitHub ist kein Verlass: Geplante Läufe können sich bei hoher Last verspäten oder ausfallen, und GitHub schaltet sie nach 60 Tagen ohne Aktivität im Repository ab (Dokumentation von GitHub, gelesen am 27.12.2026). Wie oft das vorkommt, zeigt der Testlauf.
-- Der Testlauf ruft den Dienst 24-mal am Tag mit je 20 Abfragen ab. Das ist derselbe Abruf wie von Hand, nur regelmäßig; beim Antrag auf den Betriebszugang gehört die Zahl dazu.
+- Auf den Zeitplan von GitHub ist kein Verlass: Geplante Läufe können sich bei hoher Last verspäten oder ausfallen, und GitHub schaltet sie nach 60 Tagen ohne Aktivität im Repository ab (Dokumentation von GitHub, gelesen am 27.12.2026). Wie oft das vorkommt, zeigt der Testlauf. Erster Befund vom 28.12.2026: von zwölf geplanten Starts kam einer (Punkt 22).
+- Der Testlauf ruft den Dienst höchstens etwa 28-mal am Tag mit je 20 Abfragen ab (frühestens alle 50 Minuten, Punkt 23), gedacht sind 24. Das ist derselbe Abruf wie von Hand, nur regelmäßig; beim Antrag auf den Betriebszugang gehört die Zahl dazu.
 - Neu im Kern ist der Fehler `KeyNotAllowed`: Die Signatur stimmt, aber der Schlüssel gilt nicht für eine Datei des Pakets.

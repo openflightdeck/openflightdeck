@@ -269,3 +269,80 @@ fn ntm_005_no_run_without_the_key() {
     let branches = rehearsal.git(&["for-each-ref"]);
     assert!(branches.stdout.is_empty(), "{branches:?}");
 }
+
+/// Ruft `tools/notam/faellig.sh` mit einer festen Uhr auf und gibt „ja“ oder
+/// „nein“ zurück.
+fn due(now: i64, gap_min: &str, last: Option<&str>) -> String {
+    let mut command = Command::new("bash");
+    command
+        .arg(repo_root().join("tools/notam/faellig.sh"))
+        .arg(gap_min)
+        .env("NOTAM_JETZT", now.to_string());
+    if let Some(last) = last {
+        command.arg(last);
+    }
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// NTM-005: Der Lauf hat mehrere Startzeiten je Stunde, ruft den Dienst aber
+/// erst wieder ab, wenn der letzte erfolgreiche Lauf mindestens den
+/// Mindestabstand zurückliegt. Im Zweifel ist der Abruf fällig.
+#[test]
+fn ntm_005_fetch_is_due_only_after_the_gap() {
+    // 28.12.2026 08:00:00 UTC.
+    let now = 1_798_444_800;
+    // Vor 49 Minuten und 59 Sekunden: noch nicht.
+    assert_eq!(due(now, "50", Some("2026-12-28T07:10:01Z")), "nein");
+    assert_eq!(due(now, "50", Some("2026-12-28T07:59:59Z")), "nein");
+    // Genau 50 Minuten und länger: fällig.
+    assert_eq!(due(now, "50", Some("2026-12-28T07:10:00Z")), "ja");
+    assert_eq!(due(now, "50", Some("2026-12-27T23:48:59Z")), "ja");
+    // Kein Lauf bekannt, leer oder nicht lesbar: fällig.
+    assert_eq!(due(now, "50", None), "ja");
+    assert_eq!(due(now, "50", Some("")), "ja");
+    assert_eq!(due(now, "50", Some("gestern")), "ja");
+    assert_eq!(due(now, "50", Some("2026-12-28 07:59:59")), "ja");
+    // Ein Zeitpunkt in der Zukunft hält den Lauf nicht auf.
+    assert_eq!(due(now, "50", Some("2026-12-28T09:00:00Z")), "ja");
+
+    // Ein falscher Aufruf ist ein Fehler und keine Antwort.
+    let wrong = Command::new("bash")
+        .arg(repo_root().join("tools/notam/faellig.sh"))
+        .arg("bald")
+        .output()
+        .unwrap();
+    assert!(!wrong.status.success());
+    assert!(wrong.stdout.is_empty(), "{wrong:?}");
+}
+
+/// NTM-005: Die Prüfung, ob ein Abruf fällig ist, sucht den Job, der abruft
+/// und ablegt, an seinem Namen. Heißt der Job anders als dort eingetragen,
+/// fände sie nie einen erfolgreichen Lauf, und jeder der vier Starts je
+/// Stunde riefe den Dienst ab.
+#[test]
+fn ntm_005_due_check_names_the_job_that_stores() {
+    let workflow =
+        fs::read_to_string(repo_root().join(".github/workflows/notam-lauf.yml")).unwrap();
+    let value_after = |key: &str| -> Vec<String> {
+        workflow
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix(key))
+            .map(|value| value.trim().to_owned())
+            .collect()
+    };
+    let searched = value_after("JOB:");
+    assert_eq!(searched.len(), 1, "{searched:?}");
+    let names = value_after("name:");
+    // Der Job „lauf“ ist der mit der Umgebung der Geheimnisse; sein Name
+    // steht in der Zeile direkt unter „lauf:“.
+    let lines: Vec<&str> = workflow.lines().collect();
+    let at = lines.iter().position(|line| *line == "  lauf:").unwrap();
+    let name = lines[at + 1].trim().strip_prefix("name:").unwrap().trim();
+    assert_eq!(searched[0], name);
+    assert!(names.iter().filter(|n| n.as_str() == name).count() == 1);
+
+    // Vier Startzeiten je Stunde, keine zur vollen Stunde.
+    assert!(workflow.contains("- cron: \"7,23,37,53 * * * *\""));
+}

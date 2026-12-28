@@ -2,7 +2,7 @@
 # OpenFlightDeck: ein Lauf ohne Mensch für NOTAMs (NTM-005). Ruft den
 # NOTAM-Dienst ab, baut daraus ein signiertes Paket und legt es in der
 # privaten Ablage ab. Der Lauf bei GitHub (.github/workflows/notam-lauf.yml)
-# ruft dieses Skript jede Stunde auf; es läuft genauso auf einem Mac.
+# ruft dieses Skript etwa jede Stunde auf; es läuft genauso auf einem Mac.
 #
 # Aufruf:
 #   tools/notam/lauf.sh <ofd-pipeline> <arbeitsordner>
