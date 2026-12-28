@@ -1725,11 +1725,16 @@ impl Core {
                         ..UpdatePlan::default()
                     }));
                 }
-                Ok(Outcome::UpdatePlan(self.updates.plan(
-                    clock.monotonic,
-                    unix_whole_seconds(&clock),
-                    expensive,
-                )))
+                let mut plan =
+                    self.updates
+                        .plan(clock.monotonic, unix_whole_seconds(&clock), expensive);
+                // Wartet ein geladener Stand auf das Ende des Flugs, fragt
+                // die App bald wieder und nicht erst zum nächsten
+                // Nachsehen: Mit ihrer Frage gilt er.
+                if !self.library.waiting().is_empty() {
+                    plan.next_check = plan.next_check.min(updates::ASK_AGAIN);
+                }
+                Ok(Outcome::UpdatePlan(plan))
             }
             Command::ReadUpdateCatalog {
                 json,

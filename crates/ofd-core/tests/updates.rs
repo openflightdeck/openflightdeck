@@ -401,6 +401,38 @@ fn app_008_no_switch_in_flight() {
     assert!(!status_line(&core, false, 611.0).contains("gilt nach dem Flug"));
 }
 
+/// APP-008: Wartet ein geladener Stand auf das Ende des Flugs, fragt die
+/// App bald wieder und nicht erst zum nächsten Nachsehen: Mit ihrer Frage
+/// gilt er. Am 28.12.2026 im Simulator gesehen: Ohne das blieb der alte
+/// Stand nach dem Flug bis zu zehn Minuten in Gebrauch.
+#[test]
+fn app_008_waiting_stand_is_asked_for_soon() {
+    let root = library("app-008-warten");
+    let mut core = start(&root);
+    set_phase(&mut core, Phase::Fly, 1.0);
+    // Die App sieht im Flug nach, lädt das Paar und meldet sich.
+    assert!(plan(&mut core, false, 2.0).fetch_catalog);
+    let listed = [navdata_release(NEW), layer_release(NEW)];
+    assert_eq!(catalog(&mut core, &listed, false, 3.0).load.len(), 2);
+    add_package(&root, PackageKind::AeroLayer, NEW);
+    add_package(&root, PackageKind::Navdata, NEW);
+    done(&mut core, Command::ReloadData);
+    done(&mut core, Command::UpdatesLoaded { clock: clock(10.0) });
+    assert_eq!(version(&core), OLD);
+
+    // Nichts zu holen, aber ein Stand wartet: bald wieder fragen.
+    let waiting = plan(&mut core, false, 11.0);
+    assert!(!waiting.fetch_catalog && waiting.load.is_empty());
+    assert_eq!(waiting.next_check, ASK_AGAIN);
+
+    // Nach dem Flug gilt er mit der nächsten Frage; danach ist wieder
+    // lange nichts zu tun.
+    set_phase(&mut core, Phase::Debrief, 300.0);
+    let after = plan(&mut core, false, 360.0);
+    assert_eq!(version(&core), NEW);
+    assert!(after.next_check > ASK_AGAIN);
+}
+
 /// APP-008: Auch in der Planung wechseln die Daten nicht, solange das
 /// Flugzeug rollt.
 #[test]

@@ -168,7 +168,8 @@ private struct MessageField: View {
     }
 
     private func row(trailing: AnyView?) -> some View {
-        HStack(spacing: 12) {
+        let titleWraps = narrow && message.actionLabel != nil
+        return HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(colors.symbol)
@@ -177,16 +178,23 @@ private struct MessageField: View {
                 Text(message.title)
                     .font(.system(size: 19, weight: .bold))
                     .monospacedDigit()
+                    // Im schmalen Feld mit Knöpfen bleibt links wenig
+                    // Platz: Dann bricht die Überschrift um, statt
+                    // abgeschnitten zu werden („Neue Basiskarte
+                    // verfügbar“ neben „Laden“ und „Später“, APP-008).
+                    .lineLimit(titleWraps ? 2 : 1)
+                    .multilineTextAlignment(.leading)
                 if let detail = message.detail {
                     // Neben einer offenen Spalte ist das Feld schmal: Dann
                     // bricht die Zeile mit Stufe und „bestätigt“ um, statt
-                    // am Ende abgeschnitten zu werden.
+                    // am Ende abgeschnitten zu werden. Bricht schon die
+                    // Überschrift um, bleibt diese Zeile eine.
                     Text(detail)
                         .font(.system(size: narrow ? 13 : 14, weight: .semibold))
                         .monospacedDigit()
-                        .lineLimit(narrow ? 2 : 1)
+                        .lineLimit(narrow && !titleWraps ? 2 : 1)
                         .multilineTextAlignment(.leading)
-                        .minimumScaleFactor(narrow ? 0.85 : 0.6)
+                        .minimumScaleFactor(narrow && !titleWraps ? 0.85 : 0.6)
                 }
                 if let note = message.note {
                     Text(note)
@@ -279,7 +287,9 @@ private struct MessageField: View {
         case .accuracy: "scope"
         case .monitoring: "bell.slash.fill"
         case .traffic: "antenna.radiowaves.left.and.right.slash"
-        case .data: "exclamationmark.triangle.fill"
+        // Ein Mangel der Daten warnt; ein neuer Stand oder ein Angebot
+        // (APP-008) ist keine Warnung.
+        case .data: message.tone == .plain ? "arrow.down.circle.fill" : "exclamationmark.triangle.fill"
         case .directTo: "arrow.up.right"
         case .routeChange: "arrow.uturn.backward"
         case .highlight: "mappin.and.ellipse"

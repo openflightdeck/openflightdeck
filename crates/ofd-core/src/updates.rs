@@ -70,7 +70,7 @@ pub const SETTING_HEADER: &str = "Von selbst aktuell";
 pub const WIFI_ONLY_LABEL: &str = "Nur im WLAN laden";
 
 /// Was unter dem Schalter steht.
-pub const SETTING_NOTE: &str = "Navigationsdaten und Luftfahrtlayer lädt die App von selbst,      sobald es Netz gibt; zusammen sind das unter 20 MB. Ein neuer Stand gilt nie im Flug,      sondern erst am Boden. Große Pakete wie die Basiskarte bietet die App nur an und lädt sie      erst auf „Laden“.";
+pub const SETTING_NOTE: &str = "Navigationsdaten und Luftfahrtlayer lädt die App von selbst, sobald es Netz gibt; zusammen sind das unter 20 MB. Ein neuer Stand gilt nie im Flug, sondern erst am Boden. Große Pakete wie die Basiskarte bietet die App nur an und lädt sie erst auf „Laden“.";
 
 const SECONDS_PER_DAY: i64 = 86_400;
 const SNAPSHOT_FORMAT: u32 = 1;
