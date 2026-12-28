@@ -11,6 +11,7 @@ use std::env;
 use std::error::Error;
 use std::process::{Command, ExitCode};
 
+mod app_icon;
 mod ios;
 
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -139,6 +140,7 @@ fn main() -> ExitCode {
         "lint" => lint(),
         "test" => test(),
         "layers" => layers(),
+        "icon" => app_icon::check(),
         "ios" => ios::build(env::args().nth(2).as_deref() == Some("--simulator")),
         _ => {
             print_help();
@@ -168,6 +170,7 @@ Aufgaben:
   lint     clippy mit Warnungen als Fehler
   test     alle Tests im Workspace
   layers   Abhängigkeiten und Lizenzen der Crates prüfen
+  icon     App-Icon der iPad-App prüfen (alle Erscheinungsbilder, Format)
   ios      ofd-ffi für iOS bauen: XCFramework und Swift-Bindings (nur macOS);
            mit --simulator nur für den Simulator"
     );
@@ -178,6 +181,7 @@ fn ci() -> Result<()> {
     step("Clippy", lint)?;
     step("Tests", test)?;
     step("Schichten und Lizenzen", layers)?;
+    step("App-Icon", app_icon::check)?;
     println!("\n==> cargo xtask ci: alles grün");
     Ok(())
 }

@@ -21,6 +21,9 @@ targets:
       - path: App/Resources/Schriften
         type: folder
         buildPhase: resources
+      # Das App-Icon (APP-007): ein Bild je Erscheinungsbild (hell, dunkel,
+      # getönt), gezeichnet von app-icon/icon.py.
+      - path: App/Resources/Assets.xcassets
     # Ortung und Warnton laufen weiter, wenn der Bildschirm gesperrt ist oder
     # eine andere App vorn liegt (ALR-009). XcodeGen schreibt dafür
     # App/Info.plist; die übrigen Einträge kommen wie bisher aus den
@@ -54,6 +57,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_CFBundleDisplayName: OpenFlightDeck
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "OpenFlightDeck zeigt die eigene Position auf der Karte und warnt vor Lufträumen voraus."
         # Die Karte braucht den ganzen Bildschirm, kein geteiltes Fenster.
         INFOPLIST_KEY_UIRequiresFullScreen: YES
