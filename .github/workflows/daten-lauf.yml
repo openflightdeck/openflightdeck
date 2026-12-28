@@ -138,7 +138,7 @@ jobs:
           # Berichte und Protokolle für das Artefakt, ohne die Daten selbst.
           mkdir -p "$RUNNER_TEMP/bericht"
           for file in "$RUNNER_TEMP"/daten/*.md "$RUNNER_TEMP"/daten/*.log "$RUNNER_TEMP"/daten/*.txt; do
-            [ -f "$file" ] && cp "$file" "$RUNNER_TEMP/bericht/" || true
+            if [ -f "$file" ]; then cp "$file" "$RUNNER_TEMP/bericht/"; fi
           done
       - uses: actions/upload-artifact@v4
         if: always()
