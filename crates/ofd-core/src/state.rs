@@ -37,9 +37,7 @@ use crate::flights::{
 };
 use crate::focus::{FocusTarget, Highlight, MapFocus};
 use crate::layers::{self, Layer, LayerAvailability, LayerChoice};
-use crate::library::{
-    InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES, compare_versions,
-};
+use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES, compare_versions};
 use crate::loading::{LoadingState, loading_state};
 use crate::logbook::{LogEntry, LogEntryId, Logbook, log_time};
 use crate::mapstyle::{StyleInputs, hide_layers, map_style, switchable_layers};
@@ -60,7 +58,6 @@ use crate::notams::{
     FlightNotams, FlightQuery, NOTAM_FILE, NOTAM_PACKAGE_PREFIX, NotamBook, NotamStatus, NotamView,
 };
 use crate::packages::{open_checked, trusted_package_keys};
-use crate::updates::{self, UpdatePlan, UpdateStatus, Updates};
 use crate::pages::{DebriefInputs, DebriefPage, Page, PageFrame, PageStack, debrief_page};
 use crate::phase::{FlightReport, Phase, PhaseChange, Session};
 use crate::plan::{
@@ -81,6 +78,7 @@ use crate::sim::{
 use crate::sources::{SourceInputs, source_line};
 use crate::time::{Clock, german_date, unix_seconds, utc_from_unix};
 use crate::traffic::{OwnState, Receiver, traffic_features};
+use crate::updates::{self, UpdatePlan, UpdateStatus, Updates};
 use crate::weather::{
     AirportWeather, ForecastMoment, MetarView, QnhSource, ROUTE_CORRIDOR_NM, StationQnh,
     WeatherBook,
@@ -3787,6 +3785,7 @@ impl Core {
             plan: self.route.state.plan.as_ref(),
             nav: self.nav.as_ref().map(|nav| &nav.data),
             notices: &notices,
+            unchecked_days: self.updates.unchecked_days(unix_whole_seconds(clock)),
             today: clock.utc.date(),
             has_terrain: self.terrain.is_some(),
             flight: &self.flight_status(),

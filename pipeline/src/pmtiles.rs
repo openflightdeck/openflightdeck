@@ -569,13 +569,10 @@ impl PmTilesReader {
                         continue;
                     }
                     if depth >= 3 {
-                        return Err(malformed(
-                            &self.path,
-                            "Verzeichnisse zu tief verschachtelt",
-                        ));
+                        return Err(malformed(&self.path, "Verzeichnisse zu tief verschachtelt"));
                     }
-                    let leaf = self
-                        .directory(self.leaf_offset + entry.offset, u64::from(entry.length))?;
+                    let leaf =
+                        self.directory(self.leaf_offset + entry.offset, u64::from(entry.length))?;
                     pending.push((leaf, depth + 1));
                 } else if entry.tile_id + u64::from(entry.run_length) > first {
                     found.insert((entry.offset, entry.length));

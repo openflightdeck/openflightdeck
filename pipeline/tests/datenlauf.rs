@@ -345,10 +345,7 @@ fn app_005_run_publishes_rests_and_cleans_up() {
         fs::read(layer.join("luftfahrt.pmtiles")).unwrap(),
         fs::read(&same_tiles).unwrap()
     );
-    for tag in [
-        "navdata-de-2026-12-28.1",
-        "luftfahrtlayer-de-2026-12-28.1",
-    ] {
+    for tag in ["navdata-de-2026-12-28.1", "luftfahrtlayer-de-2026-12-28.1"] {
         let text = rehearsal.release_text(tag);
         assert!(text.contains("nicht für die Navigation"), "{text}");
         assert!(text.contains("openAIP"), "{text}");
@@ -512,7 +509,9 @@ fn app_005_blocking_finding_stops_the_run() {
     assert_eq!(rehearsal.result("lauf2"), "veroeffentlicht 2026-12-28.1");
     let text = rehearsal.release_text("navdata-de-2026-12-28.1");
     assert!(
-        text.contains("Entfallen und von einem Menschen bestätigt: Kontrollzone „BAU CTR EINS“ (bau-asp-1)"),
+        text.contains(
+            "Entfallen und von einem Menschen bestätigt: Kontrollzone „BAU CTR EINS“ (bau-asp-1)"
+        ),
         "{text}"
     );
 
@@ -589,7 +588,11 @@ fn app_005_failed_step_publishes_nothing() {
     let note = rehearsal.note("lauf2");
     assert!(note.contains("Im Luftfahrtlayer fehlen Objekte"), "{note}");
     assert!(note.contains("obstacles: 1 von 2 Objekten"), "{note}");
-    assert!(log(&output).contains(&format!("fehlt: {lost}")), "{}", log(&output));
+    assert!(
+        log(&output).contains(&format!("fehlt: {lost}")),
+        "{}",
+        log(&output)
+    );
 
     // Das Release der Navigationsdaten lässt sich nicht anlegen: Der Layer,
     // der schon lag, verschwindet wieder.

@@ -30,7 +30,6 @@ use crate::loading::LoadingState;
 use crate::logbook::{LogEdit, LogEntryId, LogbookView};
 use crate::moving_map::{InspectMap, Inspection, Orientation};
 use crate::notam_feed::{FeedPlan, FeedProgress};
-use crate::updates::UpdatePlan;
 use crate::notams::{FlightNotams, NotamStatus, NotamView};
 use crate::pages::{DebriefPage, Page};
 use crate::phase::{Phase, PhaseChange};
@@ -42,6 +41,7 @@ use crate::sheets::{Sheet, SheetHeight};
 use crate::state::DataStatus;
 use crate::time::Clock;
 use crate::traffic::TrafficPicture;
+use crate::updates::UpdatePlan;
 use crate::weather::{AirportWeather, WeatherKind, WeatherLoad, WeatherPlan};
 use crate::winds::{WindsLoad, WindsPlan};
 

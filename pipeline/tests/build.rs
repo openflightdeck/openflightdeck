@@ -738,10 +738,7 @@ fn nav_018_what_does_not_count_as_gone() {
     // Neue Kennung, derselbe Name, dieselbe Art.
     let mut renewed = before.clone();
     renewed.airspaces[0].origin.record_id = "andere-kennung".to_owned();
-    assert_eq!(
-        unattended_jumps(&before, &renewed, as_of, &rules).0,
-        vec![]
-    );
+    assert_eq!(unattended_jumps(&before, &renewed, as_of, &rules).0, vec![]);
 
     // Derselbe Name, aber keine Kontrollzone mehr: Das ist nicht derselbe.
     let mut downgraded = renewed.clone();

@@ -221,9 +221,9 @@ fn aero_updates(releases: &[Release], library: &Library) -> Vec<PackageId> {
             .map(|package| package.id.version.as_str())
             .max_by(|a, b| compare_versions(a, b));
         // Nie zurück auf einen älteren Stand.
-        if newest_on_device.is_some_and(|device| {
-            compare_versions(&navdata.id.version, device) == Ordering::Less
-        }) {
+        if newest_on_device
+            .is_some_and(|device| compare_versions(&navdata.id.version, device) == Ordering::Less)
+        {
             continue;
         }
         for id in [&layer.id, &navdata.id] {
@@ -384,7 +384,10 @@ impl Updates {
             })
             .filter(|release| {
                 let name = release.id.name();
-                !self.postponed.iter().any(|(postponed, _)| *postponed == name)
+                !self
+                    .postponed
+                    .iter()
+                    .any(|(postponed, _)| *postponed == name)
             })
             .map(|release| Offer {
                 id: release.id.clone(),
@@ -492,10 +495,14 @@ impl Updates {
     pub fn status(&self, unix: i64, expensive: bool, waiting: Option<&str>) -> UpdateStatus {
         let checked = self.checked.map(|at| {
             let age = Duration::from_secs((unix - at).max(0).unsigned_abs());
-            format!(
-                "Zuletzt nach neuen Daten gesehen vor {}",
-                crate::weather::age_text(age)
-            )
+            if age < Duration::from_secs(60) {
+                "Gerade nach neuen Daten gesehen".to_owned()
+            } else {
+                format!(
+                    "Zuletzt nach neuen Daten gesehen vor {}",
+                    crate::weather::age_text(age)
+                )
+            }
         });
         let pending = self
             .pending

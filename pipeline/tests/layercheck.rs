@@ -120,12 +120,7 @@ fn nav_019_complete_tiles_pass() {
 fn nav_019_missing_object_is_named() {
     let workspace = workspace("nav019-fehlt");
     let (directory, ids) = layers(&workspace);
-    let lost = ids
-        .iter()
-        .find(|(name, _)| *name == OBSTACLES)
-        .unwrap()
-        .1[0]
-        .clone();
+    let lost = ids.iter().find(|(name, _)| *name == OBSTACLES).unwrap().1[0].clone();
     let mut thinned = ids.clone();
     for (name, ids) in &mut thinned {
         if *name == OBSTACLES {

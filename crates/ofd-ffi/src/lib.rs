@@ -30,6 +30,7 @@ use ofd_core::next_zone::contact_line;
 use ofd_core::notam_feed::FeedProgress;
 use ofd_core::pages::{aircraft_row, checklist_edit_row, checklist_run_row, flight_row, log_row};
 use ofd_core::time::{german_date, german_moment, unix_seconds, utc_from_unix};
+use ofd_core::updates::UpdatePlan;
 use ofd_core::weather::category_code;
 use ofd_core::{
     AircraftEntry, FilingMark, FlightPlanView, FplField, FplGapNote, FplTarget, LogEdit, LogEntry,
@@ -1473,6 +1474,19 @@ pub enum MessageActionView {
         /// Der Flugplatz.
         key: PointKeyView,
     },
+    /// „Laden“ an einem angebotenen Paket (APP-008): Die App meldet es mit
+    /// [`FlightDeck::updates_accept`] und lädt es wie unter
+    /// „Einstellungen“.
+    LoadPackage {
+        /// Name des Pakets.
+        package: String,
+    },
+    /// „Später“ an einem angebotenen Paket
+    /// ([`FlightDeck::updates_later`]).
+    PostponePackage {
+        /// Name des Pakets.
+        package: String,
+    },
 }
 
 impl From<&MessageAction> for MessageActionView {
@@ -1497,6 +1511,12 @@ impl From<&MessageAction> for MessageActionView {
             MessageAction::ResumeSimulation => Self::ResumeSimulation,
             MessageAction::EndSimulation => Self::EndSimulation,
             MessageAction::OpenAirport { key } => Self::OpenAirport { key: key.into() },
+            MessageAction::LoadPackage { package } => Self::LoadPackage {
+                package: package.clone(),
+            },
+            MessageAction::PostponePackage { package } => Self::PostponePackage {
+                package: package.clone(),
+            },
         }
     }
 }
@@ -5857,6 +5877,43 @@ pub struct NotamFeedPlanView {
     pub next_check_s: f64,
 }
 
+/// Was die App für neue Daten jetzt tun soll (APP-008).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct UpdatePlanView {
+    /// Ob die App jetzt die Liste der Ablage von
+    /// [`FlightDeck::catalog_url`] holen und mit
+    /// [`FlightDeck::updates_catalog`] zurückgeben soll.
+    pub fetch_catalog: bool,
+    /// Die Pakete, die die App jetzt lädt und einrichtet, in dieser
+    /// Reihenfolge, jedes mit [`FlightDeck::next_install_step`] und
+    /// [`FlightDeck::install_package`]; danach
+    /// [`FlightDeck::updates_loaded`].
+    pub load: Vec<String>,
+    /// In wie vielen Sekunden die App frühestens wieder fragen soll.
+    pub next_check_s: f64,
+}
+
+impl From<UpdatePlan> for UpdatePlanView {
+    fn from(plan: UpdatePlan) -> Self {
+        Self {
+            fetch_catalog: plan.fetch_catalog,
+            load: plan.load,
+            next_check_s: plan.next_check.as_secs_f64(),
+        }
+    }
+}
+
+/// Stand des Nachsehens nach neuen Daten, für „Einstellungen“ (APP-008).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UpdateStatusView {
+    /// Der Stand in einem Satz.
+    pub line: String,
+    /// Ob der letzte Versuch scheiterte.
+    pub failed: bool,
+    /// Ob die App nur im WLAN lädt.
+    pub wifi_only: bool,
+}
+
 /// Was aus dem Geladenen geworden ist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct NotamFeedProgressView {
@@ -8069,6 +8126,132 @@ impl FlightDeck {
         .map(|_| ())
     }
 
+    /// Fragt den Kern, ob nach neuen Daten zu sehen oder etwas zu laden ist
+    /// (APP-008). Die App ruft das beim Start, beim Zurückkommen nach vorn
+    /// und danach nach `next_check_s` auf. `expensive` sagt, ob die
+    /// Verbindung nach Menge kostet (Mobilfunk, persönlicher Hotspot).
+    pub fn updates_plan(
+        &self,
+        expensive: bool,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<UpdatePlanView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        match self.execute(Command::PlanUpdates { expensive, clock })? {
+            Outcome::UpdatePlan(plan) => Ok(plan.into()),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Gibt dem Kern die Liste der Ablage, wie die App sie geholt hat. Die
+    /// Antwort nennt die Pakete, die die App jetzt von selbst lädt. Die
+    /// Liste gilt danach auch für [`FlightDeck::available_packages`] und
+    /// [`FlightDeck::next_install_step`].
+    pub fn updates_catalog(
+        &self,
+        json: Vec<u8>,
+        expensive: bool,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<UpdatePlanView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        let command = Command::ReadUpdateCatalog {
+            json: json.clone(),
+            expensive,
+            clock,
+        };
+        let plan = match self.execute(command)? {
+            Outcome::UpdatePlan(plan) => plan,
+            other => return Err(unexpected(&other)),
+        };
+        // Der Kern hat die Liste gelesen; sie ist also lesbar.
+        *self.releases() = install::parse_catalog(&json)?;
+        Ok(plan.into())
+    }
+
+    /// Meldet, dass die App geladen und eingerichtet hat, was
+    /// [`UpdatePlanView::load`] nannte.
+    pub fn updates_loaded(&self, monotonic_s: f64, unix_s: f64) -> Result<(), AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        self.execute(Command::UpdatesLoaded { clock }).map(|_| ())
+    }
+
+    /// Meldet, dass das Holen der Liste oder das Laden eines Pakets
+    /// gescheitert ist. `status` ist der HTTP-Status, wenn es eine Antwort
+    /// gab, `retry_after_s` die Wartezeit, die die Ablage nennt, `detail`
+    /// der Grund, wenn der Kern ein Paket abgelehnt hat.
+    pub fn updates_failed(
+        &self,
+        status: Option<u16>,
+        retry_after_s: Option<f64>,
+        detail: Option<String>,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<(), AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        let retry_after = retry_after_s.map(seconds).transpose()?;
+        self.execute(Command::UpdatesFailed {
+            status,
+            retry_after,
+            detail,
+            clock,
+        })
+        .map(|_| ())
+    }
+
+    /// „Laden“ an einem angebotenen Paket: Das Angebot ist erledigt, die
+    /// App lädt das Paket.
+    pub fn updates_accept(&self, package: String) -> Result<(), AppError> {
+        self.execute(Command::AcceptUpdate { package }).map(|_| ())
+    }
+
+    /// „Später“ an einem angebotenen Paket: Es wird eine Woche nicht
+    /// wieder angeboten.
+    pub fn updates_later(
+        &self,
+        package: String,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<(), AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        self.execute(Command::PostponeUpdate { package, clock })
+            .map(|_| ())
+    }
+
+    /// Setzt „Nur im WLAN laden“.
+    pub fn set_updates_wifi_only(&self, on: bool) -> Result<(), AppError> {
+        self.execute(Command::SetUpdatesWifiOnly { on }).map(|_| ())
+    }
+
+    /// Sichert die Wahl „Nur im WLAN laden“, das letzte Nachsehen und was
+    /// auf später verschoben ist, für [`FlightDeck::restore_updates`].
+    pub fn updates_snapshot(&self) -> String {
+        self.core().updates_snapshot()
+    }
+
+    /// Stellt nach einem Neustart wieder her, was
+    /// [`FlightDeck::updates_snapshot`] gesichert hat.
+    pub fn restore_updates(&self, snapshot: String) -> Result<(), AppError> {
+        self.execute(Command::RestoreUpdates { snapshot })
+            .map(|_| ())
+    }
+
+    /// Stand des Nachsehens nach neuen Daten für „Einstellungen“.
+    pub fn update_status(
+        &self,
+        expensive: bool,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<UpdateStatusView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        let status = self.core().update_status(clock, expensive);
+        Ok(UpdateStatusView {
+            line: status.line,
+            failed: status.problem.is_some(),
+            wifi_only: status.wifi_only,
+        })
+    }
+
     /// Quelle und Stand der NOTAMs.
     pub fn notam_status(&self, monotonic_s: f64, unix_s: f64) -> Result<NotamStatusView, AppError> {
         let clock = Clock::from_seconds(monotonic_s, unix_s)?;
@@ -8728,6 +8911,162 @@ mod tests {
         assert!(app.next_install_step("karte-de-1".to_owned()).is_err());
         assert!(app.install_package("kein paket".to_owned()).is_err());
         assert!(app.read_catalog(b"kein json".to_vec()).is_err());
+    }
+
+    /// APP-008: Das Nachsehen nach neuen Daten läuft durch die Brücke: Die
+    /// App fragt, gibt die Liste zurück und erfährt, was sie von selbst
+    /// lädt; ein großes Paket kommt als Meldung mit „Laden“ und „Später“.
+    /// Alle Paketinhalte sind erfunden.
+    #[test]
+    fn app_008_updates_through_the_bridge() {
+        use ofd_navdata::{CalendarDate, Manifest, PackageSource, public_key, sign_package};
+
+        const KEY: [u8; 32] = [7; 32];
+        let root = std::env::temp_dir().join(format!("ofd-app-008-bruecke-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let packages = root.join("Pakete");
+        // Auf dem Gerät liegt nur eine Basiskarte.
+        let map = packages.join("karte-de-2026-11-28.1");
+        std::fs::create_dir_all(&map).unwrap();
+        std::fs::write(map.join("germany.pmtiles"), b"erfundene Karte").unwrap();
+        let day = CalendarDate::new(2026, 11, 28).unwrap();
+        let manifest = Manifest::describe(
+            &map,
+            "DE",
+            "2026-11-28.1",
+            day,
+            vec![PackageSource {
+                name: "Erfunden".to_owned(),
+                as_of: day,
+                license: "erfunden".to_owned(),
+                attribution: "Erfundene Testdaten".to_owned(),
+            }],
+            &["germany.pmtiles"],
+        )
+        .unwrap();
+        sign_package(&map, &manifest, &KEY).unwrap();
+        let start = || FlightDeck {
+            core: Mutex::new(Core::start_trusting(&packages, &[public_key(&KEY)]).unwrap()),
+            packages_dir: packages.clone(),
+            staging_dir: root.join("Pakete-Arbeit"),
+            glyphs_dir: None,
+            releases: Mutex::new(Vec::new()),
+            local_offset_s: AtomicI32::new(NO_LOCAL_OFFSET),
+        };
+        let app = start();
+        let unix = 1_798_416_000.0;
+
+        let status = app.update_status(false, 0.0, unix).unwrap();
+        assert_eq!(status.line, "Noch nicht nach neuen Daten gesehen");
+        assert!(!status.failed && !status.wifi_only);
+        let plan = app.updates_plan(false, 0.0, unix).unwrap();
+        assert!(plan.fetch_catalog && plan.load.is_empty());
+
+        // Scheitert das Holen, sagt der Stand es, und die App wartet.
+        app.updates_failed(Some(502), None, None, 1.0, unix + 1.0)
+            .unwrap();
+        let status = app.update_status(false, 1.0, unix + 1.0).unwrap();
+        assert!(status.failed);
+        assert_eq!(
+            status.line,
+            "Nachsehen gescheitert: Die Ablage antwortet mit Status 502."
+        );
+        let wait = app.updates_plan(false, 2.0, unix + 2.0).unwrap();
+        assert!(!wait.fetch_catalog);
+        assert_eq!(wait.next_check_s, 59.0);
+        assert!(
+            app.updates_plan(false, 61.0, unix + 61.0)
+                .unwrap()
+                .fetch_catalog
+        );
+
+        let asset = |package: &str, file: &str, bytes: u64| {
+            format!(
+                r#"{{"name":"{file}","size":{bytes},"browser_download_url":"https://github.com/openflightdeck/openflightdeck/releases/download/{package}/{file}"}}"#
+            )
+        };
+        let release = |package: &str, file: &str, bytes: u64| {
+            format!(
+                r#"{{"tag_name":"{package}","name":"{package}","assets":[{},{},{}]}}"#,
+                asset(package, "manifest.json", 600),
+                asset(package, "manifest.sig", 64),
+                asset(package, file, bytes)
+            )
+        };
+        let json = format!(
+            "[{},{},{}]",
+            release("navdata-de-2026-12-27.1", "navdata.sqlite", 9_800_000),
+            release(
+                "luftfahrtlayer-de-2026-12-27.1",
+                "luftfahrt.pmtiles",
+                12_537_532
+            ),
+            release("karte-de-2026-12-20.1", "germany.pmtiles", 3_084_999_336),
+        );
+        let plan = app
+            .updates_catalog(json.into_bytes(), false, 62.0, unix + 62.0)
+            .unwrap();
+        assert!(!plan.fetch_catalog);
+        assert_eq!(
+            plan.load,
+            ["luftfahrtlayer-de-2026-12-27.1", "navdata-de-2026-12-27.1"]
+        );
+        // Die Liste gilt auch für das Laden selbst.
+        let step = app.next_install_step(plan.load[0].clone()).unwrap();
+        assert!(!step.ready);
+        assert_eq!(step.downloads.len(), 2);
+        assert_eq!(app.available_packages().len(), 3);
+        assert_eq!(
+            app.update_status(false, 63.0, unix + 63.0).unwrap().line,
+            "Gerade nach neuen Daten gesehen · Stand 27.12.2026 wird geladen"
+        );
+
+        // Die Basiskarte lädt die App nicht von selbst: Sie bietet sie an.
+        let offer = |app: &FlightDeck, monotonic_s: f64| {
+            app.frame(monotonic_s, unix + monotonic_s)
+                .unwrap()
+                .messages
+                .into_iter()
+                .find(|message| message.key == "offer:karte-de-2026-12-20.1")
+        };
+        let message = offer(&app, 64.0).unwrap();
+        assert_eq!(message.title, "Neue Basiskarte verfügbar");
+        assert_eq!(message.detail.as_deref(), Some("3,1 GB · Stand 20.12.2026"));
+        assert_eq!(message.action_label.as_deref(), Some("Laden"));
+        assert_eq!(
+            message.action,
+            MessageActionView::LoadPackage {
+                package: "karte-de-2026-12-20.1".to_owned()
+            }
+        );
+        assert_eq!(message.second_label.as_deref(), Some("Später"));
+        assert_eq!(
+            message.second_action,
+            MessageActionView::PostponePackage {
+                package: "karte-de-2026-12-20.1".to_owned()
+            }
+        );
+        app.updates_later("karte-de-2026-12-20.1".to_owned(), 65.0, unix + 65.0)
+            .unwrap();
+        assert!(offer(&app, 66.0).is_none());
+        // Ein Angebot, das es nicht gibt, ist kein Fehler.
+        app.updates_accept("karte-de-1".to_owned()).unwrap();
+
+        // Schalter und Stand überstehen den Neustart.
+        app.set_updates_wifi_only(true).unwrap();
+        let saved = app.updates_snapshot();
+        let again = start();
+        assert!(!again.update_status(false, 0.0, unix).unwrap().wifi_only);
+        again.restore_updates(saved.clone()).unwrap();
+        assert!(again.update_status(false, 0.0, unix).unwrap().wifi_only);
+        assert_eq!(again.updates_snapshot(), saved);
+        assert!(again.restore_updates("kaputt".to_owned()).is_err());
+        assert_eq!(again.updates_snapshot(), saved);
+        // Über Mobilfunk bleibt mit dem Schalter alles liegen.
+        let plan = again.updates_plan(true, 100.0, unix + 100.0).unwrap();
+        assert!(plan.fetch_catalog);
+        app.updates_loaded(200.0, unix + 200.0).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Ein Flugzeug ohne jede Angabe, als Grundlage für die Eingaben der

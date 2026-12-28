@@ -409,7 +409,11 @@ pub fn unattended_jumps(
         .collect();
     let mut jumps = Vec::new();
     let mut confirmed = Vec::new();
-    for airspace in before.airspaces.iter().filter(|airspace| is_guarded(airspace)) {
+    for airspace in before
+        .airspaces
+        .iter()
+        .filter(|airspace| is_guarded(airspace))
+    {
         let id = airspace.origin.record_id.as_str();
         if current.contains(id) {
             continue;

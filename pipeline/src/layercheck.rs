@@ -99,7 +99,9 @@ fn value_text(bytes: &[u8]) -> Option<String> {
     let mut text = None;
     while at < bytes.len() {
         match next_field(bytes, &mut at)? {
-            (1, Field::Bytes(payload)) => text = Some(String::from_utf8_lossy(payload).into_owned()),
+            (1, Field::Bytes(payload)) => {
+                text = Some(String::from_utf8_lossy(payload).into_owned())
+            }
             (4 | 5, Field::Number(number)) => text = Some(number.to_string()),
             _ => {}
         }
