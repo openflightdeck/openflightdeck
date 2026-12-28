@@ -15,6 +15,7 @@ Regeln für Coding-Agenten und Menschen, die an OpenFlightDeck arbeiten. OpenFli
 - **`cargo xtask ci` muss grün sein**, bevor ein PR geöffnet oder als fertig gemeldet wird. Das ist das einzige Gate; es prüft Formatierung, Clippy mit `-D warnings`, alle Tests und die Schichten.
 - **Ein grüner Test ist der Nachweis, nicht die Behauptung.** Eine Zeile in `parity.md` wird erst auf „erledigt“ gesetzt, wenn der Test mit ihrer Test-ID existiert und grün ist.
 - **Jede Fehlerbehebung bekommt einen Regressionstest**, der ohne die Behebung rot ist.
+- **Was in der App zu sehen ist, passt in das Konzept der Bedienung.** Vor jeder Änderung an der Oberfläche und vor jeder neuen Funktion `docs/bedienung-c3.md` lesen (Regeln 1 bis 7) und den Platz dort suchen. Passt sie nirgends hin, erst mit Rene klären, nicht irgendwo einen Knopf dazusetzen.
 - **Am Ende der Session `docs/STATUS.md` aktualisieren:** was erledigt ist, was offen ist, was der nächste Schritt wäre.
 - Commits mit `git commit -s` (DCO, siehe `CONTRIBUTING.md`).
 

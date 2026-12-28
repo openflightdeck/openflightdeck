@@ -63,7 +63,7 @@ Die Datei gehört nie ins Repository (`*.key` steht in `.gitignore`) und nie in 
 cargo run --release -p ofd-pipeline -- public-key --key-file pipeline.key
 ```
 
-Der echte Schlüssel der Pipeline liegt außerhalb des Repositorys in `~/.config/openflightdeck/pipeline.key`. Sein öffentlicher Teil steht in `crates/ofd-core/src/packages.rs`; nur Pakete mit dieser Signatur nimmt die App an. Wie ein Schlüssel abgelöst wird, steht in `docs/decisions/0004-pakete-schluessel-und-ablage.md`.
+Der echte Schlüssel der Pipeline liegt außerhalb des Repositorys in `~/.config/openflightdeck/pipeline.key`. Sein öffentlicher Teil steht in `crates/ofd-core/src/packages.rs`; nur Pakete mit dieser Signatur nimmt die App an. Daneben gibt es Schlüssel des Laufs für den Bau ohne Mensch; sie gelten in der App nur für Navigationsdaten, Luftfahrtlayer und NOTAMs (`docs/decisions/0013-datenlauf.md`). Wie ein Schlüssel abgelöst wird, steht in `docs/decisions/0004-pakete-schluessel-und-ablage.md`.
 
 Ob die App ein Paket annimmt, zeigt:
 
@@ -146,6 +146,25 @@ Das Skript ruft den NOTAM-Dienst der FAA für Deutschland ab (20 Abfragen: je he
 Der zweite Schritt liest jede Antwort, legt wortgleiche Einträge zusammen und schreibt `notam.json` mit dem Wortlaut jedes NOTAM, der herausgebenden Stelle und dem Zeitpunkt der letzten Änderung, dazu `manifest.json` und `manifest.sig`. Der Bericht `<ausgabeordner>-bericht.txt` nennt, was gelesen wurde und was nicht: ersetzte und aufgehobene NOTAMs, Prüflisten, Einträge, die der Leser nicht versteht, ungelesene Zeitpläne. Ohne ein einziges lesbares NOTAM entsteht kein Paket.
 
 Das Paket gehört in die Paketablage der App (`Library/Pakete`); die App liest das neueste. **Die Lizenz der NOTAM-Daten ist nicht geklärt: Antworten und Pakete bleiben außerhalb des Repositorys und werden nicht veröffentlicht** (siehe [docs/decisions/0011-notams.md](../docs/decisions/0011-notams.md)).
+
+### NOTAM-Lauf ohne Mensch (Testlauf)
+
+Dieselben zwei Schritte laufen als Test jede Stunde bei GitHub (`.github/workflows/notam-lauf.yml`, NTM-005). Der Lauf signiert mit einem eigenen Schlüssel, dem Schlüssel des Laufs, und legt das Paket in das private Repository `openflightdeck/notam-test` (Zweig `aktuell`: das neueste Paket unter `notam-de/`, dazu `protokoll.csv` mit einer Zeile je Lauf). Sein öffentliches Protokoll enthält keinen Wortlaut. Die Festlegungen stehen in [docs/decisions/0013-datenlauf.md](../docs/decisions/0013-datenlauf.md).
+
+Einrichten, einmal auf dem Rechner des Maintainers (braucht `gh`, angemeldet, und `~/.config/openflightdeck/nms.env`; in der Organisation müssen Deploy Keys eingeschaltet sein, unter Settings, Member privileges). Für `openflightdeck/openflightdeck` ist das am 27.12.2026 geschehen:
+
+```
+tools/notam/lauf-einrichten.sh
+```
+
+Das Skript legt das private Repository an, erzeugt den Schlüssel des Laufs (`~/.config/openflightdeck/lauf.key`) und den Schreibzugang zur Ablage, hinterlegt die Geheimnisse in der Umgebung `daten-lauf` und schaltet den Lauf ein. Am Ende nennt es den öffentlichen Teil des Schlüssels; erst wenn der in `ofd_core::packages::RUN_PACKAGE_KEYS` steht, nimmt die App Pakete des Laufs an (NAV-017).
+
+```
+gh workflow run notam-lauf.yml                # sofort starten
+gh variable set NOTAM_LAUF --body aus         # abschalten
+```
+
+Ein Lauf von Hand, etwa zur Probe auf dem eigenen Rechner: `tools/notam/lauf.sh <ofd-pipeline> <leerer arbeitsordner>` mit den Angaben aus dem Kopf des Skripts.
 
 ## Pakete für Karte und Gelände
 
