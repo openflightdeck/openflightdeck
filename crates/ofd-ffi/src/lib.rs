@@ -27,6 +27,7 @@ use ofd_core::install::{self, InstallStep, Release};
 use ofd_core::library::compare_versions;
 use ofd_core::moving_map::{DataLine, InspectedAirspace};
 use ofd_core::next_zone::contact_line;
+use ofd_core::notam_feed::FeedProgress;
 use ofd_core::pages::{aircraft_row, checklist_edit_row, checklist_run_row, flight_row, log_row};
 use ofd_core::time::{german_date, german_moment, unix_seconds, utc_from_unix};
 use ofd_core::weather::category_code;
@@ -5832,6 +5833,39 @@ fn notam_item(notam: &NotamView, with_group: bool) -> NotamItemView {
     }
 }
 
+/// Etwas, das die App von der Ablage der NOTAM-Pakete laden soll
+/// (NTM-006).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NotamFeedRequestView {
+    /// Die Adresse.
+    pub url: String,
+    /// Wert für den Kopf `Accept` der Anfrage.
+    pub accept: String,
+    /// Wohin die Antwort gehört.
+    pub target_path: String,
+    /// Eine größere Antwort gehört nicht auf das Gerät; sie zählt als
+    /// Fehlversuch.
+    pub max_bytes: u64,
+}
+
+/// Was die App von der Ablage jetzt laden soll und wann sie wieder fragt.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NotamFeedPlanView {
+    /// Was jetzt zu laden ist; leer, wenn nichts fällig ist.
+    pub requests: Vec<NotamFeedRequestView>,
+    /// In wie vielen Sekunden die App frühestens wieder fragen soll.
+    pub next_check_s: f64,
+}
+
+/// Was aus dem Geladenen geworden ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct NotamFeedProgressView {
+    /// Ob noch etwas fehlt; die App fragt dann gleich wieder.
+    pub more: bool,
+    /// Ob ein neues Paket eingerichtet ist und gilt.
+    pub installed: bool,
+}
+
 /// Stand der NOTAMs für die Anzeige (NTM-001): Quelle, Alter des Abrufs,
 /// Umfang.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -6495,6 +6529,13 @@ pub struct FlightDeck {
 const NO_LOCAL_OFFSET: i32 = i32::MIN;
 
 impl FlightDeck {
+    /// Der Arbeitsordner für das Holen der NOTAMs (NTM-006). Er liegt
+    /// neben den Arbeitsordnern der Pakete und damit auf demselben
+    /// Laufwerk wie die Paketablage.
+    fn notam_feed_dir(&self) -> PathBuf {
+        self.staging_dir.join("notam-abruf")
+    }
+
     /// Ein vergifteter Mutex kann nur nach einem Panic entstehen; der Zustand
     /// des Kerns ist trotzdem brauchbar, also weiterarbeiten statt abbrechen.
     fn core(&self) -> MutexGuard<'_, Core> {
@@ -7941,6 +7982,87 @@ impl FlightDeck {
             Outcome::NotamsLoaded(status) => Ok((&status).into()),
             other => Err(unexpected(&other)),
         }
+    }
+
+    /// Was die App von der Ablage der NOTAM-Pakete jetzt laden soll
+    /// (NTM-006). Die App lädt jede genannte Adresse nach `target_path`
+    /// und meldet sich mit [`FlightDeck::notam_feed_advance`], oder mit
+    /// [`FlightDeck::notam_feed_failed`], wenn ein Abruf scheitert. `eager`
+    /// setzt sie, wenn sie gerade wieder nach vorn gekommen ist.
+    pub fn notam_feed_plan(
+        &self,
+        eager: bool,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<NotamFeedPlanView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        let staging = self.notam_feed_dir();
+        let command = Command::PlanNotamFeed {
+            staging: staging.clone(),
+            eager,
+            clock,
+        };
+        match self.execute(command)? {
+            Outcome::NotamFeedPlan(plan) => Ok(NotamFeedPlanView {
+                requests: plan
+                    .requests
+                    .into_iter()
+                    .map(|request| NotamFeedRequestView {
+                        url: request.url,
+                        accept: request.accept.to_owned(),
+                        target_path: staging
+                            .join(&request.file_name)
+                            .to_string_lossy()
+                            .into_owned(),
+                        max_bytes: request.max_bytes,
+                    })
+                    .collect(),
+                next_check_s: plan.next_check.as_secs_f64(),
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Liest, was die App seit [`FlightDeck::notam_feed_plan`] geladen
+    /// hat. Ein neues Paket kommt erst nach voller Prüfung in die
+    /// Paketablage und gilt dann sofort.
+    pub fn notam_feed_advance(
+        &self,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<NotamFeedProgressView, AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        let command = Command::AdvanceNotamFeed {
+            staging: self.notam_feed_dir(),
+            clock,
+        };
+        match self.execute(command)? {
+            Outcome::NotamFeedProgress(progress) => Ok(NotamFeedProgressView {
+                more: progress == FeedProgress::Continue,
+                installed: matches!(progress, FeedProgress::Installed { .. }),
+            }),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Meldet einen gescheiterten Abruf der Ablage. `status` ist der
+    /// HTTP-Status, wenn es eine Antwort gab, `retry_after_s` die
+    /// Wartezeit, die die Ablage nennt.
+    pub fn notam_feed_failed(
+        &self,
+        status: Option<u16>,
+        retry_after_s: Option<f64>,
+        monotonic_s: f64,
+        unix_s: f64,
+    ) -> Result<(), AppError> {
+        let clock = Clock::from_seconds(monotonic_s, unix_s)?;
+        let retry_after = retry_after_s.map(seconds).transpose()?;
+        self.execute(Command::NotamFeedFailed {
+            status,
+            retry_after,
+            clock,
+        })
+        .map(|_| ())
     }
 
     /// Quelle und Stand der NOTAMs.
@@ -11767,6 +11889,140 @@ mod tests {
     /// Sekunden seit 1970 am 2.12.2026 um 09:00 UTC: der gedachte Abruf der
     /// nachgestellten NOTAMs in `fixtures/notam/nms-nachgestellt.json`.
     const NOTAM_UNIX: f64 = 1_796_202_000.0;
+
+    /// NTM-006 durch die Brücke: Die App bekommt gesagt, was sie von der
+    /// Ablage laden soll und wohin, meldet sich wieder, und das geprüfte
+    /// Paket gilt. Der Stand nennt, wann zuletzt nachgesehen wurde oder
+    /// warum es scheiterte. Die NOTAMs sind erfunden.
+    #[test]
+    fn ntm_006_feed_through_the_bridge() {
+        use ofd_navdata::{CalendarDate, Manifest, PackageSource, public_key, sign_package};
+
+        const KEY: [u8; 32] = [7; 32];
+        const HEAD: &str = "fbc8482b1f6f0a3d2c4e5a6b7c8d9e0f1a2b3c4d";
+
+        let root = std::env::temp_dir().join(format!("ofd-ntm-006-bruecke-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let packages = root.join("Pakete");
+        let staging = root.join("Pakete-Arbeit");
+        let store = root.join("ablage");
+        std::fs::create_dir_all(&packages).unwrap();
+        std::fs::create_dir_all(&store).unwrap();
+
+        // Die Ablage: ein signiertes Paket mit zwei erfundenen NOTAMs.
+        let response = ofd_notam::read_nms(&fixture("notam/nms-nachgestellt.json")).unwrap();
+        let file = ofd_notam::NotamFile {
+            format: ofd_notam::NOTAM_FILE_FORMAT,
+            source: "Nachgestellt".to_owned(),
+            region: "DE".to_owned(),
+            fetched: 1_796_202_000,
+            notams: response.records,
+        };
+        std::fs::write(store.join("notam.json"), file.to_json().unwrap()).unwrap();
+        let day = CalendarDate::new(2026, 12, 2).unwrap();
+        let manifest = Manifest::describe(
+            &store,
+            "DE",
+            "2026-12-02.0900",
+            day,
+            vec![PackageSource {
+                name: "Nachgestellt".to_owned(),
+                as_of: day,
+                license: "erfunden".to_owned(),
+                attribution: "Erfundene Testdaten".to_owned(),
+            }],
+            &["notam.json"],
+        )
+        .unwrap();
+        sign_package(&store, &manifest, &KEY).unwrap();
+
+        let app = FlightDeck {
+            core: Mutex::new(Core::start_trusting(&packages, &[public_key(&KEY)]).unwrap()),
+            packages_dir: packages.clone(),
+            staging_dir: staging.clone(),
+            glyphs_dir: None,
+            releases: Mutex::new(Vec::new()),
+            local_offset_s: AtomicI32::new(NO_LOCAL_OFFSET),
+        };
+        let now = NOTAM_UNIX + 1800.0;
+        assert_eq!(app.notam_status(0.0, now).unwrap().lines, [] as [&str; 0]);
+
+        // Scheitert der erste Abruf, steht der Grund im Stand.
+        let plan = app.notam_feed_plan(false, 0.0, now).unwrap();
+        assert_eq!(plan.requests.len(), 1);
+        app.notam_feed_failed(Some(401), None, 0.0, now).unwrap();
+        let status = app.notam_status(0.0, now).unwrap();
+        assert!(!status.loaded);
+        assert_eq!(
+            status.lines,
+            ["Holen gescheitert: Die Ablage lehnt den Zugang ab (Status 401)."]
+        );
+        let wait = app.notam_feed_plan(true, 1.0, now).unwrap();
+        assert!(wait.requests.is_empty());
+        assert!((wait.next_check_s - 3599.0).abs() < 1e-6);
+
+        // Eine Stunde später klappt es: Stand, dann Manifest und Signatur,
+        // dann die NOTAMs, jeweils in den Arbeitsordner.
+        let later = 3600.0;
+        let mut loaded = Vec::new();
+        let progress = loop {
+            let plan = app.notam_feed_plan(false, later, now + later).unwrap();
+            assert!(!plan.requests.is_empty());
+            for request in plan.requests {
+                let target = PathBuf::from(&request.target_path);
+                assert_eq!(target.parent(), Some(staging.join("notam-abruf").as_path()));
+                let name = target.file_name().unwrap().to_str().unwrap().to_owned();
+                let body = if name == "stand.txt" {
+                    assert_eq!(request.accept, "application/vnd.github.sha");
+                    HEAD.as_bytes().to_vec()
+                } else {
+                    assert_eq!(request.accept, "application/vnd.github.raw+json");
+                    assert!(request.url.ends_with(&format!("{name}?ref={HEAD}")));
+                    std::fs::read(store.join(&name)).unwrap()
+                };
+                assert!(body.len() as u64 <= request.max_bytes);
+                std::fs::write(target, body).unwrap();
+                loaded.push(name);
+            }
+            let progress = app.notam_feed_advance(later, now + later).unwrap();
+            if !progress.more {
+                break progress;
+            }
+        };
+        assert!(progress.installed);
+        assert_eq!(
+            loaded,
+            ["stand.txt", "manifest.json", "manifest.sig", "notam.json"]
+        );
+
+        // Das Paket gilt ohne weiteren Aufruf, mit Quelle und Alter.
+        let status = app
+            .notam_status(later + 120.0, now + later + 120.0)
+            .unwrap();
+        assert!(status.loaded);
+        assert_eq!(status.label, "Nachgestellt, Abruf vor 1 h 32 min");
+        assert_eq!(
+            status.lines,
+            [
+                "Paket DE 2026-12-02.0900, Lizenz erfunden",
+                "22 geltende NOTAMs im Bestand, 1 Eintrag nicht lesbar",
+                "Zuletzt nach neuen NOTAMs gesehen vor 2 min",
+            ]
+        );
+        assert!(packages.join("notam-de-2026-12-02.0900").is_dir());
+
+        // Kommt die App wieder nach vorn, sieht sie sofort nach; sonst
+        // erst zur nächsten Frist.
+        let calm = app
+            .notam_feed_plan(false, later + 120.0, now + later + 120.0)
+            .unwrap();
+        assert!(calm.requests.is_empty());
+        let eager = app
+            .notam_feed_plan(true, later + 120.0, now + later + 120.0)
+            .unwrap();
+        assert_eq!(eager.requests.len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// NTM-004 durch die Brücke: Die App bekommt den Stand der NOTAMs, die
     /// NOTAMs zum Flug in Gruppen, die eines Flugplatzes, die Gebiete für

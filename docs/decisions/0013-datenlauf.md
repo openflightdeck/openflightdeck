@@ -1,6 +1,6 @@
 # 0013 Lauf ohne Mensch: Schlüssel des Laufs und NOTAM-Testlauf
 
-Stand: 27.12.2026 · Status: entschieden für den Testlauf (Rene, 27.12.2026: Bau und Ablage bleiben bei GitHub; ein Testlauf für NOTAMs mit privatem Repository und zweitem Schlüssel)
+Stand: 28.12.2026 · Status: entschieden für den Testlauf (Rene, 27.12.2026: Bau und Ablage bleiben bei GitHub; ein Testlauf für NOTAMs mit privatem Repository und zweitem Schlüssel; die App holt das Paket selbst)
 
 ## Kontext
 
@@ -28,14 +28,26 @@ Für NOTAMs gilt weiter [0011](0011-notams.md): Die Quelle ist die Testumgebung 
 ### NOTAM-Testlauf
 
 10. `.github/workflows/notam-lauf.yml` startet jede Stunde zur Minute 23 und auf Knopfdruck. Er ruft den Dienst ab (`tools/notam/abruf.sh`, weiter die Testumgebung), baut das Paket mit dem Schlüssel des Laufs und legt es ab (`tools/notam/lauf.sh`, `tools/notam/ablegen.sh`).
-11. **Die Ablage ist ein privates Repository** (`openflightdeck/notam-test`), kein Release. Der Zweig `aktuell` besteht immer aus genau einem Stand, den jeder Lauf überschreibt: das neueste Paket unter `notam-de/`, dazu `protokoll.csv` mit einer Zeile je Lauf, die Ausgabe der Pipeline (`bau.log`) und ihr Bericht. Der Stand wechselt in einem Schritt; ältere Pakete bleiben nicht liegen. Der Lauf schreibt dort mit einem eigenen SSH-Schlüssel, der nur für dieses eine Repository gilt.
+11. **Die Ablage ist ein privates Repository** (`openflightdeck/notam-test`), kein Release. Der Zweig `aktuell` besteht immer aus genau einem Stand, den jeder Lauf überschreibt: das neueste Paket unter `notam-de/`, dazu `protokoll.csv` mit einer Zeile je Lauf und die Ausgabe der Pipeline mit ihrem Bericht (`bau.log`). Der Stand wechselt in einem Schritt; ältere Pakete bleiben nicht liegen. Der Lauf schreibt dort mit einem eigenen SSH-Schlüssel, der nur für dieses eine Repository gilt.
 12. **Das Protokoll des Laufs bei GitHub ist öffentlich und enthält keinen Wortlaut.** Der Lauf zeigt von der Ausgabe der Pipeline nur die Zeilen mit Zahlen; Einzelheiten zu einem NOTAM stehen nur in der privaten Ablage. Daten werden nicht als Artefakt des Laufs abgelegt. Der Test `ntm_005_public_log_has_no_wording` hält das fest.
 13. Scheitert ein Lauf, bleibt das letzte Paket in der Ablage, wie es war; die App zeigt dann sein Alter und nach zwölf Stunden „veraltet“ (NTM-001). Der Fehlerbericht kommt in den Zweig `fehler` der Ablage, und im öffentlichen Repository entsteht ein Issue „NOTAM-Lauf gescheitert“ mit dem Link zum Lauf, bei anhaltendem Ausfall höchstens alle sechs Stunden mit einem Kommentar.
 14. Das Protokoll der Ablage ist der Nachweis für NTM-005: Abruf und Ablage je Lauf, Zahl der geltenden NOTAMs, Größe des Pakets. Aus den Lücken liest man, wie oft ein Lauf ausfiel oder zu spät kam.
 
+### Die App holt das Paket selbst (Nachtrag vom 28.12.2026, NTM-006)
+
+Rene hat am 27.12.2026 bestellt, dass die App das Paket des Testlaufs selbst holt.
+
+15. **Der Kern lädt weiter nichts aus dem Netz.** Wie beim Wetter sagt er der App, was zu laden ist, und prüft, was angekommen ist (`ofd_core::notam_feed`, Commands `notam.feed.plan`, `notam.feed.advance`, `notam.feed.failed`). Die App holt nur, was er nennt.
+16. **Drei Schritte, die kleinen zuerst.** Zuerst der Stand der Ablage: die Kennung des einen Standes im Zweig `aktuell`, wenige Byte. Ist er derselbe wie beim letzten Mal, ist die Runde zu Ende. Sonst folgen Manifest und Signatur genau dieses Standes. Erst wenn die Signatur stimmt, das Paket nur aus `notam.json` besteht und seine Version neuer ist als die des geladenen Pakets, nennt der Kern die Datei mit den NOTAMs. Alle Adressen nennen den Stand, nicht den Zweig; so passen Manifest und Datei zusammen, auch wenn der Lauf die Ablage zwischendurch überschreibt.
+17. **In die Paketablage kommt nur ein voll geprüftes Paket**, in einem Schritt aus dem Arbeitsordner. Es gilt sofort; das ältere räumt der Kern weg wie bisher (NTM-001). Ein Paket mit älterer oder gleicher Version nimmt er nicht, auch wenn es richtig signiert ist: Wer die Ablage in der Hand hat, kann der App so kein altes Paket unterschieben, solange sie schon ein neueres hat. Ein Gerät ohne Paket nimmt jedes richtig signierte; dagegen steht nur das Alter, das die App immer zeigt.
+18. **Takt:** beim Start, danach alle 15 Minuten, und sofort, wenn die App wieder nach vorn kommt (höchstens einmal je Minute). Nach einem Fehlversuch wartet der Kern 1 Minute, dann je Versuch doppelt so lang, höchstens 30 Minuten; lehnt die Ablage den Zugang ab (401, 403), wartet er 60 Minuten. Eine Wartezeit, die die Ablage nennt, hält er ein. Geholt wird auch im Flug und über Mobilfunk: Das Paket hat unter 1 MB, und ein NOTAM, das seit dem Start dazukam, ist im Flug nicht weniger wichtig.
+19. **Der Lesezugang steckt nur im Bau für das eigene Gerät.** Die Ablage ist privat, also braucht die App einen Zugang: ein Token von GitHub, das nur dieses eine Repository lesen darf (fine-grained, „Contents: Read-only“). Es steht als `OFD_NOTAM_TOKEN` in `apps/ios/Local.xcconfig`, das nicht eingecheckt ist, und kommt beim Bau in die `Info.plist` der App. Dort ist es für jeden lesbar, der die App in die Hand bekommt. **Ein Bau mit diesem Eintrag wird deshalb nie weitergegeben, auch nicht über TestFlight.** Ohne den Eintrag holt die App nichts und verhält sich wie vorher. Das Token steht nie im Repository, nie in einem Chat und nie in einem Protokoll; der Kern kennt es nicht.
+20. Die App schickt das Token nur verschlüsselt und nur an `api.github.com` und folgt dabei keiner Weiterleitung. Was der Kern als Höchstgröße nennt, hält sie ein.
+21. Der Stand der NOTAMs nennt unter Paket und Umfang, wann die App zuletzt nachgesehen hat oder warum das Holen scheiterte.
+
 ## Nicht entschieden und nicht gebaut
 
-- **Die App holt das Paket noch nicht selbst.** Das ist der nächste Schritt. Für den Testlauf braucht die App einen Lesezugang zum privaten Repository; der darf nur in einem Bau für das eigene Gerät stecken und nie im Repository.
+- **NOTAMs für alle Nutzer ohne Token.** Der Weg über ein Token im Bau ist nur für den Testlauf. Für alle Nutzer muss die Ablage öffentlich lesbar sein; das geht erst, wenn die Lizenz geklärt ist (0011). Der Kern braucht dann nur eine andere Adresse.
 - **Der tägliche Lauf für Navigationsdaten und Luftfahrtlayer** (APP-005). Er braucht einen Weg, den Export von openAIP ohne Mensch zu holen; der Bucket des Exports hat am 27.12.2026 einen Abruf ohne Konto abgelehnt.
 - **NOTAMs für alle Nutzer.** Dafür fehlen der Betriebszugang zum Dienst und die Klärung der Lizenz (0011). Solange bleibt die Ablage privat.
 - Wie die App sich verhält, wenn sie selbst lädt (wann sie nachsieht, wann sie Navigationsdaten wechselt), und das Aufräumen alter Releases.

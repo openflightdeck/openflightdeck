@@ -34,6 +34,9 @@ targets:
         # Der Verkehrsempfänger sendet im eigenen WLAN (TRF-004). Ohne diese
         # Begründung fragt iOS nicht nach dem Zugriff und lässt nichts durch.
         NSLocalNetworkUsageDescription: "OpenFlightDeck empfängt im WLAN die Daten eines Verkehrsempfängers wie Stratux oder FLARM und zeigt den Verkehr auf der Karte."
+        # Lesezugang zur Ablage des NOTAM-Testlaufs (NTM-006). Leer, solange
+        # Local.xcconfig keinen nennt; dann holt die App keine NOTAMs.
+        OFDNotamToken: $(OFD_NOTAM_TOKEN)
     configFiles:
       Debug: Signing.xcconfig
       Release: Signing.xcconfig

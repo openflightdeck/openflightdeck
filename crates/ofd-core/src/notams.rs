@@ -117,6 +117,9 @@ pub struct NotamStatus {
     pub rejected: usize,
     /// Warum das letzte Laden scheiterte, wenn es scheiterte.
     pub problem: Option<String>,
+    /// Wann die App zuletzt selbst nach einem neuen Paket gesehen hat oder
+    /// warum das scheiterte (NTM-006); `None`, solange sie es nie tat.
+    pub feed: Option<String>,
 }
 
 impl NotamStatus {
@@ -138,10 +141,17 @@ impl NotamStatus {
         }
     }
 
-    /// Paket, Lizenz und Umfang, je eine Zeile; leer, solange nichts
-    /// geladen ist.
+    /// Paket, Lizenz und Umfang, je eine Zeile, und zuletzt, wann die App
+    /// selbst nach einem neuen Paket gesehen hat; leer, solange nichts
+    /// geladen ist und nie nachgesehen wurde.
     #[must_use]
     pub fn detail_lines(&self) -> Vec<String> {
+        let mut lines = self.origin_lines();
+        lines.extend(self.feed.clone());
+        lines
+    }
+
+    fn origin_lines(&self) -> Vec<String> {
         let Some(origin) = &self.origin else {
             return Vec::new();
         };
@@ -757,6 +767,12 @@ impl NotamBook {
         self.revision
     }
 
+    /// Version des Pakets, aus dem die geladenen NOTAMs stammen.
+    #[must_use]
+    pub fn package(&self) -> Option<&str> {
+        self.origin.as_ref().map(|origin| origin.package.as_str())
+    }
+
     /// Zeitpunkt des Abrufs der geladenen NOTAMs.
     #[must_use]
     pub fn fetched(&self) -> Option<UnixTime> {
@@ -802,6 +818,7 @@ impl NotamBook {
             count: self.entries.len(),
             rejected: self.rejected,
             problem: self.problem.clone(),
+            feed: None,
         }
     }
 
