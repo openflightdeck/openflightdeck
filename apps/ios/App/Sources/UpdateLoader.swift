@@ -199,6 +199,15 @@ final class UpdateLoader {
             failed(status: nil, retryAfter: nil, detail: nil)
             return nil
         }
+        #if DEBUG
+        // Nur zum Ansehen im Simulator: `-ofdCatalogFile <datei>` gibt dem
+        // Kern eine Liste aus einer Datei statt der von der Ablage, etwa um
+        // das Angebot eines großen Pakets zu zeigen.
+        if let path = UserDefaults.standard.string(forKey: "ofdCatalogFile"),
+           let data = FileManager.default.contents(atPath: path) {
+            return read(catalog: data)
+        }
+        #endif
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
@@ -217,21 +226,26 @@ final class UpdateLoader {
                 failed(status: nil, retryAfter: nil, detail: "Die Liste der Ablage ist zu groß.")
                 return nil
             }
-            // Eine unlesbare Liste zählt der Kern selbst als Fehlversuch.
-            guard let plan = try? core.updatesCatalog(
-                json: data,
-                expensive: expensive,
-                monotonicS: monotonic,
-                unixS: unix
-            ) else {
-                return nil
-            }
-            downloads.catalogChanged()
-            return plan.load
+            return read(catalog: data)
         } catch {
             failed(status: nil, retryAfter: nil, detail: nil)
             return nil
         }
+    }
+
+    /// Gibt dem Kern die geholte Liste. Eine unlesbare Liste zählt er
+    /// selbst als Fehlversuch.
+    private func read(catalog data: Data) -> [String]? {
+        guard let plan = try? core.updatesCatalog(
+            json: data,
+            expensive: expensive,
+            monotonicS: monotonic,
+            unixS: unix
+        ) else {
+            return nil
+        }
+        downloads.catalogChanged()
+        return plan.load
     }
 
     private func failed(status: UInt16?, retryAfter: Double?, detail: String?) {

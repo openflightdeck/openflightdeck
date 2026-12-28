@@ -100,7 +100,7 @@ Die Ablage ist ein privates Repository. Die App braucht deshalb einen Lesezugang
 
 Navigationsdaten und Luftfahrtlayer hält die App selbst aktuell (APP-008, [docs/decisions/0014-luftfahrtdaten-im-takt.md](../../docs/decisions/0014-luftfahrtdaten-im-takt.md)): Sie sieht beim Start, beim Zurückkommen nach vorn und höchstens einmal in der Stunde in der Liste der Releases nach, lädt ein neues Paar und benutzt es, sobald das Flugzeug steht und der Bereich nicht „Flug“ ist. Was wann zu tun ist, sagt der Kern (`UpdateLoader.swift` holt nur). Die Ablage ist öffentlich; ein Zugang ist dafür nicht nötig. Unter Einstellungen › „Daten“ steht im Abschnitt „Von selbst aktuell“, wann zuletzt nachgesehen wurde, und der Schalter „Nur im WLAN laden“. Zu Basiskarte, Gelände und Schummerung erscheint nur eine Meldung mit „Laden“ und „Später“.
 
-`-ofdNoUpdates YES` startet ohne Nachsehen, für Bildschirmfotos mit einem festen Stand.
+`-ofdNoUpdates YES` startet ohne Nachsehen, für Bildschirmfotos mit einem festen Stand. Nur im Debug-Bau: `-ofdCatalogFile <datei>` gibt dem Kern eine Liste der Ablage aus einer Datei, etwa um das Angebot eines großen Pakets anzusehen.
 
 ## Auf ein echtes iPad bringen
 
