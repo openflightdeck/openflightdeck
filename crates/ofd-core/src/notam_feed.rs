@@ -397,7 +397,10 @@ impl NotamFeed {
             ),
             Some(404) => (
                 RETRY_FIRST,
-                "Die Ablage oder ihr Paket ist nicht zu finden (Status 404).".to_owned(),
+                // Ein privates Repository meldet sich so auch dann, wenn der
+                // Zugang es nicht lesen darf.
+                "Die Ablage ist nicht zu finden, oder der Zugang reicht nicht (Status 404)."
+                    .to_owned(),
             ),
             Some(code) => (
                 RETRY_FIRST,

@@ -527,6 +527,16 @@ fn ntm_006_failures_wait_longer_each_time() {
         Some("Die Ablage lehnt den Zugang ab (Status 401).")
     );
 
+    // Ein privates Repository, das der Zugang nicht lesen darf, meldet
+    // sich als nicht vorhanden; der Satz sagt beides.
+    now += 60.0;
+    assert_eq!(plan(&mut core, &bench, clock(now)).requests.len(), 1);
+    failed(&mut core, Some(404), None, clock(now));
+    assert_eq!(
+        core.notam_feed_status(clock(now)).problem.as_deref(),
+        Some("Die Ablage ist nicht zu finden, oder der Zugang reicht nicht (Status 404).")
+    );
+
     // Nennt die Ablage eine Wartezeit, gilt sie.
     now += 60.0;
     assert_eq!(plan(&mut core, &bench, clock(now)).requests.len(), 1);
