@@ -47,7 +47,8 @@ struct Hud: Equatable {
     /// Die Quellenzeile unten links (UX-009).
     var sources = SourceLineView(main: "", extras: [], spoken: "")
     /// In der Planung: ob die Seite oder die Karte zu sehen ist (UX-010).
-    var planView: PlanViewKind = .page
+    /// Die App beginnt mit der Karte (UX-044).
+    var planView: PlanViewKind = .map
     /// Der Schritt der Planung, der offen ist.
     var planStep: PlanStepKind = .route
     /// Ob der Pilot das Höhenprofil der Seite Planung aus- oder eingeklappt
@@ -60,7 +61,7 @@ struct Hud: Equatable {
     /// Was sich an der Route im Flug ändern lässt (UX-031).
     var routeChanges: RouteChangesView?
     /// In der Nachbereitung: ob die Seite oder die Karte zu sehen ist.
-    var debriefView: PlanViewKind = .page
+    var debriefView: PlanViewKind = .map
 }
 
 /// Kraftstoff im Flug: gerechnet, nicht gemessen.
@@ -380,8 +381,9 @@ final class AppModel {
         notamFeed?.onChanged = { [weak self] in self?.reloadRoute() }
         if !arguments.bool(forKey: "ofdNoNotamFeed") { notamFeed?.start() }
         traffic?.restore()
-        // Der erste Stand steht da, bevor der Takt beginnt: In der Planung
-        // liegt gleich die Seite über der Karte.
+        // Der erste Stand steht da, bevor der Takt beginnt. Die App beginnt
+        // in jedem Bereich mit der Karte (UX-044); die Seite Planung liegt
+        // darunter und blitzt nicht auf.
         if let frame = try? core.frame(monotonicS: CACurrentMediaTime(), unixS: Date().timeIntervalSince1970) {
             hud = Self.hud(from: frame)
         }
@@ -404,7 +406,11 @@ final class AppModel {
             ][wanted]
             if let step { setPlanStep(step) }
         }
-        if arguments.string(forKey: "ofdPlanView") == "map" { setPlanView(.map) }
+        switch arguments.string(forKey: "ofdPlanView") {
+        case "map": setPlanView(.map)
+        case "page": setPlanView(.page)
+        default: break
+        }
         // Nur für Bildschirmfotos: den Bildschirm „Einstellungen“ oder das Blatt
         // eines Flugplatzes öffnen, dieses erst, wenn das Wetter da ist.
         if arguments.bool(forKey: "ofdData") { openPage(.settings(section: nil)) }
@@ -427,6 +433,7 @@ final class AppModel {
                 openPage(.loadSheet)
             }
         case "debrief-map": setDebriefView(.map)
+        case "debrief": setDebriefView(.page)
         default: break
         }
         if let wanted = arguments.string(forKey: "ofdSettings") {
@@ -797,6 +804,10 @@ final class AppModel {
         run { try $0.setDebriefView(view: view) }
         hud.debriefView = view
         if view == .page { refreshDebrief() }
+        // Seite oder Karte erscheint mit dem Stand, der für sie gilt: Was
+        // der Kern meldet, hängt davon ab, ob die Karte zu sehen ist
+        // (UX-043).
+        tick()
     }
 
     /// Holt die Seite Nachbereitung neu vom Kern.
@@ -1320,6 +1331,10 @@ final class AppModel {
         hud.planView = .page
         lastFocus = nil
         refreshPlanPage()
+        // Die Seite erscheint mit den Meldungen, die für sie gelten
+        // (UX-043): Kam sie von der Karte, legte sie sonst ihren Platz für
+        // eine Meldung fest, die einen Takt später geht.
+        tick()
     }
 
     /// Wechselt in der Planung zwischen Seite und Karte. Der Schritt
@@ -1332,6 +1347,9 @@ final class AppModel {
             lastFocus = nil
             planPageAppeared()
         }
+        // Seite oder Karte erscheint mit den Meldungen, die für sie gelten
+        // (UX-043), nicht erst mit dem nächsten Takt.
+        tick()
     }
 
     /// Klappt das Höhenprofil der Seite Planung aus oder ein. Die Wahl
@@ -1639,15 +1657,6 @@ final class AppModel {
         }
     }
 
-    /// „Voll getankt“ (FUEL-004): Der Kern macht den ausfliegbaren
-    /// Tankinhalt des gewählten Flugzeugs zur Angabe für diesen Flug.
-    @discardableResult
-    func fillTank() -> Bool {
-        let done = changeFlight { try $0.flightFillTank(unixS: unixNow) }
-        if done { refreshPlanPage() }
-        return done
-    }
-
     /// Der Flugplan zum offenen Flug, wie der Kern ihn zusammenstellt
     /// (FPL-001).
     func flightPlan() -> FlightPlanScreenView? {
@@ -1792,6 +1801,9 @@ final class AppModel {
                 lastFocus = target
                 onFocus?(focus)
             }
+            // Die Karte erscheint mit den Meldungen, die für sie gelten
+            // (UX-043).
+            if fromPage { tick() }
         } catch {
             message = Format.reason(error)
         }

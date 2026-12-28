@@ -477,14 +477,18 @@ impl Core {
             notams: NotamBook::default(),
             notam_feed: NotamFeed::default(),
             layers: LayerChoice::default(),
-            plan_place: PlanPlace::default(),
+            // Die App öffnet mit der Karte (UX-044).
+            plan_place: PlanPlace {
+                view: PlanView::Map,
+                step: PlanStep::default(),
+            },
             plan_return: None,
             plan_profile: None,
             pages: PageStack::default(),
             sheets: SheetStack::default(),
             arrival: ArrivalWatch::default(),
             route_undo: Vec::new(),
-            debrief_view: PlanView::Page,
+            debrief_view: PlanView::Map,
             receiver: Receiver::default(),
             qnh_checked_at: None,
             position: PositionTracker::new(),
@@ -1157,7 +1161,11 @@ impl Core {
                 self.last_clock.set(Some(clock));
                 self.plan_clock = Some(clock);
                 self.book = book;
+                // Was die App beim Start wiederherstellt, wählt keine
+                // Ansicht: Die Karte bleibt stehen (UX-044).
+                let view = self.plan_place.view;
                 self.load_current_flight();
+                self.plan_place.view = view;
                 self.close_missing_pages();
                 Ok(Outcome::Route(Box::new(self.route_status())))
             }
@@ -1166,7 +1174,9 @@ impl Core {
                 if !self.book.is_untouched() {
                     return Ok(Outcome::Ignored);
                 }
+                let view = self.plan_place.view;
                 self.adopt_legacy(legacy, &clock)?;
+                self.plan_place.view = view;
                 Ok(Outcome::Route(Box::new(self.route_status())))
             }
             Command::EditRoute(edit) => {
@@ -2598,6 +2608,21 @@ impl Core {
         }
     }
 
+    /// Ob der Hinweis zum Alter der Daten bei den Meldungen steht (UX-043):
+    /// nur, wenn die Karte zu sehen ist. Auf jeder Seite nennt die Zeile der
+    /// Quellen Stand und Alter, und im Briefing steht es in der Zeile
+    /// „Daten“ der Liste.
+    fn shows_data_age(&self) -> bool {
+        if self.pages.top().is_some() {
+            return false;
+        }
+        match self.session.phase() {
+            Phase::Fly => true,
+            Phase::Plan => self.plan_place.view == PlanView::Map,
+            Phase::Debrief => self.debrief_view == PlanView::Map,
+        }
+    }
+
     /// Der Bereich hat gewechselt, auf einen Tipp oder von selbst beim
     /// Losrollen: Keine Seite liegt mehr über ihm (UX-021). Die Planung und
     /// die Nachbereitung beginnen mit ihrer Seite.
@@ -2613,6 +2638,12 @@ impl Core {
             .keep_while(|sheet| sheet.kind().available(&content));
         // „Rückgängig“ gilt für Änderungen in diesem Flug (UX-031).
         self.route_undo.clear();
+        // Im Flug folgt die Karte wieder dem Flugzeug, auch wenn der Pilot
+        // sie in der Planung verschoben oder sich die Route angesehen hat
+        // (UX-045).
+        if self.session.phase() == Phase::Fly {
+            self.follow = true;
+        }
     }
 
     /// Ob sich ein Blatt hier öffnen lässt, und der Name, mit dem es
@@ -4099,6 +4130,7 @@ impl Core {
             simulation_ended: self.simulation_ended_notice(clock.monotonic),
             traffic: traffic.as_ref(),
             data: &data.notices,
+            data_age: self.shows_data_age(),
             route: route.as_ref(),
             highlight: self.focus.as_ref().map(|focus| focus.title.as_str()),
             route_change: self.route_change_notice(clock.monotonic),

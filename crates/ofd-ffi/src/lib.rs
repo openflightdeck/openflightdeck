@@ -10026,7 +10026,8 @@ mod tests {
         let unix = 1_795_948_432.0;
         let frame = app.frame(0.0, unix).unwrap();
         assert!(frame.pages.is_empty());
-        assert_eq!(frame.debrief_view, PlanViewKind::Page);
+        // Die App öffnet mit der Karte, in jedem Bereich (UX-044).
+        assert_eq!(frame.debrief_view, PlanViewKind::Map);
 
         // Die Flüge: eine Seite, die für sich steht.
         app.open_page(PageRef::Flights).unwrap();
@@ -10260,12 +10261,15 @@ mod tests {
         let app = app_over_germany();
         let unix = 1_795_948_432.0;
 
-        // Ohne Route: „Neuer Flug“, alle vier Reiter offen, die Seite im
-        // Schritt Route.
+        // Die App öffnet mit der Karte (UX-044); „Plan“ führt auf die
+        // Seite. Ohne Route: „Neuer Flug“, alle vier Reiter offen, die
+        // Seite im Schritt Route.
         let frame = app.frame(0.0, unix).unwrap();
         assert!(frame.phase.content.plan_page);
-        assert_eq!(frame.plan_view, PlanViewKind::Page);
+        assert_eq!(frame.plan_view, PlanViewKind::Map);
         assert_eq!(frame.plan_step, PlanStepKind::Route);
+        app.set_plan_view(PlanViewKind::Page).unwrap();
+        assert_eq!(app.frame(0.0, unix).unwrap().plan_view, PlanViewKind::Page);
         let empty = app.plan_page(unix).unwrap();
         assert_eq!(empty.title, "Neuer Flug");
         assert_eq!(empty.subtitle, "Abflugzeit offen · kein Flugzeug gewählt");
