@@ -217,6 +217,9 @@ pub(crate) struct BriefingInputs<'a> {
     pub nav: Option<&'a DataStatus>,
     /// Hinweise zu den Paketen auf dem Gerät.
     pub notices: &'a [DataNotice],
+    /// Seit so vielen Tagen konnte die App nicht nach neueren Daten sehen,
+    /// wenn es mehr als eine Woche ist (APP-008).
+    pub unchecked_days: Option<i64>,
     /// Heute.
     pub today: CalendarDate,
     /// Ob ein Geländepaket geladen ist.
@@ -317,11 +320,23 @@ fn data_row(inputs: &BriefingInputs<'_>) -> BriefingRow {
             days => format!(" ({days} Tage alt)"),
         });
     }
+    // Sieht die App selbst nach neueren Daten und kam lange nicht durch,
+    // sagt die Zeile es: Der Stand kann dann älter sein, als er sein müsste.
+    let unchecked = inputs
+        .unchecked_days
+        .map(|days| format!("Seit {days} Tagen nicht nach neueren Daten gesehen"));
     if age.is_some_and(|days| days > OUTDATED_AFTER_DAYS) {
+        let mut text = format!("{stand}: älter als ein AIRAC-Zyklus");
+        if let Some(unchecked) = &unchecked {
+            text.push_str(&format!(". {unchecked}"));
+        }
+        return row(topic, Notice, text, BriefingTarget::Data);
+    }
+    if let Some(unchecked) = unchecked {
         return row(
             topic,
             Notice,
-            format!("{stand}: älter als ein AIRAC-Zyklus"),
+            format!("{stand}. {unchecked}"),
             BriefingTarget::Data,
         );
     }

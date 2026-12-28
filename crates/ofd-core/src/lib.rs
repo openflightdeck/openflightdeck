@@ -46,6 +46,7 @@ pub mod sources;
 pub mod state;
 pub mod time;
 pub mod traffic;
+pub mod updates;
 pub mod weather;
 pub mod winds;
 pub mod wording;

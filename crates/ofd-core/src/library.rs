@@ -239,10 +239,22 @@ impl fmt::Display for RejectReason {
 }
 
 /// Die geprüften Pakete in einem Ordner des Geräts.
+///
+/// Welches Paket einer Art benutzt wird, sagt [`Library::current`]. Für
+/// Navigationsdaten und Luftfahrtlayer gilt dabei die Paarregel (APP-008):
+/// Benutzt wird der neueste Stand, zu dem beide Pakete da sind. Die Karte
+/// zeichnet dann dasselbe, womit der Kern rechnet, auch wenn von einem
+/// neueren Stand erst eines der beiden Pakete geladen ist.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Library {
     packages: Vec<InstalledPackage>,
     rejected: Vec<RejectedPackage>,
+    /// Pakete, die benutzt werden, obwohl ein neueres da ist: Im Flug
+    /// wechselt der Kern die Daten nicht (APP-008).
+    held: Vec<PackageId>,
+    /// Pakete, die geprüft sind, sich aber nicht öffnen ließen. Sie werden
+    /// nicht gewählt; das Paket davor bleibt in Gebrauch.
+    unusable: Vec<PackageId>,
 }
 
 impl Library {
@@ -323,35 +335,146 @@ impl Library {
         &self.rejected
     }
 
-    /// Das neueste geprüfte Paket einer Art. Solange es nur eine Region
-    /// gibt, spielt sie keine Rolle; bei mehreren gewinnt die neueste
-    /// Version, bei Gleichstand die Region, die im Alphabet zuerst kommt.
+    /// Das neueste geprüfte Paket einer Art, gleich ob es benutzt wird.
+    /// Solange es nur eine Region gibt, spielt sie keine Rolle; bei mehreren
+    /// gewinnt die neueste Version, bei Gleichstand die Region, die im
+    /// Alphabet zuerst kommt.
     #[must_use]
-    pub fn current(&self, kind: PackageKind) -> Option<&InstalledPackage> {
+    pub fn newest(&self, kind: PackageKind) -> Option<&InstalledPackage> {
+        self.newest_where(kind, |_| true)
+    }
+
+    fn newest_where(
+        &self,
+        kind: PackageKind,
+        wanted: impl Fn(&InstalledPackage) -> bool,
+    ) -> Option<&InstalledPackage> {
         self.packages
             .iter()
-            .filter(|package| package.id.kind == kind)
+            .filter(|package| package.id.kind == kind && wanted(package))
             .max_by(|a, b| {
                 compare_versions(&a.id.version, &b.id.version)
                     .then_with(|| b.id.region.cmp(&a.id.region))
             })
     }
 
-    /// Pakete, zu denen es in derselben Art und Region ein neueres gibt.
-    /// Sie werden nicht mehr benutzt und dürfen entfernt werden.
+    fn find(&self, id: &PackageId) -> Option<&InstalledPackage> {
+        self.packages.iter().find(|package| package.id == *id)
+    }
+
+    /// Navigationsdaten und Luftfahrtlayer nach der Paarregel, ohne
+    /// festgehaltene Pakete: der neueste Stand, zu dem beide da sind und
+    /// dessen Navigationsdaten sich öffnen ließen. Gibt es kein solches
+    /// Paar, das jeweils neueste brauchbare Paket; die Anzeige nennt dann
+    /// die verschiedenen Stände.
+    fn aero_choice(&self) -> (Option<&InstalledPackage>, Option<&InstalledPackage>) {
+        let usable = |package: &InstalledPackage| !self.unusable.contains(&package.id);
+        let partner = |navdata: &InstalledPackage| {
+            self.packages.iter().find(|layer| {
+                layer.id.kind == PackageKind::AeroLayer
+                    && layer.id.region == navdata.id.region
+                    && layer.id.version == navdata.id.version
+            })
+        };
+        let paired = self.newest_where(PackageKind::Navdata, |navdata| {
+            usable(navdata) && partner(navdata).is_some()
+        });
+        match paired {
+            Some(navdata) => (Some(navdata), partner(navdata)),
+            None => (
+                self.newest_where(PackageKind::Navdata, usable),
+                self.newest(PackageKind::AeroLayer),
+            ),
+        }
+    }
+
+    /// Das Paket einer Art, das benutzt würde, wenn nichts festgehalten
+    /// wäre.
+    #[must_use]
+    pub fn preferred(&self, kind: PackageKind) -> Option<&InstalledPackage> {
+        match kind {
+            PackageKind::Navdata => self.aero_choice().0,
+            PackageKind::AeroLayer => self.aero_choice().1,
+            _ => self.newest(kind),
+        }
+    }
+
+    /// Das Paket einer Art, das benutzt wird: ein festgehaltenes
+    /// ([`Library::hold`]), sonst das nach [`Library::preferred`].
+    #[must_use]
+    pub fn current(&self, kind: PackageKind) -> Option<&InstalledPackage> {
+        self.held
+            .iter()
+            .filter(|id| id.kind == kind)
+            .find_map(|id| self.find(id))
+            .or_else(|| self.preferred(kind))
+    }
+
+    /// Hält diese Pakete fest: Sie bleiben in Gebrauch, auch wenn ein
+    /// neueres da ist. Ein Paket, das es in der Ablage nicht gibt, hält
+    /// nichts fest.
+    pub fn hold(&mut self, ids: impl IntoIterator<Item = PackageId>) {
+        self.held = ids.into_iter().collect();
+    }
+
+    /// Gibt alle festgehaltenen Pakete frei.
+    pub fn release(&mut self) {
+        self.held.clear();
+    }
+
+    /// Die Pakete, die geladen sind und warten, weil ein älteres
+    /// festgehalten ist.
+    #[must_use]
+    pub fn waiting(&self) -> Vec<&InstalledPackage> {
+        PackageKind::ALL
+            .into_iter()
+            .filter_map(|kind| {
+                let preferred = self.preferred(kind)?;
+                (self.current(kind)?.id != preferred.id).then_some(preferred)
+            })
+            .collect()
+    }
+
+    /// Vermerkt, dass sich ein geprüftes Paket nicht öffnen ließ. Es wird
+    /// nicht mehr gewählt.
+    pub fn mark_unusable(&mut self, id: &PackageId) {
+        if !self.unusable.contains(id) {
+            self.unusable.push(id.clone());
+        }
+    }
+
+    /// Pakete, die nicht mehr gebraucht werden und entfernt werden dürfen:
+    /// solche, zu denen es in derselben Art und Region ein neueres gibt,
+    /// außer dem benutzten. Es bleiben also das benutzte Paket und das
+    /// neueste. Das neueste wartet, wenn es nicht das benutzte ist: auf
+    /// sein Gegenstück, auf die Landung oder auf eine App, die es öffnen
+    /// kann. Was dazwischen liegt, braucht niemand mehr; so wächst die
+    /// Ablage nicht, wenn eine alte App einen neuen Stand nach dem anderen
+    /// lädt und keinen öffnen kann.
     #[must_use]
     pub fn superseded(&self) -> Vec<&InstalledPackage> {
         self.packages
             .iter()
             .filter(|package| {
-                self.packages.iter().any(|other| {
-                    other.id.kind == package.id.kind
-                        && other.id.region == package.id.region
-                        && compare_versions(&other.id.version, &package.id.version)
-                            == Ordering::Greater
-                })
+                let used = self
+                    .current(package.id.kind)
+                    .is_some_and(|used| used.id == package.id);
+                !used
+                    && self.packages.iter().any(|other| {
+                        other.id.kind == package.id.kind
+                            && other.id.region == package.id.region
+                            && compare_versions(&other.id.version, &package.id.version)
+                                == Ordering::Greater
+                    })
             })
             .collect()
+    }
+
+    /// Nimmt die Pakete in diesen Ordnern aus der Liste, nachdem der
+    /// Aufrufer die Ordner entfernt hat.
+    pub fn forget(&mut self, directories: &[PathBuf]) {
+        self.packages
+            .retain(|package| !directories.contains(&package.directory));
     }
 }
 

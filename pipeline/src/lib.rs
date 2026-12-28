@@ -6,7 +6,9 @@
 //! 1. Exportdateien lesen und ins gemeinsame Modell überführen.
 //! 2. Den Bestand prüfen, auch gegen das Paket davor: Fehlt gegenüber dem
 //!    Vorgänger mehr als ein Zehntel einer Objektart, blockiert das
-//!    (NAV-016).
+//!    (NAV-016). Im Bau ohne Mensch stoppt zusätzlich jeder entfallene
+//!    Luftraum, den ein Pilot nicht übersehen darf, und jeder Sprung in der
+//!    Zahl der Lufträume oder Flugplätze (NAV-018).
 //! 3. Den Mängelbericht schreiben, in jedem Fall.
 //! 4. Blockiert ein Mangel: aufhören. Es entsteht kein Paket.
 //! 5. Sonst: SQLite-Datei schreiben, Manifest erstellen, signieren, alles in
@@ -25,6 +27,7 @@
 //! kommt aus einer Datei, die nie im Repository liegt.
 
 pub mod compare;
+pub mod layercheck;
 pub mod layers;
 pub mod notam;
 pub mod pmtiles;
@@ -39,9 +42,9 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ofd_navdata::{
-    CalendarDate, CheckLimits, Import, Issue, Manifest, NavData, NavStore, NavdataError,
-    PackageError, PackageSource, Severity, check, is_publishable, open_package, openaip,
-    public_key, sign_package,
+    Airspace, AirspaceClass, AirspaceKind, CalendarDate, CheckLimits, Import, Issue, Manifest,
+    NavData, NavStore, NavdataError, PackageError, PackageSource, Severity, check, is_publishable,
+    open_package, openaip, public_key, sign_package,
 };
 
 /// Name der Datenbank im Paket.
@@ -53,6 +56,13 @@ pub const DATABASE_FILE: &str = "navdata.sqlite";
 /// eher einen Fehler als eine Neuigkeit; das soll ein Mensch ansehen, bevor
 /// es auf einer Karte fehlt.
 pub const MAX_LOSS_PERCENT: usize = 10;
+
+/// Im Bau ohne Mensch (NAV-018): Um mehr als so viele Prozent darf sich die
+/// Zahl der Lufträume oder der Flugplätze gegenüber dem Paket davor nicht
+/// ändern, weder nach unten noch nach oben. Ein solcher Sprung ist eher ein
+/// Fehler der Quelle als ein neuer Stand, und kein Mensch sieht das Paket an,
+/// bevor es auf den Geräten ist.
+pub const MAX_CHANGE_PERCENT: usize = 5;
 
 /// Fehler, die den Bau abbrechen, bevor ein Ergebnis feststeht. Mängel an den
 /// Daten sind kein Fehler, sondern das Ergebnis [`Outcome::Stopped`].
@@ -163,8 +173,25 @@ pub struct BuildConfig {
     /// gehören. `None` nur für das erste Paket einer Region oder wenn ein
     /// Mensch den Schwund geprüft hat; der Bericht nennt das.
     pub previous: Option<PathBuf>,
+    /// Öffentliche Schlüssel, mit denen das Paket davor außer dem eigenen
+    /// signiert sein darf. Der Lauf ohne Mensch signiert mit seinem eigenen
+    /// Schlüssel; sein erster Vorgänger ist ein Paket des Maintainers.
+    pub previous_keys: Vec<[u8; 32]>,
+    /// Die strengeren Regeln für den Bau ohne Mensch (NAV-018); `None` für
+    /// den Bau von Hand, bei dem ein Mensch den Bericht liest.
+    pub unattended: Option<Unattended>,
     /// Geheimer Signaturschlüssel der Pipeline.
     pub signing_key: [u8; 32],
+}
+
+/// Bau ohne Mensch (NAV-018): Niemand liest den Bericht, bevor das Paket
+/// veröffentlicht ist. Deshalb stoppt, was sonst nur im Bericht steht.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Unattended {
+    /// Kennungen entfallener Lufträume, die ein Mensch gegen die Karte oder
+    /// das Luftfahrthandbuch gehalten und bestätigt hat. Nur sie dürfen
+    /// fehlen.
+    pub confirmed_removed: Vec<String>,
 }
 
 // Von Hand, damit der Schlüssel nie in einer Ausgabe landet.
@@ -180,6 +207,8 @@ impl fmt::Debug for BuildConfig {
             .field("source_name", &self.source_name)
             .field("output_dir", &self.output_dir)
             .field("previous", &self.previous)
+            .field("previous_keys", &self.previous_keys.len())
+            .field("unattended", &self.unattended)
             .field("signing_key", &"(geheim)")
             .finish_non_exhaustive()
     }
@@ -277,6 +306,151 @@ pub fn stock_losses(before: Counts, now: Counts) -> Vec<StockLoss> {
         .collect()
 }
 
+/// Ein Befund, der nur im Bau ohne Mensch stoppt (NAV-018).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Jump {
+    /// Ein Luftraum, den ein Pilot nicht übersehen darf, stand im Paket
+    /// davor und fehlt jetzt, ohne dass ein Mensch das bestätigt hat.
+    AirspaceGone {
+        /// Art des Luftraums, z.B. „Kontrollzone“.
+        kind: String,
+        /// Sein Name.
+        name: String,
+        /// Seine Kennung bei der Quelle. Mit ihr bestätigt ein Mensch.
+        id: String,
+    },
+    /// Die Zahl einer Objektart hat sich um mehr als
+    /// [`MAX_CHANGE_PERCENT`] geändert.
+    CountChanged {
+        /// Name der Objektart, z.B. „Flugplätze“.
+        kind: &'static str,
+        /// Zahl im Paket davor.
+        before: usize,
+        /// Zahl im neuen Bestand.
+        now: usize,
+    },
+}
+
+impl fmt::Display for Jump {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AirspaceGone { kind, name, id } => write!(
+                f,
+                "STOPP: {kind} „{name}“ ({id}) fehlt gegenüber dem Paket davor und ist nicht bestätigt"
+            ),
+            Self::CountChanged { kind, before, now } => write!(
+                f,
+                "STOPP: {kind}: {now} statt {before} im Paket davor (ohne Mensch sind höchstens {MAX_CHANGE_PERCENT} % Änderung erlaubt)"
+            ),
+        }
+    }
+}
+
+/// Ob ein Luftraum zu denen gehört, deren Wegfall im Bau ohne Mensch
+/// stoppt: Kontrollzonen, Beschränkungs-, Gefahren- und Sperrgebiete, Zonen
+/// mit Transponder- oder Funkpflicht und jeder Luftraum der Klassen A bis D.
+/// In sie fliegt niemand ohne Freigabe, Gerät oder Wissen ein; fehlt einer
+/// auf der Karte, warnt die App dort nicht.
+#[must_use]
+pub fn is_guarded(airspace: &Airspace) -> bool {
+    matches!(
+        airspace.kind,
+        AirspaceKind::Ctr
+            | AirspaceKind::Restricted
+            | AirspaceKind::Danger
+            | AirspaceKind::Prohibited
+            | AirspaceKind::Tmz
+            | AirspaceKind::Rmz
+    ) || matches!(
+        airspace.class,
+        AirspaceClass::A | AirspaceClass::B | AirspaceClass::C | AirspaceClass::D
+    )
+}
+
+/// Wie der Bericht die Art eines Luftraums nennt.
+fn guarded_label(airspace: &Airspace) -> String {
+    match airspace.kind {
+        AirspaceKind::Ctr => "Kontrollzone".to_owned(),
+        AirspaceKind::Restricted => "Beschränkungsgebiet".to_owned(),
+        AirspaceKind::Danger => "Gefahrengebiet".to_owned(),
+        AirspaceKind::Prohibited => "Sperrgebiet".to_owned(),
+        AirspaceKind::Tmz => "Zone mit Transponderpflicht".to_owned(),
+        AirspaceKind::Rmz => "Zone mit Funkpflicht".to_owned(),
+        _ => match airspace.class {
+            AirspaceClass::A => "Luftraum der Klasse A".to_owned(),
+            AirspaceClass::B => "Luftraum der Klasse B".to_owned(),
+            AirspaceClass::C => "Luftraum der Klasse C".to_owned(),
+            AirspaceClass::D => "Luftraum der Klasse D".to_owned(),
+            _ => "Luftraum".to_owned(),
+        },
+    }
+}
+
+/// Die Befunde, die nur im Bau ohne Mensch stoppen (NAV-018), und daneben
+/// die entfallenen Lufträume, die als bestätigt gelten.
+///
+/// Ein Luftraum gilt nicht als entfallen, wenn der neue Bestand einen mit
+/// demselben Namen und derselben Art kennt: Dann hat die Quelle ihn neu
+/// angelegt, und nur die Kennung ist eine andere. Ob seine Grenzen dieselben
+/// sind, prüft das nicht. Auch ein befristeter Luftraum, dessen Ende vor
+/// dem neuen Datenstand `as_of` liegt, gilt nicht als entfallen: Er ist
+/// abgelaufen, wie die Quelle es angekündigt hat.
+#[must_use]
+pub fn unattended_jumps(
+    before: &NavData,
+    now: &NavData,
+    as_of: CalendarDate,
+    rules: &Unattended,
+) -> (Vec<Jump>, Vec<String>) {
+    let current: HashSet<&str> = now
+        .airspaces
+        .iter()
+        .map(|airspace| airspace.origin.record_id.as_str())
+        .collect();
+    let mut jumps = Vec::new();
+    let mut confirmed = Vec::new();
+    for airspace in before
+        .airspaces
+        .iter()
+        .filter(|airspace| is_guarded(airspace))
+    {
+        let id = airspace.origin.record_id.as_str();
+        if current.contains(id) {
+            continue;
+        }
+        let renewed = now
+            .airspaces
+            .iter()
+            .any(|other| other.name == airspace.name && other.kind == airspace.kind);
+        let expired = airspace
+            .active_until
+            .is_some_and(|until| until.date() < as_of);
+        if renewed || expired {
+            continue;
+        }
+        let kind = guarded_label(airspace);
+        if rules.confirmed_removed.iter().any(|known| known == id) {
+            confirmed.push(format!("{kind} „{}“ ({id})", airspace.name));
+        } else {
+            jumps.push(Jump::AirspaceGone {
+                kind,
+                name: airspace.name.clone(),
+                id: id.to_owned(),
+            });
+        }
+    }
+    for (kind, before, now) in [
+        ("Lufträume", before.airspaces.len(), now.airspaces.len()),
+        ("Flugplätze", before.airports.len(), now.airports.len()),
+    ] {
+        // Ganzzahlig: mehr als fünf Prozent, ohne zu runden.
+        if before.abs_diff(now).saturating_mul(100) > before.saturating_mul(MAX_CHANGE_PERCENT) {
+            jumps.push(Jump::CountChanged { kind, before, now });
+        }
+    }
+    (jumps, confirmed)
+}
+
 /// Der Vergleich des neuen Bestands mit dem Paket davor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comparison {
@@ -292,6 +466,19 @@ pub struct Comparison {
     pub removed: Vec<String>,
     /// Dieselben Objektarten, soweit sie neu sind.
     pub added: Vec<String>,
+    /// Befunde, die nur im Bau ohne Mensch stoppen (NAV-018). Leer beim Bau
+    /// von Hand. Jeder blockiert.
+    pub jumps: Vec<Jump>,
+    /// Entfallene Lufträume, die ein Mensch bestätigt hat (NAV-018).
+    pub confirmed: Vec<String>,
+}
+
+impl Comparison {
+    /// Ob der Vergleich die Veröffentlichung stoppt.
+    #[must_use]
+    pub fn blocks(&self) -> bool {
+        !self.losses.is_empty() || !self.jumps.is_empty()
+    }
 }
 
 /// Ausgang des Paketbaus.
@@ -332,7 +519,9 @@ fn blocking_count(issues: &[Issue], comparison: Option<&Comparison>) -> usize {
         .iter()
         .filter(|issue| issue.severity == Severity::Blocking)
         .count()
-        + comparison.map_or(0, |comparison| comparison.losses.len())
+        + comparison.map_or(0, |comparison| {
+            comparison.losses.len() + comparison.jumps.len()
+        })
 }
 
 /// Pfad des Mängelberichts zu einem Ausgabeordner.
@@ -399,10 +588,15 @@ pub fn build_package(config: &BuildConfig) -> Result<BuildReport, PipelineError>
         Some(directory) => Some(compare_with_previous(config, directory, &data)?),
         None => None,
     };
+    if config.unattended.is_some() && comparison.is_none() {
+        return Err(PipelineError::Usage(
+            "Der Bau ohne Mensch braucht ein Paket davor zum Vergleich".to_owned(),
+        ));
+    }
     let publishable = is_publishable(&issues)
         && comparison
             .as_ref()
-            .is_none_or(|comparison| comparison.losses.is_empty());
+            .is_none_or(|comparison| !comparison.blocks());
 
     // 3. Bericht schreiben, in jedem Fall.
     let report_text = render_report(config, counts, &issues, comparison.as_ref(), publishable);
@@ -454,7 +648,9 @@ fn compare_with_previous(
     directory: &Path,
     data: &NavData,
 ) -> Result<Comparison, PipelineError> {
-    let manifest = open_package(directory, &[public_key(&config.signing_key)])?;
+    let mut keys = vec![public_key(&config.signing_key)];
+    keys.extend_from_slice(&config.previous_keys);
+    let manifest = open_package(directory, &keys)?;
     if !manifest.region.eq_ignore_ascii_case(&config.region) {
         return Err(PipelineError::Usage(format!(
             "{}: das Paket davor gehört zur Region {}, gebaut wird {}",
@@ -487,12 +683,18 @@ fn compare_with_previous(
     note("Meldepunkt", point_names(&before), point_names(data));
 
     let previous = Counts::of(&before);
+    let (jumps, confirmed) = match &config.unattended {
+        Some(rules) => unattended_jumps(&before, data, config.as_of, rules),
+        None => (Vec::new(), Vec::new()),
+    };
     Ok(Comparison {
         previous_version: manifest.version,
         previous,
         losses: stock_losses(previous, Counts::of(data)),
         removed,
         added,
+        jumps,
+        confirmed,
     })
 }
 
@@ -668,6 +870,12 @@ fn render_report(
             for loss in &comparison.losses {
                 let _ = writeln!(text, "{loss}");
             }
+            for jump in &comparison.jumps {
+                let _ = writeln!(text, "{jump}");
+            }
+            for line in &comparison.confirmed {
+                let _ = writeln!(text, "Entfallen und von einem Menschen bestätigt: {line}");
+            }
             for line in &comparison.removed {
                 let _ = writeln!(text, "Entfallen: {line}");
             }
@@ -686,17 +894,23 @@ pub fn read_signing_key(path: &Path) -> Result<[u8; 32], PipelineError> {
         path: path.to_owned(),
     };
     let text = std::fs::read_to_string(path).map_err(|err| io_error(path, &err))?;
-    let text = text.trim();
+    parse_hex_key(text.trim()).ok_or_else(bad)
+}
+
+/// Liest einen Schlüssel aus 64 Hex-Zeichen, geheim oder öffentlich. `None`
+/// für alles andere.
+#[must_use]
+pub fn parse_hex_key(text: &str) -> Option<[u8; 32]> {
     if text.len() != 64 || !text.is_ascii() {
-        return Err(bad());
+        return None;
     }
     let mut key = [0_u8; 32];
     let (pairs, _) = text.as_bytes().as_chunks::<2>();
     for (slot, pair) in key.iter_mut().zip(pairs) {
-        let digits = std::str::from_utf8(pair).map_err(|_| bad())?;
-        *slot = u8::from_str_radix(digits, 16).map_err(|_| bad())?;
+        let digits = std::str::from_utf8(pair).ok()?;
+        *slot = u8::from_str_radix(digits, 16).ok()?;
     }
-    Ok(key)
+    Some(key)
 }
 
 /// Öffentlicher Schlüssel als 64 Hex-Zeichen. Ihn bekommt die App.

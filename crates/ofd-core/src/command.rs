@@ -41,6 +41,7 @@ use crate::sheets::{Sheet, SheetHeight};
 use crate::state::DataStatus;
 use crate::time::Clock;
 use crate::traffic::TrafficPicture;
+use crate::updates::UpdatePlan;
 use crate::weather::{AirportWeather, WeatherKind, WeatherLoad, WeatherPlan};
 use crate::winds::{WindsLoad, WindsPlan};
 
@@ -439,6 +440,72 @@ pub enum Command {
         retry_after: Option<Duration>,
         /// Jetzt.
         clock: Clock,
+    },
+    /// Fragt, ob nach neuen Daten zu sehen oder etwas zu laden ist
+    /// (APP-008). Die App ruft das beim Start, beim Zurückkommen nach vorn
+    /// und danach regelmäßig auf. Ein geladener Stand, der auf das Ende
+    /// eines Flugs gewartet hat, gilt ab diesem Aufruf, wenn das Flugzeug
+    /// steht und der Bereich nicht „Flug“ ist.
+    PlanUpdates {
+        /// Ob das Gerät gerade Netz hat. Ohne Netz verlangt der Kern
+        /// nichts und zählt auch keinen Fehlversuch.
+        online: bool,
+        /// Ob die Verbindung nach Menge kostet (Mobilfunk, Hotspot).
+        expensive: bool,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Die Liste der Ablage, wie die App sie geholt hat. Die Antwort nennt,
+    /// welche Pakete die App jetzt lädt.
+    ReadUpdateCatalog {
+        /// Die Antwort der Ablage.
+        json: Vec<u8>,
+        /// Ob die Verbindung nach Menge kostet.
+        expensive: bool,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Die App hat geladen und eingerichtet, was der Kern genannt hat.
+    UpdatesLoaded {
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Das Holen der Liste oder das Laden eines Pakets ist gescheitert. Der
+    /// Abstand bis zum nächsten Versuch wächst.
+    UpdatesFailed {
+        /// Der HTTP-Status, wenn es eine Antwort gab.
+        status: Option<u16>,
+        /// Die Wartezeit, die die Ablage verlangt (`Retry-After`).
+        retry_after: Option<Duration>,
+        /// Der Grund, wenn der Kern ein Paket abgelehnt hat.
+        detail: Option<String>,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// „Laden“ an einem angebotenen Paket: Die App lädt es, das Angebot ist
+    /// erledigt.
+    AcceptUpdate {
+        /// Name des Pakets.
+        package: String,
+    },
+    /// „Später“ an einem angebotenen Paket: Es wird eine Woche nicht wieder
+    /// angeboten.
+    PostponeUpdate {
+        /// Name des Pakets.
+        package: String,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Setzt „Nur im WLAN laden“.
+    SetUpdatesWifiOnly {
+        /// Ob Pakete nur im WLAN geladen werden.
+        on: bool,
+    },
+    /// Stellt wieder her, was [`crate::Core::updates_snapshot`] gesichert
+    /// hat.
+    RestoreUpdates {
+        /// Der gesicherte Stand.
+        snapshot: String,
     },
     /// Die NOTAMs zum offenen Flug (NTM-003): Flugplätze der Route, Gebiete
     /// an der Route und gebietsweite, für das Zeitfenster des Flugs.
@@ -858,7 +925,7 @@ impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] und die Ebenen von
     /// [`Command::SetLayer`] stehen an deren Stelle.
-    pub const IDS: [&'static str; 129] = [
+    pub const IDS: [&'static str; 137] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -932,6 +999,14 @@ impl Command {
         "notam.feed.plan",
         "notam.feed.advance",
         "notam.feed.failed",
+        "updates.plan",
+        "updates.catalog",
+        "updates.loaded",
+        "updates.failed",
+        "updates.accept",
+        "updates.later",
+        "updates.wifi-only",
+        "updates.restore",
         "notam.flight",
         "notam.airport",
         "weather.radar",
@@ -1055,6 +1130,14 @@ impl Command {
             Self::PlanNotamFeed { .. } => "notam.feed.plan",
             Self::AdvanceNotamFeed { .. } => "notam.feed.advance",
             Self::NotamFeedFailed { .. } => "notam.feed.failed",
+            Self::PlanUpdates { .. } => "updates.plan",
+            Self::ReadUpdateCatalog { .. } => "updates.catalog",
+            Self::UpdatesLoaded { .. } => "updates.loaded",
+            Self::UpdatesFailed { .. } => "updates.failed",
+            Self::AcceptUpdate { .. } => "updates.accept",
+            Self::PostponeUpdate { .. } => "updates.later",
+            Self::SetUpdatesWifiOnly { .. } => "updates.wifi-only",
+            Self::RestoreUpdates { .. } => "updates.restore",
             Self::DescribeFlightNotams { .. } => "notam.flight",
             Self::DescribeAirportNotams { .. } => "notam.airport",
             Self::SetLayer { layer, .. } => layer.command_id(),
@@ -1233,6 +1316,9 @@ pub enum Outcome {
     NotamFeedPlan(FeedPlan),
     /// Antwort auf [`Command::AdvanceNotamFeed`].
     NotamFeedProgress(FeedProgress),
+    /// Antwort auf [`Command::PlanUpdates`] und
+    /// [`Command::ReadUpdateCatalog`].
+    UpdatePlan(UpdatePlan),
     /// Antwort auf [`Command::DescribeFlightNotams`].
     FlightNotams(Box<FlightNotams>),
     /// Antwort auf [`Command::DescribeAirportNotams`].
@@ -1914,6 +2000,34 @@ mod tests {
                 status: None,
                 retry_after: None,
                 clock,
+            },
+            Command::PlanUpdates {
+                online: true,
+                expensive: false,
+                clock,
+            },
+            Command::ReadUpdateCatalog {
+                json: Vec::new(),
+                expensive: false,
+                clock,
+            },
+            Command::UpdatesLoaded { clock },
+            Command::UpdatesFailed {
+                status: None,
+                retry_after: None,
+                detail: None,
+                clock,
+            },
+            Command::AcceptUpdate {
+                package: String::new(),
+            },
+            Command::PostponeUpdate {
+                package: String::new(),
+                clock,
+            },
+            Command::SetUpdatesWifiOnly { on: true },
+            Command::RestoreUpdates {
+                snapshot: String::new(),
             },
             Command::DescribeFlightNotams { clock },
             Command::DescribeAirportNotams {

@@ -33,10 +33,13 @@ Ein vorhandener Ausgabeordner wird nie überschrieben.
 - Stoppt der Bau wegen Schwund, entscheidet ein Mensch: auf die Quelle warten, bei ihr nachfragen, oder den Schwund als richtig bestätigen.
 - `--previous keiner` baut ohne Vergleich. Das ist für das erste Paket einer Region gedacht und für den Fall, dass ein Mensch den Schwund geprüft hat. Der Bericht sagt dann, dass nicht verglichen wurde.
 - Die Liste „Entfallen“ und „Neu“ im Bericht ist zum Lesen da: Ob ein Sperrgebiet zu Recht fehlt, weiß die Pipeline nicht. Vor dem Veröffentlichen gegen die Karte oder das Luftfahrthandbuch halten.
+- `--unattended` gilt für den Lauf ohne Mensch (NAV-018) und stoppt zusätzlich, wenn eine Kontrollzone, eine RMZ oder TMZ, ein Luftraum der Klassen A bis D oder ein Beschränkungs-, Gefahren- oder Sperrgebiet entfallen ist, oder wenn sich die Zahl einer Objektart um mehr als 5 Prozent geändert hat. `--unattended <kennung>,<kennung>` gibt genau die genannten entfallenen Lufträume frei. `--previous-keys <schlüssel>` nennt öffentliche Schlüssel, mit denen der Vorgänger außerdem signiert sein darf: Das erste Paket des Laufs folgt auf eines, das der Maintainer signiert hat.
 
 ## Neue Daten holen
 
-Der Export von openAIP für Deutschland steht unter <https://www.openaip.net/data/exports?country=DE> und wird täglich neu erzeugt. Die Seite nennt je Datei eine Adresse, die einen Tag gilt; gebraucht werden `de_asp.json`, `de_apt.json`, `de_nav.json`, `de_obs.json` und `de_rpp.json`. Aus den Navigationsdaten entsteht danach der Luftfahrtlayer mit derselben Version (siehe unten); beide werden zusammen veröffentlicht, sonst meldet die App verschiedene Stände. Navigationsdaten und Luftfahrtlayer gelten in der App nach 28 Tagen als veraltet.
+Im Alltag holt und baut der Lauf bei GitHub die Daten ohne Mensch (siehe „Daten-Lauf ohne Mensch“ unten). Von Hand geht es weiter so:
+
+Der Export von openAIP für Deutschland steht unter <https://www.openaip.net/data/exports?country=DE> und wird täglich neu erzeugt. `tools/daten/export-holen.sh <ordner>` lädt die fünf Dateien von dort. Die Seite nennt je Datei eine Adresse, die einen Tag gilt; gebraucht werden `de_asp.json`, `de_apt.json`, `de_nav.json`, `de_obs.json` und `de_rpp.json`. Aus den Navigationsdaten entsteht danach der Luftfahrtlayer mit derselben Version (siehe unten); beide werden zusammen veröffentlicht, sonst meldet die App verschiedene Stände. Navigationsdaten und Luftfahrtlayer gelten in der App nach 28 Tagen als veraltet.
 
 ## Zwei Quellen vergleichen
 
@@ -93,6 +96,14 @@ pipeline/karte/luftfahrtlayer.sh <layer-ordner> <ziel.pmtiles>
 ```
 
 Der erste Schritt schreibt je Objektart eine Datei mit einem GeoJSON-Objekt je Zeile: `airspaces`, `airports`, `navaids`, `obstacles`, `reporting_points`. Jedes Objekt trägt Kennung, Quelle und Datenstand. Luftraumflächen folgen der Grenze, gegen die der Kern rechnet. Der zweite Schritt baut daraus mit tippecanoe die Kacheln, Zoom 3 bis 12, ohne ein Objekt wegzulassen.
+
+**Danach nachzählen:**
+
+```
+cargo run --release -p ofd-pipeline -- layer-check --layers <layer-ordner> --tiles <ziel.pmtiles>
+```
+
+Der Befehl liest die Kacheln der höchsten Zoomstufe und endet mit 2, wenn eine Kennung aus den Layer-Dateien darin fehlt (NAV-019). Das ist nötig: tippecanoe 2.49.0 aus den Paketquellen von Ubuntu hat mit demselben Aufruf ohne jede Meldung nur 5666 von 32 389 Objekten geschrieben. Die Pakete sind mit 2.79.0 gebaut; `tools/daten/tippecanoe-bauen.sh <ordner>` baut genau diese Fassung aus dem Quelltext.
 
 Den Kartenstil schreibt der Kern (`ofd_core::mapstyle`), die Schriften liegen in der App (`apps/ios/App/Resources/Schriften`).
 
@@ -167,6 +178,45 @@ gh variable set NOTAM_LAUF --body aus         # abschalten
 Ein Lauf von Hand, etwa zur Probe auf dem eigenen Rechner: `tools/notam/lauf.sh <ofd-pipeline> <leerer arbeitsordner>` mit den Angaben aus dem Kopf des Skripts.
 
 Die App holt das Paket von dort selbst (NTM-006), wenn ihr Bau einen Lesezugang zur Ablage mitbringt; wie, steht in [apps/ios/README.md](../apps/ios/README.md) unter „NOTAMs von der Ablage des Testlaufs“.
+
+## Daten-Lauf ohne Mensch
+
+Navigationsdaten und Luftfahrtlayer baut und veröffentlicht ein Lauf bei GitHub (APP-005, [docs/decisions/0014-luftfahrtdaten-im-takt.md](../docs/decisions/0014-luftfahrtdaten-im-takt.md)): `.github/workflows/daten-lauf.yml`, zweimal am Tag um 03:37 und 11:37 UTC. Was er tut, steht in `tools/daten/lauf.sh`:
+
+1. das neueste veröffentlichte Navigationsdatenpaket als Vorgänger laden und prüfen,
+2. den Export holen (`tools/daten/export-holen.sh`),
+3. aufhören, wenn der Export derselbe ist wie beim Vorgänger und dieser jünger als sieben Tage ist,
+4. die Navigationsdaten bauen, mit `--unattended`,
+5. den Luftfahrtlayer mit derselben Version bauen und nachzählen (`layer-check`),
+6. beide Pakete prüfen, wie die App es tut (`verify_package`),
+7. beide als Release veröffentlichen, wieder laden und vergleichen,
+8. ältere Releases dieser beiden Arten bis auf die neuesten drei löschen.
+
+Der Lauf signiert mit dem Schlüssel des Laufs (Geheimnis `LAUF_SCHLUESSEL` in der Umgebung `daten-lauf`). Er ist aus, solange die Variable `DATEN_LAUF` nicht `an` ist:
+
+```
+gh variable set DATEN_LAUF --repo openflightdeck/openflightdeck --body an    # einschalten
+gh variable set DATEN_LAUF --repo openflightdeck/openflightdeck --body aus   # abschalten
+gh workflow run daten-lauf.yml --repo openflightdeck/openflightdeck          # sofort starten
+```
+
+Stoppt ein Mangel den Lauf oder scheitert ein Schritt, ist nichts veröffentlicht. Der Lauf legt dann das Issue „Daten-Lauf: Luftfahrtdaten nicht aktualisiert“ an; der Bericht des Baus liegt als Artefakt `bericht` am Lauf. Nennt der Bericht entfallene Lufträume, hält ein Mensch sie gegen Karte oder Luftfahrthandbuch und startet den Lauf mit den Kennungen, die zu Recht fehlen:
+
+```
+gh workflow run daten-lauf.yml --repo openflightdeck/openflightdeck -f bestaetigt=<kennung>,<kennung>
+```
+
+`-f erzwingen=true` veröffentlicht auch einen unveränderten Export als neuen Stand.
+
+Dasselbe Skript läuft auf einem Mac, mit dem Schlüssel des Laufs aus `~/.config/openflightdeck/lauf.key` und einem angemeldeten `gh`:
+
+```
+cargo build --release -p ofd-pipeline && cargo build --release -p ofd-core --example verify_package
+LAUF_SCHLUESSEL_DATEI=~/.config/openflightdeck/lauf.key DATEN_PRUEFER=target/release/examples/verify_package \
+  tools/daten/lauf.sh target/release/ofd-pipeline <leerer arbeitsordner>
+```
+
+Die Probe ohne Netz und ohne GitHub steht in `pipeline/tests/datenlauf.rs`; `tools/daten/probe-gh.sh` stellt dafür das Programm `gh` nach.
 
 ## Pakete für Karte und Gelände
 

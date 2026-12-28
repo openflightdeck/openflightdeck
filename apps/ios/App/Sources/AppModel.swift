@@ -261,6 +261,9 @@ final class AppModel {
     /// Holt das NOTAM-Paket von der Ablage des Laufs (NTM-006); fehlt,
     /// wenn der Bau keinen Zugang zur Ablage mitbringt.
     @ObservationIgnored private let notamFeed: NotamFeedLoader?
+    /// Hält Navigationsdaten und Luftfahrtlayer von selbst aktuell und
+    /// kennt die Angebote großer Pakete (APP-008).
+    @ObservationIgnored private let updates: UpdateLoader?
     /// Bekommt in jedem Takt den Stand für Kamera und Overlay.
     @ObservationIgnored var onFrame: ((Frame) -> Void)?
     /// Nennt die Mitte der Karte, als Bezugsort für die Suche.
@@ -325,6 +328,8 @@ final class AppModel {
         weather = core.map { WeatherLoader(core: $0) }
         winds = core.map { WindsLoader(core: $0) }
         notamFeed = core.flatMap { NotamFeedLoader(core: $0) }
+        let downloads = self.downloads
+        updates = core.map { UpdateLoader(core: $0, downloads: downloads) }
         downloads.onInstalled = { [weak self] in self?.dataChanged() }
     }
 
@@ -380,6 +385,12 @@ final class AppModel {
         // Bildschirmfotos mit einem festen Stand.
         notamFeed?.onChanged = { [weak self] in self?.reloadRoute() }
         if !arguments.bool(forKey: "ofdNoNotamFeed") { notamFeed?.start() }
+        // Neue Luftfahrtdaten holt die App von selbst; gelten sie, lädt die
+        // Karte ihren Stil neu und die Route rechnet mit ihnen.
+        // `-ofdNoUpdates YES`: für Bildschirmfotos mit einem festen Stand.
+        updates?.restore()
+        updates?.onChanged = { [weak self] in self?.dataChanged() }
+        if !arguments.bool(forKey: "ofdNoUpdates") { updates?.start() }
         traffic?.restore()
         // Der erste Stand steht da, bevor der Takt beginnt. Die App beginnt
         // in jedem Bereich mit der Karte (UX-044); die Seite Planung liegt
@@ -706,7 +717,26 @@ final class AppModel {
             endSimulation()
         case .openAirport(let key):
             showAirport(key)
+        case .loadPackage(let package):
+            // Das Paket lädt wie eines, das unter „Einstellungen“ gewählt
+            // ist; dort steht auch, wie weit es ist.
+            updates?.accept(package)
+            openPage(.settings(section: .data))
+            tick()
+        case .postponePackage(let package):
+            updates?.later(package)
+            tick()
         }
+    }
+
+    /// Der Stand des Nachsehens nach neuen Daten, für „Einstellungen“.
+    func updateStatus() -> UpdateStatusView? {
+        updates?.status()
+    }
+
+    /// Stellt „Nur im WLAN laden“ an oder ab und merkt es sich.
+    func setUpdatesWifiOnly(_ on: Bool) {
+        updates?.setWifiOnly(on)
     }
 
     /// Öffnet, wohin eine Zeile des Menüs führt.

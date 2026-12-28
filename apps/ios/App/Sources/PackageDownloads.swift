@@ -90,6 +90,47 @@ final class PackageDownloads {
         missing.forEach(install)
     }
 
+    /// Die App hat die Liste der Ablage auf anderem Weg neu gelesen
+    /// (`UpdateLoader`); der Kern kennt sie schon.
+    func catalogChanged() {
+        guard let core else { return }
+        available = core.availablePackages()
+        catalogError = nil
+    }
+
+    /// Reiht das Paket `name` aus der zuletzt gelesenen Liste zum Laden
+    /// ein: „Laden“ an einem angebotenen Paket (APP-008).
+    func install(named name: String) {
+        guard let core else { return }
+        available = core.availablePackages()
+        guard let package = available.first(where: { $0.name == name }) else { return }
+        install(package)
+    }
+
+    /// Lädt das Paket `name` und richtet es ein, ohne dass der Pilot es
+    /// gewählt hat: Navigationsdaten und Luftfahrtlayer, die die App von
+    /// selbst aktuell hält (APP-008). Der Fortschritt steht unter
+    /// „Einstellungen“ wie bei jedem Paket; scheitert es, steht dort
+    /// nichts, und der Aufrufer erfährt den Grund. `allowExpensive` sagt,
+    /// ob dafür Mobilfunk benutzt werden darf.
+    func loadQuietly(_ name: String, allowExpensive: Bool) async throws {
+        guard core != nil else { return }
+        // Lädt der Pilot dasselbe Paket gerade selbst, kommt es auf diesem
+        // Weg; der Kern sieht beim nächsten Fragen, ob es da ist.
+        if queue.contains(name) { throw DownloadError.busy }
+        if let phase = progress[name]?.phase, phase == .loading || phase == .installing || phase == .waiting {
+            throw DownloadError.busy
+        }
+        let total = Int64(available.first { $0.name == name }?.totalBytes ?? 0)
+        progress[name] = Progress(totalBytes: total, phase: .loading)
+        do {
+            try await fetch(name, total: total, allowExpensive: allowExpensive)
+        } catch {
+            progress[name] = nil
+            throw error
+        }
+    }
+
     private func work() async {
         while let name = queue.first {
             queue.removeFirst()
@@ -99,47 +140,11 @@ final class PackageDownloads {
     }
 
     private func load(_ name: String) async {
-        guard let core else { return }
+        guard core != nil else { return }
         let total = progress[name]?.totalBytes ?? 0
         progress[name] = Progress(totalBytes: total, phase: .loading)
         do {
-            try Self.requireSpace(for: total)
-            while true {
-                // Der Kern sagt, was im Arbeitsordner noch fehlt und wie viel
-                // schon da ist. Erst nach geprüfter Signatur nennt er die
-                // großen Dateien.
-                let step = try core.nextInstallStep(name: name)
-                var staged = Int64(step.stagedBytes)
-                let packageBytes = Int64(step.totalBytes)
-                progress[name] = Progress(receivedBytes: staged, totalBytes: packageBytes, phase: .loading)
-                if step.ready { break }
-                for file in step.downloads {
-                    guard let url = URL(string: file.url) else { throw DownloadError.address }
-                    let base = staged
-                    try await downloader.download(
-                        from: url,
-                        to: URL(fileURLWithPath: file.targetPath),
-                        expectedBytes: Int64(file.bytes)
-                    ) { [weak self] received in
-                        Task { @MainActor in
-                            // Der Balken läuft nur vorwärts und nie über die
-                            // Größe des Pakets hinaus.
-                            guard let self, let current = self.progress[name]?.receivedBytes else { return }
-                            self.progress[name]?.receivedBytes = min(max(current, base + received), packageBytes)
-                        }
-                    }
-                    staged += Int64(file.bytes)
-                    progress[name]?.receivedBytes = min(staged, packageBytes)
-                }
-            }
-            progress[name]?.phase = .installing
-            // Zusammensetzen und Prüfen dauert bei der Basiskarte eine
-            // Weile und läuft neben der Anzeige.
-            try await Task.detached(priority: .userInitiated) {
-                try core.installPackage(name: name)
-            }.value
-            progress[name] = nil
-            available = core.availablePackages()
+            try await fetch(name, total: total, allowExpensive: true)
             onInstalled?()
         } catch {
             progress[name] = Progress(
@@ -148,6 +153,50 @@ final class PackageDownloads {
                 phase: .failed(Format.reason(error))
             )
         }
+    }
+
+    /// Lädt die Dateien des Pakets `name`, lässt den Kern prüfen und
+    /// einrichten und nimmt danach den Fortschritt weg.
+    private func fetch(_ name: String, total: Int64, allowExpensive: Bool) async throws {
+        guard let core else { return }
+        try Self.requireSpace(for: total)
+        while true {
+            // Der Kern sagt, was im Arbeitsordner noch fehlt und wie viel
+            // schon da ist. Erst nach geprüfter Signatur nennt er die
+            // großen Dateien.
+            let step = try core.nextInstallStep(name: name)
+            var staged = Int64(step.stagedBytes)
+            let packageBytes = Int64(step.totalBytes)
+            progress[name] = Progress(receivedBytes: staged, totalBytes: packageBytes, phase: .loading)
+            if step.ready { break }
+            for file in step.downloads {
+                guard let url = URL(string: file.url) else { throw DownloadError.address }
+                let base = staged
+                try await downloader.download(
+                    from: url,
+                    to: URL(fileURLWithPath: file.targetPath),
+                    expectedBytes: Int64(file.bytes),
+                    allowExpensive: allowExpensive
+                ) { [weak self] received in
+                    Task { @MainActor in
+                        // Der Balken läuft nur vorwärts und nie über die
+                        // Größe des Pakets hinaus.
+                        guard let self, let current = self.progress[name]?.receivedBytes else { return }
+                        self.progress[name]?.receivedBytes = min(max(current, base + received), packageBytes)
+                    }
+                }
+                staged += Int64(file.bytes)
+                progress[name]?.receivedBytes = min(staged, packageBytes)
+            }
+        }
+        progress[name]?.phase = .installing
+        // Zusammensetzen und Prüfen dauert bei der Basiskarte eine
+        // Weile und läuft neben der Anzeige.
+        try await Task.detached(priority: .userInitiated) {
+            try core.installPackage(name: name)
+        }.value
+        progress[name] = nil
+        available = core.availablePackages()
     }
 
     /// Bricht ab, bevor das Gerät voll läuft: Eine geteilte Datei braucht
@@ -168,6 +217,14 @@ enum DownloadError: LocalizedError {
     case size(expected: Int64, found: Int64)
     case address
     case space(needed: Int64, free: Int64)
+    /// Das Paket wird gerade auf anderem Weg geladen.
+    case busy
+
+    /// Der Status der Antwort, wenn die Ablage abgelehnt hat.
+    var statusCode: UInt16? {
+        if case .status(let code) = self { return UInt16(exactly: code) }
+        return nil
+    }
 
     var errorDescription: String? {
         let size = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
@@ -180,6 +237,8 @@ enum DownloadError: LocalizedError {
             return "Die Adresse der Datei ist unbrauchbar."
         case .space(let needed, let free):
             return "Auf dem Gerät sind \(size(free)) frei, gebraucht werden \(size(needed))."
+        case .busy:
+            return "Das Paket wird gerade schon geladen."
         }
     }
 }
@@ -209,9 +268,15 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sen
         from url: URL,
         to target: URL,
         expectedBytes: Int64,
+        allowExpensive: Bool = true,
         progress: @escaping @Sendable (Int64) -> Void
     ) async throws {
-        let task = session.downloadTask(with: url)
+        var request = URLRequest(url: url)
+        // Mit „Nur im WLAN laden“ kommt ein Paket, das die App von selbst
+        // holt, auch dann nicht über Mobilfunk, wenn das WLAN mittendrin
+        // wegfällt.
+        request.allowsExpensiveNetworkAccess = allowExpensive
+        let task = session.downloadTask(with: request)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 lock.withLock {

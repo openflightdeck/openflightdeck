@@ -227,6 +227,10 @@ pub const INSERT: &str = "Einfügen";
 pub const TO_ROUTE: &str = "Zur Route";
 /// Nimmt die letzte Änderung der Route im Flug zurück.
 pub const UNDO: &str = "Rückgängig";
+/// Knopf am Angebot eines neuen Pakets: lädt es.
+pub const LOAD: &str = "Laden";
+/// Knopf am Angebot eines neuen Pakets: nicht jetzt.
+pub const LATER: &str = "Später";
 /// Erste Zeile der Meldung nach einer Änderung der Route im Flug.
 pub const ROUTE_CHANGED: &str = "Route geändert";
 

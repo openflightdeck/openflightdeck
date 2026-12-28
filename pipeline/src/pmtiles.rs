@@ -11,7 +11,7 @@
 //! mit gzip gepackt. Das Hauptverzeichnis muss samt Kopf in die ersten 16 KiB
 //! passen.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -89,7 +89,7 @@ fn push_varint(out: &mut Vec<u8>, mut value: u64) {
     out.push(value as u8);
 }
 
-fn read_varint(bytes: &[u8], at: &mut usize) -> Option<u64> {
+pub(crate) fn read_varint(bytes: &[u8], at: &mut usize) -> Option<u64> {
     let mut value = 0_u64;
     let mut shift = 0_u32;
     loop {
@@ -544,6 +544,45 @@ impl PmTilesReader {
                 .map(Some);
         }
         Err(malformed(&self.path, "Verzeichnisse zu tief verschachtelt"))
+    }
+
+    /// Alle verschiedenen Kachelinhalte einer Zoomstufe, so wie sie in der
+    /// Datei liegen. Ein Inhalt, auf den mehrere Kacheln zeigen, kommt einmal.
+    pub fn zoom_contents(&mut self, zoom: u8) -> Result<Vec<Vec<u8>>, PipelineError> {
+        if zoom > MAX_ZOOM {
+            return Ok(Vec::new());
+        }
+        // Kennungen einer Zoomstufe: von (4^zoom − 1) / 3 bis vor (4^(zoom+1) − 1) / 3.
+        let first = ((1_u64 << (2 * u32::from(zoom))) - 1) / 3;
+        let end = ((1_u64 << (2 * (u32::from(zoom) + 1))) - 1) / 3;
+        let mut found: BTreeSet<(u64, u32)> = BTreeSet::new();
+        let mut pending = vec![(self.root.clone(), 0_u8)];
+        while let Some((entries, depth)) = pending.pop() {
+            for (index, entry) in entries.iter().enumerate() {
+                if entry.tile_id >= end {
+                    continue;
+                }
+                if entry.run_length == 0 {
+                    // Ein Unterverzeichnis reicht bis vor den nächsten Eintrag.
+                    let next = entries.get(index + 1).map(|next| next.tile_id);
+                    if next.is_some_and(|next| next <= first) {
+                        continue;
+                    }
+                    if depth >= 3 {
+                        return Err(malformed(&self.path, "Verzeichnisse zu tief verschachtelt"));
+                    }
+                    let leaf =
+                        self.directory(self.leaf_offset + entry.offset, u64::from(entry.length))?;
+                    pending.push((leaf, depth + 1));
+                } else if entry.tile_id + u64::from(entry.run_length) > first {
+                    found.insert((entry.offset, entry.length));
+                }
+            }
+        }
+        found
+            .into_iter()
+            .map(|(offset, length)| self.section(self.data_offset + offset, u64::from(length)))
+            .collect()
     }
 }
 

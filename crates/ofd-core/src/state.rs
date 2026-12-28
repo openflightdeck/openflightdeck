@@ -2,6 +2,7 @@
 //! Einstellungen der Karte und die aktuelle Route.
 
 use std::cell::Cell;
+use std::cmp::Ordering;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -36,7 +37,7 @@ use crate::flights::{
 };
 use crate::focus::{FocusTarget, Highlight, MapFocus};
 use crate::layers::{self, Layer, LayerAvailability, LayerChoice};
-use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES};
+use crate::library::{InstalledPackage, Library, PackageKind, QUICK_CHECK_BYTES, compare_versions};
 use crate::loading::{LoadingState, loading_state};
 use crate::logbook::{LogEntry, LogEntryId, Logbook, log_time};
 use crate::mapstyle::{StyleInputs, hide_layers, map_style, switchable_layers};
@@ -77,6 +78,7 @@ use crate::sim::{
 use crate::sources::{SourceInputs, source_line};
 use crate::time::{Clock, german_date, unix_seconds, utc_from_unix};
 use crate::traffic::{OwnState, Receiver, traffic_features};
+use crate::updates::{self, UpdatePlan, UpdateStatus, Updates};
 use crate::weather::{
     AirportWeather, ForecastMoment, MetarView, QnhSource, ROUTE_CORRIDOR_NM, StationQnh,
     WeatherBook,
@@ -90,6 +92,11 @@ pub const NAVDATA_FILE: &str = "navdata.sqlite";
 /// Die Uhr als Zeitpunkt, wie Wetter und NOTAMs ihn rechnen.
 fn unix_time(clock: &Clock) -> ofd_wx::UnixTime {
     unix_of(clock.utc)
+}
+
+/// Die Uhrzeit in ganzen Sekunden seit dem 1.1.1970.
+fn unix_whole_seconds(clock: &Clock) -> i64 {
+    unix_seconds(clock.utc).floor() as i64
 }
 
 fn unix_of(time: ofd_navdata::UtcTime) -> ofd_wx::UnixTime {
@@ -283,6 +290,16 @@ impl Simulation {
     }
 }
 
+/// Ein Wechsel auf neuere Luftfahrtdaten (APP-008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DataUpdated {
+    /// Datenstand der neuen Navigationsdaten.
+    as_of: Option<CalendarDate>,
+    /// Wann gewechselt wurde, auf der monotonen Uhr; `None`, solange der
+    /// Kern seit dem Wechsel keine Uhr gesehen hat.
+    at: Option<Duration>,
+}
+
 /// Geöffnetes Gelände mit dem Ordner seines Pakets.
 #[derive(Debug)]
 struct Terrain {
@@ -328,6 +345,11 @@ pub struct Core {
     notams: NotamBook,
     /// Das Holen des NOTAM-Pakets von der Ablage des Laufs (NTM-006).
     notam_feed: NotamFeed,
+    /// Das Nachsehen nach neuen Daten auf der Ablage (APP-008).
+    updates: Updates,
+    /// Der letzte Wechsel auf neuere Luftfahrtdaten, solange die Meldung
+    /// dazu stehen soll.
+    data_updated: Option<DataUpdated>,
     /// Was der Pilot unter „Ebenen“ gewählt hat, samt Farbschema (UX-004).
     layers: LayerChoice,
     /// Wo der Pilot in der Planung steht: Seite oder Karte, und welcher
@@ -476,6 +498,8 @@ impl Core {
             logbook: Logbook::default(),
             notams: NotamBook::default(),
             notam_feed: NotamFeed::default(),
+            updates: Updates::default(),
+            data_updated: None,
             layers: LayerChoice::default(),
             // Die App öffnet mit der Karte (UX-044).
             plan_place: PlanPlace {
@@ -536,21 +560,23 @@ impl Core {
         let mut core = Self::without_data(keys);
         core.library_root = Some(library_root.to_owned());
 
-        let mut library = core.scan_library()?;
-        let superseded: Vec<PathBuf> = library
+        let library = core.scan_library()?;
+        core.adopt_library(library);
+        // Aufgeräumt wird erst, nachdem die Navigationsdaten sich öffnen
+        // ließen: Ein neuer Stand, den diese App nicht lesen kann, kostet
+        // so nie den davor (APP-008).
+        let superseded: Vec<PathBuf> = core
+            .library
             .superseded()
             .into_iter()
             .map(|package| package.directory.clone())
             .collect();
-        if !superseded.is_empty() {
-            for directory in superseded {
-                // Bleibt ein alter Ordner liegen, schadet das nicht: Benutzt
-                // wird immer das neueste Paket.
-                let _ = std::fs::remove_dir_all(directory);
-            }
-            library = core.scan_library()?;
+        for directory in &superseded {
+            // Bleibt ein alter Ordner liegen, schadet das nicht: Er wird
+            // nicht benutzt.
+            let _ = std::fs::remove_dir_all(directory);
         }
-        core.adopt_library(library);
+        core.library.forget(&superseded);
         // Ein NOTAM-Paket, das schon in der Ablage liegt, gilt ab dem Start.
         core.load_notams();
         Ok(core)
@@ -690,16 +716,56 @@ impl Core {
     /// Navigationsdaten und Gelände neu, wenn sich ihr Paket geändert hat.
     /// Fällt ein Paket weg, etwa weil die volle Prüfung es abgelehnt hat,
     /// wird es ab sofort nicht mehr benutzt.
-    pub fn adopt_library(&mut self, library: Library) {
+    ///
+    /// Zwei Regeln gelten dabei (APP-008). Im Bereich Flug und solange das
+    /// Flugzeug rollt oder fliegt, bleibt jedes Paket in Gebrauch, das es
+    /// war; ein neueres wartet, bis [`Core::settle_data`] es nach dem Flug
+    /// übernimmt. Und lassen sich neue Navigationsdaten nicht öffnen, etwa
+    /// weil diese App ihr Schema nicht kennt, bleibt der Stand davor.
+    pub fn adopt_library(&mut self, mut library: Library) {
         self.load_problems.clear();
+        if self.session.holds_data() {
+            let in_use: Vec<_> = PackageKind::ALL
+                .into_iter()
+                .filter_map(|kind| self.library.current(kind))
+                .map(|package| package.id.clone())
+                .collect();
+            library.hold(in_use);
+        }
 
-        let navdata = library.current(PackageKind::Navdata);
-        let same_nav = match (&self.nav, navdata) {
-            (Some(nav), Some(package)) => nav.directory.as_deref() == Some(&*package.directory),
-            (None, None) => true,
-            _ => false,
+        // Die Navigationsdaten, die jetzt gelten sollen: die offenen, wenn
+        // ihr Paket gewählt bleibt, sonst das erste gewählte Paket, das sich
+        // öffnen lässt.
+        let mut opened = None;
+        let same_nav = loop {
+            let Some(package) = library.current(PackageKind::Navdata) else {
+                break self.nav.is_none();
+            };
+            if self
+                .nav
+                .as_ref()
+                .is_some_and(|nav| nav.directory.as_deref() == Some(&*package.directory))
+            {
+                break true;
+            }
+            match NavStore::open(&package.directory.join(NAVDATA_FILE)) {
+                Ok(store) => {
+                    opened = Some((store, package.clone()));
+                    break false;
+                }
+                Err(err) => {
+                    self.load_problems.push(unusable(package, &err));
+                    let id = package.id.clone();
+                    library.mark_unusable(&id);
+                }
+            }
         };
         if !same_nav {
+            let version_before = self
+                .library
+                .current(PackageKind::Navdata)
+                .filter(|_| self.nav.is_some())
+                .map(|package| package.id.version.clone());
             // Die Route überlebt den Wechsel der Daten: Sie wird gesichert
             // und gegen die neuen Daten wiederhergestellt. Was sich dabei
             // geändert hat, steht danach in ihren Hinweisen.
@@ -723,18 +789,23 @@ impl Core {
             self.next_zone_pending = None;
             // Eine Hervorhebung zeigt einen Luftraum der alten Daten.
             self.focus = None;
-            if let Some(package) = navdata {
-                match NavStore::open(&package.directory.join(NAVDATA_FILE)) {
-                    Ok(store) => {
-                        self.nav = Some(Nav {
-                            store,
-                            data: package.manifest.clone().into(),
-                            directory: Some(package.directory.clone()),
-                            points: None,
-                        });
-                    }
-                    Err(err) => self.load_problems.push(unusable(package, &err)),
+            if let Some((store, package)) = opened {
+                // Ein neuerer Stand hat einen älteren abgelöst: Das sagt
+                // die App dem Piloten einmal (APP-008).
+                if version_before.is_some_and(|before| {
+                    compare_versions(&package.id.version, &before) == Ordering::Greater
+                }) {
+                    self.data_updated = Some(DataUpdated {
+                        as_of: package.manifest.oldest_data(),
+                        at: self.last_clock.get().map(|clock| clock.monotonic),
+                    });
                 }
+                self.nav = Some(Nav {
+                    store,
+                    data: package.manifest.clone().into(),
+                    directory: Some(package.directory.clone()),
+                    points: None,
+                });
             }
             // Lässt sich die Route mit den neuen Daten nicht mehr bauen,
             // bleibt sie leer; der Pilot sieht das an der Karte.
@@ -776,6 +847,63 @@ impl Core {
             // Die Gebiete der NOTAMs gehören zu den alten Daten.
             self.resolve_notam_areas();
         }
+    }
+
+    /// Übernimmt einen geladenen Stand, der gewartet hat, wenn die Daten
+    /// jetzt wechseln dürfen (APP-008), und merkt sich die Uhr zu einem
+    /// Wechsel, der ohne Uhr geschah.
+    fn settle_data(&mut self, clock: &Clock) {
+        if !self.library.waiting().is_empty() && !self.session.holds_data() {
+            let mut library = self.library.clone();
+            library.release();
+            self.adopt_library(library);
+        }
+        if let Some(update) = &mut self.data_updated
+            && update.at.is_none()
+        {
+            update.at = Some(clock.monotonic);
+        }
+    }
+
+    /// Die Meldungen zum Nachsehen nach neuen Daten (APP-008): der Wechsel
+    /// auf neuere Luftfahrtdaten, kurz, und die Angebote großer Pakete.
+    /// Angeboten wird nur in Planung und Nachbereitung und nur, solange das
+    /// Flugzeug steht.
+    fn update_messages(&self, now: Duration) -> Vec<crate::messages::Message> {
+        let mut list = Vec::new();
+        if let Some(update) = self.data_updated
+            && update
+                .at
+                .is_none_or(|at| now.saturating_sub(at) <= updates::UPDATED_NOTICE)
+        {
+            list.push(updates::updated_message(update.as_of));
+        }
+        if !self.session.holds_data() {
+            list.extend(self.updates.offers().iter().map(updates::offer_message));
+        }
+        list
+    }
+
+    /// Stand des Nachsehens nach neuen Daten für die Anzeige unter
+    /// „Einstellungen“ (APP-008).
+    #[must_use]
+    pub fn update_status(&self, clock: Clock, expensive: bool) -> UpdateStatus {
+        let waiting = self.library.waiting();
+        let waiting = waiting
+            .iter()
+            .find(|package| package.id.kind == PackageKind::Navdata)
+            .or(waiting.first())
+            .map(|package| package.id.version.as_str());
+        self.updates
+            .status(unix_whole_seconds(&clock), expensive, waiting)
+    }
+
+    /// Sichert die Wahl „Nur im WLAN laden“, das letzte Nachsehen und was
+    /// der Pilot auf später verschoben hat, für
+    /// [`Command::RestoreUpdates`] nach einem Neustart.
+    #[must_use]
+    pub fn updates_snapshot(&self) -> String {
+        self.updates.snapshot()
     }
 
     /// Führt einen Command aus.
@@ -1581,6 +1709,97 @@ impl Core {
             } => {
                 self.last_clock.set(Some(clock));
                 self.notam_feed.failed(status, retry_after, clock.monotonic);
+                Ok(Outcome::Done)
+            }
+            Command::PlanUpdates {
+                online,
+                expensive,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                self.settle_data(&clock);
+                if self.library_root.is_none() {
+                    // Ohne Paketablage gibt es nichts zu holen.
+                    return Ok(Outcome::UpdatePlan(UpdatePlan {
+                        next_check: updates::CHECK_EVERY,
+                        ..UpdatePlan::default()
+                    }));
+                }
+                if !online {
+                    // Ohne Netz ist nichts zu holen, und es ist auch kein
+                    // Fehlversuch: Sobald es Netz gibt, fragt die App
+                    // wieder.
+                    self.updates.asked();
+                    return Ok(Outcome::UpdatePlan(UpdatePlan {
+                        next_check: updates::ASK_AGAIN,
+                        ..UpdatePlan::default()
+                    }));
+                }
+                let mut plan =
+                    self.updates
+                        .plan(clock.monotonic, unix_whole_seconds(&clock), expensive);
+                // Wartet ein geladener Stand auf das Ende des Flugs, fragt
+                // die App bald wieder und nicht erst zum nächsten
+                // Nachsehen: Mit ihrer Frage gilt er.
+                if !self.library.waiting().is_empty() {
+                    plan.next_check = plan.next_check.min(updates::ASK_AGAIN);
+                }
+                Ok(Outcome::UpdatePlan(plan))
+            }
+            Command::ReadUpdateCatalog {
+                json,
+                expensive,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                let releases = match crate::install::parse_catalog(&json) {
+                    Ok(releases) => releases,
+                    Err(err) => {
+                        self.updates
+                            .failed(None, None, Some(err.to_string()), clock.monotonic);
+                        return Err(err);
+                    }
+                };
+                let unix = unix_whole_seconds(&clock);
+                self.updates.catalog(&releases, &self.library, unix);
+                Ok(Outcome::UpdatePlan(self.updates.plan(
+                    clock.monotonic,
+                    unix,
+                    expensive,
+                )))
+            }
+            Command::UpdatesLoaded { clock } => {
+                self.last_clock.set(Some(clock));
+                self.updates.loaded(&self.library, clock.monotonic);
+                self.settle_data(&clock);
+                Ok(Outcome::Done)
+            }
+            Command::UpdatesFailed {
+                status,
+                retry_after,
+                detail,
+                clock,
+            } => {
+                self.last_clock.set(Some(clock));
+                self.updates
+                    .failed(status, retry_after, detail, clock.monotonic);
+                Ok(Outcome::Done)
+            }
+            Command::AcceptUpdate { package } => {
+                self.updates.take_offer(&package);
+                Ok(Outcome::Done)
+            }
+            Command::PostponeUpdate { package, clock } => {
+                self.last_clock.set(Some(clock));
+                self.updates.postpone(&package, unix_whole_seconds(&clock));
+                Ok(Outcome::Done)
+            }
+            Command::SetUpdatesWifiOnly { on } => {
+                self.updates.set_wifi_only(on);
+                Ok(Outcome::Done)
+            }
+            Command::RestoreUpdates { snapshot } => {
+                self.updates.restore(Updates::restored(&snapshot)?);
                 Ok(Outcome::Done)
             }
             Command::DescribeFlightNotams { clock } => {
@@ -3616,6 +3835,7 @@ impl Core {
             plan: self.route.state.plan.as_ref(),
             nav: self.nav.as_ref().map(|nav| &nav.data),
             notices: &notices,
+            unchecked_days: self.updates.unchecked_days(unix_whole_seconds(clock)),
             today: clock.utc.date(),
             has_terrain: self.terrain.is_some(),
             flight: &self.flight_status(),
@@ -4137,6 +4357,12 @@ impl Core {
             offer_end: phase.offer_end,
             arrival: self.arrival.offer(),
         });
+        // Was das Nachsehen nach neuen Daten zu sagen hat, steht zuletzt.
+        let messages = {
+            let mut all = messages;
+            all.extend(self.update_messages(clock.monotonic));
+            all
+        };
         let flight_data = layers.flight_data.then(|| {
             flight_data(
                 position.ownship.as_ref(),
