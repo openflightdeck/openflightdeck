@@ -1249,11 +1249,13 @@ Rene hat den Stand `52b72ed` am 28.12.2026 auf dem iPad gesehen (Flugplan, „Vo
 
 ### „Voll getankt“ ist wieder weg
 
+Seit dem 28.12.2026 gibt es einen neuen Platz dafür, siehe „Voll getankt in der Zeile“ am Ende.
+
 Der Knopf stand als einzelner grauer Knopf in einer eigenen Zeile unter dem Feld „Kraftstoff an Bord“. Rene: „Der sieht einfach nicht gut aus da unten, wo er jetzt ist.“ Er ist aus der App entfernt; Command und Brücke bleiben (FUEL-004). Daraus ist Regel 7 geworden: Neues fügt sich ein.
 
 | Bild | Was es zeigt |
 | --- | --- |
-| ![](img/c3-flugplan-planung-kraftstoff.jpg) | Planung, Schritt „Flugzeug“, nach dem Sprung vom Flugplan: die Zeile „Kraftstoff an Bord“ hinterlegt, im Feld die Vorgabe „voll 100“, darunter gleich „Reserve“ |
+| ![](img/c3-flugplan-planung-kraftstoff.jpg) | (Bild am 28.12.2026 neu aufgenommen, es zeigt die Zeile jetzt mit dem Knopf in der Zeile.) Planung, Schritt „Flugzeug“, nach dem Sprung vom Flugplan: die Zeile „Kraftstoff an Bord“ hinterlegt, im Feld die Vorgabe „voll 100“, darunter gleich „Reserve“ |
 | ![](img/c3-flugplan-planung-kraftstoff-hoch.jpg) | Dasselbe im Hochformat |
 
 Gesehen im Simulator: ohne Angabe und mit getippter Menge, hoch und quer; keine leere Zeile, keine doppelte Linie. Der Weg vom Flugplan (Feld 19, „fehlt: Kraftstoff an Bord“, Menge tippen, „Zurück zum Flugplan“) geht wie zuvor.
@@ -1306,4 +1308,47 @@ Aufgefallen, nichts dazu gebaut:
 ### Im Flug folgt die Karte wieder (UX-045)
 
 Beim Bau von UX-044 gefunden: Das Folgen schaltete nur „Zentrieren“ wieder ein. Wer sich in der Planung mit „Karte“ die Route ansah oder die Karte verschob und dann losrollte, sah im Flug die Route und nicht das eigene Flugzeug. Jetzt gilt: Wechselt die App in den Bereich Flug, im Menü, mit „Flug starten“ oder von selbst beim Losrollen, folgt die Karte dem Flugzeug. Verschiebt der Pilot sie im Flug, bleibt sie stehen, bis er „Zentrieren“ tippt. Das stand auf keiner Liste von Rene; es ist eine Fehlerbehebung mit Test (`ux_045_the_map_follows_again_when_the_flight_begins`, vorher rot).
+
+## „Voll getankt“ in der Zeile (28.12.2026)
+
+Nachdem der erste Knopf entfernt war, hat Rene einen Entwurf verlangt: „Mach für die Funktion mal einen Vorschlag, erst mal nur grafisch, und zeig mir das, und wenn mir das gefällt, dann können wir das wieder einbauen.“ Gezeichnet waren drei Stellen (Leinwand, Runde 4): in der Zeile vor dem Feld, als offener Punkt oben im Schritt, über der Tastatur. Rene hat am 28.12.2026 „In der Zeile vor dem Feld“ gewählt.
+
+| Entwurf | Was er zeigt |
+| --- | --- |
+| ![](img/entwurf-c3-voll-getankt.jpg) | Nichts angegeben: Der Knopf steht in der Zeile „Kraftstoff an Bord“ vor dem Feld, im Feld die Vorgabe „voll 100“, oben „mit vollem Tank gerechnet“ |
+| ![](img/entwurf-c3-voll-getankt-an.jpg) | Nach dem Tipp: Der Knopf ist dunkel mit Haken, im Feld steht die Menge, der Hinweis oben ist weg |
+
+Was gilt:
+
+- **Der Platz:** in der Zeile „Kraftstoff an Bord“, direkt vor dem Feld. Keine eigene Zeile, nichts verschiebt sich (Regel 7).
+- **Das Maß:** so hoch wie das Feld daneben, im Aussehen der Wortknöpfe „Wechseln“ und „Ändern“ (Regel 2).
+- **Der Knopf bleibt stehen** und zeigt seinen Zustand, wie jede Kachel unter „Ebenen“: aus ist grau, an ist dunkel mit Haken. Die Beschriftung ist „Voll getankt“ ohne Menge; die Menge steht im Feld daneben.
+- **An ist er, wenn genau der volle Tank angegeben ist,** mit dem Knopf oder von Hand. Ein voller Tank, den die Planung ohne Angabe nur annimmt, schaltet ihn nicht ein. Das sagt der Kern (`FlightStatus::full_tank`, an der Brücke `FlightView.full_tank`).
+- **Ein Tipp auf den eingeschalteten Knopf nimmt die Angabe zurück** (Auslegung: Im Entwurf stand nur, dass eine andere Menge ihn ausschaltet. Ein Knopf, der an ist und auf einen Tipp nichts tut, wäre nicht zu verstehen, und ein versehentlicher Tipp muss sich zurücknehmen lassen).
+- **Ohne Flugzeug und ohne Tankinhalt im Profil gibt es den Knopf nicht;** die Zeile sieht dann aus wie bisher.
+- **Nur für den Abflug,** nicht für „getankt“ an einer Zwischenlandung (wie am 27.12.2026).
+- **Sprachausgabe:** „Voll getankt, 100 Liter“, dazu der Zustand als gewählt oder nicht gewählt.
+
+### In der App und im Simulator
+
+Gesehen im Simulator (iPad Air 11 Zoll, Flug EDAZ → EDDC, Zweisitzer mit 100 l Tank), nicht auf dem iPad.
+
+| Bild | Was es zeigt |
+| --- | --- |
+| ![](img/c3-flugplan-planung-kraftstoff.jpg) | Quer, nach dem Sprung vom Flugplan: die Zeile hinterlegt, der Knopf aus, im Feld die Vorgabe „voll 100“ |
+| ![](img/c3-flugplan-planung-kraftstoff-hoch.jpg) | Dasselbe im Hochformat |
+| ![](img/c3-voll-getankt-an.jpg) | Quer, nach dem Tipp: der Knopf dunkel mit Haken, 100 im Feld, oben kein „mit vollem Tank gerechnet“ |
+| ![](img/c3-voll-getankt-an-hoch.jpg) | Dasselbe im Hochformat |
+| ![](img/c3-voll-getankt-nacht-hoch.jpg) | Bei Nacht |
+
+- **Gebaut:** Der Knopf steht zwischen Beschriftung und Feld und ist so hoch wie das Feld. Ob es ihn gibt und ob er an ist, kommt allein vom Kern (`flight.fullTank`). Tipp bei aus: `flight_fill_tank`; Tipp bei an: die Angabe wird zurückgenommen. Das Feld folgt dem Kern (an: die Menge, aus: leer mit der Vorgabe); der übernommene Text geht nicht noch einmal an den Kern.
+- **Gesehen:** hoch und quer, Tag und Nacht, nichts abgeschnitten, nichts bricht um. Aus, an, zweiter Tipp: Feld und Einheit bleiben am Platz, der Knopf wird mit dem Haken nach links breiter. Von Hand: „100“ schaltet ihn an, „60“ aus, ein leeres Feld aus. Abgelehnte Menge („105“): Meldung, Feld rot, Knopf grau; ein Tipp auf den Knopf setzt 100 ohne Rot. Oben kommt und geht „mit vollem Tank gerechnet“. Ohne Flugzeug und mit einem Flugzeug ohne Tankinhalt: kein Knopf. Anderes Flugzeug mit kleinerem Tank: der Knopf ist aus und nennt gesprochen dessen Menge. Weg vom Flugplan (Feld 19): Zeile hinterlegt, Tipp auf den Knopf, „Zurück zum Flugplan“, die Lücke ist geschlossen.
+- **Nicht gesehen:** die eingeblendete Tastatur (im Simulator ist eine angeschlossen), VoiceOver gehört (nur Text und Zustand gelesen), das iPad.
+
+Aufgefallen:
+
+- **Steht die Liste ganz oben, rückt die Zeile beim Umschalten doch,** im Hochformat um 76 Punkte. Der Grund ist die Liste „Punkte offen“ oben im Schritt: Mit der Angabe fällt dort der Punkt „Kraftstoff: … Was an Bord ist, ist nicht angegeben“ weg, ohne Angabe kommt er wieder. Das war beim Tippen von Hand schon so, fällt mit einem Knopf aber mehr auf, weil er unter dem Finger wegrückt. Ist „Punkte offen“ aus dem Bild gerollt (quer der übliche Fall, auch nach dem Sprung vom Flugplan), bleibt alles stehen. Nichts daran geändert: Das betrifft die Liste der offenen Punkte, nicht den Knopf, und ist eine Frage an Rene.
+- **Die Schreibmarke bleibt nach dem Tipp im Feld,** die Tastatur also offen wie nach einer Eingabe von Hand. Nimmt die App sie weg, rollt die Liste.
+- **Der Schritt „Flugzeug“ bekommt durch den Tipp nicht von selbst den Haken,** anders als im Entwurf: Dort war nichts anderes offen, in der App ist es oft noch „Masse und Schwerpunkt“.
+- **Der Knopf hat die Ecken der Wortknöpfe (Radius 10), das Feld daneben 8.**
 

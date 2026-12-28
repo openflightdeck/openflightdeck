@@ -60,8 +60,8 @@ pub use daylight::FlightDaylight;
 pub use flight_data::{DataCell, FlightDataField, QnhLine};
 pub use flights::{
     AircraftId, ChecklistId, ChecklistTicks, FlightEntry, FlightExtras, FlightId, FlightList,
-    FlightSetup, FlightStatus, FlownSummary, FullTankOffer, Hangar, LegacyPlanning, StoredAircraft,
-    StoredChecklist,
+    FlightSetup, FlightStatus, FlownSummary, FullTank, FullTankOffer, Hangar, LegacyPlanning,
+    StoredAircraft, StoredChecklist,
 };
 pub use focus::{FocusTarget, Highlight, MapFocus};
 pub use frequencies::{FrequencyEntry, FrequencyRole};

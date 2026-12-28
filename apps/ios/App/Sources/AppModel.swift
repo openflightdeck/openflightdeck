@@ -1561,6 +1561,13 @@ final class AppModel {
         changeFlight { try $0.flightSetFuel(liters: liters, unixS: unixNow) }
     }
 
+    /// „Voll getankt“ (FUEL-004): Der Kern macht den ausfliegbaren
+    /// Tankinhalt des gewählten Flugzeugs zur Angabe für diesen Flug.
+    @discardableResult
+    func fillTank() -> Bool {
+        changeFlight { try $0.flightFillTank(unixS: unixNow) }
+    }
+
     /// Die Reserve des offenen Flugs in Minuten; `nil` heißt: Vorgabe des
     /// Flugzeugs.
     @discardableResult
