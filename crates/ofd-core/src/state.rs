@@ -3702,11 +3702,17 @@ impl Core {
             .get()
             .and_then(|clock| clock.at(fix.time).ok())
             .map(|clock| clock.utc);
+        // In Planung und Nachbereitung ruht die Luftraumwarnung, solange
+        // das Flugzeug nicht rollt oder fliegt (ALR-012): Der Monitor
+        // erfährt dann keine Geschwindigkeit, für ihn steht das Flugzeug.
+        // Er zeigt nichts, zählt keinen Ton, und was er sich gemerkt hat,
+        // bleibt: Beim Losrollen gelten die Lufträume am Ort als bekannt.
+        let watching = self.session.watches_airspace(fix.ground_speed);
         let observation = Observation {
             time: fix.time,
             position: fix.position,
             track: fix.track,
-            ground_speed: fix.ground_speed,
+            ground_speed: fix.ground_speed.filter(|_| watching),
             altitude: fix.gnss_altitude,
             qnh: self.effective_qnh(),
             utc,

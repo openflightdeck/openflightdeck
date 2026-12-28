@@ -14,7 +14,7 @@ Am Verhalten des Kerns ändert der Umbau nichts: Warnungen, nächste Zone, Flugz
 2. **Ein Maß.** Jeder Knopf auf der Karte ist gleich groß, jedes Feld gleich hoch, jeder Abstand gleich. Im Entwurf sind das 72, 72 und 12 Punkte. In der App gilt für Knopf und Feldhöhe weiter die Tippfläche von 15 mm (`Design.touch`, rund 78 Punkte): Das Verhältnis bleibt, die Fläche wird nicht kleiner als bisher. Der Abstand bleibt `Design.gap`.
 3. **Zwei Knöpfe, zwei Aufgaben.** „Ebenen“ bestimmt, was zu sehen ist, und wirkt sofort, ohne Menü. „Menü“ führt zu allem anderen: den drei Bereichen, dem, was zum Bereich gehört, und den Einstellungen.
 4. **Am Boden darf es ein Tipp mehr sein, im Flug nicht.** Planung braucht die Karte nicht ständig und ist eine eigene Seite. Im Flug wird nichts hinter einem verschachtelten Menü versteckt.
-5. **Was der Sicherheit dient, lässt sich nicht ausblenden:** Warnungen und Meldungen zu Lufträumen, der Hinweis auf fehlende Position, Quelle und Stand der Daten (AGENTS.md).
+5. **Was der Sicherheit dient, lässt sich nicht ausblenden:** Warnungen und Meldungen zu Lufträumen, der Hinweis auf fehlende Position, Quelle und Stand der Daten (AGENTS.md). Seit dem 27.12.2026 gilt dazu: In Planung und Nachbereitung gibt es Meldungen zu Lufträumen erst, wenn das Flugzeug rollt oder fliegt (ALR-012, siehe „Meldungen zu Lufträumen am Boden“ am Ende). Das ist keine Einstellung und lässt sich nicht wählen.
 6. **Geschriebene Sprache.** Keine Überschriften ohne Inhalt, keine gesprochenen Wendungen. Die Begriffe stehen unten.
 
 ## Flugansicht
@@ -240,7 +240,7 @@ Jede ist hier genannt, damit Rene sie ändern lassen kann.
 ### Was beim Ansehen auffiel
 
 - **Der simulierte Flug steigt in den Luftraum C.** Der Flug im Simulator ist mit 3500 ft geplant; über Schönhagen beginnt der Luftraum C Berlin in 3500 ft. Die App meldet im Steigflug erst Vorsicht („Untergrenze 330 ft über dir“) und dann Warnung („Im Luftraum“). Das ist richtig so und zeigt, dass die Meldungen dieselben sind wie vor dem Umbau.
-- **Im Luftraum des Startplatzes** steht die Meldung von Anfang an als bestätigt da (RMZ Schönhagen). Das ist die bisherige Regel: Wer in einem Luftraum losrollt, kennt ihn.
+- **Im Luftraum des Startplatzes** steht die Meldung von Anfang an als bestätigt da (RMZ Schönhagen). Das ist die bisherige Regel: Wer in einem Luftraum losrollt, kennt ihn. Seit dem 27.12.2026 steht sie erst da, wenn das Flugzeug wirklich rollt: unter 15 kt nach 3 Sekunden Bewegung (ALR-011).
 - **Die Pakete im Simulator sind 29 Tage alt.** Deshalb steht in jedem Bild das Feld „Luftfahrtdaten sind 29 Tage alt“. Mit frischen Paketen fehlt es.
 - **Das QNH stand im Flug nirgends mehr** (behoben nach der Durchsicht vom 27.12.2026). Nach dem Entwurf steht es nicht im Feld Flugdaten, und die Eingabe öffnete sich nur über einen Tipp auf dieses Feld. Jetzt steht es im Navlog unter „Laufender Flug“ mit Wert, Herkunft und „Ändern“, auch bevor die App einen Flug erkannt hat und auch bei ausgeblendeten Flugdaten. Der Weg dorthin sind zwei Tipps: „Menü“, dann „Navlog“. Fehlt ein QNH, steht dort „nicht gesetzt“ und darunter, was das heißt: Grenzen als Flugfläche sind nicht sicher vergleichbar.
 - **Im schmalen Feld neben der Spalte** war die Zeile mit Stufe und „bestätigt“ am Ende abgeschnitten („Vorsicht · Im Luftraum · bestät…“). Sie bricht dort jetzt in zwei Zeilen um.
@@ -644,7 +644,7 @@ Neu ist unter „Wetter und NOTAM“ der Stand des Höhenwinds.
 - **Logbuch: unten rechts „Weitergeben“.** Die Vorgabe nennt für das Logbuch keine Aktion; die Tabelle ist die einzige, die für das ganze Logbuch gilt.
 - **NOTAM: unten rechts „Neu einlesen“.** Auch hier nennt die Vorgabe nichts.
 - **Flugplan: „Meldung kopieren“ unten rechts kopiert die Meldung der ersten Etappe, die noch nicht aufgegeben ist.** Bei einem Flug mit einer Etappe steht der Knopf nur dort; bei mehreren hat ihn auch jede Etappe.
-- **Seiten decken die Karte ganz,** auch im Flug. (Seit Schritt 4 ist im Flug nur noch „Einstellungen“ eine Seite, siehe unten.) Im Flug ist über das Menü nur „Einstellungen“ als Seite erreichbar; Meldungen (Warnungen, Hinweise) stehen auf jeder Seite oben, und beim Losrollen schließt der Kern die Seite.
+- **Seiten decken die Karte ganz,** auch im Flug. (Seit Schritt 4 ist im Flug nur noch „Einstellungen“ eine Seite, siehe unten.) Im Flug ist über das Menü nur „Einstellungen“ als Seite erreichbar; Meldungen (Warnungen, Hinweise) stehen auf jeder Seite oben, und beim Losrollen schließt der Kern die Seite. Kommt oder geht eine Meldung, während die Seite offen ist, soll ihr Inhalt nicht springen (UX-042, noch nicht gebaut).
 - **Rückfragen sind Dialoge des Systems** in der Mitte des Bildschirms, nicht Felder der App.
 - **„Rückflug“ gibt es erst ab zwei Wegpunkten.** Vorher stand er an jedem Flug.
 - **Startargument.** `-ofdLogbook YES` ist durch `-ofdPage logbook` ersetzt, siehe unten.
@@ -1206,3 +1206,39 @@ Gesehen im Simulator, bei Tag und Nacht, hoch und quer. Auf dem iPad ist davon n
 - **Der Ort unter der Angabe am Feld ist klein** (Schriftgrad der Fußnoten). Er ist lesbar, im Flug aber nichts für einen schnellen Blick; die Seite ist eine Seite der Planung.
 - **Die Bildschirmtastatur** habe ich auf der Seite „Flugplan“ und in der Planung im Hochformat gesehen: Feld und „Voll getankt“ stehen über ihr. Im Querformat lief der Simulator mit der Tastatur des Mac.
 - **Nicht gesehen:** Abflugzeit, Route und Navlog als Ziel in der Planung (gleicher Weg wie beim Flugzeug, nur ein anderer Abschnitt), das Kennzeichen als Ziel in „Flugzeug ändern“ (Reisegeschwindigkeit und Verbrauch sind gesehen), die zusammengefassten Zeilen im Hochformat und bei Nacht, ein Flug mit mehreren Etappen, die Sprachausgabe mit eingeschaltetem VoiceOver (die Texte stehen im Baum der Bedienungshilfen so, wie oben genannt).
+
+## Meldungen zu Lufträumen am Boden (27.12.2026)
+
+Rene am 27.12.2026 vom iPad: In der Planung tauchte immer wieder für eine Sekunde eine Meldung zu einem Beschränkungsgebiet auf („Warnung · Im Luftraum · bestätigt“) und schob die Seite hin und her. Seine Frage dazu: ob es nicht erst im Bereich Flug Sinn ergibt, das anzuzeigen.
+
+### Die Ursache
+
+Das iPad lag am Boden in einem Beschränkungsgebiet. Im Stand, vor allem im Haus, nennt die Ortung für einzelne Fixe ein paar Knoten und einen Kurs. Die Luftraumwarnung hielt das Flugzeug dann für eine Sekunde für rollend, fand es in dem Gebiet und zeigte die Meldung, und zwar als bestätigt, weil ein Luftraum, in dem man losrollt, als bekannt gilt. Mit dem nächsten Fix stand das Flugzeug wieder, und die Meldung verschwand. Auf einer Seite steht die Meldung im Hochformat über dem Inhalt; jedes Erscheinen schob ihn nach unten und jedes Verschwinden wieder hoch.
+
+Das ist aus dem Code und aus Renes Beschreibung geschlossen und mit Tests nachgestellt, die vorher rot waren. Am Gerät gemessen hat die Ausreißer niemand.
+
+### Was jetzt gilt
+
+1. **Ein Ausreißer im Stand ist keine Bewegung (ALR-011).** Aus dem Stand beginnt die Vorausschau unter 15 kt erst, wenn die Bewegung 3 Sekunden anhält. Ab 15 kt zählt der erste Fix, im Flug ändert sich nichts. Das gilt in jedem Bereich und steht in `ofd-alerts`.
+2. **In Planung und Nachbereitung ruht die Luftraumwarnung, bis das Flugzeug rollt oder fliegt (ALR-012).** Am Boden beim Planen gibt es keine Meldung zu einem Luftraum und keinen Ton. Rollt das Flugzeug los, wechselt die App wie bisher in den Bereich Flug; wer im Flug nach „Planung“ wechselt, behält die Warnungen. Erkennt die App das Rollen nicht, weil die Ortung zu ungenau ist, reicht ein Fix mit Fluggeschwindigkeit.
+3. **Im Bereich Flug bleibt es wie bisher:** Im Stand wartet die Warnung, in Bewegung läuft sie, und der Luftraum, in dem man losrollt, steht als bestätigt da.
+4. **Eine Meldung verschiebt keine Seite (UX-042).** Der Platz der Meldungen wird festgelegt, wenn die Seite erscheint: im Hochformat zwischen Kopf und Inhalt, so hoch wie die Meldungen, die dann da sind; im Querformat neben der Überschrift. Solange die Seite offen ist, ändert er sich nicht. Kommt eine Meldung dazu, schwebt sie über dem Inhalt, an derselben Stelle und mit kräftigerem Schatten. Geht eine Meldung, bleibt ihr Platz leer. Dasselbe gilt für „2 weitere Meldungen“: Aufklappen schiebt nicht, es schwebt. Das gilt für die Planung und für jede Seite; die Meldungen auf der Karte sind davon unberührt.
+
+### Was an den Seiten noch auffällt
+
+Gesehen im Simulator (iPad Air 11 Zoll), nicht auf dem iPad. Bilder: `docs/img/c3-meldung-seite-*.jpg`.
+
+![Planung im Hochformat: Eine Meldung ist dazugekommen und schwebt über der Ergebniszeile](img/c3-meldung-seite-planung-hoch-meldung.jpg)
+
+- **Eine schwebende Meldung verdeckt Inhalt.** In der Planung im Querformat sind es in der Ergebniszeile „Reserve“ ganz und „Tageslicht“ zum großen Teil, im Hochformat „Strecke“ und „Flugzeit“; in den Einstellungen mit aufgeklappten Meldungen die ersten Zeilen der Listen. Weg ist das erst, wenn die Meldung geht, die Seite neu geöffnet wird (dann bekommt die Meldung ihren Platz) oder man zuklappt. In der Planung am Boden kommt eine Meldung zu einem Luftraum seit ALR-012 nicht mehr; es bleiben Meldungen wie das Alter der Daten, die beim Öffnen meist schon dastehen.
+- **Im Querformat bleibt der Platz neben der Überschrift immer frei** (400 Punkt), auch ohne Meldung. Sonst bräche die Überschrift anders um, wenn eine Meldung kommt.
+- **Stehen beim Öffnen zwei Meldungen da,** ist der Kopf im Querformat zwei Felder hoch und bleibt es. Geht eine, bleiben rund 100 Punkt leer, bis die Seite neu geöffnet wird.
+- **Der kräftigere Schatten liegt auf der ganzen Spalte,** sobald etwas schwebt. Bei Nacht ist er nicht zu sehen; die Felder heben sich dort durch ihre Farbe ab.
+- **Drehen des Geräts legt den Platz neu fest,** ebenso die Rückkehr zur Planung von der Karte oder einer anderen Seite.
+- **Nicht gesehen:** eine schwebende Meldung mit eigener Aktion antippen (geprüft ist der Tipp nur an „Weniger anzeigen“), „Route geändert“ mit „Rückgängig“ auf einer Seite, eine Meldung, die ihre Höhe ändert, Drehen bei offener Seite, andere Seiten als Planung und Einstellungen, und die Planung am Boden zusammen mit der Behebung im Kern.
+
+### Auslegungen
+
+- **Rene sagte „im Flugmodus“.** Gebaut ist: im Bereich Flug, und in den anderen Bereichen, sobald das Flugzeug rollt oder fliegt. Sonst nähme ein Wechsel nach „Planung“ im Flug die Warnungen weg ([decisions/0007](decisions/0007-bereiche-nach-flugphase.md), Punkt 3).
+- **Die Wartezeit gilt nur unter 15 kt.** So ändert sich für keinen Flug etwas, und kein bestehender Test musste sich ändern. Ein einzelner Ausreißer über 15 kt im Stand zeigt im Bereich Flug weiter für eine Sekunde eine Meldung; in Planung und Nachbereitung erst über 40 kt.
+- **Die übrigen Meldungen bleiben in der Planung,** zum Beispiel das Alter der Luftfahrtdaten.
