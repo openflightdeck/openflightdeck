@@ -1255,7 +1255,7 @@ Der Knopf stand als einzelner grauer Knopf in einer eigenen Zeile unter dem Feld
 
 | Bild | Was es zeigt |
 | --- | --- |
-| ![](img/c3-flugplan-planung-kraftstoff.jpg) | Planung, Schritt „Flugzeug“, nach dem Sprung vom Flugplan: die Zeile „Kraftstoff an Bord“ hinterlegt, im Feld die Vorgabe „voll 100“, darunter gleich „Reserve“ |
+| ![](img/c3-flugplan-planung-kraftstoff.jpg) | (Bild am 28.12.2026 neu aufgenommen, es zeigt die Zeile jetzt mit dem Knopf in der Zeile.) Planung, Schritt „Flugzeug“, nach dem Sprung vom Flugplan: die Zeile „Kraftstoff an Bord“ hinterlegt, im Feld die Vorgabe „voll 100“, darunter gleich „Reserve“ |
 | ![](img/c3-flugplan-planung-kraftstoff-hoch.jpg) | Dasselbe im Hochformat |
 
 Gesehen im Simulator: ohne Angabe und mit getippter Menge, hoch und quer; keine leere Zeile, keine doppelte Linie. Der Weg vom Flugplan (Feld 19, „fehlt: Kraftstoff an Bord“, Menge tippen, „Zurück zum Flugplan“) geht wie zuvor.
@@ -1328,4 +1328,27 @@ Was gilt:
 - **Ohne Flugzeug und ohne Tankinhalt im Profil gibt es den Knopf nicht;** die Zeile sieht dann aus wie bisher.
 - **Nur für den Abflug,** nicht für „getankt“ an einer Zwischenlandung (wie am 27.12.2026).
 - **Sprachausgabe:** „Voll getankt, 100 Liter“, dazu der Zustand als gewählt oder nicht gewählt.
+
+### In der App und im Simulator
+
+Gesehen im Simulator (iPad Air 11 Zoll, Flug EDAZ → EDDC, Zweisitzer mit 100 l Tank), nicht auf dem iPad.
+
+| Bild | Was es zeigt |
+| --- | --- |
+| ![](img/c3-flugplan-planung-kraftstoff.jpg) | Quer, nach dem Sprung vom Flugplan: die Zeile hinterlegt, der Knopf aus, im Feld die Vorgabe „voll 100“ |
+| ![](img/c3-flugplan-planung-kraftstoff-hoch.jpg) | Dasselbe im Hochformat |
+| ![](img/c3-voll-getankt-an.jpg) | Quer, nach dem Tipp: der Knopf dunkel mit Haken, 100 im Feld, oben kein „mit vollem Tank gerechnet“ |
+| ![](img/c3-voll-getankt-an-hoch.jpg) | Dasselbe im Hochformat |
+| ![](img/c3-voll-getankt-nacht-hoch.jpg) | Bei Nacht |
+
+- **Gebaut:** Der Knopf steht zwischen Beschriftung und Feld und ist so hoch wie das Feld. Ob es ihn gibt und ob er an ist, kommt allein vom Kern (`flight.fullTank`). Tipp bei aus: `flight_fill_tank`; Tipp bei an: die Angabe wird zurückgenommen. Das Feld folgt dem Kern (an: die Menge, aus: leer mit der Vorgabe); der übernommene Text geht nicht noch einmal an den Kern.
+- **Gesehen:** hoch und quer, Tag und Nacht, nichts abgeschnitten, nichts bricht um. Aus, an, zweiter Tipp: Feld und Einheit bleiben am Platz, der Knopf wird mit dem Haken nach links breiter. Von Hand: „100“ schaltet ihn an, „60“ aus, ein leeres Feld aus. Abgelehnte Menge („105“): Meldung, Feld rot, Knopf grau; ein Tipp auf den Knopf setzt 100 ohne Rot. Oben kommt und geht „mit vollem Tank gerechnet“. Ohne Flugzeug und mit einem Flugzeug ohne Tankinhalt: kein Knopf. Anderes Flugzeug mit kleinerem Tank: der Knopf ist aus und nennt gesprochen dessen Menge. Weg vom Flugplan (Feld 19): Zeile hinterlegt, Tipp auf den Knopf, „Zurück zum Flugplan“, die Lücke ist geschlossen.
+- **Nicht gesehen:** die eingeblendete Tastatur (im Simulator ist eine angeschlossen), VoiceOver gehört (nur Text und Zustand gelesen), das iPad.
+
+Aufgefallen:
+
+- **Steht die Liste ganz oben, rückt die Zeile beim Umschalten doch,** im Hochformat um 76 Punkte. Der Grund ist die Liste „Punkte offen“ oben im Schritt: Mit der Angabe fällt dort der Punkt „Kraftstoff: … Was an Bord ist, ist nicht angegeben“ weg, ohne Angabe kommt er wieder. Das war beim Tippen von Hand schon so, fällt mit einem Knopf aber mehr auf, weil er unter dem Finger wegrückt. Ist „Punkte offen“ aus dem Bild gerollt (quer der übliche Fall, auch nach dem Sprung vom Flugplan), bleibt alles stehen. Nichts daran geändert: Das betrifft die Liste der offenen Punkte, nicht den Knopf, und ist eine Frage an Rene.
+- **Die Schreibmarke bleibt nach dem Tipp im Feld,** die Tastatur also offen wie nach einer Eingabe von Hand. Nimmt die App sie weg, rollt die Liste.
+- **Der Schritt „Flugzeug“ bekommt durch den Tipp nicht von selbst den Haken,** anders als im Entwurf: Dort war nichts anderes offen, in der App ist es oft noch „Masse und Schwerpunkt“.
+- **Der Knopf hat die Ecken der Wortknöpfe (Radius 10), das Feld daneben 8.**
 
