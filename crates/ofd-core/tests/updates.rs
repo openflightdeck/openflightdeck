@@ -146,7 +146,17 @@ fn done(core: &mut Core, command: Command) {
 }
 
 fn plan(core: &mut Core, expensive: bool, seconds: f64) -> UpdatePlan {
+    plan_with(core, true, expensive, seconds)
+}
+
+/// Die Frage der App ohne Netz.
+fn plan_offline(core: &mut Core, seconds: f64) -> UpdatePlan {
+    plan_with(core, false, false, seconds)
+}
+
+fn plan_with(core: &mut Core, online: bool, expensive: bool, seconds: f64) -> UpdatePlan {
     let command = Command::PlanUpdates {
+        online,
         expensive,
         clock: clock(seconds),
     };
@@ -376,10 +386,11 @@ fn app_008_no_switch_in_flight() {
     done(&mut core, Command::ReloadData);
     assert_eq!(version(&core), OLD);
 
-    // Nach dem Flug gilt der neue Stand mit der nächsten Frage.
+    // Nach dem Flug gilt der neue Stand mit der nächsten Frage, auch wenn
+    // es am Platz kein Netz gibt.
     set_phase(&mut core, Phase::Debrief, 600.0);
     assert_eq!(version(&core), OLD);
-    plan(&mut core, false, 610.0);
+    plan_offline(&mut core, 610.0);
     assert_eq!(version(&core), NEW);
     let state = core.display(clock(611.0));
     assert_eq!(shown(&state, PackageKind::AeroLayer).as_deref(), Some(NEW));
@@ -456,8 +467,17 @@ fn app_008_small_packages_load_by_themselves() {
         "Noch nicht nach neuen Daten gesehen"
     );
     assert!(!core.update_status(clock(0.0), false).fetches);
+    // Ohne Netz verlangt der Kern nichts, und es zählt nicht als
+    // Fehlversuch.
+    let offline = UpdatePlan {
+        next_check: ASK_AGAIN,
+        ..UpdatePlan::default()
+    };
+    assert_eq!(plan_offline(&mut core, 0.0), offline);
+    assert_eq!(plan_offline(&mut core, 0.5), offline);
+    assert_eq!(core.update_status(clock(0.5), false).problem, None);
 
-    // Die erste Frage: nachsehen.
+    // Die erste Frage mit Netz: nachsehen.
     assert_eq!(
         plan(&mut core, false, 1.0),
         UpdatePlan {

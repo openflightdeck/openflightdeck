@@ -447,6 +447,9 @@ pub enum Command {
     /// eines Flugs gewartet hat, gilt ab diesem Aufruf, wenn das Flugzeug
     /// steht und der Bereich nicht „Flug“ ist.
     PlanUpdates {
+        /// Ob das Gerät gerade Netz hat. Ohne Netz verlangt der Kern
+        /// nichts und zählt auch keinen Fehlversuch.
+        online: bool,
         /// Ob die Verbindung nach Menge kostet (Mobilfunk, Hotspot).
         expensive: bool,
         /// Jetzt.
@@ -1999,6 +2002,7 @@ mod tests {
                 clock,
             },
             Command::PlanUpdates {
+                online: true,
                 expensive: false,
                 clock,
             },

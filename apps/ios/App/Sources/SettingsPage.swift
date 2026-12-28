@@ -24,6 +24,8 @@ struct SettingsPage: View {
     @State private var winds: WindsStatusView?
     /// Der Schalter zum Blatt des Zielplatzes, mit seinen Texten aus dem Kern.
     @State private var arrival: ArrivalSettingView?
+    /// Das Nachsehen nach neuen Daten, mit seinen Texten aus dem Kern.
+    @State private var updates: UpdateStatusView?
 
     private static let sections = settingsSections()
     /// Breite der Spalte mit den Abschnitten.
@@ -69,6 +71,7 @@ struct SettingsPage: View {
                 notams = model.notamStatus()
                 winds = model.windsStatus()
                 arrival = model.arrivalSetting()
+                updates = model.updateStatus()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -140,6 +143,26 @@ struct SettingsPage: View {
             Text("Auf dem Gerät")
         } footer: {
             Text("Benutzt werden nur Pakete, deren Signatur und Prüfsummen stimmen.")
+        }
+
+        if let updates {
+            Section {
+                Text(updates.line)
+                    .font(.subheadline)
+                    .foregroundStyle(updates.failed ? Color.red : Color.primary)
+                    .monospacedDigit()
+                Toggle(updates.label, isOn: Binding(
+                    get: { updates.wifiOnly },
+                    set: { wanted in
+                        model.setUpdatesWifiOnly(wanted)
+                        self.updates = model.updateStatus()
+                    }
+                ))
+            } header: {
+                Text(updates.header)
+            } footer: {
+                Text(updates.note)
+            }
         }
 
         Section {

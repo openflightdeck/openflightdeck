@@ -48,9 +48,9 @@ Rene hat am 27.12.2026 bestellt, dass die App das Paket des Testlaufs selbst hol
 ## Nicht entschieden und nicht gebaut
 
 - **NOTAMs für alle Nutzer ohne Token.** Der Weg über ein Token im Bau ist nur für den Testlauf. Für alle Nutzer muss die Ablage öffentlich lesbar sein; das geht erst, wenn die Lizenz geklärt ist (0011). Der Kern braucht dann nur eine andere Adresse.
-- **Der tägliche Lauf für Navigationsdaten und Luftfahrtlayer** (APP-005). Er braucht einen Weg, den Export von openAIP ohne Mensch zu holen; der Bucket des Exports hat am 27.12.2026 einen Abruf ohne Konto abgelehnt.
+- **Der tägliche Lauf für Navigationsdaten und Luftfahrtlayer** (APP-005) ist seit dem 28.12.2026 gebaut und in [0014](0014-luftfahrtdaten-im-takt.md) festgelegt.
 - **NOTAMs für alle Nutzer.** Dafür fehlen der Betriebszugang zum Dienst und die Klärung der Lizenz (0011). Solange bleibt die Ablage privat.
-- Wie die App sich verhält, wenn sie selbst lädt (wann sie nachsieht, wann sie Navigationsdaten wechselt), und das Aufräumen alter Releases.
+- Wie die App sich verhält, wenn sie selbst lädt, und das Aufräumen alter Releases: ebenfalls in [0014](0014-luftfahrtdaten-im-takt.md).
 
 ## Folgen
 

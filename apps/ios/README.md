@@ -96,6 +96,12 @@ Die Ablage ist ein privates Repository. Die App braucht deshalb einen Lesezugang
 
 **Das Token landet lesbar in der App. Ein Bau mit dieser Zeile wird nie weitergegeben, auch nicht über TestFlight.** Ohne die Zeile holt die App nichts und verhält sich wie vorher; NOTAM-Pakete lassen sich dann weiter von Hand in die Paketablage legen. `-ofdNoNotamFeed YES` startet auch mit Token ohne Holen, für Bildschirmfotos mit einem festen Stand.
 
+## Luftfahrtdaten von selbst aktuell
+
+Navigationsdaten und Luftfahrtlayer hält die App selbst aktuell (APP-008, [docs/decisions/0014-luftfahrtdaten-im-takt.md](../../docs/decisions/0014-luftfahrtdaten-im-takt.md)): Sie sieht beim Start, beim Zurückkommen nach vorn und höchstens einmal in der Stunde in der Liste der Releases nach, lädt ein neues Paar und benutzt es, sobald das Flugzeug steht und der Bereich nicht „Flug“ ist. Was wann zu tun ist, sagt der Kern (`UpdateLoader.swift` holt nur). Die Ablage ist öffentlich; ein Zugang ist dafür nicht nötig. Unter Einstellungen › „Daten“ steht im Abschnitt „Von selbst aktuell“, wann zuletzt nachgesehen wurde, und der Schalter „Nur im WLAN laden“. Zu Basiskarte, Gelände und Schummerung erscheint nur eine Meldung mit „Laden“ und „Später“.
+
+`-ofdNoUpdates YES` startet ohne Nachsehen, für Bildschirmfotos mit einem festen Stand.
+
 ## Auf ein echtes iPad bringen
 
 Einmalig:

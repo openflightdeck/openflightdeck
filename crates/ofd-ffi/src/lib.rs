@@ -30,7 +30,7 @@ use ofd_core::next_zone::contact_line;
 use ofd_core::notam_feed::FeedProgress;
 use ofd_core::pages::{aircraft_row, checklist_edit_row, checklist_run_row, flight_row, log_row};
 use ofd_core::time::{german_date, german_moment, unix_seconds, utc_from_unix};
-use ofd_core::updates::UpdatePlan;
+use ofd_core::updates::{self, UpdatePlan};
 use ofd_core::weather::category_code;
 use ofd_core::{
     AircraftEntry, FilingMark, FlightPlanView, FplField, FplGapNote, FplTarget, LogEdit, LogEntry,
@@ -5891,6 +5891,10 @@ pub struct UpdatePlanView {
     pub load: Vec<String>,
     /// In wie vielen Sekunden die App frühestens wieder fragen soll.
     pub next_check_s: f64,
+    /// Ob mit dieser Frage ein geladener Stand in Gebrauch gekommen ist,
+    /// der auf das Ende eines Flugs gewartet hat. Die App lädt dann den
+    /// Kartenstil neu.
+    pub data_changed: bool,
 }
 
 impl From<UpdatePlan> for UpdatePlanView {
@@ -5899,6 +5903,7 @@ impl From<UpdatePlan> for UpdatePlanView {
             fetch_catalog: plan.fetch_catalog,
             load: plan.load,
             next_check_s: plan.next_check.as_secs_f64(),
+            data_changed: false,
         }
     }
 }
@@ -5906,12 +5911,18 @@ impl From<UpdatePlan> for UpdatePlanView {
 /// Stand des Nachsehens nach neuen Daten, für „Einstellungen“ (APP-008).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct UpdateStatusView {
+    /// Überschrift des Abschnitts.
+    pub header: String,
     /// Der Stand in einem Satz.
     pub line: String,
     /// Ob der letzte Versuch scheiterte.
     pub failed: bool,
+    /// Der Name des Schalters: „Nur im WLAN laden“.
+    pub label: String,
     /// Ob die App nur im WLAN lädt.
     pub wifi_only: bool,
+    /// Was unter dem Schalter steht.
+    pub note: String,
 }
 
 /// Was aus dem Geladenen geworden ist.
@@ -8128,17 +8139,37 @@ impl FlightDeck {
 
     /// Fragt den Kern, ob nach neuen Daten zu sehen oder etwas zu laden ist
     /// (APP-008). Die App ruft das beim Start, beim Zurückkommen nach vorn
-    /// und danach nach `next_check_s` auf. `expensive` sagt, ob die
+    /// und danach nach `next_check_s` auf, auch ohne Netz: Mit dieser Frage
+    /// gilt ein geladener Stand, der auf das Ende eines Flugs gewartet
+    /// hat. `online` sagt, ob das Gerät Netz hat, `expensive`, ob die
     /// Verbindung nach Menge kostet (Mobilfunk, persönlicher Hotspot).
     pub fn updates_plan(
         &self,
+        online: bool,
         expensive: bool,
         monotonic_s: f64,
         unix_s: f64,
     ) -> Result<UpdatePlanView, AppError> {
         let clock = Clock::from_seconds(monotonic_s, unix_s)?;
-        match self.execute(Command::PlanUpdates { expensive, clock })? {
-            Outcome::UpdatePlan(plan) => Ok(plan.into()),
+        let in_use = |core: &Core| -> Vec<String> {
+            ofd_core::PackageKind::ALL
+                .into_iter()
+                .filter_map(|kind| core.library().current(kind))
+                .map(|package| package.id.name())
+                .collect()
+        };
+        let mut core = self.core();
+        let before = in_use(&core);
+        let command = Command::PlanUpdates {
+            online,
+            expensive,
+            clock,
+        };
+        match core.execute(command)? {
+            Outcome::UpdatePlan(plan) => Ok(UpdatePlanView {
+                data_changed: in_use(&core) != before,
+                ..plan.into()
+            }),
             other => Err(unexpected(&other)),
         }
     }
@@ -8246,9 +8277,12 @@ impl FlightDeck {
         let clock = Clock::from_seconds(monotonic_s, unix_s)?;
         let status = self.core().update_status(clock, expensive);
         Ok(UpdateStatusView {
+            header: updates::SETTING_HEADER.to_owned(),
             line: status.line,
             failed: status.problem.is_some(),
+            label: updates::WIFI_ONLY_LABEL.to_owned(),
             wifi_only: status.wifi_only,
+            note: updates::SETTING_NOTE.to_owned(),
         })
     }
 
@@ -8959,7 +8993,7 @@ mod tests {
         let status = app.update_status(false, 0.0, unix).unwrap();
         assert_eq!(status.line, "Noch nicht nach neuen Daten gesehen");
         assert!(!status.failed && !status.wifi_only);
-        let plan = app.updates_plan(false, 0.0, unix).unwrap();
+        let plan = app.updates_plan(true, false, 0.0, unix).unwrap();
         assert!(plan.fetch_catalog && plan.load.is_empty());
 
         // Scheitert das Holen, sagt der Stand es, und die App wartet.
@@ -8971,11 +9005,11 @@ mod tests {
             status.line,
             "Nachsehen gescheitert: Die Ablage antwortet mit Status 502."
         );
-        let wait = app.updates_plan(false, 2.0, unix + 2.0).unwrap();
+        let wait = app.updates_plan(true, false, 2.0, unix + 2.0).unwrap();
         assert!(!wait.fetch_catalog);
         assert_eq!(wait.next_check_s, 59.0);
         assert!(
-            app.updates_plan(false, 61.0, unix + 61.0)
+            app.updates_plan(true, false, 61.0, unix + 61.0)
                 .unwrap()
                 .fetch_catalog
         );
@@ -9063,7 +9097,7 @@ mod tests {
         assert!(again.restore_updates("kaputt".to_owned()).is_err());
         assert_eq!(again.updates_snapshot(), saved);
         // Über Mobilfunk bleibt mit dem Schalter alles liegen.
-        let plan = again.updates_plan(true, 100.0, unix + 100.0).unwrap();
+        let plan = again.updates_plan(true, true, 100.0, unix + 100.0).unwrap();
         assert!(plan.fetch_catalog);
         app.updates_loaded(200.0, unix + 200.0).unwrap();
         let _ = std::fs::remove_dir_all(&root);

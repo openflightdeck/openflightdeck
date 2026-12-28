@@ -1207,6 +1207,18 @@ Gesehen im Simulator, bei Tag und Nacht, hoch und quer. Auf dem iPad ist davon n
 - **Die Bildschirmtastatur** habe ich auf der Seite „Flugplan“ und in der Planung im Hochformat gesehen: Feld und „Voll getankt“ stehen über ihr. Im Querformat lief der Simulator mit der Tastatur des Mac.
 - **Nicht gesehen:** Abflugzeit, Route und Navlog als Ziel in der Planung (gleicher Weg wie beim Flugzeug, nur ein anderer Abschnitt), das Kennzeichen als Ziel in „Flugzeug ändern“ (Reisegeschwindigkeit und Verbrauch sind gesehen), die zusammengefassten Zeilen im Hochformat und bei Nacht, ein Flug mit mehreren Etappen, die Sprachausgabe mit eingeschaltetem VoiceOver (die Texte stehen im Baum der Bedienungshilfen so, wie oben genannt).
 
+## Luftfahrtdaten von selbst aktuell (28.12.2026, APP-008)
+
+Die App holt Navigationsdaten und Luftfahrtlayer jetzt selbst ([decisions/0014](decisions/0014-luftfahrtdaten-im-takt.md)). Dafür ist kein neues Bedienelement auf der Karte entstanden; alles steht an Stellen, die es schon gibt:
+
+- **Der Wechsel der Daten ist eine Meldung** links oben wie jede andere: „Luftfahrtdaten aktualisiert“, darunter der Stand. Sie hat keinen Knopf, steht zwei Minuten und geht von selbst (wie „Route geändert“). Im Bereich Flug gibt es sie nie, weil die Daten dort nicht wechseln.
+- **Ein großes Paket ist eine Meldung mit zwei Knöpfen:** „Neue Basiskarte verfügbar“, darunter „3,1 GB · Stand 20.12.2026“, rechts „Laden“ (schwarz) und „Später“ (grau), im Aufbau der Meldung zur Simulation. Sie steht nur in Planung und Nachbereitung, nie im Bereich Flug und nie, solange das Flugzeug rollt. „Laden“ öffnet Einstellungen, „Daten“, wo der Fortschritt des Pakets wie bisher steht; „Später“ nimmt die Meldung für sieben Tage weg.
+- **Der Stand und der Schalter stehen unter Einstellungen, „Daten“** im neuen Abschnitt „Von selbst aktuell“ zwischen „Auf dem Gerät“ und „Auf der Ablage“: ein Satz („Zuletzt nach neuen Daten gesehen vor 12 min · Luftfahrtdaten sind aktuell“, bei einem Fehlversuch rot mit dem Grund) und der Schalter „Nur im WLAN laden“. Die Texte kommen aus dem Kern, wie beim Schalter zum Zielplatz.
+- **Das Briefing** sagt in der Zeile „Daten“, wenn die App länger als sieben Tage nicht nachsehen konnte. Eine eigene Zeile gibt es dafür nicht.
+- **Was sich nicht geändert hat:** Stand und Alter jeder Quelle stehen weiter in der Zeile unten und unter Einstellungen; die Meldung zu veralteten Daten bleibt, wie sie ist.
+
+Auslegungen, die Renes Wort brauchen: „Laden“ führt zu den Einstellungen statt die Meldung nur verschwinden zu lassen, damit zu sehen ist, dass etwas geschieht. Der Abschnitt heißt „Von selbst aktuell“. Die Meldung zum Wechsel erscheint auf jeder Seite, nicht nur auf der Karte.
+
 ## Meldungen zu Lufträumen am Boden (27.12.2026)
 
 Rene am 27.12.2026 vom iPad: In der Planung tauchte immer wieder für eine Sekunde eine Meldung zu einem Beschränkungsgebiet auf („Warnung · Im Luftraum · bestätigt“) und schob die Seite hin und her. Seine Frage dazu: ob es nicht erst im Bereich Flug Sinn ergibt, das anzuzeigen.

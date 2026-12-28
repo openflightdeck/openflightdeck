@@ -1701,13 +1701,27 @@ impl Core {
                 self.notam_feed.failed(status, retry_after, clock.monotonic);
                 Ok(Outcome::Done)
             }
-            Command::PlanUpdates { expensive, clock } => {
+            Command::PlanUpdates {
+                online,
+                expensive,
+                clock,
+            } => {
                 self.last_clock.set(Some(clock));
                 self.settle_data(&clock);
                 if self.library_root.is_none() {
                     // Ohne Paketablage gibt es nichts zu holen.
                     return Ok(Outcome::UpdatePlan(UpdatePlan {
                         next_check: updates::CHECK_EVERY,
+                        ..UpdatePlan::default()
+                    }));
+                }
+                if !online {
+                    // Ohne Netz ist nichts zu holen, und es ist auch kein
+                    // Fehlversuch: Sobald es Netz gibt, fragt die App
+                    // wieder.
+                    self.updates.asked();
+                    return Ok(Outcome::UpdatePlan(UpdatePlan {
+                        next_check: updates::ASK_AGAIN,
                         ..UpdatePlan::default()
                     }));
                 }

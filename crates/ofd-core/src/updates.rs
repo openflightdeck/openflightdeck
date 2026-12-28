@@ -63,6 +63,15 @@ pub const POSTPONE_DAYS: i64 = 7;
 /// So lange steht nach einem Wechsel der Daten die Meldung dazu.
 pub const UPDATED_NOTICE: Duration = Duration::from_secs(120);
 
+/// Überschrift des Abschnitts unter „Einstellungen“, „Daten“.
+pub const SETTING_HEADER: &str = "Von selbst aktuell";
+
+/// Der Schalter unter „Einstellungen“, „Daten“.
+pub const WIFI_ONLY_LABEL: &str = "Nur im WLAN laden";
+
+/// Was unter dem Schalter steht.
+pub const SETTING_NOTE: &str = "Navigationsdaten und Luftfahrtlayer lädt die App von selbst,      sobald es Netz gibt; zusammen sind das rund 25 MB. Ein neuer Stand gilt nie im Flug,      sondern erst am Boden. Große Pakete wie die Basiskarte bietet die App nur an und lädt sie      erst auf „Laden“.";
+
 const SECONDS_PER_DAY: i64 = 86_400;
 const SNAPSHOT_FORMAT: u32 = 1;
 
@@ -275,6 +284,11 @@ impl Updates {
         self.checked = saved.checked;
         self.unfinished = saved.unfinished;
         self.postponed = saved.postponed;
+    }
+
+    /// Merkt sich, dass eine App fragt, auch wenn sie gerade kein Netz hat.
+    pub(crate) fn asked(&mut self) {
+        self.asked = true;
     }
 
     /// Ob die App nur im WLAN lädt.

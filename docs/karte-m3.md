@@ -38,7 +38,7 @@ Gebaut mit `ofd-pipeline layers` und `pipeline/karte/luftfahrtlayer.sh` aus eine
 
 | Punkt | Wert |
 | --- | --- |
-| Werkzeug | tippecanoe 2.79.0 |
+| Werkzeug | tippecanoe 2.79.0. Die Fassung ist nicht gleichgültig: 2.49.0 schrieb am 28.12.2026 mit demselben Aufruf ohne Meldung nur 5666 der 32 389 Objekte; seitdem zählt `ofd-pipeline layer-check` nach (NAV-019) |
 | Eingabe | 764 Lufträume, 1369 Flugplätze, 86 Navaids, 29 834 Hindernisse, 336 Meldepunkte |
 | Ergebnis | `luftfahrt.pmtiles`, 12,5 MB, Zoom 3 bis 12, 16 051 Kacheln |
 | Vollständigkeit bei Zoom 12 | alle 32 389 Objekte vorhanden, je Layer gezählt über die Kennung |
