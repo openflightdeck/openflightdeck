@@ -257,7 +257,7 @@ struct SettingsPage: View {
             } header: {
                 Text("NOTAM")
             } footer: {
-                Text("Die App holt NOTAMs nicht selbst. Sie liest das neueste signierte NOTAM-Paket aus ihrer Paketablage und nennt, wann es abgerufen wurde; nach zwölf Stunden gilt es als veraltet. \(notams.caveat)")
+                Text("\(notams.note) \(notams.caveat)")
             }
         }
     }

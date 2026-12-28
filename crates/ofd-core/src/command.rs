@@ -5,6 +5,7 @@
 //! Commands und zeigen deren [`Outcome`]; sie rechnen nichts selbst.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use std::sync::Arc;
@@ -28,6 +29,7 @@ use crate::layers::{Layer, ThemeChoice};
 use crate::loading::LoadingState;
 use crate::logbook::{LogEdit, LogEntryId, LogbookView};
 use crate::moving_map::{InspectMap, Inspection, Orientation};
+use crate::notam_feed::{FeedPlan, FeedProgress};
 use crate::notams::{FlightNotams, NotamStatus, NotamView};
 use crate::pages::{DebriefPage, Page};
 use crate::phase::{Phase, PhaseChange};
@@ -404,6 +406,37 @@ pub enum Command {
     /// Die App ruft das beim Start und danach regelmäßig auf; liegt nichts
     /// Neues vor, ändert sich nichts.
     LoadNotams {
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Fragt, was vom NOTAM-Paket der Ablage jetzt zu laden ist (NTM-006).
+    /// Die App lädt, was die Antwort nennt, in den Arbeitsordner und meldet
+    /// sich mit [`Command::AdvanceNotamFeed`] oder
+    /// [`Command::NotamFeedFailed`].
+    PlanNotamFeed {
+        /// Der Arbeitsordner; er gehört dem Holen allein.
+        staging: PathBuf,
+        /// Ob die App gerade wieder nach vorn gekommen ist. Dann wird
+        /// sofort nachgesehen, nicht erst zur nächsten Frist.
+        eager: bool,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Liest, was die App in den Arbeitsordner gelegt hat. Ein neues Paket
+    /// kommt nach voller Prüfung in die Paketablage und gilt sofort.
+    AdvanceNotamFeed {
+        /// Derselbe Arbeitsordner wie bei [`Command::PlanNotamFeed`].
+        staging: PathBuf,
+        /// Jetzt.
+        clock: Clock,
+    },
+    /// Ein Abruf der Ablage ist gescheitert. Der Abstand bis zum nächsten
+    /// Versuch wächst.
+    NotamFeedFailed {
+        /// Der HTTP-Status, wenn es eine Antwort gab.
+        status: Option<u16>,
+        /// Die Wartezeit, die die Ablage verlangt (`Retry-After`).
+        retry_after: Option<Duration>,
         /// Jetzt.
         clock: Clock,
     },
@@ -825,7 +858,7 @@ impl Command {
     /// Kennungen aller Commands, in der Reihenfolge der Varianten; die
     /// Schritte von [`Command::EditRoute`] und die Ebenen von
     /// [`Command::SetLayer`] stehen an deren Stelle.
-    pub const IDS: [&'static str; 126] = [
+    pub const IDS: [&'static str; 129] = [
         "data.describe",
         "route.plan",
         "data.reload",
@@ -896,6 +929,9 @@ impl Command {
         "winds.failed",
         "winds.restore",
         "notam.load",
+        "notam.feed.plan",
+        "notam.feed.advance",
+        "notam.feed.failed",
         "notam.flight",
         "notam.airport",
         "weather.radar",
@@ -1016,6 +1052,9 @@ impl Command {
             Self::WindsFailed { .. } => "winds.failed",
             Self::RestoreWinds { .. } => "winds.restore",
             Self::LoadNotams { .. } => "notam.load",
+            Self::PlanNotamFeed { .. } => "notam.feed.plan",
+            Self::AdvanceNotamFeed { .. } => "notam.feed.advance",
+            Self::NotamFeedFailed { .. } => "notam.feed.failed",
             Self::DescribeFlightNotams { .. } => "notam.flight",
             Self::DescribeAirportNotams { .. } => "notam.airport",
             Self::SetLayer { layer, .. } => layer.command_id(),
@@ -1190,6 +1229,10 @@ pub enum Outcome {
     WindsLoaded(WindsLoad),
     /// Antwort auf [`Command::LoadNotams`]: der Stand danach.
     NotamsLoaded(NotamStatus),
+    /// Antwort auf [`Command::PlanNotamFeed`].
+    NotamFeedPlan(FeedPlan),
+    /// Antwort auf [`Command::AdvanceNotamFeed`].
+    NotamFeedProgress(FeedProgress),
     /// Antwort auf [`Command::DescribeFlightNotams`].
     FlightNotams(Box<FlightNotams>),
     /// Antwort auf [`Command::DescribeAirportNotams`].
@@ -1347,6 +1390,12 @@ pub enum CoreError {
     },
     /// Das Paket ist in Ordnung, enthält aber keine NOTAMs.
     NotNotams,
+    /// Die Ablage der NOTAM-Pakete hat etwas geantwortet, das kein Stand
+    /// ist.
+    FeedAnswer,
+    /// Der Kern läuft ohne Paketablage; ein geholtes Paket hätte keinen
+    /// Platz.
+    NoLibrary,
     /// Die NOTAM-Datei eines geprüften Pakets ließ sich nicht lesen.
     Notam(ofd_notam::NotamError),
     /// Eine Checkliste ist unbrauchbar.
@@ -1520,6 +1569,8 @@ impl fmt::Display for CoreError {
             ),
             Self::Weather { detail } => write!(f, "Wetter nicht geladen: {detail}"),
             Self::NotNotams => f.write_str("das Paket enthält keine NOTAMs"),
+            Self::FeedAnswer => f.write_str("die Antwort der NOTAM-Ablage ist unbrauchbar"),
+            Self::NoLibrary => f.write_str("keine Paketablage; ein Paket hätte keinen Platz"),
             Self::Notam(err) => write!(f, "{err}"),
             Self::Checklist(err) => write!(f, "{err}"),
             Self::UnknownChecklist { id } => write!(
@@ -1636,6 +1687,7 @@ impl From<PositionError> for CoreError {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
     use std::time::Duration;
 
     use ofd_alerts::AlertSettings;
@@ -1849,6 +1901,20 @@ mod tests {
                 clock,
             },
             Command::LoadNotams { clock },
+            Command::PlanNotamFeed {
+                staging: PathBuf::new(),
+                eager: false,
+                clock,
+            },
+            Command::AdvanceNotamFeed {
+                staging: PathBuf::new(),
+                clock,
+            },
+            Command::NotamFeedFailed {
+                status: None,
+                retry_after: None,
+                clock,
+            },
             Command::DescribeFlightNotams { clock },
             Command::DescribeAirportNotams {
                 icao: "EDAZ".to_owned(),

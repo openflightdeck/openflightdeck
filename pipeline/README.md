@@ -143,7 +143,7 @@ cargo run --release -p ofd-pipeline -- notam \
 
 Das Skript ruft den NOTAM-Dienst der FAA für Deutschland ab (20 Abfragen: je herausgebender Stelle, je Fluginformationsgebiet, in zwölf Kreisen von 100 NM) und nennt am Ende den Aufruf der Pipeline mit dem Zeitpunkt des Abrufs. Die Zugangsdaten liest es aus `~/.config/openflightdeck/nms.env`; sie stehen nie im Repository und nie in der Ausgabe. Scheitert eine Abfrage, bricht es ab.
 
-Der zweite Schritt liest jede Antwort, legt wortgleiche Einträge zusammen und schreibt `notam.json` mit dem Wortlaut jedes NOTAM, der herausgebenden Stelle und dem Zeitpunkt der letzten Änderung, dazu `manifest.json` und `manifest.sig`. Der Bericht `<ausgabeordner>-bericht.txt` nennt, was gelesen wurde und was nicht: ersetzte und aufgehobene NOTAMs, Prüflisten, Einträge, die der Leser nicht versteht, ungelesene Zeitpläne. Ohne ein einziges lesbares NOTAM entsteht kein Paket.
+Der zweite Schritt liest jede Antwort, legt wortgleiche Einträge zusammen und schreibt `notam.json` mit dem Wortlaut jedes NOTAM, der herausgebenden Stelle und dem Zeitpunkt der letzten Änderung, dazu `manifest.json` und `manifest.sig`. Die Ausgabe des Programms nennt, was gelesen wurde und was nicht: ersetzte und aufgehobene NOTAMs, Prüflisten, Einträge, die der Leser nicht versteht, ungelesene Zeitpläne. Ohne ein einziges lesbares NOTAM entsteht kein Paket.
 
 Das Paket gehört in die Paketablage der App (`Library/Pakete`); die App liest das neueste. **Die Lizenz der NOTAM-Daten ist nicht geklärt: Antworten und Pakete bleiben außerhalb des Repositorys und werden nicht veröffentlicht** (siehe [docs/decisions/0011-notams.md](../docs/decisions/0011-notams.md)).
 
@@ -165,6 +165,8 @@ gh variable set NOTAM_LAUF --body aus         # abschalten
 ```
 
 Ein Lauf von Hand, etwa zur Probe auf dem eigenen Rechner: `tools/notam/lauf.sh <ofd-pipeline> <leerer arbeitsordner>` mit den Angaben aus dem Kopf des Skripts.
+
+Die App holt das Paket von dort selbst (NTM-006), wenn ihr Bau einen Lesezugang zur Ablage mitbringt; wie, steht in [apps/ios/README.md](../apps/ios/README.md) unter „NOTAMs von der Ablage des Testlaufs“.
 
 ## Pakete für Karte und Gelände
 

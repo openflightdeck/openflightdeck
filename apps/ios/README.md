@@ -86,6 +86,17 @@ Denselben Bau macht die CI (`.github/workflows/ios.yml`), aber nur, wenn sich di
 - **Mitlesen, was der Empfänger liefert:** `xcrun devicectl device process launch --console --terminate-existing --device <UDID> -- <Bundle-ID> -ofdLogFixes YES` schreibt jeden Fix mit Abstand, Alter und Genauigkeit auf die Konsole. Das iPad muss dafür entsperrt sein.
 - **Position im Simulator:** `xcrun simctl location <gerät> set 52.2036,13.1586` setzt eine Position, `xcrun simctl location <gerät> clear` nimmt sie wieder weg. So lässt sich der Hinweis „Keine Position“ prüfen.
 
+## NOTAMs von der Ablage des Testlaufs
+
+Während des NOTAM-Testlaufs ([docs/decisions/0013-datenlauf.md](../../docs/decisions/0013-datenlauf.md)) holt die App das stündliche Paket selbst (NTM-006): beim Start, danach alle 15 Minuten und sofort, wenn sie wieder nach vorn kommt. Was zu laden ist, sagt der Kern; er prüft Signatur und Prüfsummen und nimmt nur ein Paket, das neuer ist als das geladene. Unter Einstellungen › „Wetter und NOTAM“ und auf der Seite „NOTAM“ steht unter dem Paket, wann zuletzt nachgesehen wurde oder warum das Holen scheiterte.
+
+Die Ablage ist ein privates Repository. Die App braucht deshalb einen Lesezugang, und der steckt nur im eigenen Bau:
+
+1. Bei GitHub ein Token anlegen, das nur lesen darf: Settings › Developer settings › Fine-grained tokens, „Resource owner“ `openflightdeck`, „Only select repositories“ `notam-test`, unter „Repository permissions“ nur „Contents: Read-only“.
+2. In `apps/ios/Local.xcconfig` (nicht eingecheckt) die Zeile `OFD_NOTAM_TOKEN = github_pat_…` eintragen, dann `xcodegen` und neu bauen.
+
+**Das Token landet lesbar in der App. Ein Bau mit dieser Zeile wird nie weitergegeben, auch nicht über TestFlight.** Ohne die Zeile holt die App nichts und verhält sich wie vorher; NOTAM-Pakete lassen sich dann weiter von Hand in die Paketablage legen. `-ofdNoNotamFeed YES` startet auch mit Token ohne Holen, für Bildschirmfotos mit einem festen Stand.
+
 ## Auf ein echtes iPad bringen
 
 Einmalig:
