@@ -1931,6 +1931,84 @@ fn fuel_004_full_tank_becomes_the_pilots_statement() {
     );
 }
 
+/// FUEL-004: Der Knopf „Voll getankt“ steht in der Zeile „Kraftstoff an
+/// Bord“, solange das Flugzeug seinen Tankinhalt nennt, und zeigt, ob der
+/// volle Tank die Angabe des Piloten ist. Ein Tank, den die Planung nur
+/// annimmt, schaltet ihn nicht ein; ein zweiter Tipp nimmt die Angabe
+/// zurück.
+#[test]
+fn fuel_004_full_tank_button_stays_and_shows_its_state() {
+    let mut core = core();
+    append(&mut core, "EDAZ");
+    append(&mut core, "EDDC");
+    // Ohne Flugzeug gibt es den Knopf nicht.
+    assert_eq!(core.flight_status().full_tank(), None);
+
+    let mut core = self::core();
+    let id = ready_to_file(&mut core);
+    // 112 l angegeben, der Tank fasst 150 l: Der Knopf steht da und ist aus.
+    let button = core.flight_status().full_tank().unwrap();
+    assert_eq!(button.label, "Voll getankt");
+    assert_eq!(button.fuel, liters(150.0));
+    assert!(!button.stated);
+
+    // Nichts angegeben: Die Planung nimmt den vollen Tank an. Das ist keine
+    // Angabe, der Knopf bleibt aus.
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: None,
+            clock: clock(0.0),
+        },
+    );
+    assert!(plan(&mut core).fuel.assessed().unwrap().assumed_full);
+    assert!(!core.flight_status().full_tank().unwrap().stated);
+
+    // Ein Tipp: Der volle Tank ist angegeben, der Knopf bleibt stehen und
+    // ist an.
+    route(&mut core, Command::FillTank { clock: clock(0.0) });
+    let button = core.flight_status().full_tank().unwrap();
+    assert!(button.stated);
+    assert_eq!(button.label, "Voll getankt");
+    assert!(!plan(&mut core).fuel.assessed().unwrap().assumed_full);
+
+    // Der zweite Tipp nimmt die Angabe zurück: Es wird wieder mit dem
+    // vollen Tank gerechnet, ohne dass er angegeben wäre.
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: None,
+            clock: clock(0.0),
+        },
+    );
+    assert!(!core.flight_status().full_tank().unwrap().stated);
+    assert_eq!(core.flight_status().setup.fuel_on_board, None);
+    assert!(plan(&mut core).fuel.assessed().unwrap().assumed_full);
+
+    // Wer genau den vollen Tank von Hand eingibt, hat ihn auch angegeben.
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: Some(liters(150.0)),
+            clock: clock(0.0),
+        },
+    );
+    assert!(core.flight_status().full_tank().unwrap().stated);
+    // Eine andere Menge schaltet den Knopf aus.
+    route(
+        &mut core,
+        Command::SetFuelOnBoard {
+            fuel: Some(liters(100.0)),
+            clock: clock(0.0),
+        },
+    );
+    assert!(!core.flight_status().full_tank().unwrap().stated);
+
+    // Ein Flugzeug, das seinen Tankinhalt nicht nennt: kein Knopf.
+    reshape(&mut core, id, |profile| profile.usable_fuel = None);
+    assert_eq!(core.flight_status().full_tank(), None);
+}
+
 /// FPL-001, BRF-005: Die App gibt den Flugplan nicht auf; der Pilot hält
 /// fest, dass er es getan hat. Ändert sich der Flug danach, stimmt der
 /// aufgegebene Flugplan nicht mehr, und die App sagt es. „In Ordnung“ ist
