@@ -152,6 +152,8 @@ struct PageMessageSlot: View {
     @State private var reserved: CGFloat?
     /// Wie hoch die Meldungen gerade sind.
     @State private var height: CGFloat = 0
+    /// Zählt, wie oft die Seite wieder zu sehen war.
+    @State private var shownAgain = 0
 
     /// Breite der Meldungen neben der Überschrift.
     static var width: CGFloat { 400 }
@@ -192,7 +194,20 @@ struct PageMessageSlot: View {
                 }
             }
             .onChange(of: visible) { _, shown in
-                if shown { reserved = messages.isEmpty ? 0 : height }
+                guard shown else { return }
+                // Mit welchen Meldungen die Seite wieder erscheint, steht
+                // fest; wie hoch sie sind, erst wenn sie angeordnet sind.
+                // Die Höhe von eben gehört womöglich zu Meldungen, die es
+                // auf der Seite nicht gibt (UX-043).
+                reserved = messages.isEmpty ? 0 : nil
+                shownAgain += 1
+            }
+            .task(id: shownAgain) {
+                // Ändert sich die Höhe mit dem Erscheinen nicht, meldet sie
+                // sich nicht neu: Dann gilt die gemessene.
+                guard shownAgain > 0 else { return }
+                try? await Task.sleep(for: .milliseconds(60))
+                if reserved == nil, ready, visible { reserved = messages.isEmpty ? 0 : height }
             }
     }
 }

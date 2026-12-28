@@ -8,8 +8,9 @@
 //! Welche Seite offen ist und welcher Schritt, ist Zustand im Kern
 //! ([`PlanPlace`]) und wird über [`crate::Command::SetPlanView`] und
 //! [`crate::Command::SetPlanStep`] geändert, wie die Ebenen. Er übersteht
-//! keinen Neustart: Die App öffnet die Planung immer auf der Seite, im
-//! Schritt Route.
+//! keinen Neustart: Die App öffnet mit der Karte, im Schritt Route
+//! (UX-044). Wer in die Planung wechselt, einen Flug öffnet oder anlegt,
+//! steht auf der Seite.
 //!
 //! Wie es um einen Schritt steht, sagt hier eine Tabelle
 //! ([`open_points`]) in drei Stufen ([`StepState`]); die Oberfläche

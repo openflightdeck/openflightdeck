@@ -243,6 +243,9 @@ pub(crate) struct MessageInputs<'a> {
     pub simulation_ended: bool,
     pub traffic: Option<&'a TrafficStatus>,
     pub data: &'a [DataNotice],
+    /// Ob der Hinweis zum Alter der Daten hier steht: nur, wenn die Karte
+    /// zu sehen ist (UX-043). Alles andere zu den Daten steht überall.
+    pub data_age: bool,
     pub route: Option<&'a RouteDisplay>,
     pub highlight: Option<&'a str>,
     /// Was zuletzt an der Route im Flug geändert wurde, solange
@@ -539,7 +542,15 @@ pub(crate) fn messages(inputs: &MessageInputs<'_>) -> Vec<Message> {
     // Die Hinweise zu den Daten stehen zusammen in einem Feld: der erste
     // als Zeile, die übrigen darunter. So decken fehlende oder veraltete
     // Pakete die Karte nicht mit einem Feld je Paket zu.
-    let mut notices = data_lines(inputs.data).into_iter();
+    // Wie alt die Daten sind, steht auf jeder Seite in der Zeile der
+    // Quellen; als Meldung nur dort, wo `data_age` es sagt (UX-043).
+    let shown: Vec<DataNotice> = inputs
+        .data
+        .iter()
+        .filter(|notice| inputs.data_age || !matches!(notice, DataNotice::Outdated { .. }))
+        .cloned()
+        .collect();
+    let mut notices = data_lines(&shown).into_iter();
     if let Some(first) = notices.next() {
         let second = notices.next();
         let rest: Vec<String> = notices.collect();
@@ -856,6 +867,7 @@ mod tests {
             simulation_ended: false,
             traffic: None,
             data: &[],
+            data_age: true,
             route: None,
             highlight: None,
             route_change: None,

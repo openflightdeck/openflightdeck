@@ -1119,14 +1119,6 @@ struct FlightInputsSection: View {
                 field("Kraftstoff an Bord", text: $fuel, unit: "l", .fuel, placeholder: tankPlaceholder, rejected: fuelRejected)
                     .id(PlanEntryKind.fuelOnBoard)
                     .listRowBackground(jump?.entry == .fuelOnBoard ? Design.selectedRow : nil)
-                // „Voll getankt“ (FUEL-004): Ob es den Knopf gibt und
-                // welche Menge er nennt, sagt der Kern.
-                if let label = flight.fullTankLabel {
-                    HStack {
-                        WordButton(label) { fillTank() }
-                        Spacer(minLength: 0)
-                    }
-                }
                 field("Reserve", text: $reserve, unit: "min", .reserve, placeholder: reservePlaceholder)
             } header: {
                 Text("Kraftstoff an Bord")
@@ -1190,16 +1182,6 @@ struct FlightInputsSection: View {
                 model.setWind(fromDeg: Field.windFrom.value(windFrom), speedKt: Field.windSpeed.value(windSpeed))
             }
         }
-    }
-
-    /// „Voll getankt“: Der Kern macht den ausfliegbaren Tankinhalt zur
-    /// Angabe, und das Feld zeigt die Menge. Lehnt er ab, sagt eine Meldung
-    /// warum, und das Feld bleibt, wie es ist.
-    private func fillTank() {
-        focus = nil
-        guard model.fillTank() else { return }
-        fuelRejected = false
-        fuel = Format.input(model.route?.flight.fuelOnBoardL)
     }
 
     /// Wozu Flughöhe und QNH dienen, und welches QNH ohne Eingabe gilt.
