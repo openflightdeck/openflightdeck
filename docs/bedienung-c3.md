@@ -1212,12 +1212,35 @@ Gesehen im Simulator, bei Tag und Nacht, hoch und quer. Auf dem iPad ist davon n
 Die App holt Navigationsdaten und Luftfahrtlayer jetzt selbst ([decisions/0014](decisions/0014-luftfahrtdaten-im-takt.md)). Dafür ist kein neues Bedienelement auf der Karte entstanden; alles steht an Stellen, die es schon gibt:
 
 - **Der Wechsel der Daten ist eine Meldung** links oben wie jede andere: „Luftfahrtdaten aktualisiert“, darunter der Stand. Sie hat keinen Knopf, steht zwei Minuten und geht von selbst (wie „Route geändert“). Im Bereich Flug gibt es sie nie, weil die Daten dort nicht wechseln.
-- **Ein großes Paket ist eine Meldung mit zwei Knöpfen:** „Neue Basiskarte verfügbar“, darunter „3,1 GB · Stand 20.12.2026“, rechts „Laden“ (schwarz) und „Später“ (grau), im Aufbau der Meldung zur Simulation. Sie steht nur in Planung und Nachbereitung, nie im Bereich Flug und nie, solange das Flugzeug rollt. „Laden“ öffnet Einstellungen, „Daten“, wo der Fortschritt des Pakets wie bisher steht; „Später“ nimmt die Meldung für sieben Tage weg.
+- **Ein großes Paket ist eine Meldung mit zwei Knöpfen:** „Neue Basiskarte verfügbar“, darunter „3,1 GB · Stand 20.12.2026“, rechts „Laden“ (dunkel) und „Später“ (hell mit dunklem Rand), im Aufbau der Meldung zur Simulation. Beide Meldungen zeigen einen Pfeil nach unten im Kreis, kein Warndreieck: Ein neuer Stand und ein Angebot sind keine Warnung. Sie steht nur in Planung und Nachbereitung, nie im Bereich Flug und nie, solange das Flugzeug rollt. „Laden“ öffnet Einstellungen, „Daten“, wo der Fortschritt des Pakets wie bisher steht; „Später“ nimmt die Meldung für sieben Tage weg.
 - **Der Stand und der Schalter stehen unter Einstellungen, „Daten“** im neuen Abschnitt „Von selbst aktuell“ zwischen „Auf dem Gerät“ und „Auf der Ablage“: ein Satz („Zuletzt nach neuen Daten gesehen vor 12 min · Luftfahrtdaten sind aktuell“, bei einem Fehlversuch rot mit dem Grund) und der Schalter „Nur im WLAN laden“. Die Texte kommen aus dem Kern, wie beim Schalter zum Zielplatz.
 - **Das Briefing** sagt in der Zeile „Daten“, wenn die App länger als sieben Tage nicht nachsehen konnte. Eine eigene Zeile gibt es dafür nicht.
 - **Was sich nicht geändert hat:** Stand und Alter jeder Quelle stehen weiter in der Zeile unten und unter Einstellungen; die Meldung zu veralteten Daten bleibt, wie sie ist.
 
 Auslegungen, die Renes Wort brauchen: „Laden“ führt zu den Einstellungen statt die Meldung nur verschwinden zu lassen, damit zu sehen ist, dass etwas geschieht. Der Abschnitt heißt „Von selbst aktuell“. Die Meldung zum Wechsel erscheint auf jeder Seite, nicht nur auf der Karte.
+
+### Gesehen im Simulator (28.12.2026)
+
+iPad Air 11 Zoll, gegen die echte Ablage bei GitHub; nicht auf dem iPad. Das Angebot in den Bildern ist erfunden (`karte-de-2099-01-01.1` über `-ofdCatalogFile`).
+
+![Einstellungen, „Daten“: Abschnitt „Von selbst aktuell“ mit dem Stand des Nachsehens und dem Schalter, darüber die Meldung zum neuen Stand](img/app-008-einstellungen.jpg)
+
+![Karte der Planung mit der Meldung „Luftfahrtdaten aktualisiert“](img/app-008-meldung-aktualisiert.jpg)
+
+![Dieselbe Meldung auf der Planungsseite](img/app-008-meldung-aktualisiert-planung.jpg)
+
+![Angebot der Basiskarte auf der Karte im Hochformat](img/app-008-angebot-hoch.jpg)
+
+![Angebot auf der Planungsseite im Querformat: Die Überschrift bricht neben den Knöpfen um](img/app-008-angebot-quer.jpg)
+
+![Einstellungen im Bereich Flug: „Stand 28.11.2026 ist geladen und gilt nach dem Flug“](img/app-008-gilt-nach-dem-flug.jpg)
+
+Was dabei auffiel:
+
+- **Eine Meldung, die nach dem Öffnen einer Seite kommt, liegt über dem Inhalt** (UX-042). Beim Angebot fällt das mehr auf als sonst, weil es stehen bleibt, bis der Pilot tippt: in der Planung im Hochformat über „Strecke“ und „Flugzeit“, quer über „Reserve“ und „Tageslicht“, in den Einstellungen über dem Knopf „Daten“ (erstes Bild). War die Meldung beim Öffnen schon da, rückt die Seite darunter.
+- **„Luftfahrtdaten sind 30 Tage alt · Aktualisieren unter Einstellungen“ steht neben „Luftfahrtdaten aktualisiert“.** In der Probe tragen altes und neues Paar denselben Stand; mit einem wirklich neuen Stand verschwindet die erste Meldung. Der Satz „Aktualisieren unter Einstellungen“ passt aber nicht mehr zu einer App, die selbst nachsieht.
+- **Im schmalen Feld der Planungsseite im Querformat** war die Überschrift des Angebots abgeschnitten („Neue Basiskarte verfüg…“). Sie bricht jetzt in zwei Zeilen um; das Feld bleibt so hoch wie die anderen.
+- **Nicht gesehen:** das Laden nach „Laden“ (das erfundene Paket steht nicht in der Liste der Einstellungen), ein Fehlversuch in Rot, das Verhalten über Mobilfunk.
 
 ## Meldungen zu Lufträumen am Boden (27.12.2026)
 
