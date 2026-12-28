@@ -9,7 +9,9 @@ Zum Ansehen lokal ausliefern, z. B. `python3 -m http.server` in diesem Ordner, u
 - `img/` – Bildschirmfotos der App als WebP. Sie entstehen mit `bilder.py` aus `docs/img/c3-*.jpg` und werden nicht von Hand bearbeitet.
 - `bilder.py` – packt die Bilder neu. Aufruf aus der Wurzel des Repos: `python3 website/bilder.py` (braucht Pillow mit WebP). Welches Foto zu welchem Bild wird, steht oben im Skript.
 - `fonts/` – Archivo und B612 (SIL Open Font License), siehe `fonts/README.md`
-- `logo.svg`, `favicon.svg`, `app-icon*.{svg,png}`, `apple-touch-icon.png` – Zeichen „Route durchs O“
+- `logo.svg` – Zeichen „Route durchs O“
+- `app-icon.svg`, `app-icon-1024.png`, `apple-touch-icon.png` – das Icon der App (APP-007), unverändert. `bilder.py` holt sie aus `apps/ios/app-icon/` und dem Icon-Set der App; von Hand werden sie nicht bearbeitet.
+- `favicon.svg` – dasselbe Zeichen in denselben Farben, für die kleine Größe im Browser kräftiger gezeichnet und mit runden Ecken
 
 ## Aufbau der Seite
 
