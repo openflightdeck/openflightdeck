@@ -14,7 +14,7 @@ Am Verhalten des Kerns ändert der Umbau nichts: Warnungen, nächste Zone, Flugz
 2. **Ein Maß.** Jeder Knopf auf der Karte ist gleich groß, jedes Feld gleich hoch, jeder Abstand gleich. Im Entwurf sind das 72, 72 und 12 Punkte. In der App gilt für Knopf und Feldhöhe weiter die Tippfläche von 15 mm (`Design.touch`, rund 78 Punkte): Das Verhältnis bleibt, die Fläche wird nicht kleiner als bisher. Der Abstand bleibt `Design.gap`.
 3. **Zwei Knöpfe, zwei Aufgaben.** „Ebenen“ bestimmt, was zu sehen ist, und wirkt sofort, ohne Menü. „Menü“ führt zu allem anderen: den drei Bereichen, dem, was zum Bereich gehört, und den Einstellungen.
 4. **Am Boden darf es ein Tipp mehr sein, im Flug nicht.** Planung braucht die Karte nicht ständig und ist eine eigene Seite. Im Flug wird nichts hinter einem verschachtelten Menü versteckt.
-5. **Was der Sicherheit dient, lässt sich nicht ausblenden:** Warnungen und Meldungen zu Lufträumen, der Hinweis auf fehlende Position, Quelle und Stand der Daten (AGENTS.md). Seit dem 27.12.2026 gilt dazu: In Planung und Nachbereitung gibt es Meldungen zu Lufträumen erst, wenn das Flugzeug rollt oder fliegt (ALR-012, siehe „Meldungen zu Lufträumen am Boden“ am Ende). Das ist keine Einstellung und lässt sich nicht wählen.
+5. **Was der Sicherheit dient, lässt sich nicht ausblenden:** Warnungen und Meldungen zu Lufträumen, der Hinweis auf fehlende Position, Quelle und Stand der Daten (AGENTS.md). Seit dem 27.12.2026 gilt dazu: In Planung und Nachbereitung gibt es Meldungen zu Lufträumen erst, wenn das Flugzeug rollt oder fliegt (ALR-012, siehe „Meldungen zu Lufträumen am Boden“ am Ende). Das ist keine Einstellung und lässt sich nicht wählen. Seit dem 28.12.2026 steht die Meldung zum Alter der Daten nur da, wenn die Karte zu sehen ist (UX-043); Quelle, Stand und Alter nennt weiter jede Seite in der Zeile der Quellen.
 6. **Geschriebene Sprache.** Keine Überschriften ohne Inhalt, keine gesprochenen Wendungen. Die Begriffe stehen unten.
 7. **Neues fügt sich ein.** Jede Änderung und jede neue Funktion muss in dieses Konzept passen, so wie die App gebaut ist (Rene, 28.12.2026: „das ist ganz wichtig“). Anlass war der Knopf „Voll getankt“, der als einzelner Knopf in einer eigenen Zeile unter einem Feld stand. Findet eine Funktion keinen Platz, der zu den Regeln oben passt, wird das zuerst mit Rene geklärt.
 
@@ -268,7 +268,7 @@ Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke 
 ### Was jetzt wo steht
 
 - **Die Seite** (`ofd_core::plan_page`, Command `plan.page`): Überschrift („EDAZ → EDAK → EDDC“, ohne Route „Neuer Flug“), darunter Datum, Abflugzeit mit UTC und Flugzeug. Das Ergebnis in einem Feld, die vier Reiter, der Knopf unten rechts („Weiter“, im letzten Schritt „Flug starten“). Was auf der Seite steht, liefert der Kern; die App ordnet es an.
-- **Wo der Pilot ist,** hält der Kern: Seite oder Karte (`plan.view`) und welcher Schritt (`plan.step`). Ein Tipp auf eine Zeile mit Ort (`map.focus`) wechselt in der Planung zur Karte; „Plan“ führt in denselben Schritt zurück und nimmt die Hervorhebung zurück. Ein Wechsel in die Planung beginnt auf der Seite. Den Ort merkt sich die App nicht über einen Neustart: Sie beginnt auf der Seite im Schritt Route.
+- **Wo der Pilot ist,** hält der Kern: Seite oder Karte (`plan.view`) und welcher Schritt (`plan.step`). Ein Tipp auf eine Zeile mit Ort (`map.focus`) wechselt in der Planung zur Karte; „Plan“ führt in denselben Schritt zurück und nimmt die Hervorhebung zurück. Ein Wechsel in die Planung beginnt auf der Seite. Den Ort merkt sich die App nicht über einen Neustart: Sie beginnt im Schritt Route, seit dem 28.12.2026 auf der Karte statt auf der Seite (UX-044, siehe „Zweite Runde vom iPad“).
 - **Stand der Schritte** (UX-011), in drei Stufen: Der Kern nennt je Schritt, was offen ist, ein Satz je Punkt, und zu jedem Punkt, ob er ein Problem ist. „Vollständig“ (Haken) heißt: nichts offen. „Offen“ (leerer Kreis, ohne Warnfarbe) heißt: Es fehlt eine Angabe, oder eine Zeile ist nur ein Hinweis zum Durchsehen. „Problem“ (Warnzeichen) heißt: Etwas steht dem Flug entgegen. Für VoiceOver gesprochen: „Schritt 2 von 4, Flugzeug, 1 Problem, 1 Punkt offen“. Im Schritt selbst stehen die Punkte oben in einer eigenen Liste, Probleme mit Warnzeichen zuerst, alles andere ruhig darunter; die Überschrift der Liste nennt den Stand („1 Problem, 2 Punkte offen“).
 - **Die Stufe kommt aus der Liste „Briefing“.** Eine Zeile mit dem Stand „Problem“ ist ein Problem; „Hinweis“ und „nicht geprüft“ sind offen. Eine fehlende Angabe ist immer offen. So sagen Reiter und Liste dasselbe.
 - **Unter „Briefing 4 von 9“** steht klein, was fehlt, in denselben Stufen: „1 Problem, 3 Hinweise, 1 nicht geprüft“, ohne die Teile mit null; sind alle Zeilen in Ordnung, steht dort „alles in Ordnung“. Das Zeichen daneben ist nur bei einem Problem rot.
@@ -1242,3 +1242,38 @@ Gesehen im Simulator (iPad Air 11 Zoll), nicht auf dem iPad. Bilder: `docs/img/c
 - **Rene sagte „im Flugmodus“.** Gebaut ist: im Bereich Flug, und in den anderen Bereichen, sobald das Flugzeug rollt oder fliegt. Sonst nähme ein Wechsel nach „Planung“ im Flug die Warnungen weg ([decisions/0007](decisions/0007-bereiche-nach-flugphase.md), Punkt 3).
 - **Die Wartezeit gilt nur unter 15 kt.** So ändert sich für keinen Flug etwas, und kein bestehender Test musste sich ändern. Ein einzelner Ausreißer über 15 kt im Stand zeigt im Bereich Flug weiter für eine Sekunde eine Meldung; in Planung und Nachbereitung erst über 40 kt.
 - **Die übrigen Meldungen bleiben in der Planung,** zum Beispiel das Alter der Luftfahrtdaten.
+
+## Zweite Runde vom iPad (28.12.2026)
+
+Rene hat den Stand `52b72ed` am 28.12.2026 auf dem iPad gesehen (Flugplan, „Voll getankt“, Meldungen). Drei Rückmeldungen, alle drei gebaut:
+
+### „Voll getankt“ ist wieder weg
+
+Der Knopf stand als einzelner grauer Knopf in einer eigenen Zeile unter dem Feld „Kraftstoff an Bord“. Rene: „Der sieht einfach nicht gut aus da unten, wo er jetzt ist.“ Er ist aus der App entfernt; Command und Brücke bleiben (FUEL-004). Daraus ist Regel 7 geworden: Neues fügt sich ein.
+
+| Bild | Was es zeigt |
+| --- | --- |
+| ![](img/c3-flugplan-planung-kraftstoff.jpg) | Planung, Schritt „Flugzeug“, nach dem Sprung vom Flugplan: die Zeile „Kraftstoff an Bord“ hinterlegt, im Feld die Vorgabe „voll 100“, darunter gleich „Reserve“ |
+| ![](img/c3-flugplan-planung-kraftstoff-hoch.jpg) | Dasselbe im Hochformat |
+
+Gesehen im Simulator: ohne Angabe und mit getippter Menge, hoch und quer; keine leere Zeile, keine doppelte Linie. Der Weg vom Flugplan (Feld 19, „fehlt: Kraftstoff an Bord“, Menge tippen, „Zurück zum Flugplan“) geht wie zuvor.
+
+### Das Alter der Daten steht als Meldung nur auf der Karte (UX-043)
+
+Rene: „Dass die Luftfahrtdaten 30 Tage alt sind, muss auch nicht auf jeder Seite stehen. Vielleicht zeigen wir es nur auf der Karte an, weil da sieht man es ja auf jeden Fall.“
+
+- **Die Meldung „Luftfahrtdaten sind n Tage alt“ steht nur da, wenn die Karte zu sehen ist:** im Flug, in der Planung und in der Nachbereitung auf der Karte. Auf der Seite Planung, auf der Seite Nachbereitung und unter jeder Seite (Flugplan, Flüge, Einstellungen und die übrigen) steht sie nicht.
+- **Sichtbar bleibt das Alter überall** (AGENTS.md, „Datenalter und Quelle sind immer sichtbar“): Jede Seite nennt unten in der Zeile der Quellen Quelle, Stand und Alter („openAIP, Stand 28.11.2026 (30 Tage alt)“). Im Briefing steht es dazu in der Zeile „Daten“ der Liste („älter als ein AIRAC-Zyklus“, als Hinweis), in den Einstellungen je Paket.
+- **Alles andere zu den Daten wird weiter überall gemeldet:** ein fehlendes Paket, ein abgelehntes Paket, verschiedene Stände von Luftfahrtlayer und Navigationsdaten.
+- **Wo die Meldung steht, entscheidet der Kern** (`Core::display`, `MessageInputs::data_age`): Er weiß, ob die Karte zu sehen ist oder eine Seite.
+
+**Auslegung:** Im Gespräch war „auf der Karte und im Briefing“. Im Briefing nennt die Liste das Alter schon in ihrer Zeile „Daten“. Eine zusätzliche Meldung nur in diesem einen Schritt wäre beim Wechsel der Schritte gekommen und gegangen und hätte den Inhalt verdeckt oder verschoben (UX-042); deshalb steht dort keine.
+
+### Die App öffnet mit der Karte (UX-044)
+
+Rene: „Karte sollte auch immer der Default sein, wenn man die App öffnet.“
+
+- **Nach dem Start ist die Karte zu sehen, in jedem Bereich.** In der Planung führt „Plan“ auf die Seite, in den Schritt Route; in der Nachbereitung führt derselbe Knopf auf ihre Seite.
+- **Danach bleibt alles wie bisher:** Wer im Menü in die Planung wechselt, einen Flug anlegt oder öffnet, steht auf der Seite; die Nachbereitung beginnt nach einem Wechsel des Bereichs mit ihrer Seite.
+- **Ohne Daten öffnen sich beim ersten Start weiter die Einstellungen** im Abschnitt „Daten“, über der Karte.
+- **Fünf bestehende Tests nannten die Seite als Beginn** und sind an den neuen Beginn angepasst (`ux_010_empty_flight_is_a_new_flight`, `ux_010_place_is_state_in_the_core`, `ux_030_over_the_planning_page_a_sheet_is_higher`, an der Brücke `ux_010_plan_page_through_the_bridge` und `ux_021_pages_through_the_bridge`). Das ist die gewollte Änderung, kein Test ist schwächer geworden.

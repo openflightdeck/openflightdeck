@@ -26,10 +26,10 @@ use std::time::Duration;
 use flate2::read::GzDecoder;
 use ofd_core::moving_map::{DataNotice, PositionNotice};
 use ofd_core::{
-    Clock, Command, Core, CoreError, DisplayState, InspectMap, Inspection, Layer, Message,
-    MessageKind, MessageTone, Orientation, Outcome, PackageKind, Phase, PlanRoute, Sheet,
-    SheetHeight, SheetSpace, Theme, ThemeChoice, WaypointRef, fields_over_sheet, fit,
-    fit_over_sheet, labels, room_over_sheet,
+    BriefingTopic, Clock, Command, Core, CoreError, DisplayState, InspectMap, Inspection, Layer,
+    Message, MessageKind, MessageTone, Orientation, Outcome, PackageKind, Page, Phase, PlanRoute,
+    PlanStep, PlanView, Sheet, SheetHeight, SheetSpace, Theme, ThemeChoice, WaypointRef,
+    fields_over_sheet, fit, fit_over_sheet, labels, room_over_sheet,
 };
 use ofd_flight::{PositionError, PositionFix};
 use ofd_geo::LatLon;
@@ -787,6 +787,125 @@ fn ux_003_equally_old_data_is_one_message() {
         .map(|line| line.kind)
         .collect();
     assert_eq!(outdated, [PackageKind::Navdata, PackageKind::AeroLayer]);
+}
+
+/// UX-043: Wie alt die Daten sind, steht als Meldung da, wenn die Karte zu
+/// sehen ist. Auf der Seite Planung und auf jeder anderen Seite steht die
+/// Meldung nicht; Stand und Alter nennt dort die Zeile der Quellen, im
+/// Briefing die Zeile „Daten“ der Liste, und die Hinweise selbst bleiben.
+#[test]
+fn ux_043_data_age_is_a_message_on_the_map_only() {
+    let mut core = start(&full_library("ux-043-alter-der-daten"));
+    let on_day_29 = Clock::from_seconds(0.0, UNIX_2026_11_29 + 28.0 * DAY_S).unwrap();
+    let shown = |core: &Core| {
+        let state = core.display(on_day_29);
+        // Was dahinter steht, ist überall gleich.
+        assert_eq!(state.data.notices.len(), 2);
+        assert!(
+            state
+                .sources
+                .main
+                .starts_with("openAIP, Stand 28.11.2026 (29 Tage alt)"),
+            "{}",
+            state.sources.main
+        );
+        let data: Vec<&Message> = state
+            .messages
+            .iter()
+            .filter(|message| message.kind == MessageKind::Data)
+            .collect();
+        assert!(data.len() <= 1);
+        data.first()
+            .is_some_and(|message| message.title == "Luftfahrtdaten sind 29 Tage alt")
+    };
+    let phase = |core: &mut Core, phase| {
+        core.execute(Command::SetPhase {
+            phase,
+            confirmed: true,
+            clock: clock(0.0),
+        })
+        .unwrap();
+    };
+    let settings = Page::Settings { section: None };
+
+    // Die App öffnet mit der Karte: Dort steht die Meldung.
+    assert!(shown(&core));
+
+    // Seite Planung: in keinem Schritt. Im Briefing nennt die Liste das
+    // Alter in ihrer Zeile „Daten“.
+    for step in PlanStep::ALL {
+        done(&mut core, Command::SetPlanStep(step));
+        assert!(!shown(&core), "{step:?}");
+    }
+    let Ok(Outcome::Briefing(briefing)) = core.execute(Command::DescribeBriefing {
+        clock: on_day_29,
+        local_offset_s: None,
+    }) else {
+        panic!("kein Briefing");
+    };
+    let row = briefing
+        .rows
+        .iter()
+        .find(|row| row.topic == BriefingTopic::Data)
+        .unwrap();
+    assert!(row.reason.contains("(29 Tage alt)"), "{}", row.reason);
+    // Eine Seite über der Planung: nicht. Zurück auf der Karte steht die
+    // Meldung wieder da.
+    done(&mut core, Command::OpenPage(settings));
+    assert!(!shown(&core));
+    done(&mut core, Command::ClosePages);
+    assert!(!shown(&core));
+    done(&mut core, Command::SetPlanView(PlanView::Map));
+    assert!(shown(&core));
+
+    // Im Flug ist die Karte zu sehen, außer unter einer Seite.
+    phase(&mut core, Phase::Fly);
+    assert!(shown(&core));
+    done(&mut core, Command::OpenPage(settings));
+    assert!(!shown(&core));
+    done(&mut core, Command::ClosePages);
+    assert!(shown(&core));
+
+    // Nachbereitung: auf der Seite nicht, auf der Karte ja.
+    phase(&mut core, Phase::Debrief);
+    assert!(!shown(&core));
+    done(&mut core, Command::SetDebriefView(PlanView::Map));
+    assert!(shown(&core));
+}
+
+/// UX-043: Fehlt ein Paket, steht das weiter auf jeder Seite; nur der Satz
+/// zum Alter tritt dort zurück.
+#[test]
+fn ux_043_missing_data_is_a_message_everywhere() {
+    let root = fresh_root("ux-043-fehlende-daten");
+    add_package(&root, PackageKind::Navdata, "2026-11-28.1");
+    add_package(&root, PackageKind::AeroLayer, "2026-11-28.1");
+    let mut core = start(&root);
+    let on_day_29 = Clock::from_seconds(0.0, UNIX_2026_11_29 + 28.0 * DAY_S).unwrap();
+    let lines = |core: &Core| -> Vec<String> {
+        let state = core.display(on_day_29);
+        state
+            .messages
+            .iter()
+            .filter(|message| message.kind == MessageKind::Data)
+            .flat_map(|message| {
+                std::iter::once(message.title.clone())
+                    .chain(message.detail.clone())
+                    .chain(message.note.clone())
+            })
+            .collect()
+    };
+    // Auf der Karte: das Alter und das fehlende Paket.
+    assert_eq!(
+        lines(&core),
+        [
+            "Luftfahrtdaten sind 29 Tage alt",
+            "Basiskarte nicht geladen"
+        ]
+    );
+    // Auf der Seite Planung, Schritt Route: nur das fehlende Paket.
+    done(&mut core, Command::SetPlanStep(PlanStep::Route));
+    assert_eq!(lines(&core), ["Basiskarte nicht geladen"]);
 }
 
 /// MAP-005: Fehlt ein Paket, sagt die Anzeige das, statt eine leere Karte
