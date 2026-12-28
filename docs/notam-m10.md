@@ -10,7 +10,7 @@ Die Bilder zeigen ein **erfundenes** NOTAM-Paket („Nachgestellt“, aus `fixtu
 
 ## Woher die NOTAMs kommen
 
-Die App holt NOTAMs nicht selbst. Auf dem Mac ruft `tools/notam/abruf.sh` den NOTAM-Dienst der FAA ab (20 Abfragen für Deutschland), `ofd-pipeline notam` baut daraus ein signiertes Paket, und das Paket liegt in der Paketablage der App neben Navigationsdaten und Karte. Die App liest es beim Start, beim Öffnen des Blatts „NOTAMs zum Flug“ und auf den Knopf „NOTAM-Paket neu einlesen“ im Bildschirm „Daten“.
+Stand M10: Die App holt NOTAMs nicht selbst. (Seit NTM-006 holt ein Bau mit Lesezugang zur Ablage des Testlaufs das Paket selbst, siehe [decisions/0013-datenlauf.md](decisions/0013-datenlauf.md); ohne den Zugang gilt weiter, was hier steht.) Auf dem Mac ruft `tools/notam/abruf.sh` den NOTAM-Dienst der FAA ab (20 Abfragen für Deutschland), `ofd-pipeline notam` baut daraus ein signiertes Paket, und das Paket liegt in der Paketablage der App neben Navigationsdaten und Karte. Die App liest es beim Start, beim Öffnen des Blatts „NOTAMs zum Flug“ und auf den Knopf „NOTAM-Paket neu einlesen“ im Bildschirm „Daten“.
 
 Der Bildschirm „Daten“ hat dafür einen Abschnitt „NOTAMs“: Paket und Quelle, Zeitpunkt und Alter des Abrufs, Zahl der geltenden NOTAMs, Zahl der nicht lesbaren Einträge, Lizenz und Namensnennung. Nach zwölf Stunden gilt der Abruf als veraltet; das steht dann dort und an jeder Liste.
 

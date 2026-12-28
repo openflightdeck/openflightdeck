@@ -84,6 +84,16 @@ pub const NO_NOTAM_BRIEFING: &str = "Ersetzt keine Flugberatung";
 pub const NOTAM_CAVEAT: &str = "Ersetzt keine Flugberatung. Ob die Quelle alle NOTAMs liefert, \
      ist nicht nachgewiesen; Gebiete, die nicht per NOTAM aktiviert werden, kennt der Kern nicht.";
 
+/// Woher die NOTAMs kommen, wenn die App sie nicht selbst holt.
+pub const NOTAM_NOTE_BY_HAND: &str = "Die App holt NOTAMs nicht selbst. Sie liest das neueste \
+     signierte NOTAM-Paket aus ihrer Paketablage und nennt, wann es abgerufen wurde; nach zwölf \
+     Stunden gilt es als veraltet.";
+
+/// Woher die NOTAMs kommen, wenn die App sie selbst holt (NTM-006).
+pub const NOTAM_NOTE_FETCHED: &str = "Die App sieht selbst nach einem neuen signierten \
+     NOTAM-Paket: beim Start, alle 15 Minuten und wenn sie wieder nach vorn kommt. Sie nennt, \
+     wann es abgerufen wurde; nach zwölf Stunden gilt es als veraltet.";
+
 /// Überschrift der NOTAMs, die für den Flug voraussichtlich nichts bedeuten.
 pub const NOTAM_MINOR_LABEL: &str = "Voraussichtlich ohne Bedeutung für diesen Flug";
 
@@ -117,6 +127,12 @@ pub struct NotamStatus {
     pub rejected: usize,
     /// Warum das letzte Laden scheiterte, wenn es scheiterte.
     pub problem: Option<String>,
+    /// Wann die App zuletzt selbst nach einem neuen Paket gesehen hat oder
+    /// warum das scheiterte (NTM-006); `None`, solange sie es nie tat.
+    pub feed: Option<String>,
+    /// Ob die App das Paket selbst von der Ablage des Laufs holt
+    /// (NTM-006). Das tut nur ein Bau, der den Zugang dazu mitbringt.
+    pub fetches: bool,
 }
 
 impl NotamStatus {
@@ -138,10 +154,28 @@ impl NotamStatus {
         }
     }
 
-    /// Paket, Lizenz und Umfang, je eine Zeile; leer, solange nichts
-    /// geladen ist.
+    /// Woher die NOTAMs auf das Gerät kommen und wann sie als veraltet
+    /// gelten, in ganzen Sätzen.
+    #[must_use]
+    pub fn note(&self) -> &'static str {
+        if self.fetches {
+            NOTAM_NOTE_FETCHED
+        } else {
+            NOTAM_NOTE_BY_HAND
+        }
+    }
+
+    /// Paket, Lizenz und Umfang, je eine Zeile, und zuletzt, wann die App
+    /// selbst nach einem neuen Paket gesehen hat; leer, solange nichts
+    /// geladen ist und nie nachgesehen wurde.
     #[must_use]
     pub fn detail_lines(&self) -> Vec<String> {
+        let mut lines = self.origin_lines();
+        lines.extend(self.feed.clone());
+        lines
+    }
+
+    fn origin_lines(&self) -> Vec<String> {
         let Some(origin) = &self.origin else {
             return Vec::new();
         };
@@ -757,6 +791,12 @@ impl NotamBook {
         self.revision
     }
 
+    /// Version des Pakets, aus dem die geladenen NOTAMs stammen.
+    #[must_use]
+    pub fn package(&self) -> Option<&str> {
+        self.origin.as_ref().map(|origin| origin.package.as_str())
+    }
+
     /// Zeitpunkt des Abrufs der geladenen NOTAMs.
     #[must_use]
     pub fn fetched(&self) -> Option<UnixTime> {
@@ -802,6 +842,8 @@ impl NotamBook {
             count: self.entries.len(),
             rejected: self.rejected,
             problem: self.problem.clone(),
+            feed: None,
+            fetches: false,
         }
     }
 

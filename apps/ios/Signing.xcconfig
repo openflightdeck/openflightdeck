@@ -2,6 +2,13 @@
 // in Local.xcconfig (nicht eingecheckt), z.B.:
 //   DEVELOPMENT_TEAM = ABCDE12345
 //   OFD_BUNDLE_ID = de.example.openflightdeck
+//
+// Für den NOTAM-Testlauf (docs/decisions/0013-datenlauf.md) kann dort auch
+// der Lesezugang zur privaten Ablage stehen:
+//   OFD_NOTAM_TOKEN = github_pat_...
+// Er landet lesbar in der App. Deshalb nur für den Bau aufs eigene Gerät,
+// nie für einen Bau, der weitergegeben wird.
 CODE_SIGN_STYLE = Automatic
 OFD_BUNDLE_ID = org.openflightdeck.app
+OFD_NOTAM_TOKEN =
 #include? "Local.xcconfig"

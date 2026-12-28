@@ -258,6 +258,9 @@ final class AppModel {
     @ObservationIgnored private let weather: WeatherLoader?
     /// Holt den Höhenwind für den offenen Flug (WX-004).
     @ObservationIgnored private let winds: WindsLoader?
+    /// Holt das NOTAM-Paket von der Ablage des Laufs (NTM-006); fehlt,
+    /// wenn der Bau keinen Zugang zur Ablage mitbringt.
+    @ObservationIgnored private let notamFeed: NotamFeedLoader?
     /// Bekommt in jedem Takt den Stand für Kamera und Overlay.
     @ObservationIgnored var onFrame: ((Frame) -> Void)?
     /// Nennt die Mitte der Karte, als Bezugsort für die Suche.
@@ -321,6 +324,7 @@ final class AppModel {
         traffic = core.map { TrafficSource(core: $0) }
         weather = core.map { WeatherLoader(core: $0) }
         winds = core.map { WindsLoader(core: $0) }
+        notamFeed = core.flatMap { NotamFeedLoader(core: $0) }
         downloads.onInstalled = { [weak self] in self?.dataChanged() }
     }
 
@@ -371,6 +375,11 @@ final class AppModel {
         // Kommt ein neuer, rechnet der Kern das Navlog damit neu.
         winds?.onChanged = { [weak self] in self?.reloadRoute() }
         winds?.start()
+        // Ein neues NOTAM-Paket gilt im Kern sofort; die Route zeigt dann,
+        // was es für den Flug bedeutet. `-ofdNoNotamFeed YES`: für
+        // Bildschirmfotos mit einem festen Stand.
+        notamFeed?.onChanged = { [weak self] in self?.reloadRoute() }
+        if !arguments.bool(forKey: "ofdNoNotamFeed") { notamFeed?.start() }
         traffic?.restore()
         // Der erste Stand steht da, bevor der Takt beginnt. Die App beginnt
         // in jedem Bereich mit der Karte (UX-044); die Seite Planung liegt

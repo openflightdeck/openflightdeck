@@ -30,6 +30,7 @@ pub mod menu;
 pub mod messages;
 pub mod moving_map;
 pub mod next_zone;
+pub mod notam_feed;
 pub mod notams;
 pub mod packages;
 pub mod pages;

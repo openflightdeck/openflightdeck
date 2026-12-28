@@ -984,6 +984,8 @@ fn with_core(
             | Outcome::Loading(_)
             | Outcome::Checklists(_)
             | Outcome::NotamsLoaded(_)
+            | Outcome::NotamFeedPlan(_)
+            | Outcome::NotamFeedProgress(_)
             | Outcome::FlightNotams(_)
             | Outcome::Notams(_)
             | Outcome::WindsPlan(_)

@@ -10,7 +10,7 @@
 #
 #   notam-de/manifest.json, manifest.sig, notam.json   das neueste Paket
 #   protokoll.csv                                      eine Zeile je Lauf
-#   bau.log, bericht.txt                               Ausgabe und Bericht der Pipeline
+#   bau.log                                            Ausgabe der Pipeline mit ihrem Bericht
 #
 # Der Stand wechselt in einem Schritt; wer liest, sieht nie ein halbes Paket.
 # Nach einem gescheiterten Lauf bleibt „aktuell“, wie er war, und die
@@ -85,7 +85,6 @@ rm -f "$STAGE/protokoll.alt"
 mkdir "$STAGE/notam-de"
 cp "$PACKAGE/manifest.json" "$PACKAGE/manifest.sig" "$PACKAGE/notam.json" "$STAGE/notam-de/"
 cp "$WORK/bau.log" "$STAGE/bau.log"
-[ ! -f "$PACKAGE-bericht.txt" ] || cp "$PACKAGE-bericht.txt" "$STAGE/bericht.txt"
 
 FETCHED_UTC="$(date -u -r "$FETCHED" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$FETCHED" +%Y-%m-%dT%H:%M:%SZ)"
 VALID="$(sed -n 's/^\([0-9][0-9]*\) geltende NOTAMs.*/\1/p' "$WORK/bau.log" | head -n 1)"

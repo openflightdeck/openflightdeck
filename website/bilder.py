@@ -7,6 +7,10 @@ Jede Zeile in BILDER nennt die Quelle in docs/img und den Namen unter
 website/img. Die Bilder sind unveränderte Bildschirmfotos aus dem Simulator,
 nur neu gepackt (WebP). Kommen neue Fotos nach docs/img, genügt ein neuer Lauf.
 Braucht Pillow mit WebP.
+
+Derselbe Lauf holt das Icon der Website aus dem App-Icon (APP-007): die
+Zeichnung aus apps/ios/app-icon/ und das helle Bild aus dem Icon-Set der App.
+Ändert sich das App-Icon, genügt auch dafür ein neuer Lauf.
 """
 from pathlib import Path
 
@@ -15,6 +19,14 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "docs" / "img"
 OUT = ROOT / "website" / "img"
+ICON_SRC = ROOT / "apps" / "ios" / "app-icon"
+ICON_SET = ROOT / "apps" / "ios" / "App" / "Resources" / "Assets.xcassets" / "AppIcon.appiconset"
+
+# Name unter website/ und Kantenlänge in Pixeln.
+ICONS = {
+    "app-icon-1024.png": 1024,
+    "apple-touch-icon.png": 180,
+}
 
 BILDER = {
     # Anflug auf die Kontrollzone Leipzig: die Stufen einer Luftraummeldung
@@ -50,7 +62,22 @@ BILDER = {
 }
 
 
+def icons() -> None:
+    """Das Icon der Website ist das App-Icon (APP-007), hell und unverändert."""
+    svg = ICON_SRC / "app-icon-light.svg"
+    (ROOT / "website" / "app-icon.svg").write_text(svg.read_text(encoding="utf-8"), encoding="utf-8")
+    print("app-icon-light.svg -> app-icon.svg")
+
+    image = Image.open(ICON_SET / "AppIcon-light.png").convert("RGB")
+    for name, size in ICONS.items():
+        target = ROOT / "website" / name
+        scaled = image if image.size == (size, size) else image.resize((size, size), Image.LANCZOS)
+        scaled.save(target, "PNG", optimize=True)
+        print(f"AppIcon-light.png -> {name} {size}x{size} {target.stat().st_size // 1024} KB")
+
+
 def main() -> None:
+    icons()
     OUT.mkdir(parents=True, exist_ok=True)
     for name, source in BILDER.items():
         image = Image.open(SRC / source).convert("RGB")
