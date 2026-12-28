@@ -38,6 +38,7 @@ Die iPad-App `OpenFlightDeck`: eine Karte mit eigener Position (M5), dazu Planen
 | `App/Sources/Format.swift` | Zahlen in deutscher Schreibweise |
 | `App/Sources/SettingsPage.swift`, `PackageDownloads.swift` | Die Seite „Einstellungen“ mit ihren Abschnitten: Pakete auf dem Gerät und von der Ablage; Stand von Wetter, Höhenwind und NOTAMs; Verkehrsempfänger; Luftraumwarnungen; Quellen und Lizenzen |
 | `App/Resources/Schriften/` | Schriften der Karte |
+| `App/Resources/Assets.xcassets/` | Das App-Icon in den Fassungen hell, dunkel und getönt (APP-007); gezeichnet von `app-icon/icon.py`, siehe [app-icon/README.md](app-icon/README.md) |
 
 Die Karte selbst steckt nicht in der App. Sie kommt aus signierten Datenpaketen, die die App von den Releases auf GitHub lädt und unter `Library/Pakete` ablegt: Basiskarte, Luftfahrtlayer, Navigationsdaten, Gelände und Geländeschummerung.
 
