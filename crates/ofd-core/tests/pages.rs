@@ -28,7 +28,8 @@ use ofd_core::time::unix_seconds;
 use ofd_core::{
     AircraftId, BriefingState, ChecklistBoard, ChecklistId, Clock, Command, Core, CoreError,
     DataStatus, DebriefPage, DebriefTarget, FlightList, FocusTarget, Hangar, LogEdit, LogbookView,
-    Outcome, Page, PageFrame, PlanView, RouteEdit, RowAction, SettingsSection, WaypointRef,
+    Outcome, Page, PageFrame, PlanPlace, PlanStep, PlanView, RouteEdit, RowAction, SettingsSection,
+    WaypointRef,
 };
 use ofd_flight::{AircraftProfile, Checklist, ChecklistKind, PositionFix};
 use ofd_geo::LatLon;
@@ -857,4 +858,82 @@ fn ux_021_debrief_page_after_taxiing() {
         (page.primary.label, page.primary.target),
         ("Logbuch", DebriefTarget::Logbook)
     );
+}
+
+/// UX-044: Die App öffnet mit der Karte, in jedem Bereich. Was sie beim
+/// Start wiederherstellt, ändert daran nichts. Wer danach in die Planung
+/// wechselt oder einen Flug anlegt, steht wie bisher auf der Seite.
+#[test]
+fn ux_044_the_app_opens_with_the_map() {
+    let on_map = PlanPlace {
+        view: PlanView::Map,
+        step: PlanStep::Route,
+    };
+    let on_page = PlanPlace {
+        view: PlanView::Page,
+        step: PlanStep::Route,
+    };
+    let place = |core: &Core| core.display(clock(0.0)).plan;
+
+    // Der Stand einer früheren Sitzung: ein Flug mit Route, beendet in der
+    // Nachbereitung.
+    let mut earlier = core();
+    append(&mut earlier, "EDAZ");
+    append(&mut earlier, "EDDC");
+    let saved_flights = earlier.flights_snapshot().unwrap();
+    set_phase(&mut earlier, Phase::Debrief, 1.0);
+    let saved_debrief = earlier.session_snapshot(clock(2.0)).unwrap();
+
+    // Start der App: die Karte, keine Seite darüber.
+    let mut core = self::core();
+    let state = core.display(clock(0.0));
+    assert_eq!(state.phase.phase, Phase::Plan);
+    assert_eq!(state.plan, on_map);
+    assert_eq!(state.debrief_view, PlanView::Map);
+    assert!(state.pages.is_empty());
+
+    // Die gesicherten Flüge kommen zurück; die Karte bleibt stehen.
+    core.execute(Command::RestoreFlights {
+        snapshot: saved_flights.clone(),
+        clock: clock(0.0),
+    })
+    .unwrap();
+    assert_eq!(place(&core), on_map);
+
+    // „Plan“ führt auf die Seite, „Karte“ zurück.
+    done(&mut core, Command::SetPlanView(PlanView::Page));
+    assert_eq!(place(&core), on_page);
+    done(&mut core, Command::SetPlanView(PlanView::Map));
+    assert_eq!(place(&core), on_map);
+
+    // Ein neuer Flug steht auf der Seite, wie bisher.
+    core.execute(Command::NewFlight { clock: clock(3.0) })
+        .unwrap();
+    assert_eq!(place(&core), on_page);
+
+    // Wer aus dem Flug in die Planung wechselt, steht auf der Seite.
+    done(&mut core, Command::SetPlanView(PlanView::Map));
+    set_phase(&mut core, Phase::Fly, 4.0);
+    set_phase(&mut core, Phase::Plan, 5.0);
+    assert_eq!(place(&core), on_page);
+
+    // Start in der Nachbereitung: auch dort die Karte. Nach einem Wechsel
+    // des Bereichs beginnt die Nachbereitung wieder mit ihrer Seite.
+    let mut core = self::core();
+    core.execute(Command::RestoreFlights {
+        snapshot: saved_flights,
+        clock: clock(3.0),
+    })
+    .unwrap();
+    core.execute(Command::RestoreSession {
+        snapshot: saved_debrief,
+        clock: clock(3.0),
+    })
+    .unwrap();
+    let state = core.display(clock(3.0));
+    assert_eq!(state.phase.phase, Phase::Debrief);
+    assert_eq!(state.debrief_view, PlanView::Map);
+    set_phase(&mut core, Phase::Plan, 4.0);
+    set_phase(&mut core, Phase::Debrief, 5.0);
+    assert_eq!(core.display(clock(5.0)).debrief_view, PlanView::Page);
 }

@@ -1,6 +1,6 @@
 # Bedienung nach Entwurf C3: was gilt und wie gebaut wird
 
-Stand: 27.12.2026
+Stand: 28.12.2026
 
 Rene hat am 5.12.2026 entschieden, die Bedienung vor der Beta (M12) aufzuräumen, und dafür zuerst Entwürfe verlangt. Nach drei Runden hat er am 27.12.2026 die dritte freigegeben: „Das Design von Runde 3 gefällt mir schon sehr gut, da können wir ja drauf aufbauen. Das kannst du gern erst mal alles so umbauen.“ Sein Ziel für den Umbau: Die App soll sehr aufgeräumt sein, einheitlich und so logisch, dass man sich hinsetzt und sofort versteht, wie sie funktioniert. Im selben Zug bat er darum, die ganze App „zehnmal nutzerfreundlicher“ zu machen, nicht nur die Flugansicht.
 
@@ -14,8 +14,9 @@ Am Verhalten des Kerns ändert der Umbau nichts: Warnungen, nächste Zone, Flugz
 2. **Ein Maß.** Jeder Knopf auf der Karte ist gleich groß, jedes Feld gleich hoch, jeder Abstand gleich. Im Entwurf sind das 72, 72 und 12 Punkte. In der App gilt für Knopf und Feldhöhe weiter die Tippfläche von 15 mm (`Design.touch`, rund 78 Punkte): Das Verhältnis bleibt, die Fläche wird nicht kleiner als bisher. Der Abstand bleibt `Design.gap`.
 3. **Zwei Knöpfe, zwei Aufgaben.** „Ebenen“ bestimmt, was zu sehen ist, und wirkt sofort, ohne Menü. „Menü“ führt zu allem anderen: den drei Bereichen, dem, was zum Bereich gehört, und den Einstellungen.
 4. **Am Boden darf es ein Tipp mehr sein, im Flug nicht.** Planung braucht die Karte nicht ständig und ist eine eigene Seite. Im Flug wird nichts hinter einem verschachtelten Menü versteckt.
-5. **Was der Sicherheit dient, lässt sich nicht ausblenden:** Warnungen und Meldungen zu Lufträumen, der Hinweis auf fehlende Position, Quelle und Stand der Daten (AGENTS.md). Seit dem 27.12.2026 gilt dazu: In Planung und Nachbereitung gibt es Meldungen zu Lufträumen erst, wenn das Flugzeug rollt oder fliegt (ALR-012, siehe „Meldungen zu Lufträumen am Boden“ am Ende). Das ist keine Einstellung und lässt sich nicht wählen.
+5. **Was der Sicherheit dient, lässt sich nicht ausblenden:** Warnungen und Meldungen zu Lufträumen, der Hinweis auf fehlende Position, Quelle und Stand der Daten (AGENTS.md). Seit dem 27.12.2026 gilt dazu: In Planung und Nachbereitung gibt es Meldungen zu Lufträumen erst, wenn das Flugzeug rollt oder fliegt (ALR-012, siehe „Meldungen zu Lufträumen am Boden“ am Ende). Das ist keine Einstellung und lässt sich nicht wählen. Seit dem 28.12.2026 steht die Meldung zum Alter der Daten nur da, wenn die Karte zu sehen ist (UX-043); Quelle, Stand und Alter nennt weiter jede Seite in der Zeile der Quellen.
 6. **Geschriebene Sprache.** Keine Überschriften ohne Inhalt, keine gesprochenen Wendungen. Die Begriffe stehen unten.
+7. **Neues fügt sich ein.** Jede Änderung und jede neue Funktion muss in dieses Konzept passen, so wie die App gebaut ist (Rene, 28.12.2026: „das ist ganz wichtig“). Anlass war der Knopf „Voll getankt“, der als einzelner Knopf in einer eigenen Zeile unter einem Feld stand. Findet eine Funktion keinen Platz, der zu den Regeln oben passt, wird das zuerst mit Rene geklärt.
 
 ## Flugansicht
 
@@ -267,7 +268,7 @@ Gebaut ist „Planung als Seite“ (UX-010 und UX-011), im Kern, an der Brücke 
 ### Was jetzt wo steht
 
 - **Die Seite** (`ofd_core::plan_page`, Command `plan.page`): Überschrift („EDAZ → EDAK → EDDC“, ohne Route „Neuer Flug“), darunter Datum, Abflugzeit mit UTC und Flugzeug. Das Ergebnis in einem Feld, die vier Reiter, der Knopf unten rechts („Weiter“, im letzten Schritt „Flug starten“). Was auf der Seite steht, liefert der Kern; die App ordnet es an.
-- **Wo der Pilot ist,** hält der Kern: Seite oder Karte (`plan.view`) und welcher Schritt (`plan.step`). Ein Tipp auf eine Zeile mit Ort (`map.focus`) wechselt in der Planung zur Karte; „Plan“ führt in denselben Schritt zurück und nimmt die Hervorhebung zurück. Ein Wechsel in die Planung beginnt auf der Seite. Den Ort merkt sich die App nicht über einen Neustart: Sie beginnt auf der Seite im Schritt Route.
+- **Wo der Pilot ist,** hält der Kern: Seite oder Karte (`plan.view`) und welcher Schritt (`plan.step`). Ein Tipp auf eine Zeile mit Ort (`map.focus`) wechselt in der Planung zur Karte; „Plan“ führt in denselben Schritt zurück und nimmt die Hervorhebung zurück. Ein Wechsel in die Planung beginnt auf der Seite. Den Ort merkt sich die App nicht über einen Neustart: Sie beginnt im Schritt Route, seit dem 28.12.2026 auf der Karte statt auf der Seite (UX-044, siehe „Zweite Runde vom iPad“).
 - **Stand der Schritte** (UX-011), in drei Stufen: Der Kern nennt je Schritt, was offen ist, ein Satz je Punkt, und zu jedem Punkt, ob er ein Problem ist. „Vollständig“ (Haken) heißt: nichts offen. „Offen“ (leerer Kreis, ohne Warnfarbe) heißt: Es fehlt eine Angabe, oder eine Zeile ist nur ein Hinweis zum Durchsehen. „Problem“ (Warnzeichen) heißt: Etwas steht dem Flug entgegen. Für VoiceOver gesprochen: „Schritt 2 von 4, Flugzeug, 1 Problem, 1 Punkt offen“. Im Schritt selbst stehen die Punkte oben in einer eigenen Liste, Probleme mit Warnzeichen zuerst, alles andere ruhig darunter; die Überschrift der Liste nennt den Stand („1 Problem, 2 Punkte offen“).
 - **Die Stufe kommt aus der Liste „Briefing“.** Eine Zeile mit dem Stand „Problem“ ist ein Problem; „Hinweis“ und „nicht geprüft“ sind offen. Eine fehlende Angabe ist immer offen. So sagen Reiter und Liste dasselbe.
 - **Unter „Briefing 4 von 9“** steht klein, was fehlt, in denselben Stufen: „1 Problem, 3 Hinweise, 1 nicht geprüft“, ohne die Teile mit null; sind alle Zeilen in Ordnung, steht dort „alles in Ordnung“. Das Zeichen daneben ist nur bei einem Problem rot.
@@ -1146,6 +1147,8 @@ Rene: Unter Feld 19 stand „fehlt“, ohne zu sagen, was fehlt und wo man es ei
 
 ### „Voll getankt“ (FUEL-004)
 
+**Am 28.12.2026 wieder aus der App entfernt.** Rene hat den Knopf auf dem iPad gesehen: „Der sieht einfach nicht gut aus da unten, wo er jetzt ist.“ Er stand als einzelner grauer Knopf in einer eigenen Zeile unter dem Feld „Kraftstoff an Bord“. Der Command `flight.fuel-full` und die Brücke bleiben, die App ruft sie nicht auf; die Menge trägt der Pilot im Feld ein, dessen Vorgabe den vollen Tank nennt („voll 100“). Was unten zu dem Knopf steht, beschreibt den Stand vom 27.12.2026.
+
 Rene am 27.12.2026: „Voll getankt wäre glaube ich eine gute Idee.“ Neben „Kraftstoff an Bord“ steht ein grauer Knopf mit der Menge, zum Beispiel „Voll getankt (150 l)“. Ein Tipp macht den ausfliegbaren Tankinhalt des gewählten Flugzeugs zur Angabe des Piloten (Command `flight.fuel-full`). Den Knopf gibt es nicht ohne Flugzeug, nicht ohne Tankinhalt im Profil und nicht, wenn genau diese Menge schon angegeben ist. Die Regel dahinter bleibt: Ohne Angabe rechnet die Planung ersatzweise mit dem vollen Tank und sagt das; im Flugplan steht eine Höchstflugdauer nur mit einer Angabe des Piloten.
 
 ### Abweichungen und Auslegungen
@@ -1162,7 +1165,7 @@ Rene am 27.12.2026: „Voll getankt wäre glaube ich eine gute Idee.“ Neben �
 - **Eingabe auf der Seite:** Die Seite rollt hin, die Zeile ist drei Sekunden grau hinterlegt, die Schreibmarke steht im Feld. Im Hochformat stehen die Eingaben unter dem Formular; die Seite rollt dorthin.
 - **Eine fertige Eingabe schließt die Lücke sofort:** mit der Eingabetaste oder wenn die Tastatur zugeht. Vorher brauchte es „Angaben übernehmen“ oder „Zurück“; ohne das stünde „fehlt“ nach dem Tippen weiter da.
 - **Planung:** Der Schritt steht da, die Zeile ist hinterlegt, bei „Kraftstoff an Bord“ steht die Schreibmarke im Feld. Bei Abflugzeit, Flugzeug, Route und Navlog ist der Abschnitt hinterlegt. Unten links neben „Weiter“ steht grau „Zurück zum Flugplan“, in jedem Schritt an derselben Stelle; im Briefing steht „Simulieren“ daneben.
-- **„Voll getankt (100 l)“** steht als grauer Knopf unter dem Feld „Kraftstoff an Bord“. Nach dem Tipp zeigt das Feld die Menge, der Knopf ist weg, und die Tastatur geht zu.
+- **„Voll getankt (100 l)“** stand bis zum 28.12.2026 als grauer Knopf unter dem Feld „Kraftstoff an Bord“ und ist auf Renes Wunsch entfernt.
 - **„Flugzeug ändern“:** Die Seite rollt zu Kennzeichen, Reisegeschwindigkeit oder Verbrauch, hinterlegt die Zeile und setzt die Schreibmarke hinein. „Sichern“ führt zurück zum Flugplan.
 - **Sprachausgabe:** „Kraftstoff an Bord fehlt. Eintragen in der Planung, Schritt Flugzeug“ am Feld; an der Warnzeile der Satz des Kerns und derselbe Ort.
 
@@ -1177,10 +1180,7 @@ Alle aus dem Simulator (iPad Air 11 Zoll), Flug EDAZ → EDDC mit Abflugzeit, Fl
 | ![](img/c3-flugplan-fehlt-hoch.jpg) | Hochformat: Warnzeilen und Feld 19 auf einen Blick |
 | ![](img/c3-flugplan-fehlt-quer-nacht.jpg) | Dieselbe Seite bei Nacht |
 | ![](img/c3-flugplan-feld-19-nacht.jpg) | Feld 19 bei Nacht |
-| ![](img/c3-flugplan-planung-voll-getankt.jpg) | Nach dem Tipp auf „Kraftstoff an Bord“: Planung, Schritt „Flugzeug“, die Zeile hinterlegt, darunter „Voll getankt (100 l)“. Die Schreibmarke steht im Feld; solange die Tastatur offen ist, fehlt die untere Reihe |
-| ![](img/c3-flugplan-planung-voll-getankt-nacht.jpg) | Dasselbe bei Nacht, einen Augenblick früher: mit „Zurück zum Flugplan“ unten |
-| ![](img/c3-flugplan-planung-voll-getankt-hoch.jpg) | Dasselbe im Hochformat |
-| ![](img/c3-flugplan-zurueck.jpg) | Nach „Voll getankt“: 100 l im Feld, unten „Zurück zum Flugplan“ neben „Weiter“ |
+| ![](img/c3-flugplan-zurueck.jpg) | Planung, Schritt „Flugzeug“, nach dem Sprung vom Flugplan: 100 l im Feld „Kraftstoff an Bord“, unten „Zurück zum Flugplan“ neben „Weiter“ |
 | ![](img/c3-flugplan-zurueck-hoch.jpg) | Dasselbe im Hochformat |
 | ![](img/c3-flugplan-zurueck-briefing-hoch.jpg) | Briefing im Hochformat: „Zurück zum Flugplan“, „Simulieren“ und „Flug starten“ in einer Reihe, die Zeile der Quellen darüber |
 | ![](img/c3-flugplan-eingabe.jpg) | Tipp auf „Personen an Bord“: die Schreibmarke steht im Feld (die Hinterlegung war beim Foto schon vorbei) |
@@ -1197,14 +1197,14 @@ Alle aus dem Simulator (iPad Air 11 Zoll), Flug EDAZ → EDDC mit Abflugzeit, Fl
 
 Gesehen im Simulator, bei Tag und Nacht, hoch und quer. Auf dem iPad ist davon noch nichts geprüft.
 
-- **Durchgespielt und in Ordnung:** Flugplan öffnen, bei Feld 19 auf „Kraftstoff an Bord“ tippen, in der Planung „Voll getankt“, „Zurück zum Flugplan“, dann „Personen an Bord“ und „Name des Piloten“ auf der Seite; danach ist die Meldung da. Ebenso der Weg über den fehlenden Verbrauch (Flugzeug ändern, Wert eingeben, „Sichern“, wieder auf dem Flugplan) und der Weg ohne gewähltes Flugzeug.
+- **Durchgespielt und in Ordnung:** Flugplan öffnen, bei Feld 19 auf „Kraftstoff an Bord“ tippen, in der Planung die Menge angeben (am 27.12.2026 noch mit „Voll getankt“), „Zurück zum Flugplan“, dann „Personen an Bord“ und „Name des Piloten“ auf der Seite; danach ist die Meldung da. Ebenso der Weg über den fehlenden Verbrauch (Flugzeug ändern, Wert eingeben, „Sichern“, wieder auf dem Flugplan) und der Weg ohne gewähltes Flugzeug.
 - **Im Kern nachgezogen:** Der Weg zurück ging verloren, sobald der Pilot in der Planung die Liste der Flugzeuge öffnete. Genau das muss er aber, wenn dem Flug das Flugzeug fehlt. Die Seiten des Flugzeugs lassen den Weg zurück jetzt stehen (Test `fpl_002_the_way_back_survives_choosing_the_aircraft`).
 - **In der App nachgezogen:** Wechselt der Pilot in der Planung den Schritt, geht die Tastatur zu. Vorher blieb die Schreibmarke in einem Feld, das nicht mehr zu sehen war, und die Tastatur verdeckte die Knöpfe unten.
 - **Im Hochformat stehen im Briefing drei Knöpfe unten.** Mit der Zeile der Quellen in derselben Reihe brach „Flug starten“ um; dort steht die Zeile jetzt über den Knöpfen. In den anderen Schritten und im Querformat ist die Reihe wie zuvor.
-- **Solange die Tastatur offen ist, fehlt die untere Reihe der Planung,** also auch „Zurück zum Flugplan“. Das war schon so und gilt für alle Eingaben der Planung. „Voll getankt“ schließt die Tastatur; nach einer getippten Menge schließt sie der Pilot selbst (Taste der Tastatur oder die Seite rollen). Wer nach dem Sprung nur „Zurück zum Flugplan“ sucht, sieht den Knopf erst dann.
+- **Solange die Tastatur offen ist, fehlt die untere Reihe der Planung,** also auch „Zurück zum Flugplan“. Das war schon so und gilt für alle Eingaben der Planung. Nach einer getippten Menge schließt sie der Pilot selbst (Taste der Tastatur oder die Seite rollen). Wer nach dem Sprung nur „Zurück zum Flugplan“ sucht, sieht den Knopf erst dann.
 - **Ohne Flugzeug standen fünf Warnzeilen mit demselben Grund oben** (Kennzeichen, Typ, Reisegeschwindigkeit, Flugzeit, Höchstflugdauer), und alle führten zur selben Stelle (das Bild davon ist ersetzt). Nach der Durchsicht zusammengefasst: Haben mehrere Lücken denselben Grund und denselben Ort der Eingabe, steht oben eine Zeile, zum Beispiel „Für den Flug ist kein Flugzeug gewählt. Davon hängen ab: Kennzeichen, Typ, Ausrüstung und Farbe, Reisegeschwindigkeit, Flugzeit, Höchstflugdauer“; ebenso, wenn beim Flugzeug die Reisegeschwindigkeit fehlt oder es kein Navlog gibt. An den Feldern bleibt jede Lücke für sich. Die Regel steht im Kern (`StageFlightPlan::warnings`, Test `fpl_002_one_cause_is_one_warning`), die Seite zeichnet diese Zeilen. Gesehen im Simulator, quer bei Tag: Ohne Flugzeug steht der Satz in drei Zeilen da, ohne Reisegeschwindigkeit in zwei, nichts ist abgeschnitten. Der Tipp führt wie zuvor zum Ziel (Planung, Schritt „Flugzeug“, oder „Flugzeug ändern“ mit der Schreibmarke bei der Reisegeschwindigkeit), und die Sprachausgabe bekommt den ganzen Satz und den Ort. Fehlt die Reisegeschwindigkeit, steht die Höchstflugdauer mit in dieser Zeile, auch wenn zusätzlich der Kraftstoff an Bord fehlt; die Zeile dazu erscheint, sobald die Reisegeschwindigkeit da ist. Am Feld 9 bricht der Ort unter „fehlt: Flugzeug“ um, weil der Name des Felds lang ist.
 - **Der Ort unter der Angabe am Feld ist klein** (Schriftgrad der Fußnoten). Er ist lesbar, im Flug aber nichts für einen schnellen Blick; die Seite ist eine Seite der Planung.
-- **Die Bildschirmtastatur** habe ich auf der Seite „Flugplan“ und in der Planung im Hochformat gesehen: Feld und „Voll getankt“ stehen über ihr. Im Querformat lief der Simulator mit der Tastatur des Mac.
+- **Die Bildschirmtastatur** habe ich auf der Seite „Flugplan“ und in der Planung im Hochformat gesehen: Das Feld steht über ihr. Im Querformat lief der Simulator mit der Tastatur des Mac.
 - **Nicht gesehen:** Abflugzeit, Route und Navlog als Ziel in der Planung (gleicher Weg wie beim Flugzeug, nur ein anderer Abschnitt), das Kennzeichen als Ziel in „Flugzeug ändern“ (Reisegeschwindigkeit und Verbrauch sind gesehen), die zusammengefassten Zeilen im Hochformat und bei Nacht, ein Flug mit mehreren Etappen, die Sprachausgabe mit eingeschaltetem VoiceOver (die Texte stehen im Baum der Bedienungshilfen so, wie oben genannt).
 
 ## Luftfahrtdaten von selbst aktuell (28.12.2026, APP-008)
@@ -1277,3 +1277,68 @@ Gesehen im Simulator (iPad Air 11 Zoll), nicht auf dem iPad. Bilder: `docs/img/c
 - **Rene sagte „im Flugmodus“.** Gebaut ist: im Bereich Flug, und in den anderen Bereichen, sobald das Flugzeug rollt oder fliegt. Sonst nähme ein Wechsel nach „Planung“ im Flug die Warnungen weg ([decisions/0007](decisions/0007-bereiche-nach-flugphase.md), Punkt 3).
 - **Die Wartezeit gilt nur unter 15 kt.** So ändert sich für keinen Flug etwas, und kein bestehender Test musste sich ändern. Ein einzelner Ausreißer über 15 kt im Stand zeigt im Bereich Flug weiter für eine Sekunde eine Meldung; in Planung und Nachbereitung erst über 40 kt.
 - **Die übrigen Meldungen bleiben in der Planung,** zum Beispiel das Alter der Luftfahrtdaten.
+
+## Zweite Runde vom iPad (28.12.2026)
+
+Rene hat den Stand `52b72ed` am 28.12.2026 auf dem iPad gesehen (Flugplan, „Voll getankt“, Meldungen). Drei Rückmeldungen, alle drei gebaut:
+
+### „Voll getankt“ ist wieder weg
+
+Der Knopf stand als einzelner grauer Knopf in einer eigenen Zeile unter dem Feld „Kraftstoff an Bord“. Rene: „Der sieht einfach nicht gut aus da unten, wo er jetzt ist.“ Er ist aus der App entfernt; Command und Brücke bleiben (FUEL-004). Daraus ist Regel 7 geworden: Neues fügt sich ein.
+
+| Bild | Was es zeigt |
+| --- | --- |
+| ![](img/c3-flugplan-planung-kraftstoff.jpg) | Planung, Schritt „Flugzeug“, nach dem Sprung vom Flugplan: die Zeile „Kraftstoff an Bord“ hinterlegt, im Feld die Vorgabe „voll 100“, darunter gleich „Reserve“ |
+| ![](img/c3-flugplan-planung-kraftstoff-hoch.jpg) | Dasselbe im Hochformat |
+
+Gesehen im Simulator: ohne Angabe und mit getippter Menge, hoch und quer; keine leere Zeile, keine doppelte Linie. Der Weg vom Flugplan (Feld 19, „fehlt: Kraftstoff an Bord“, Menge tippen, „Zurück zum Flugplan“) geht wie zuvor.
+
+### Das Alter der Daten steht als Meldung nur auf der Karte (UX-043)
+
+Rene: „Dass die Luftfahrtdaten 30 Tage alt sind, muss auch nicht auf jeder Seite stehen. Vielleicht zeigen wir es nur auf der Karte an, weil da sieht man es ja auf jeden Fall.“
+
+- **Die Meldung „Luftfahrtdaten sind n Tage alt“ steht nur da, wenn die Karte zu sehen ist:** im Flug, in der Planung und in der Nachbereitung auf der Karte. Auf der Seite Planung, auf der Seite Nachbereitung und unter jeder Seite (Flugplan, Flüge, Einstellungen und die übrigen) steht sie nicht.
+- **Sichtbar bleibt das Alter überall** (AGENTS.md, „Datenalter und Quelle sind immer sichtbar“): Jede Seite nennt unten in der Zeile der Quellen Quelle, Stand und Alter („openAIP, Stand 28.11.2026 (30 Tage alt)“). Im Briefing steht es dazu in der Zeile „Daten“ der Liste („älter als ein AIRAC-Zyklus“, als Hinweis), in den Einstellungen je Paket.
+- **Alles andere zu den Daten wird weiter überall gemeldet:** ein fehlendes Paket, ein abgelehntes Paket, verschiedene Stände von Luftfahrtlayer und Navigationsdaten.
+- **Wo die Meldung steht, entscheidet der Kern** (`Core::display`, `MessageInputs::data_age`): Er weiß, ob die Karte zu sehen ist oder eine Seite.
+
+**Auslegung:** Im Gespräch war „auf der Karte und im Briefing“. Im Briefing nennt die Liste das Alter schon in ihrer Zeile „Daten“. Eine zusätzliche Meldung nur in diesem einen Schritt wäre beim Wechsel der Schritte gekommen und gegangen und hätte den Inhalt verdeckt oder verschoben (UX-042); deshalb steht dort keine.
+
+### Die App öffnet mit der Karte (UX-044)
+
+Rene: „Karte sollte auch immer der Default sein, wenn man die App öffnet.“
+
+- **Nach dem Start ist die Karte zu sehen, in jedem Bereich.** In der Planung führt „Plan“ auf die Seite, in den Schritt Route; in der Nachbereitung führt derselbe Knopf auf ihre Seite.
+- **Die Karte beginnt, wie sie bisher begann:** Sie folgt der eigenen Position im Maßstab zum Fliegen; ohne Position zeigt sie Deutschland im Überblick. Die Route ist als Linie zu sehen. Die ganze Route zeigt weiter „Karte“ auf der Seite Planung; das beim Start zu tun, hätte das Folgen beendet.
+- **Danach bleibt alles wie bisher:** Wer im Menü in die Planung wechselt, einen Flug anlegt oder öffnet, steht auf der Seite; die Nachbereitung beginnt nach einem Wechsel des Bereichs mit ihrer Seite.
+- **Ohne Daten öffnen sich beim ersten Start weiter die Einstellungen** im Abschnitt „Daten“, über der Karte.
+- **Fünf bestehende Tests nannten die Seite als Beginn** und sind an den neuen Beginn angepasst (`ux_010_empty_flight_is_a_new_flight`, `ux_010_place_is_state_in_the_core`, `ux_030_over_the_planning_page_a_sheet_is_higher`, an der Brücke `ux_010_plan_page_through_the_bridge` und `ux_021_pages_through_the_bridge`). Das ist die gewollte Änderung, kein Test ist schwächer geworden.
+
+### In der App und im Simulator (zweite Runde)
+
+Gesehen im Simulator (iPad Air 11 Zoll), nicht auf dem iPad.
+
+| Bild | Was es zeigt |
+| --- | --- |
+| ![](img/c3-start-karte.jpg) | Die App gleich nach dem Start, quer: die Karte, links oben die Meldung zum Alter der Daten, rechts „Plan“, „Ebenen“, „Menü“ |
+| ![](img/c3-start-karte-hoch.jpg) | Dasselbe im Hochformat; ohne Position zeigt die Karte Deutschland mit der Route als Linie |
+| ![](img/c3-planung-ohne-datenalter.jpg) | Nach „Plan“: die Seite Planung, Schritt Route, ohne die Meldung und ohne leeren Platz |
+| ![](img/c3-planung-ohne-datenalter-hoch.jpg) | Dasselbe im Hochformat; die Zeile der Quellen unten nennt „30 Tage alt“ |
+| ![](img/c3-einstellungen-ohne-datenalter-hoch.jpg) | Einstellungen: ohne die Meldung, das Alter steht je Paket und in der Zeile der Quellen |
+
+- **Die Seite erscheint gleich mit ihrem Stand.** „Plan“, „Karte“, ein Schritt und der Tipp auf eine Zeile mit Ort holen den Stand des Kerns sofort; vorher kamen die Meldungen erst mit dem nächsten Takt. Erscheint die Seite Planung wieder, misst sie den Platz der Meldungen neu (UX-042); vorher nahm sie die Höhe von eben, und die gehörte zu den Meldungen der Karte.
+- **Beim Start blitzt die Seite nicht auf:** Die Vorgabe der Ansicht ist in der App wie im Kern die Karte.
+- **Gesehen:** Start und Neustart in Planung und Nachbereitung, hoch und quer, Tag und Nacht. „Plan“ und zurück; zwischen den vier Schritten bewegt sich oberhalb der Reiter nichts (Bildvergleich). Flüge, Flugplan, Einstellungen ohne die Meldung. Im Flug die Karte mit der Meldung, die Einstellungen darüber ohne. Nachbereitung: Seite ohne, Karte mit. Menü → „Planung“ aus dem Flug, neuer und geöffneter Flug: Seite.
+- **Nicht gesehen:** der erste Start ohne Daten (der Weg im Code ist unverändert), der Start mit echter Position (im Simulator ist die Ortung aus), eine Meldung, die auf Karte und Seite zugleich steht, beim Wechsel.
+- **Startargumente für Bildschirmfotos:** neu `-ofdPlanView page` und `-ofdPage debrief`; `-ofdPlanStep …` führt weiter auf die Seite.
+
+Aufgefallen, nichts dazu gebaut:
+
+- **Im Menü der Planung gibt es keinen Eintrag „Flugplan“;** er liegt im Schritt Briefing unter „Zum Flug“. Von der Karte nach dem Start sind es drei Tipps (Plan, Briefing, Flugplan).
+- **Im Hochformat bleibt beim Start ohne Position oben ein heller Streifen ohne Karte,** weil der Ausschnitt Deutschland über den Rand der Basiskarte reicht. Das war schon so, ist jetzt aber das erste Bild der App.
+- **Im Flug steht die Meldung zum Alter dauerhaft als Feld unter den Flugdaten.** Das entspricht der Vorgabe; ob Rene sie im Flug immer sehen will, ist eine Frage an ihn.
+
+### Im Flug folgt die Karte wieder (UX-045)
+
+Beim Bau von UX-044 gefunden: Das Folgen schaltete nur „Zentrieren“ wieder ein. Wer sich in der Planung mit „Karte“ die Route ansah oder die Karte verschob und dann losrollte, sah im Flug die Route und nicht das eigene Flugzeug. Jetzt gilt: Wechselt die App in den Bereich Flug, im Menü, mit „Flug starten“ oder von selbst beim Losrollen, folgt die Karte dem Flugzeug. Verschiebt der Pilot sie im Flug, bleibt sie stehen, bis er „Zentrieren“ tippt. Das stand auf keiner Liste von Rene; es ist eine Fehlerbehebung mit Test (`ux_045_the_map_follows_again_when_the_flight_begins`, vorher rot).
+

@@ -504,6 +504,8 @@ fn ux_030_over_the_planning_page_a_sheet_is_higher() {
     aircraft(&mut core);
     append(&mut core, "EDAZ");
     append(&mut core, "EDDC");
+    // Die App öffnet mit der Karte (UX-044); hier geht es um die Seite.
+    done(&mut core, Command::SetPlanView(PlanView::Page));
     open(&mut core, Sheet::Checklists);
     let frame = sheet(&mut core, 1.0).unwrap();
     assert_eq!(frame.height, SheetHeight::Half);

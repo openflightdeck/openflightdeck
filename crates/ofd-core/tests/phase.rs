@@ -483,6 +483,37 @@ struct Recorded {
     stopped: f64,
 }
 
+/// UX-045: Wechselt die App in den Bereich Flug, folgt die Karte wieder dem
+/// Flugzeug, auch wenn der Pilot sie in der Planung verschoben hat: auf
+/// einen Tipp und von selbst beim Losrollen. Verschiebt er sie im Flug,
+/// bleibt sie stehen, bis er „Zentrieren“ tippt.
+#[test]
+fn ux_045_the_map_follows_again_when_the_flight_begins() {
+    // Auf einen Tipp („Flug“ im Menü, „Flug starten“).
+    let mut core = core();
+    assert!(core.display(clock(0.0)).follow);
+    done(&mut core, Command::SetFollow(false));
+    assert!(!core.display(clock(1.0)).follow);
+    set_phase(&mut core, Phase::Fly, false, 2.0);
+    assert!(core.display(clock(2.0)).follow);
+    // Im Flug verschoben: Das bleibt, auch wenn derselbe Bereich noch
+    // einmal gewählt wird.
+    done(&mut core, Command::SetFollow(false));
+    set_phase(&mut core, Phase::Fly, false, 3.0);
+    assert!(!core.display(clock(3.0)).follow);
+
+    // Von selbst beim Losrollen.
+    let mut core = start(&library("ux-045-folgen"));
+    done(&mut core, Command::SetFollow(false));
+    let mut way = 0.0;
+    let standing = drive(&mut core, &mut way, 0, 20, 0.0, 0.0);
+    assert_eq!(standing.phase.phase, Phase::Plan);
+    assert!(!standing.follow);
+    let rolling = drive(&mut core, &mut way, 21, 50, 14.0, 0.0);
+    assert_eq!(rolling.phase.phase, Phase::Fly);
+    assert!(rolling.follow);
+}
+
 /// Lässt die Simulation eines ganzen Flugs im Kern laufen, `after` Sekunden
 /// über ihr Ende hinaus.
 fn record(core: &mut Core, truth: &SimulatedFlight, after: u32) -> Recorded {

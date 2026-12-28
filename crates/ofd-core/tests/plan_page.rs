@@ -327,8 +327,9 @@ fn ux_010_empty_flight_is_a_new_flight() {
     let mut core = core();
     let page = page(&mut core);
 
-    assert_eq!(page.place, PlanPlace::default());
-    assert_eq!(page.place.view, PlanView::Page);
+    // Die App öffnet mit der Karte (UX-044); „Plan“ führt in den Schritt
+    // Route.
+    assert_eq!(page.place.view, PlanView::Map);
     assert_eq!(page.place.step, PlanStep::Route);
     assert_eq!(page.title, "Neuer Flug");
     assert_eq!(page.subtitle, "Abflugzeit offen · kein Flugzeug gewählt");
@@ -895,7 +896,13 @@ fn ux_010_place_is_state_in_the_core() {
     assert_eq!(Command::SetPlanView(Map).id(), "plan.view");
     assert_eq!(Command::SetPlanStep(Route).id(), "plan.step");
 
-    // Die Planung beginnt auf der Seite, im Schritt Route.
+    // Die App öffnet mit der Karte (UX-044); „Plan“ führt auf die Seite,
+    // in den Schritt Route.
+    assert_eq!(place(&core), at(Map, Route));
+    assert_eq!(
+        core.execute(Command::SetPlanView(Page)).unwrap(),
+        Outcome::Done
+    );
     assert_eq!(place(&core), at(Page, Route));
     assert!(core.display(clock(1.0)).phase.content.plan_page);
 
