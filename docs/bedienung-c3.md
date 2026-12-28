@@ -1,6 +1,6 @@
 # Bedienung nach Entwurf C3: was gilt und wie gebaut wird
 
-Stand: 27.12.2026
+Stand: 28.12.2026
 
 Rene hat am 5.12.2026 entschieden, die Bedienung vor der Beta (M12) aufzuräumen, und dafür zuerst Entwürfe verlangt. Nach drei Runden hat er am 27.12.2026 die dritte freigegeben: „Das Design von Runde 3 gefällt mir schon sehr gut, da können wir ja drauf aufbauen. Das kannst du gern erst mal alles so umbauen.“ Sein Ziel für den Umbau: Die App soll sehr aufgeräumt sein, einheitlich und so logisch, dass man sich hinsetzt und sofort versteht, wie sie funktioniert. Im selben Zug bat er darum, die ganze App „zehnmal nutzerfreundlicher“ zu machen, nicht nur die Flugansicht.
 
@@ -16,6 +16,7 @@ Am Verhalten des Kerns ändert der Umbau nichts: Warnungen, nächste Zone, Flugz
 4. **Am Boden darf es ein Tipp mehr sein, im Flug nicht.** Planung braucht die Karte nicht ständig und ist eine eigene Seite. Im Flug wird nichts hinter einem verschachtelten Menü versteckt.
 5. **Was der Sicherheit dient, lässt sich nicht ausblenden:** Warnungen und Meldungen zu Lufträumen, der Hinweis auf fehlende Position, Quelle und Stand der Daten (AGENTS.md). Seit dem 27.12.2026 gilt dazu: In Planung und Nachbereitung gibt es Meldungen zu Lufträumen erst, wenn das Flugzeug rollt oder fliegt (ALR-012, siehe „Meldungen zu Lufträumen am Boden“ am Ende). Das ist keine Einstellung und lässt sich nicht wählen.
 6. **Geschriebene Sprache.** Keine Überschriften ohne Inhalt, keine gesprochenen Wendungen. Die Begriffe stehen unten.
+7. **Neues fügt sich ein.** Jede Änderung und jede neue Funktion muss in dieses Konzept passen, so wie die App gebaut ist (Rene, 28.12.2026: „das ist ganz wichtig“). Anlass war der Knopf „Voll getankt“, der als einzelner Knopf in einer eigenen Zeile unter einem Feld stand. Findet eine Funktion keinen Platz, der zu den Regeln oben passt, wird das zuerst mit Rene geklärt.
 
 ## Flugansicht
 
@@ -1146,6 +1147,8 @@ Rene: Unter Feld 19 stand „fehlt“, ohne zu sagen, was fehlt und wo man es ei
 
 ### „Voll getankt“ (FUEL-004)
 
+**Am 28.12.2026 wieder aus der App entfernt.** Rene hat den Knopf auf dem iPad gesehen: „Der sieht einfach nicht gut aus da unten, wo er jetzt ist.“ Er stand als einzelner grauer Knopf in einer eigenen Zeile unter dem Feld „Kraftstoff an Bord“. Der Command `flight.fuel-full` und die Brücke bleiben, die App ruft sie nicht auf; die Menge trägt der Pilot im Feld ein, dessen Vorgabe den vollen Tank nennt („voll 100“). Was unten zu dem Knopf steht, beschreibt den Stand vom 27.12.2026.
+
 Rene am 27.12.2026: „Voll getankt wäre glaube ich eine gute Idee.“ Neben „Kraftstoff an Bord“ steht ein grauer Knopf mit der Menge, zum Beispiel „Voll getankt (150 l)“. Ein Tipp macht den ausfliegbaren Tankinhalt des gewählten Flugzeugs zur Angabe des Piloten (Command `flight.fuel-full`). Den Knopf gibt es nicht ohne Flugzeug, nicht ohne Tankinhalt im Profil und nicht, wenn genau diese Menge schon angegeben ist. Die Regel dahinter bleibt: Ohne Angabe rechnet die Planung ersatzweise mit dem vollen Tank und sagt das; im Flugplan steht eine Höchstflugdauer nur mit einer Angabe des Piloten.
 
 ### Abweichungen und Auslegungen
@@ -1162,7 +1165,7 @@ Rene am 27.12.2026: „Voll getankt wäre glaube ich eine gute Idee.“ Neben �
 - **Eingabe auf der Seite:** Die Seite rollt hin, die Zeile ist drei Sekunden grau hinterlegt, die Schreibmarke steht im Feld. Im Hochformat stehen die Eingaben unter dem Formular; die Seite rollt dorthin.
 - **Eine fertige Eingabe schließt die Lücke sofort:** mit der Eingabetaste oder wenn die Tastatur zugeht. Vorher brauchte es „Angaben übernehmen“ oder „Zurück“; ohne das stünde „fehlt“ nach dem Tippen weiter da.
 - **Planung:** Der Schritt steht da, die Zeile ist hinterlegt, bei „Kraftstoff an Bord“ steht die Schreibmarke im Feld. Bei Abflugzeit, Flugzeug, Route und Navlog ist der Abschnitt hinterlegt. Unten links neben „Weiter“ steht grau „Zurück zum Flugplan“, in jedem Schritt an derselben Stelle; im Briefing steht „Simulieren“ daneben.
-- **„Voll getankt (100 l)“** steht als grauer Knopf unter dem Feld „Kraftstoff an Bord“. Nach dem Tipp zeigt das Feld die Menge, der Knopf ist weg, und die Tastatur geht zu.
+- **„Voll getankt (100 l)“** stand bis zum 28.12.2026 als grauer Knopf unter dem Feld „Kraftstoff an Bord“ und ist auf Renes Wunsch entfernt.
 - **„Flugzeug ändern“:** Die Seite rollt zu Kennzeichen, Reisegeschwindigkeit oder Verbrauch, hinterlegt die Zeile und setzt die Schreibmarke hinein. „Sichern“ führt zurück zum Flugplan.
 - **Sprachausgabe:** „Kraftstoff an Bord fehlt. Eintragen in der Planung, Schritt Flugzeug“ am Feld; an der Warnzeile der Satz des Kerns und derselbe Ort.
 
@@ -1177,10 +1180,7 @@ Alle aus dem Simulator (iPad Air 11 Zoll), Flug EDAZ → EDDC mit Abflugzeit, Fl
 | ![](img/c3-flugplan-fehlt-hoch.jpg) | Hochformat: Warnzeilen und Feld 19 auf einen Blick |
 | ![](img/c3-flugplan-fehlt-quer-nacht.jpg) | Dieselbe Seite bei Nacht |
 | ![](img/c3-flugplan-feld-19-nacht.jpg) | Feld 19 bei Nacht |
-| ![](img/c3-flugplan-planung-voll-getankt.jpg) | Nach dem Tipp auf „Kraftstoff an Bord“: Planung, Schritt „Flugzeug“, die Zeile hinterlegt, darunter „Voll getankt (100 l)“. Die Schreibmarke steht im Feld; solange die Tastatur offen ist, fehlt die untere Reihe |
-| ![](img/c3-flugplan-planung-voll-getankt-nacht.jpg) | Dasselbe bei Nacht, einen Augenblick früher: mit „Zurück zum Flugplan“ unten |
-| ![](img/c3-flugplan-planung-voll-getankt-hoch.jpg) | Dasselbe im Hochformat |
-| ![](img/c3-flugplan-zurueck.jpg) | Nach „Voll getankt“: 100 l im Feld, unten „Zurück zum Flugplan“ neben „Weiter“ |
+| ![](img/c3-flugplan-zurueck.jpg) | Planung, Schritt „Flugzeug“, nach dem Sprung vom Flugplan: 100 l im Feld „Kraftstoff an Bord“, unten „Zurück zum Flugplan“ neben „Weiter“ |
 | ![](img/c3-flugplan-zurueck-hoch.jpg) | Dasselbe im Hochformat |
 | ![](img/c3-flugplan-zurueck-briefing-hoch.jpg) | Briefing im Hochformat: „Zurück zum Flugplan“, „Simulieren“ und „Flug starten“ in einer Reihe, die Zeile der Quellen darüber |
 | ![](img/c3-flugplan-eingabe.jpg) | Tipp auf „Personen an Bord“: die Schreibmarke steht im Feld (die Hinterlegung war beim Foto schon vorbei) |
@@ -1197,14 +1197,14 @@ Alle aus dem Simulator (iPad Air 11 Zoll), Flug EDAZ → EDDC mit Abflugzeit, Fl
 
 Gesehen im Simulator, bei Tag und Nacht, hoch und quer. Auf dem iPad ist davon noch nichts geprüft.
 
-- **Durchgespielt und in Ordnung:** Flugplan öffnen, bei Feld 19 auf „Kraftstoff an Bord“ tippen, in der Planung „Voll getankt“, „Zurück zum Flugplan“, dann „Personen an Bord“ und „Name des Piloten“ auf der Seite; danach ist die Meldung da. Ebenso der Weg über den fehlenden Verbrauch (Flugzeug ändern, Wert eingeben, „Sichern“, wieder auf dem Flugplan) und der Weg ohne gewähltes Flugzeug.
+- **Durchgespielt und in Ordnung:** Flugplan öffnen, bei Feld 19 auf „Kraftstoff an Bord“ tippen, in der Planung die Menge angeben (am 27.12.2026 noch mit „Voll getankt“), „Zurück zum Flugplan“, dann „Personen an Bord“ und „Name des Piloten“ auf der Seite; danach ist die Meldung da. Ebenso der Weg über den fehlenden Verbrauch (Flugzeug ändern, Wert eingeben, „Sichern“, wieder auf dem Flugplan) und der Weg ohne gewähltes Flugzeug.
 - **Im Kern nachgezogen:** Der Weg zurück ging verloren, sobald der Pilot in der Planung die Liste der Flugzeuge öffnete. Genau das muss er aber, wenn dem Flug das Flugzeug fehlt. Die Seiten des Flugzeugs lassen den Weg zurück jetzt stehen (Test `fpl_002_the_way_back_survives_choosing_the_aircraft`).
 - **In der App nachgezogen:** Wechselt der Pilot in der Planung den Schritt, geht die Tastatur zu. Vorher blieb die Schreibmarke in einem Feld, das nicht mehr zu sehen war, und die Tastatur verdeckte die Knöpfe unten.
 - **Im Hochformat stehen im Briefing drei Knöpfe unten.** Mit der Zeile der Quellen in derselben Reihe brach „Flug starten“ um; dort steht die Zeile jetzt über den Knöpfen. In den anderen Schritten und im Querformat ist die Reihe wie zuvor.
-- **Solange die Tastatur offen ist, fehlt die untere Reihe der Planung,** also auch „Zurück zum Flugplan“. Das war schon so und gilt für alle Eingaben der Planung. „Voll getankt“ schließt die Tastatur; nach einer getippten Menge schließt sie der Pilot selbst (Taste der Tastatur oder die Seite rollen). Wer nach dem Sprung nur „Zurück zum Flugplan“ sucht, sieht den Knopf erst dann.
+- **Solange die Tastatur offen ist, fehlt die untere Reihe der Planung,** also auch „Zurück zum Flugplan“. Das war schon so und gilt für alle Eingaben der Planung. Nach einer getippten Menge schließt sie der Pilot selbst (Taste der Tastatur oder die Seite rollen). Wer nach dem Sprung nur „Zurück zum Flugplan“ sucht, sieht den Knopf erst dann.
 - **Ohne Flugzeug standen fünf Warnzeilen mit demselben Grund oben** (Kennzeichen, Typ, Reisegeschwindigkeit, Flugzeit, Höchstflugdauer), und alle führten zur selben Stelle (das Bild davon ist ersetzt). Nach der Durchsicht zusammengefasst: Haben mehrere Lücken denselben Grund und denselben Ort der Eingabe, steht oben eine Zeile, zum Beispiel „Für den Flug ist kein Flugzeug gewählt. Davon hängen ab: Kennzeichen, Typ, Ausrüstung und Farbe, Reisegeschwindigkeit, Flugzeit, Höchstflugdauer“; ebenso, wenn beim Flugzeug die Reisegeschwindigkeit fehlt oder es kein Navlog gibt. An den Feldern bleibt jede Lücke für sich. Die Regel steht im Kern (`StageFlightPlan::warnings`, Test `fpl_002_one_cause_is_one_warning`), die Seite zeichnet diese Zeilen. Gesehen im Simulator, quer bei Tag: Ohne Flugzeug steht der Satz in drei Zeilen da, ohne Reisegeschwindigkeit in zwei, nichts ist abgeschnitten. Der Tipp führt wie zuvor zum Ziel (Planung, Schritt „Flugzeug“, oder „Flugzeug ändern“ mit der Schreibmarke bei der Reisegeschwindigkeit), und die Sprachausgabe bekommt den ganzen Satz und den Ort. Fehlt die Reisegeschwindigkeit, steht die Höchstflugdauer mit in dieser Zeile, auch wenn zusätzlich der Kraftstoff an Bord fehlt; die Zeile dazu erscheint, sobald die Reisegeschwindigkeit da ist. Am Feld 9 bricht der Ort unter „fehlt: Flugzeug“ um, weil der Name des Felds lang ist.
 - **Der Ort unter der Angabe am Feld ist klein** (Schriftgrad der Fußnoten). Er ist lesbar, im Flug aber nichts für einen schnellen Blick; die Seite ist eine Seite der Planung.
-- **Die Bildschirmtastatur** habe ich auf der Seite „Flugplan“ und in der Planung im Hochformat gesehen: Feld und „Voll getankt“ stehen über ihr. Im Querformat lief der Simulator mit der Tastatur des Mac.
+- **Die Bildschirmtastatur** habe ich auf der Seite „Flugplan“ und in der Planung im Hochformat gesehen: Das Feld steht über ihr. Im Querformat lief der Simulator mit der Tastatur des Mac.
 - **Nicht gesehen:** Abflugzeit, Route und Navlog als Ziel in der Planung (gleicher Weg wie beim Flugzeug, nur ein anderer Abschnitt), das Kennzeichen als Ziel in „Flugzeug ändern“ (Reisegeschwindigkeit und Verbrauch sind gesehen), die zusammengefassten Zeilen im Hochformat und bei Nacht, ein Flug mit mehreren Etappen, die Sprachausgabe mit eingeschaltetem VoiceOver (die Texte stehen im Baum der Bedienungshilfen so, wie oben genannt).
 
 ## Meldungen zu Lufträumen am Boden (27.12.2026)

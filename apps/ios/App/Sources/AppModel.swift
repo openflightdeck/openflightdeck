@@ -1630,15 +1630,6 @@ final class AppModel {
         }
     }
 
-    /// „Voll getankt“ (FUEL-004): Der Kern macht den ausfliegbaren
-    /// Tankinhalt des gewählten Flugzeugs zur Angabe für diesen Flug.
-    @discardableResult
-    func fillTank() -> Bool {
-        let done = changeFlight { try $0.flightFillTank(unixS: unixNow) }
-        if done { refreshPlanPage() }
-        return done
-    }
-
     /// Der Flugplan zum offenen Flug, wie der Kern ihn zusammenstellt
     /// (FPL-001).
     func flightPlan() -> FlightPlanScreenView? {
