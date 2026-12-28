@@ -1,10 +1,15 @@
 name: NOTAM-Lauf
 
-# Testlauf ohne Mensch (NTM-005): ruft jede Stunde den NOTAM-Dienst ab, baut
-# ein signiertes Paket und legt es in der privaten Ablage ab. Was der Lauf
-# tut, steht in tools/notam/lauf.sh, die Festlegungen in
+# Testlauf ohne Mensch (NTM-005): ruft etwa jede Stunde den NOTAM-Dienst ab,
+# baut ein signiertes Paket und legt es in der privaten Ablage ab. Was der
+# Lauf tut, steht in tools/notam/lauf.sh, die Festlegungen in
 # docs/decisions/0013-datenlauf.md.
 #
+# - GitHub lässt geplante Starts oft aus: In den ersten zwölf Stunden kam
+#   einer von zwölf. Deshalb gibt es vier Startzeiten je Stunde, und jeder
+#   Start fragt zuerst, ob ein Abruf fällig ist (Job „faellig“). Liegt der
+#   letzte erfolgreiche Lauf keine 50 Minuten zurück, endet der Start nach
+#   wenigen Sekunden, ohne den Dienst abzurufen.
 # - Der Lauf ist aus, solange die Variable NOTAM_LAUF des Repositorys nicht
 #   „an“ ist. Eingerichtet wird er mit tools/notam/lauf-einrichten.sh.
 # - Die Geheimnisse liegen in der Umgebung „daten-lauf“, die nur der Zweig
@@ -17,7 +22,7 @@ on:
   schedule:
     # Nicht zur vollen Stunde: Dann ist bei GitHub am meisten los, und
     # geplante Läufe verspäten sich oder fallen aus.
-    - cron: "23 * * * *"
+    - cron: "7,23,37,53 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -32,9 +37,43 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  faellig:
+    name: Ist ein Abruf fällig?
+    if: vars.NOTAM_LAUF == 'an'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Liest nur die Liste der Läufe dieses öffentlichen Repositorys; kein
+    # Geheimnis, keine Umgebung.
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      faellig: ${{ steps.pruefen.outputs.faellig }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Letzten erfolgreichen Lauf suchen
+        id: pruefen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EREIGNIS: ${{ github.event_name }}
+          # Muss dem Namen des Jobs „lauf“ unten entsprechen.
+          JOB: Abrufen, bauen, ablegen
+        run: |
+          set -euo pipefail
+          if [ "$EREIGNIS" = "workflow_dispatch" ]; then
+            echo "Von Hand gestartet: Der Abruf läuft in jedem Fall."
+            echo "faellig=ja" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Lässt sich die Liste nicht lesen, ist der Abruf fällig: lieber
+          # ein Abruf zu viel als veraltete NOTAMs.
+          letzter="$(tools/notam/letzter-lauf.sh "$GITHUB_REPOSITORY" notam-lauf.yml "$JOB" || true)"
+          echo "faellig=$(tools/notam/faellig.sh 50 "$letzter")" >> "$GITHUB_OUTPUT"
+
   bau:
     name: Pipeline bauen
-    if: vars.NOTAM_LAUF == 'an'
+    needs: faellig
+    if: needs.faellig.outputs.faellig == 'ja'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
