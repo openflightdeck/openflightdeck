@@ -33,7 +33,11 @@ Ob das Icon gut aussieht, prüft kein Test. Nach einer Änderung im Simulator un
 
 ## Die anderen Entwürfe
 
-Zur Auswahl standen am 28.12.2026 vier Entwürfe. Eingecheckt ist „hell“; die anderen zeichnet das Skript mit `--variant`:
+Zur Auswahl standen am 28.12.2026 vier Entwürfe, jeder groß, in drei kleinen Größen und darunter dunkel und getönt:
+
+![Die vier Entwürfe des App-Icons nebeneinander](../../../docs/img/app-icon-entwuerfe.jpg)
+
+Eingecheckt ist „hell“; die anderen zeichnet das Skript mit `--variant`:
 
 ```bash
 python3 apps/ios/app-icon/icon.py --variant schwarz --out /tmp/icon-schwarz
