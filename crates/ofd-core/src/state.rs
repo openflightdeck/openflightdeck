@@ -4338,6 +4338,15 @@ impl Core {
             self.layer_availability(notam_status.origin.is_some(), traffic.is_some()),
             &self.layers,
         );
+        // Hat die App selbst nachgesehen und nichts Neueres gefunden, sagt
+        // die Meldung zu alten Daten das, statt auf die Einstellungen zu
+        // zeigen. Wartet ein geladener Stand, gibt es Neueres.
+        let data_hint = self
+            .library
+            .waiting()
+            .is_empty()
+            .then(|| self.updates.nothing_newer(unix_whole_seconds(&clock)))
+            .flatten();
         let messages = messages(&MessageInputs {
             content: phase.content,
             alerts: &alerts,
@@ -4351,6 +4360,7 @@ impl Core {
             traffic: traffic.as_ref(),
             data: &data.notices,
             data_age: self.shows_data_age(),
+            data_hint: data_hint.as_deref(),
             route: route.as_ref(),
             highlight: self.focus.as_ref().map(|focus| focus.title.as_str()),
             route_change: self.route_change_notice(clock.monotonic),

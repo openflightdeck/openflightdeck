@@ -263,6 +263,10 @@ pub(crate) struct MessageInputs<'a> {
     /// Ob der Hinweis zum Alter der Daten hier steht: nur, wenn die Karte
     /// zu sehen ist (UX-043). Alles andere zu den Daten steht überall.
     pub data_age: bool,
+    /// Was unter „Luftfahrtdaten sind … alt“ steht, wenn die App selbst
+    /// nachgesehen und nichts Neueres gefunden hat (APP-008). Ohne das
+    /// nennt die Zeile wie bisher die Einstellungen.
+    pub data_hint: Option<&'a str>,
     pub route: Option<&'a RouteDisplay>,
     pub highlight: Option<&'a str>,
     /// Was zuletzt an der Route im Flug geändert wurde, solange
@@ -567,7 +571,7 @@ pub(crate) fn messages(inputs: &MessageInputs<'_>) -> Vec<Message> {
         .filter(|notice| inputs.data_age || !matches!(notice, DataNotice::Outdated { .. }))
         .cloned()
         .collect();
-    let mut notices = data_lines(&shown).into_iter();
+    let mut notices = data_lines(&shown, inputs.data_hint).into_iter();
     if let Some(first) = notices.next() {
         let second = notices.next();
         let rest: Vec<String> = notices.collect();
@@ -784,7 +788,7 @@ pub fn rest_title(rest: usize) -> String {
 /// alt, oder fehlt eines, bleiben die genauen Sätze je Paket. Steht der
 /// zusammengefasste Satz allein, sagt die zweite Zeile, wo sich die Daten
 /// erneuern lassen; in den Einstellungen sind die Pakete einzeln benannt.
-fn data_lines(notices: &[DataNotice]) -> Vec<String> {
+fn data_lines(notices: &[DataNotice], hint: Option<&str>) -> Vec<String> {
     let age_of = |wanted: PackageKind| {
         notices.iter().find_map(|notice| match notice {
             DataNotice::Outdated { kind, age_days } if *kind == wanted => Some(*age_days),
@@ -814,7 +818,10 @@ fn data_lines(notices: &[DataNotice]) -> Vec<String> {
         }
     }
     if lines.len() == 1 {
-        lines.push(format!("Aktualisieren unter {}", wording::SETTINGS));
+        lines.push(hint.map_or_else(
+            || format!("Aktualisieren unter {}", wording::SETTINGS),
+            str::to_owned,
+        ));
     }
     lines
 }
@@ -885,6 +892,7 @@ mod tests {
             traffic: None,
             data: &[],
             data_age: true,
+            data_hint: None,
             route: None,
             highlight: None,
             route_change: None,
@@ -954,10 +962,13 @@ mod tests {
     fn ux_003_equally_old_data_is_one_sentence() {
         let old = |kind, age_days| DataNotice::Outdated { kind, age_days };
         // Gleich alt: ein Satz, ohne das Wort aus dem Paketbau.
-        let same = data_lines(&[
-            old(PackageKind::Navdata, 29),
-            old(PackageKind::AeroLayer, 29),
-        ]);
+        let same = data_lines(
+            &[
+                old(PackageKind::Navdata, 29),
+                old(PackageKind::AeroLayer, 29),
+            ],
+            None,
+        );
         assert_eq!(
             same,
             [
@@ -966,16 +977,22 @@ mod tests {
             ]
         );
         // Die Reihenfolge der beiden ändert daran nichts.
-        let swapped = data_lines(&[
-            old(PackageKind::AeroLayer, 29),
-            old(PackageKind::Navdata, 29),
-        ]);
+        let swapped = data_lines(
+            &[
+                old(PackageKind::AeroLayer, 29),
+                old(PackageKind::Navdata, 29),
+            ],
+            None,
+        );
         assert_eq!(swapped, same);
         // Verschieden alt: jeder Satz genau.
-        let different = data_lines(&[
-            old(PackageKind::Navdata, 31),
-            old(PackageKind::AeroLayer, 29),
-        ]);
+        let different = data_lines(
+            &[
+                old(PackageKind::Navdata, 31),
+                old(PackageKind::AeroLayer, 29),
+            ],
+            None,
+        );
         assert_eq!(
             different,
             [
@@ -985,14 +1002,17 @@ mod tests {
         );
         // Nur eines ist alt, oder eines fehlt: die genauen Sätze.
         assert_eq!(
-            data_lines(&[old(PackageKind::Navdata, 29)]),
+            data_lines(&[old(PackageKind::Navdata, 29)], None),
             ["Navigationsdaten sind 29 Tage alt"]
         );
         assert_eq!(
-            data_lines(&[
-                DataNotice::Missing(PackageKind::AeroLayer),
-                old(PackageKind::Navdata, 29),
-            ]),
+            data_lines(
+                &[
+                    DataNotice::Missing(PackageKind::AeroLayer),
+                    old(PackageKind::Navdata, 29),
+                ],
+                None
+            ),
             [
                 "Luftfahrtlayer nicht geladen",
                 "Navigationsdaten sind 29 Tage alt"
@@ -1000,17 +1020,42 @@ mod tests {
         );
         // Kommt etwas anderes dazu, geht es nicht verloren; für den Verweis
         // auf die Einstellungen ist dann kein Platz, die Zeilen zählen.
-        let with_more = data_lines(&[
-            DataNotice::Missing(PackageKind::Terrain),
-            old(PackageKind::Navdata, 40),
-            old(PackageKind::AeroLayer, 40),
-        ]);
+        let with_more = data_lines(
+            &[
+                DataNotice::Missing(PackageKind::Terrain),
+                old(PackageKind::Navdata, 40),
+                old(PackageKind::AeroLayer, 40),
+            ],
+            None,
+        );
         assert_eq!(
             with_more,
             ["Gelände nicht geladen", "Luftfahrtdaten sind 40 Tage alt"]
         );
         // Ohne Hinweise steht nichts da.
-        assert!(data_lines(&[]).is_empty());
+        assert!(data_lines(&[], None).is_empty());
+
+        // APP-008: Hat die App selbst nachgesehen und nichts Neueres
+        // gefunden, steht das unter dem Satz statt der Einstellungen. Wo
+        // die genauen Sätze stehen, ändert es nichts.
+        let hint = Some("Kein neuerer Stand, nachgesehen vor 12 min");
+        assert_eq!(
+            data_lines(
+                &[
+                    old(PackageKind::Navdata, 29),
+                    old(PackageKind::AeroLayer, 29),
+                ],
+                hint
+            ),
+            [
+                "Luftfahrtdaten sind 29 Tage alt",
+                "Kein neuerer Stand, nachgesehen vor 12 min"
+            ]
+        );
+        assert_eq!(
+            data_lines(&[old(PackageKind::Navdata, 29)], hint),
+            ["Navigationsdaten sind 29 Tage alt"]
+        );
     }
 
     /// UX-003: Haben nicht alle Meldungen Platz, bleiben die wichtigsten
