@@ -1004,6 +1004,9 @@ struct FlightInputsSection: View {
     /// Der Kern hat die Menge im Feld abgelehnt, etwa weil sie nicht in den
     /// Tank passt.
     @State private var fuelRejected = false
+    /// Der Text, den das Feld gerade vom Kern übernommen hat: Er ist keine
+    /// Eingabe und geht nicht noch einmal an den Kern.
+    @State private var fuelFromCore: String?
     @State private var reserve: String
     @State private var altitude: String
     @State private var qnh: String
@@ -1116,7 +1119,13 @@ struct FlightInputsSection: View {
         }
         if parts.contains(.fuel) {
             Section {
-                field("Kraftstoff an Bord", text: $fuel, unit: "l", .fuel, placeholder: tankPlaceholder, rejected: fuelRejected)
+                // „Voll getankt“ (FUEL-004) steht in der Zeile vor dem Feld.
+                // Ob es den Knopf gibt und ob er an ist, sagt der Kern.
+                field("Kraftstoff an Bord", text: $fuel, unit: "l", .fuel, placeholder: tankPlaceholder, rejected: fuelRejected) {
+                    if let fullTank = flight.fullTank {
+                        FullTankButton(fullTank: fullTank) { toggleFullTank(fullTank) }
+                    }
+                }
                     .id(PlanEntryKind.fuelOnBoard)
                     .listRowBackground(jump?.entry == .fuelOnBoard ? Design.selectedRow : nil)
                 field("Reserve", text: $reserve, unit: "min", .reserve, placeholder: reservePlaceholder)
@@ -1126,6 +1135,13 @@ struct FlightInputsSection: View {
                 Text("Ohne Angabe zum Kraftstoff gilt für das Urteil der volle Tank des Flugzeugs, ohne Reserve die Vorgabe des Flugzeugs. Mit rot umrandeten Eingaben wird nicht gerechnet.")
             }
             .onChange(of: fuel) { _, text in
+                // Der Text ist dem Kern gefolgt, nach „Voll getankt“: Der
+                // Kern hält die Menge schon, es gibt nichts zu melden.
+                if text == fuelFromCore {
+                    fuelFromCore = nil
+                    return
+                }
+                fuelFromCore = nil
                 guard let value = Field.fuel.value(text) else {
                     fuelRejected = false
                     model.setFuelOnBoard(nil)
@@ -1184,6 +1200,23 @@ struct FlightInputsSection: View {
         }
     }
 
+    /// Ein Tipp auf „Voll getankt“ (FUEL-004). Aus: Der Kern macht den
+    /// ausfliegbaren Tankinhalt zur Angabe. An: Die Angabe ist
+    /// zurückgenommen. Das Feld zeigt danach, was der Kern hält: die Menge
+    /// oder, ohne Angabe, die Vorgabe. Lehnt der Kern ab, sagt eine Meldung
+    /// warum, und das Feld bleibt, wie es ist. Steht die Schreibmarke im
+    /// Feld, bleibt sie dort: Nähme der Tipp sie weg, rollte die Liste, und
+    /// die Zeile verschöbe sich unter dem Finger.
+    private func toggleFullTank(_ fullTank: FullTankView) {
+        let done = fullTank.stated ? model.setFuelOnBoard(nil) : model.fillTank()
+        guard done else { return }
+        fuelRejected = false
+        let text = Format.input(model.route?.flight.fuelOnBoardL)
+        guard text != fuel else { return }
+        fuelFromCore = text
+        fuel = text
+    }
+
     /// Wozu Flughöhe und QNH dienen, und welches QNH ohne Eingabe gilt.
     private var altitudeFooter: String {
         var text = "Mit der Flughöhe ordnet der Kern die Lufträume entlang der Route und nennt den Abstand zum Gelände. Das QNH braucht es für Grenzen als Flugfläche, beim Planen und in den Warnungen; eine Eingabe gilt, bis die App beendet wird."
@@ -1214,9 +1247,28 @@ struct FlightInputsSection: View {
         placeholder: String = "–",
         rejected: Bool = false
     ) -> some View {
+        self.field(label, text: text, unit: unit, field, width: width, placeholder: placeholder, rejected: rejected) {
+            EmptyView()
+        }
+    }
+
+    /// Eine Zeile mit Beschriftung, Feld und Einheit; `before` steht in der
+    /// Zeile direkt vor dem Feld. Feld und Einheit stehen immer am selben
+    /// Platz, was auch davor steht.
+    private func field(
+        _ label: String,
+        text: Binding<String>,
+        unit: String,
+        _ field: Field,
+        width: CGFloat = 64,
+        placeholder: String = "–",
+        rejected: Bool = false,
+        @ViewBuilder before: () -> some View
+    ) -> some View {
         HStack(spacing: 8) {
             Text(label)
-            Spacer()
+            Spacer(minLength: 8)
+            before()
             number(text, width: placeholder.count > 3 ? max(width, 86) : width, field, placeholder: placeholder, rejected: rejected)
             Text(unit)
                 .foregroundStyle(.secondary)
@@ -1251,6 +1303,25 @@ struct FlightInputsSection: View {
             // darin.
             .contentShape(Rectangle())
             .onTapGesture { focus = field }
+    }
+}
+
+/// Der Knopf „Voll getankt“ in der Zeile „Kraftstoff an Bord“ (FUEL-004): so
+/// hoch wie das Feld daneben, in der Art der Wortknöpfe. Er bleibt stehen
+/// und zeigt seinen Zustand wie eine Kachel unter „Ebenen“: aus grau, an
+/// dunkel mit Haken. Ob er an ist, sagt der Kern.
+private struct FullTankButton: View {
+    let fullTank: FullTankView
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            WordLabel(label: fullTank.label, symbol: fullTank.stated ? "checkmark" : nil, prominent: fullTank.stated)
+        }
+        .buttonStyle(.plain)
+        // Die Menge steht im Feld daneben; gesprochen gehört sie dazu.
+        .accessibilityLabel("\(fullTank.label), \(Format.input(fullTank.liters)) Liter")
+        .accessibilityAddTraits(fullTank.stated ? .isSelected : [])
     }
 }
 
