@@ -443,20 +443,29 @@ impl Library {
         }
     }
 
-    /// Pakete, die älter sind als das benutzte ihrer Art und Region. Sie
-    /// werden nicht mehr gebraucht und dürfen entfernt werden. Ein Paket,
-    /// das neuer ist als das benutzte, bleibt: Es wartet auf sein
-    /// Gegenstück, auf die Landung oder auf eine App, die es öffnen kann.
+    /// Pakete, die nicht mehr gebraucht werden und entfernt werden dürfen:
+    /// solche, zu denen es in derselben Art und Region ein neueres gibt,
+    /// außer dem benutzten. Es bleiben also das benutzte Paket und das
+    /// neueste. Das neueste wartet, wenn es nicht das benutzte ist: auf
+    /// sein Gegenstück, auf die Landung oder auf eine App, die es öffnen
+    /// kann. Was dazwischen liegt, braucht niemand mehr; so wächst die
+    /// Ablage nicht, wenn eine alte App einen neuen Stand nach dem anderen
+    /// lädt und keinen öffnen kann.
     #[must_use]
     pub fn superseded(&self) -> Vec<&InstalledPackage> {
         self.packages
             .iter()
             .filter(|package| {
-                self.current(package.id.kind).is_some_and(|used| {
-                    used.id.region == package.id.region
-                        && compare_versions(&used.id.version, &package.id.version)
-                            == Ordering::Greater
-                })
+                let used = self
+                    .current(package.id.kind)
+                    .is_some_and(|used| used.id == package.id);
+                !used
+                    && self.packages.iter().any(|other| {
+                        other.id.kind == package.id.kind
+                            && other.id.region == package.id.region
+                            && compare_versions(&other.id.version, &package.id.version)
+                                == Ordering::Greater
+                    })
             })
             .collect()
     }

@@ -455,6 +455,33 @@ fn app_008_unreadable_navdata_keeps_the_previous_pair() {
     assert!(root.join(format!("luftfahrtlayer-de-{OLD}")).exists());
 }
 
+/// APP-008: Die Ablage wächst nicht, wenn die App einen Stand nach dem
+/// anderen lädt und keinen öffnen kann: Beim Start bleiben das benutzte Paar
+/// und der neueste Stand; was dazwischen liegt, wird entfernt.
+#[test]
+fn app_008_only_the_used_and_the_newest_stand_stay() {
+    let root = library("app-008-dazwischen");
+    let unreadable = |version: &str| {
+        let layer = add_package(&root, PackageKind::AeroLayer, version);
+        let navdata = root.join(format!("navdata-de-{version}"));
+        std::fs::create_dir_all(&navdata).unwrap();
+        std::fs::write(navdata.join("navdata.sqlite"), b"keine Datenbank").unwrap();
+        seal(&navdata, version, &["navdata.sqlite"]);
+        [navdata, layer]
+    };
+    let between = unreadable("2026-12-20.1");
+    let newest = unreadable(NEW);
+
+    let core = start(&root);
+    assert_eq!(version(&core), OLD);
+    assert!(root.join(format!("navdata-de-{OLD}")).exists());
+    assert!(root.join(format!("luftfahrtlayer-de-{OLD}")).exists());
+    assert!(newest.iter().all(|directory| directory.exists()));
+    assert!(between.iter().all(|directory| !directory.exists()));
+    // Die Basiskarte gehört zu keinem Paar und bleibt.
+    assert!(root.join("karte-de-2026-11-28.1").exists());
+}
+
 /// APP-008: Die App fragt, holt die Liste und lädt Navigationsdaten und
 /// Luftfahrtlayer von selbst, den Layer zuerst. Danach sieht sie eine Stunde
 /// nicht wieder nach.
