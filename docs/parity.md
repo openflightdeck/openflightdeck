@@ -303,6 +303,15 @@ Wo die Nachweise für UX-010 und UX-011 stehen: `crates/ofd-core/src/plan_page.r
 
 Wo die Nachweise für UX-001 bis UX-009 stehen: `crates/ofd-core/src` (`layers.rs`, `menu.rs`, `messages.rs`, `flight_data.rs`, `sources.rs`, `wording.rs`, jeweils mit ihren Tests), `crates/ofd-core/tests/phase.rs`, `moving_map.rs` und `weather.rs` (durch die Commands des Kerns, mit den echten Lufträumen für DE), `crates/ofd-ffi/src/lib.rs` (durch die Brücke zur App). Die Tests heißen `ux_001_…` bis `ux_009_…`. Was am Bildschirm zu sehen ist, steht mit Bildern und allen Abweichungen vom Entwurf in [bedienung-c3.md](bedienung-c3.md).
 
+## Lauf ohne Mensch (Vorarbeit für APP-005)
+
+Begonnen am 27.12.2026 auf Renes Wort („Ja, wir können gerne einen Testlauf machen“). Was festgelegt ist, steht in [decisions/0013-datenlauf.md](decisions/0013-datenlauf.md). Der Testlauf betrifft nur NOTAMs und veröffentlicht nichts; der tägliche Lauf für Navigationsdaten bleibt APP-005.
+
+| ID | Funktion | Akzeptanzkriterium | Status | Mensch |
+| --- | --- | --- | --- | --- |
+| NAV-017 | Schlüssel des Laufs | Ein Paket, das mit einem Schlüssel des Laufs signiert ist, nimmt der Kern nur an, wenn es ausschließlich Navigationsdaten, Luftfahrtlayer oder NOTAMs enthält; Basiskarte, Gelände und Schummerung verlangen den Schlüssel des Maintainers; Laden, Bibliothek und Installation prüfen gleich; kein Schlüssel steht in beiden Listen | erledigt: `nav_017_*` in `crates/ofd-core/tests/run_keys.rs`. In `RUN_PACKAGE_KEYS` steht seit dem 27.12.2026 der Schlüssel, der beim Einrichten des NOTAM-Laufs auf Renes Mac entstanden ist | – |
+| NTM-005 | NOTAM-Lauf ohne Mensch | Ein Lauf bei GitHub ruft jede Stunde den Dienst ab, baut ein signiertes Paket und legt es in einer privaten Ablage ab; sein öffentliches Protokoll enthält keinen Wortlaut; ein gescheiterter Lauf lässt das letzte Paket stehen und meldet sich; das Protokoll der Ablage zeigt über mindestens sieben Tage, wie oft ein Lauf ausfiel | in Arbeit: Skripte und Lauf sind gebaut (`tools/notam/lauf.sh`, `ablegen.sh`, `lauf-einrichten.sh`, `.github/workflows/notam-lauf.yml`); mit der nachgestellten Antwort und einer Ablage im Testordner nachgewiesen: `ntm_005_*` in `pipeline/tests/lauf.rs` (Paket und Protokoll, kein Wortlaut in der Ausgabe, letztes Paket bleibt nach einem gescheiterten Lauf, nichts ohne Schlüssel). Eingerichtet am 27.12.2026 von Renes Mac aus (privates Repository, Schreibzugang, Umgebung `daten-lauf` mit vier Geheimnissen, Schalter an). **Bei GitHub ist der Lauf noch nie gelaufen**: Er startet erst, wenn er in `main` ist. Offen danach: das Protokoll über sieben Tage, und dass die App das Paket selbst holt | – |
+
 ## M12 Beta
 
 | ID | Funktion | Akzeptanzkriterium | Status | Mensch |
@@ -312,5 +321,5 @@ Wo die Nachweise für UX-001 bis UX-009 stehen: `crates/ofd-core/src` (`layers.r
 | APP-002 | Disclaimer | Beim ersten Start sichtbar, muss bestätigt werden | offen | – |
 | APP-003 | Themes | Tag, Nacht und Farbsehschwäche-Theme gegen Golden-Screenshots | offen | – |
 | APP-004 | Testflüge | 20 dokumentierte Testflüge ohne Absturz und ohne falsche Luftraumwarnung | offen | nein |
-| APP-005 | Datenpakete im Takt | Ein Lauf ohne Mensch holt den aktuellen Export, baut und prüft die Pakete und veröffentlicht sie signiert; ein blockierender Mangel stoppt die Veröffentlichung und wird gemeldet | offen | – |
+| APP-005 | Datenpakete im Takt | Ein Lauf ohne Mensch holt den aktuellen Export, baut und prüft die Pakete und veröffentlicht sie signiert; ein blockierender Mangel stoppt die Veröffentlichung und wird gemeldet | offen; Vorarbeit sind der Schlüssel des Laufs (NAV-017) und der NOTAM-Testlauf (NTM-005) | – |
 | APP-006 | Herausgeber bei Apple | Entschieden und eingerichtet ist, unter welchem Entwicklerkonto die App in TestFlight und im App Store erscheint; die Haftungsfrage ist geklärt | offen | – |

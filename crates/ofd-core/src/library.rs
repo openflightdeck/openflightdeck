@@ -10,7 +10,9 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use ofd_navdata::{FileCheck, Manifest, PackageError, open_package_with};
+use ofd_navdata::{FileCheck, Manifest, PackageError};
+
+use crate::packages::open_checked;
 
 /// Art eines Datenpakets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -281,7 +283,7 @@ impl Library {
                 continue;
             };
             let directory = root.join(&name);
-            match open_package_with(&directory, trusted_keys, check) {
+            match open_checked(&directory, trusted_keys, check) {
                 Ok(manifest) if id.matches(&manifest) => {
                     let fully_checked = match check {
                         FileCheck::Full => true,
