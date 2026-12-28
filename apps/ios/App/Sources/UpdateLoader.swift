@@ -174,7 +174,9 @@ final class UpdateLoader {
         }
         for name in load {
             do {
-                try await downloads.loadQuietly(name, allowExpensive: !expensive || !wifiOnly)
+                // Mit „Nur im WLAN laden“ auch dann nicht über Mobilfunk,
+                // wenn das WLAN mitten im Laden wegfällt.
+                try await downloads.loadQuietly(name, allowExpensive: !wifiOnly)
             } catch {
                 failed(status: (error as? DownloadError)?.statusCode, retryAfter: nil, detail: Format.reason(error))
                 save()
