@@ -145,6 +145,19 @@ pub enum MessageAction {
         /// Der Flugplatz.
         key: PointKey,
     },
+    /// Lädt das angebotene Paket: Die App meldet es mit
+    /// [`crate::Command::AcceptUpdate`] und lädt es wie unter
+    /// „Einstellungen“ (APP-008).
+    LoadPackage {
+        /// Name des Pakets, etwa `karte-de-2027-01-10.1`.
+        package: String,
+    },
+    /// Verschiebt das angebotene Paket auf später
+    /// ([`crate::Command::PostponeUpdate`]).
+    PostponePackage {
+        /// Name des Pakets.
+        package: String,
+    },
 }
 
 /// Ein zweiter Knopf im Feld einer Meldung, rechts neben dem ersten.
@@ -225,6 +238,10 @@ mod rank {
     pub(super) const DATA: u8 = 14;
     pub(super) const HIGHLIGHT: u8 = 15;
 }
+
+/// Der Rang eines Hinweises zu den Daten, für Meldungen aus
+/// [`crate::updates`].
+pub(crate) const RANK_DATA: u8 = rank::DATA;
 
 /// Woraus die Meldungen gebaut werden: der Stand, wie der Kern ihn für
 /// diesen Takt schon bestimmt hat.

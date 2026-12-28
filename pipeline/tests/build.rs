@@ -1,5 +1,6 @@
-//! Nachweise für NAV-007 (Paketbau) und NAV-016 (Vergleich mit dem Paket
-//! davor) in `docs/parity.md`.
+//! Nachweise für NAV-007 (Paketbau), NAV-016 (Vergleich mit dem Paket
+//! davor) und NAV-018 (strengere Regeln im Bau ohne Mensch) in
+//! `docs/parity.md`.
 //!
 //! Die Eingabedateien sind erfunden, siehe `tests/data/README.md`. Der
 //! Schlüssel ist ein Testschlüssel aus festen Bytes und schützt nichts.
@@ -22,9 +23,9 @@ use ofd_navdata::{
     CalendarDate, IssueKind, MANIFEST_FILE, NavStore, SIGNATURE_FILE, open_package, public_key,
 };
 use ofd_pipeline::{
-    BuildConfig, Counts, DATABASE_FILE, MAX_LOSS_PERCENT, Outcome, PipelineError, StockLoss,
-    build_package, date_from_unix_days, public_key_hex, read_signing_key, report_path,
-    stock_losses, today_utc,
+    BuildConfig, Counts, DATABASE_FILE, Jump, MAX_CHANGE_PERCENT, MAX_LOSS_PERCENT, Outcome,
+    PipelineError, StockLoss, Unattended, build_package, date_from_unix_days, parse_hex_key,
+    public_key_hex, read_signing_key, report_path, stock_losses, today_utc, unattended_jumps,
 };
 use ofd_units::Distance;
 
@@ -59,6 +60,8 @@ fn config(prefix: &str, workspace: &std::path::Path) -> BuildConfig {
         source_attribution: "Erfundene Beispieldaten".to_owned(),
         output_dir: workspace.join("paket"),
         previous: None,
+        previous_keys: Vec::new(),
+        unattended: None,
         signing_key: TEST_KEY,
     }
 }
@@ -617,4 +620,275 @@ fn nav_007_date_from_unix_days() {
     }
     assert!(date_from_unix_days(u64::MAX / 2).is_err());
     assert!(today_utc().unwrap() >= date("2026-11-28"));
+}
+
+/// Der Bau ohne Mensch mit den genannten bestätigten Kennungen.
+fn unattended(confirmed: &[&str]) -> Option<Unattended> {
+    Some(Unattended {
+        confirmed_removed: confirmed.iter().map(|id| (*id).to_owned()).collect(),
+    })
+}
+
+/// NAV-018: Fehlt im Bau ohne Mensch eine Kontrollzone, entsteht kein Paket,
+/// auch wenn der Bestand gleich groß bleibt. Von Hand gebaut steht dasselbe
+/// nur im Bericht. Hat ein Mensch den Wegfall bestätigt, entsteht das Paket,
+/// und der Bericht nennt die Bestätigung.
+#[test]
+fn nav_018_missing_control_zone_stops_the_unattended_build() {
+    let workspace = workspace("nav-018-kontrollzone");
+    build_package(&config("gut", &workspace)).unwrap();
+    // Die Kontrollzone ist weg, dafür gibt es einen anderen Luftraum.
+    let input = changed_input(&workspace, "asp", |records| {
+        let first = records.first_mut().unwrap();
+        assert_eq!(first["_id"], "bau-asp-1");
+        first["_id"] = "bau-asp-neu".into();
+        first["name"] = "BAU SEKTOR NEU".into();
+        first["type"] = 0.into();
+        first["icaoClass"] = 6.into();
+    });
+
+    let stopped = BuildConfig {
+        unattended: unattended(&[]),
+        ..follow_up(&workspace, input.clone())
+    };
+    let report = build_package(&stopped).unwrap();
+    assert_eq!(report.outcome, Outcome::Stopped);
+    assert_eq!(report.blocking(), 1);
+    let comparison = report.comparison.as_ref().unwrap();
+    assert!(comparison.losses.is_empty());
+    assert_eq!(
+        comparison.jumps,
+        [Jump::AirspaceGone {
+            kind: "Kontrollzone".to_owned(),
+            name: "BAU CTR EINS".to_owned(),
+            id: "bau-asp-1".to_owned(),
+        }]
+    );
+    assert!(!stopped.output_dir.exists());
+    let text = fs::read_to_string(&report.report_path).unwrap();
+    assert!(text.contains("Ergebnis: GESTOPPT, kein Paket"), "{text}");
+    assert!(
+        text.contains(
+            "STOPP: Kontrollzone „BAU CTR EINS“ (bau-asp-1) fehlt gegenüber dem Paket davor und ist nicht bestätigt"
+        ),
+        "{text}"
+    );
+    fs::remove_file(&report.report_path).unwrap();
+
+    // Eine Bestätigung für einen anderen Luftraum hilft nicht.
+    let other = BuildConfig {
+        unattended: unattended(&["bau-asp-2"]),
+        ..follow_up(&workspace, input.clone())
+    };
+    let report = build_package(&other).unwrap();
+    assert_eq!(report.outcome, Outcome::Stopped);
+    fs::remove_file(&report.report_path).unwrap();
+
+    let confirmed = BuildConfig {
+        unattended: unattended(&["bau-asp-1"]),
+        ..follow_up(&workspace, input.clone())
+    };
+    let report = build_package(&confirmed).unwrap();
+    assert!(
+        matches!(report.outcome, Outcome::Published(_)),
+        "{:?}",
+        report.outcome
+    );
+    assert_eq!(report.blocking(), 0);
+    let text = fs::read_to_string(&report.report_path).unwrap();
+    assert!(
+        text.contains(
+            "Entfallen und von einem Menschen bestätigt: Kontrollzone „BAU CTR EINS“ (bau-asp-1)"
+        ),
+        "{text}"
+    );
+    fs::remove_dir_all(&confirmed.output_dir).unwrap();
+    fs::remove_file(&report.report_path).unwrap();
+
+    // Von Hand gebaut liest ein Mensch den Bericht; der Bau stoppt nicht.
+    let by_hand = follow_up(&workspace, input);
+    let report = build_package(&by_hand).unwrap();
+    assert!(matches!(report.outcome, Outcome::Published(_)));
+    assert!(report.comparison.as_ref().unwrap().jumps.is_empty());
+}
+
+/// NAV-018: Was nicht als entfallen gilt. Ein Luftraum, den die Quelle unter
+/// neuer Kennung, aber mit demselben Namen und derselben Art führt, ist noch
+/// da. Ein befristeter Luftraum, dessen Ende vor dem neuen Datenstand liegt,
+/// ist abgelaufen. Ein Luftraum, den niemand übersehen kann, weil er keine
+/// Freigabe verlangt, stoppt nicht.
+#[test]
+fn nav_018_what_does_not_count_as_gone() {
+    let workspace = workspace("nav-018-nicht-entfallen");
+    build_package(&config("gut", &workspace)).unwrap();
+    let before = NavStore::open(&workspace.join("paket").join(DATABASE_FILE))
+        .unwrap()
+        .load_all()
+        .unwrap();
+    let rules = Unattended::default();
+    let as_of = date("2026-12-27");
+    assert_eq!(before.airspaces.len(), 2);
+
+    // Unverändert: kein Befund.
+    assert_eq!(
+        unattended_jumps(&before, &before, as_of, &rules),
+        (vec![], vec![])
+    );
+
+    // Neue Kennung, derselbe Name, dieselbe Art.
+    let mut renewed = before.clone();
+    renewed.airspaces[0].origin.record_id = "andere-kennung".to_owned();
+    assert_eq!(
+        unattended_jumps(&before, &renewed, as_of, &rules).0,
+        vec![]
+    );
+
+    // Derselbe Name, aber keine Kontrollzone mehr: Das ist nicht derselbe.
+    let mut downgraded = renewed.clone();
+    downgraded.airspaces[0].kind = ofd_navdata::AirspaceKind::Other;
+    assert_eq!(
+        unattended_jumps(&before, &downgraded, as_of, &rules).0,
+        [Jump::AirspaceGone {
+            kind: "Kontrollzone".to_owned(),
+            name: "BAU CTR EINS".to_owned(),
+            id: "bau-asp-1".to_owned(),
+        }]
+    );
+
+    // Die Zone mit Transponderpflicht ist bis Ende 2027 befristet. Fehlt
+    // sie vorher, stoppt das; fehlt sie danach, ist sie abgelaufen.
+    let mut without_tmz = before.clone();
+    without_tmz.airspaces[1].origin.record_id = "ersatz".to_owned();
+    without_tmz.airspaces[1].name = "BAU ERSATZ".to_owned();
+    assert_eq!(
+        unattended_jumps(&before, &without_tmz, as_of, &rules).0,
+        [Jump::AirspaceGone {
+            kind: "Zone mit Transponderpflicht".to_owned(),
+            name: "BAU TMZ ZWEI".to_owned(),
+            id: "bau-asp-2".to_owned(),
+        }]
+    );
+    assert_eq!(
+        unattended_jumps(&before, &without_tmz, date("2027-12-31"), &rules).0,
+        [Jump::AirspaceGone {
+            kind: "Zone mit Transponderpflicht".to_owned(),
+            name: "BAU TMZ ZWEI".to_owned(),
+            id: "bau-asp-2".to_owned(),
+        }],
+        "am letzten Tag gilt sie noch"
+    );
+    assert_eq!(
+        unattended_jumps(&before, &without_tmz, date("2028-01-01"), &rules).0,
+        vec![]
+    );
+
+    // Ein Luftraum ohne Freigabe, Gerätepflicht oder Sperre darf fehlen.
+    let mut harmless = before.clone();
+    harmless.airspaces[1].kind = ofd_navdata::AirspaceKind::Other;
+    harmless.airspaces[1].active_until = None;
+    assert_eq!(
+        unattended_jumps(&harmless, &without_tmz, as_of, &rules).0,
+        vec![]
+    );
+}
+
+/// NAV-018: Ändert sich die Zahl der Lufträume oder der Flugplätze um mehr
+/// als fünf Prozent, stoppt der Bau ohne Mensch, nach unten wie nach oben.
+/// Die Grenze ist ganzzahlig und ohne Rundung.
+#[test]
+fn nav_018_count_jump_stops_the_unattended_build() {
+    assert_eq!(MAX_CHANGE_PERCENT, 5);
+    let workspace = workspace("nav-018-sprung");
+    build_package(&config("gut", &workspace)).unwrap();
+    let base = NavStore::open(&workspace.join("paket").join(DATABASE_FILE))
+        .unwrap()
+        .load_all()
+        .unwrap();
+    let with_airports = |count: usize| {
+        let mut data = base.clone();
+        let airport = data.airports[0].clone();
+        data.airports = vec![airport; count];
+        data
+    };
+    let rules = Unattended::default();
+    let as_of = date("2026-12-27");
+    let before = with_airports(100);
+    for (now, stops) in [
+        (100, false),
+        (95, false),
+        (94, true),
+        (105, false),
+        (106, true),
+        (0, true),
+    ] {
+        let jumps = unattended_jumps(&before, &with_airports(now), as_of, &rules).0;
+        let expected = if stops {
+            vec![Jump::CountChanged {
+                kind: "Flugplätze",
+                before: 100,
+                now,
+            }]
+        } else {
+            vec![]
+        };
+        assert_eq!(jumps, expected, "{now} statt 100");
+    }
+    assert_eq!(
+        Jump::CountChanged {
+            kind: "Flugplätze",
+            before: 100,
+            now: 94
+        }
+        .to_string(),
+        "STOPP: Flugplätze: 94 statt 100 im Paket davor (ohne Mensch sind höchstens 5 % Änderung erlaubt)"
+    );
+}
+
+/// NAV-018: Der Bau ohne Mensch signiert mit seinem eigenen Schlüssel. Ein
+/// Paket davor mit einem anderen Schlüssel gilt nur, wenn dieser Schlüssel
+/// genannt ist; und ohne Paket davor baut er gar nicht.
+#[test]
+fn nav_018_previous_may_carry_a_named_key() {
+    let workspace = workspace("nav-018-schluessel");
+    build_package(&config("gut", &workspace)).unwrap();
+    let input = changed_input(&workspace, "obs", |_| {});
+    let run_key = [7; 32];
+
+    let unnamed = BuildConfig {
+        signing_key: run_key,
+        unattended: unattended(&[]),
+        ..follow_up(&workspace, input.clone())
+    };
+    assert!(matches!(
+        build_package(&unnamed),
+        Err(PipelineError::Package(_))
+    ));
+
+    let named = BuildConfig {
+        previous_keys: vec![public_key(&TEST_KEY)],
+        ..unnamed.clone()
+    };
+    let report = build_package(&named).unwrap();
+    assert!(
+        matches!(report.outcome, Outcome::Published(_)),
+        "{:?}",
+        report.outcome
+    );
+    open_package(&named.output_dir, &[public_key(&run_key)]).unwrap();
+    fs::remove_dir_all(&named.output_dir).unwrap();
+    fs::remove_file(&report.report_path).unwrap();
+
+    let alone = BuildConfig {
+        previous: None,
+        ..named
+    };
+    let Err(PipelineError::Usage(text)) = build_package(&alone) else {
+        panic!("ohne Paket davor baut der Lauf ohne Mensch nicht");
+    };
+    assert!(text.contains("Paket davor"), "{text}");
+    assert!(!alone.output_dir.exists());
+
+    let hex = public_key_hex(&TEST_KEY);
+    assert_eq!(parse_hex_key(&hex), Some(public_key(&TEST_KEY)));
+    assert_eq!(parse_hex_key("kein schlüssel"), None);
 }

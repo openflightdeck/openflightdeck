@@ -401,6 +401,13 @@ impl Session {
         self.last_flight
     }
 
+    /// Ob die Daten gerade nicht wechseln dürfen (APP-008): im Bereich Flug
+    /// und solange das Flugzeug rollt oder fliegt. Ein neuer Stand der
+    /// Luftfahrtdaten oder eine neue Karte wartet dann.
+    pub(crate) fn holds_data(&self) -> bool {
+        self.phase == Phase::Fly || self.detector.is_moving()
+    }
+
     /// Ob die Luftraumwarnung mit einem Fix dieser Geschwindigkeit läuft
     /// (ALR-012): im Bereich Flug immer, in den anderen Bereichen, sobald
     /// das Flugzeug rollt oder fliegt.

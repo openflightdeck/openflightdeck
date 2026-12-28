@@ -9,13 +9,15 @@ use std::process::ExitCode;
 
 use ofd_navdata::{CalendarDate, DEFAULT_PART_BYTES, NavStore, Severity, join_parts, split_file};
 use ofd_pipeline::compare::{CompareConfig, compare_reporting_points};
+use ofd_pipeline::layercheck::check_layers;
 use ofd_pipeline::layers::write_layers;
 use ofd_pipeline::notam::{NotamConfig, build_notam_package};
 use ofd_pipeline::relief::{ReliefConfig, build_relief};
 use ofd_pipeline::seal::seal_package;
 use ofd_pipeline::terrain::{TerrainConfig, build_terrain};
 use ofd_pipeline::{
-    BuildConfig, Outcome, PipelineError, build_package, public_key_hex, read_signing_key, today_utc,
+    BuildConfig, Outcome, PipelineError, Unattended, build_package, parse_hex_key, public_key_hex,
+    read_signing_key, today_utc,
 };
 
 const HELP: &str = "ofd-pipeline <befehl> [optionen]
@@ -24,6 +26,7 @@ Befehle:
   build        Aus Exportdateien ein geprüftes, signiertes Paket bauen
   public-key   Öffentlichen Schlüssel zu einer Schlüsseldatei ausgeben
   layers       Aus einer Datenbank die Luftfahrtlayer für die Karte schreiben
+  layer-check  Prüfen, ob jedes Objekt der Layer-Dateien in den fertigen Kacheln steht
   terrain      Aus den Kacheln eines Höhenmodells die Geländedatei rechnen
   relief       Aus den Kacheln eines Höhenmodells die Höhenkacheln der Schummerung rechnen
   seal         Dateien in einem Ordner zu einem signierten Paket machen
@@ -47,6 +50,13 @@ Optionen für build (alle nötig, wenn nicht anders vermerkt):
                           Paket einer Region oder nach Prüfung durch einen Menschen
   --key-file <datei>      Geheimer Schlüssel, 64 Hex-Zeichen
   --created <JJJJ-MM-TT>  Bautag, sonst heute (UTC)
+  --previous-keys <hex,…> Öffentliche Schlüssel, mit denen das Paket davor außer dem
+                          eigenen signiert sein darf (nicht nötig)
+  --unattended <kennungen> Bau ohne Mensch (nicht nötig): Zusätzlich stoppt jeder entfallene
+                          Luftraum, den ein Pilot nicht übersehen darf, und jede Änderung der
+                          Zahl der Lufträume oder Flugplätze um mehr als 5 %. Der Wert nennt,
+                          durch Komma getrennt, die Kennungen entfallener Lufträume, die ein
+                          Mensch bestätigt hat, oder „keine“
 
 Option für public-key:
   --key-file <datei>
@@ -54,6 +64,10 @@ Option für public-key:
 Optionen für layers:
   --database <datei>      navdata.sqlite aus einem Paket
   --out <ordner>          Ausgabeordner, darf noch nicht existieren
+
+Optionen für layer-check (Endstatus 2, wenn ein Objekt fehlt):
+  --layers <ordner>       Ordner mit den Layer-Dateien von layers
+  --tiles <datei>         Die daraus gebauten Kacheln, luftfahrt.pmtiles
 
 Optionen für terrain:
   --input <ordner>        Ordner mit den GeoTIFF-Kacheln und meer.txt
@@ -123,6 +137,7 @@ fn main() -> ExitCode {
         "build" => build(&rest),
         "public-key" => show_public_key(&rest),
         "layers" => layers(&rest),
+        "layer-check" => layer_check(&rest),
         "terrain" => terrain(&rest),
         "relief" => relief(&rest),
         "seal" => seal(&rest),
@@ -201,6 +216,29 @@ fn build(args: &[String]) -> Result<ExitCode, PipelineError> {
             "keiner" => None,
             directory => Some(PathBuf::from(directory)),
         },
+        previous_keys: match options.remove("previous-keys") {
+            Some(list) => list
+                .split(',')
+                .map(|hex| {
+                    parse_hex_key(hex.trim()).ok_or_else(|| {
+                        PipelineError::Usage(
+                            "--previous-keys: kein Schlüssel aus 64 Hex-Zeichen".to_owned(),
+                        )
+                    })
+                })
+                .collect::<Result<_, _>>()?,
+            None => Vec::new(),
+        },
+        unattended: options.remove("unattended").map(|list| Unattended {
+            confirmed_removed: match list.trim() {
+                "keine" => Vec::new(),
+                ids => ids
+                    .split(',')
+                    .map(|id| id.trim().to_owned())
+                    .filter(|id| !id.is_empty())
+                    .collect(),
+            },
+        }),
         signing_key: read_signing_key(&key_file)?,
     };
     no_leftovers(&options)?;
@@ -228,6 +266,12 @@ fn build(args: &[String]) -> Result<ExitCode, PipelineError> {
         Some(comparison) => {
             for loss in &comparison.losses {
                 println!("{loss}");
+            }
+            for jump in &comparison.jumps {
+                println!("{jump}");
+            }
+            for line in &comparison.confirmed {
+                println!("Entfallen und von einem Menschen bestätigt: {line}");
             }
             println!(
                 "Gegenüber {}: {} entfallen, {} neu (ohne Hindernisse; Einzelheiten im Bericht)",
@@ -265,6 +309,35 @@ fn show_public_key(args: &[String]) -> Result<ExitCode, PipelineError> {
     no_leftovers(&options)?;
     println!("{}", public_key_hex(&read_signing_key(&key_file)?));
     Ok(ExitCode::SUCCESS)
+}
+
+fn layer_check(args: &[String]) -> Result<ExitCode, PipelineError> {
+    let mut options = options(args)?;
+    let layer_dir = PathBuf::from(required(&mut options, "layers")?);
+    let tiles = PathBuf::from(required(&mut options, "tiles")?);
+    no_leftovers(&options)?;
+
+    let check = check_layers(&layer_dir, &tiles)?;
+    for layer in &check.layers {
+        println!(
+            "{}: {} von {} Objekten bei Zoom {}",
+            layer.layer,
+            layer.expected - layer.missing.len(),
+            layer.expected,
+            check.zoom
+        );
+        // Die ersten Kennungen reichen, um nachzusehen; die Zahl steht oben.
+        for id in layer.missing.iter().take(10) {
+            println!("  fehlt: {id}");
+        }
+    }
+    if check.complete() {
+        println!("Vollständig: Jedes Objekt steht in den Kacheln.");
+        Ok(ExitCode::SUCCESS)
+    } else {
+        println!("STOPP: In den Kacheln fehlen Objekte.");
+        Ok(ExitCode::from(2))
+    }
 }
 
 fn layers(args: &[String]) -> Result<ExitCode, PipelineError> {

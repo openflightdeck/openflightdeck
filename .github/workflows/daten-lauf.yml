@@ -1,0 +1,189 @@
+name: Daten-Lauf
+
+# Lauf ohne Mensch für Navigationsdaten und Luftfahrtlayer (APP-005): holt
+# zweimal am Tag den Export von openAIP, baut und prüft beide Pakete und
+# veröffentlicht sie als Releases, wenn sich etwas geändert hat. Was der Lauf
+# tut, steht in tools/daten/lauf.sh, die Festlegungen in
+# docs/decisions/0014-luftfahrtdaten-im-takt.md.
+#
+# - Der Lauf ist aus, solange die Variable DATEN_LAUF des Repositorys nicht
+#   „an“ ist.
+# - Der Schlüssel des Laufs liegt in der Umgebung „daten-lauf“, die nur der
+#   Zweig main benutzen darf. Nur der Job „lauf“ bekommt ihn, und er benutzt
+#   keine Aktionen von Dritten.
+# - Blockiert ein Mangel oder scheitert ein Schritt, ist nichts
+#   veröffentlicht; der Lauf legt dann ein Issue an oder schreibt in das
+#   offene.
+# - Von Hand gestartet, nimmt der Lauf die Kennungen entfallener Lufträume
+#   entgegen, die ein Mensch bestätigt hat:
+#     gh workflow run daten-lauf.yml -f bestaetigt=<kennung>,<kennung>
+on:
+  schedule:
+    # openAIP erzeugt die Exportdateien nachts; am 27.12.2026 waren sie gegen
+    # 01:52 UTC fertig. Der erste Lauf kommt gut anderthalb Stunden danach,
+    # der zweite fängt einen verspäteten Export oder einen gescheiterten
+    # ersten Lauf auf. Nicht zur vollen Stunde: Dann ist bei GitHub am meisten
+    # los, und geplante Läufe verspäten sich oder fallen aus.
+    - cron: "37 3 * * *"
+    - cron: "37 11 * * *"
+  workflow_dispatch:
+    inputs:
+      bestaetigt:
+        description: "Kennungen entfallener Lufträume, die ein Mensch gegen Karte oder Luftfahrthandbuch bestätigt hat, durch Komma getrennt"
+        required: false
+        default: ""
+      erzwingen:
+        description: "Auch einen unveränderten Export als neuen Stand veröffentlichen"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daten-lauf
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  bau:
+    name: Werkzeuge bauen
+    if: vars.DATEN_LAUF == 'an'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: ofd-pipeline und den Prüfer bauen
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p ofd-pipeline
+          cargo build --release --locked -p ofd-core --example verify_package
+          mkdir -p werkzeuge
+          cp target/release/ofd-pipeline target/release/examples/verify_package werkzeuge/
+      - name: tippecanoe in der festgelegten Version bauen
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libsqlite3-dev zlib1g-dev
+          tools/daten/tippecanoe-bauen.sh werkzeuge
+      - uses: actions/upload-artifact@v4
+        with:
+          name: werkzeuge
+          path: werkzeuge/
+          if-no-files-found: error
+          retention-days: 1
+
+  lauf:
+    name: Abrufen, bauen, veröffentlichen
+    needs: bau
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: daten-lauf
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: werkzeuge
+          path: ${{ runner.temp }}/bin
+      - name: Lauf
+        id: lauf
+        env:
+          LAUF_SCHLUESSEL: ${{ secrets.LAUF_SCHLUESSEL }}
+          GH_TOKEN: ${{ github.token }}
+          DATEN_REPO: ${{ github.repository }}
+          DATEN_BESTAETIGT: ${{ inputs.bestaetigt }}
+          DATEN_ERZWINGEN: ${{ inputs.erzwingen && 'ja' || 'nein' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$LAUF_SCHLUESSEL" ]; then
+            echo "::error::Das Geheimnis LAUF_SCHLUESSEL fehlt in der Umgebung daten-lauf (tools/notam/lauf-einrichten.sh)."
+            exit 1
+          fi
+          # Nur Kennungen, wie openAIP sie vergibt, durch Komma getrennt.
+          case "$DATEN_BESTAETIGT" in
+            *[!0-9A-Za-z,_-]*) echo "::error::bestaetigt enthält unerlaubte Zeichen."; exit 1 ;;
+          esac
+          umask 077
+          keys="$RUNNER_TEMP/schluessel"
+          mkdir -p "$keys"
+          # Der Schlüssel liegt nur für diesen Schritt als Datei da.
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$LAUF_SCHLUESSEL" > "$keys/lauf.key"
+          unset LAUF_SCHLUESSEL
+          chmod +x "$RUNNER_TEMP"/bin/*
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          LAUF_SCHLUESSEL_DATEI="$keys/lauf.key" \
+          DATEN_PRUEFER="$RUNNER_TEMP/bin/verify_package" \
+            tools/daten/lauf.sh "$RUNNER_TEMP/bin/ofd-pipeline" "$RUNNER_TEMP/daten"
+      - name: Zusammenfassung
+        if: always()
+        run: |
+          set -euo pipefail
+          note="$RUNNER_TEMP/daten/meldung.md"
+          if [ -s "$note" ]; then
+            cat "$note" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Der Lauf hat keine Meldung hinterlassen." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # Berichte und Protokolle für das Artefakt, ohne die Daten selbst.
+          mkdir -p "$RUNNER_TEMP/bericht"
+          for file in "$RUNNER_TEMP"/daten/*.md "$RUNNER_TEMP"/daten/*.log "$RUNNER_TEMP"/daten/*.txt; do
+            [ -f "$file" ] && cp "$file" "$RUNNER_TEMP/bericht/" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bericht
+          path: ${{ runner.temp }}/bericht/
+          if-no-files-found: ignore
+          retention-days: 30
+      - name: Melden
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOME: ${{ steps.lauf.outcome }}
+        run: |
+          set -euo pipefail
+          title="Daten-Lauf: Luftfahrtdaten nicht aktualisiert"
+          note="$RUNNER_TEMP/daten/meldung.md"
+          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [ "$OUTCOME" = "success" ]; then
+            # Der Lauf geht wieder: Das offene Issue hat sich erledigt.
+            if [ -n "$number" ]; then
+              gh issue close "$number" --repo "$GITHUB_REPOSITORY" \
+                --comment "Der Lauf vom $(date -u +'%d.%m.%Y um %H:%M UTC') ist durchgelaufen: $RUN_URL"
+            fi
+            exit 0
+          fi
+          body="$RUNNER_TEMP/issue.md"
+          {
+            echo "Lauf vom $(date -u +'%d.%m.%Y um %H:%M UTC'): $RUN_URL"
+            echo
+            if [ -s "$note" ]; then cat "$note"; else echo "Der Lauf ist gescheitert, bevor er eine Meldung schreiben konnte."; fi
+          } > "$body"
+          if [ -n "$number" ]; then
+            # Höchstens alle zwanzig Stunden ein Kommentar: Der Lauf kommt
+            # zweimal am Tag, ein längerer Stillstand soll nicht jedes Mal
+            # eine Nachricht schicken.
+            updated="$(gh issue view "$number" --repo "$GITHUB_REPOSITORY" --json updatedAt --jq .updatedAt)"
+            if [ "$(date -u -d "$updated" +%s)" -lt "$(( $(date -u +%s) - 72000 ))" ]; then
+              gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+            fi
+          else
+            {
+              echo
+              echo "Solange der Lauf nichts veröffentlicht, kommt hier höchstens einmal am Tag ein Kommentar dazu. Läuft er wieder durch, schließt er dieses Issue selbst."
+            } >> "$body"
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$body"
+          fi
