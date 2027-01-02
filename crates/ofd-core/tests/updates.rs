@@ -433,6 +433,92 @@ fn app_008_waiting_stand_is_asked_for_soon() {
     assert!(after.next_check > ASK_AGAIN);
 }
 
+/// APP-008: Sind die Daten alt und hat die App selbst nachgesehen, sagt die
+/// Meldung, dass es nichts Neueres gibt und wann sie nachgesehen hat, statt
+/// auf die Einstellungen zu zeigen, wo es nichts zu tun gäbe. Am 28.12.2026
+/// auf dem iPad gesehen: „Luftfahrtdaten sind 30 Tage alt · Aktualisieren
+/// unter Einstellungen“ neben „Luftfahrtdaten sind aktuell“. Weiß die App
+/// es nicht (noch nie nachgesehen, Nachsehen gescheitert, zu lange her),
+/// bleibt der Verweis auf die Einstellungen.
+#[test]
+fn app_008_old_data_names_that_nothing_newer_exists() {
+    let root = library("app-008-nichts-neueres");
+    let mut core = start(&root);
+    let detail = |core: &Core, seconds: f64| {
+        let state = core.display(clock(seconds));
+        let age = message(&state, "data").expect("Meldung zum Alter der Daten");
+        assert_eq!(age.title, "Luftfahrtdaten sind 30 Tage alt");
+        age.detail.clone().unwrap()
+    };
+    // Noch nie nachgesehen: wie bisher.
+    assert_eq!(detail(&core, 1.0), "Aktualisieren unter Einstellungen");
+
+    // Nachgesehen, auf der Ablage liegt nur der Stand vom Gerät.
+    assert!(plan(&mut core, false, 2.0).fetch_catalog);
+    let listed = [navdata_release(OLD), layer_release(OLD)];
+    assert!(catalog(&mut core, &listed, false, 3.0).load.is_empty());
+    assert_eq!(detail(&core, 4.0), "Kein neuerer Stand, gerade nachgesehen");
+    assert_eq!(
+        detail(&core, 3.0 + 720.0),
+        "Kein neuerer Stand, nachgesehen vor 12 min"
+    );
+    assert_eq!(
+        status_line(&core, false, 3.0 + 720.0),
+        "Zuletzt nach neuen Daten gesehen vor 12 min · Kein neuerer Stand verfügbar"
+    );
+
+    // Scheitert das nächste Nachsehen, weiß die App es nicht mehr.
+    assert!(plan(&mut core, false, 3.0 + HOUR_S).fetch_catalog);
+    done(
+        &mut core,
+        Command::UpdatesFailed {
+            status: None,
+            retry_after: None,
+            detail: None,
+            clock: clock(4.0 + HOUR_S),
+        },
+    );
+    assert_eq!(
+        detail(&core, 5.0 + HOUR_S),
+        "Aktualisieren unter Einstellungen"
+    );
+
+    // Liegt Neueres auf der Ablage und wird geladen, sagt sie es auch
+    // nicht.
+    assert!(plan(&mut core, false, 2.0 * HOUR_S).fetch_catalog);
+    let newer = [navdata_release(NEW), layer_release(NEW)];
+    assert_eq!(
+        catalog(&mut core, &newer, false, 1.0 + 2.0 * HOUR_S)
+            .load
+            .len(),
+        2
+    );
+    assert_eq!(
+        detail(&core, 2.0 + 2.0 * HOUR_S),
+        "Aktualisieren unter Einstellungen"
+    );
+}
+
+/// APP-008: Ist das letzte Nachsehen länger her als sieben Tage, gilt
+/// „nichts Neueres“ nicht mehr.
+#[test]
+fn app_008_nothing_newer_holds_for_a_week() {
+    let root = library("app-008-nichts-neueres-woche");
+    let mut core = start(&root);
+    assert!(plan(&mut core, false, 2.0).fetch_catalog);
+    let listed = [navdata_release(OLD), layer_release(OLD)];
+    assert!(catalog(&mut core, &listed, false, 3.0).load.is_empty());
+    let detail = |core: &Core, seconds: f64| {
+        let state = core.display(clock(seconds));
+        message(&state, "data").unwrap().detail.clone().unwrap()
+    };
+    assert!(detail(&core, 3.0 + 7.0 * DAY_S).starts_with("Kein neuerer Stand, nachgesehen vor"));
+    assert_eq!(
+        detail(&core, 4.0 + 7.0 * DAY_S),
+        "Aktualisieren unter Einstellungen"
+    );
+}
+
 /// APP-008: Auch in der Planung wechseln die Daten nicht, solange das
 /// Flugzeug rollt.
 #[test]
@@ -587,7 +673,7 @@ fn app_008_small_packages_load_by_themselves() {
     assert!(message(&core.display(clock(91.0)), "data-updated").is_some());
     assert_eq!(
         status_line(&core, false, 123.0),
-        "Zuletzt nach neuen Daten gesehen vor 2 min · Luftfahrtdaten sind aktuell"
+        "Zuletzt nach neuen Daten gesehen vor 2 min · Kein neuerer Stand verfügbar"
     );
 
     // Eine Stunde lang ist nichts zu tun.

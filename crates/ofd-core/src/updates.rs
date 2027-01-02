@@ -72,6 +72,11 @@ pub const WIFI_ONLY_LABEL: &str = "Nur im WLAN laden";
 /// Was unter dem Schalter steht.
 pub const SETTING_NOTE: &str = "Navigationsdaten und Luftfahrtlayer lädt die App von selbst, sobald es Netz gibt; zusammen sind das unter 20 MB. Ein neuer Stand gilt nie im Flug, sondern erst am Boden. Große Pakete wie die Basiskarte bietet die App nur an und lädt sie erst auf „Laden“.";
 
+/// Was die App sagt, wenn auf der Ablage nichts Neueres liegt. Nicht
+/// „aktuell“: Auch der neueste Stand kann alt sein, und das Alter steht
+/// daneben.
+const NOTHING_NEWER: &str = "Kein neuerer Stand";
+
 const SECONDS_PER_DAY: i64 = 86_400;
 const SNAPSHOT_FORMAT: u32 = 1;
 
@@ -503,6 +508,34 @@ impl Updates {
         (self.asked && days > UNCHECKED_AFTER_DAYS).then_some(days)
     }
 
+    /// Was die Meldung zu alten Luftfahrtdaten in ihrer zweiten Zeile sagt,
+    /// wenn die App weiß, dass es nichts Neueres gibt: „Kein neuerer Stand,
+    /// nachgesehen vor 12 min“. Sonst nichts, und die Meldung nennt wie
+    /// bisher die Einstellungen: wenn die App noch nie nachgesehen hat, das
+    /// letzte Nachsehen gescheitert ist oder länger als
+    /// [`UNCHECKED_AFTER_DAYS`] her ist, oder ein neuerer Stand gerade
+    /// geladen wird.
+    #[must_use]
+    pub fn nothing_newer(&self, unix: i64) -> Option<String> {
+        let at = self.checked?;
+        if self.problem.is_some() || !self.pending.is_empty() {
+            return None;
+        }
+        let seconds = (unix - at).max(0);
+        if seconds > UNCHECKED_AFTER_DAYS * SECONDS_PER_DAY {
+            return None;
+        }
+        let age = Duration::from_secs(seconds.unsigned_abs());
+        Some(if age < Duration::from_secs(60) {
+            format!("{NOTHING_NEWER}, gerade nachgesehen")
+        } else {
+            format!(
+                "{NOTHING_NEWER}, nachgesehen vor {}",
+                crate::weather::age_text(age)
+            )
+        })
+    }
+
     /// Der Stand für die Anzeige. `waiting` nennt die Version eines
     /// geladenen Stands, der auf das Ende des Flugs wartet.
     #[must_use]
@@ -536,7 +569,7 @@ impl Updates {
                 format!("Stand {date} wird geladen")
             }
         } else if self.checked.is_some() {
-            "Luftfahrtdaten sind aktuell".to_owned()
+            format!("{NOTHING_NEWER} verfügbar")
         } else {
             "Noch nicht nach neuen Daten gesehen".to_owned()
         };
